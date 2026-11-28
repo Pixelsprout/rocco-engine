@@ -202,12 +202,19 @@ near = 0.1
 up_epsilon : F32
 up_epsilon = 0.000001
 
+# The F32 just below up_epsilon * up_epsilon. For every F32, a squared length
+# below it is a length below up_epsilon, so the up test takes no square root
+# and still gives the host's answer. The two expects below pin it.
+up_epsilon_squared : F32
+up_epsilon_squared = 0.000000000000999999888
+
 # The host's camera axes. An up along the view falls back to +y, as the host
 # does. A view with no right direction sees nothing.
 basis : Camera.View -> Try({ forward : Camera.Vec3, right : Camera.Vec3, true_up : Camera.Vec3 }, [NoRight])
 basis = |view| {
 	view_dir = sub(view.target, view.eye)
-	up = if (length(cross(view_dir, view.up)) < up_epsilon) Camera.world_up else view.up
+	across = cross(view_dir, view.up)
+	up = if (dot(across, across) < up_epsilon_squared) Camera.world_up else view.up
 	forward = normalize(view_dir)
 	right = normalize(cross(forward, up))
 	if dot(right, right) == 0.0 {
@@ -276,6 +283,12 @@ normalize = |v| {
 		{ x: v.x / len, y: v.y / len, z: v.z / len }
 	}
 }
+
+# up_epsilon_squared is below up_epsilon * up_epsilon, and its square root
+# rounds to up_epsilon, so it is not below it. Only one F32 is both.
+expect up_epsilon_squared < up_epsilon * up_epsilon
+
+expect up_epsilon_squared.sqrt() == up_epsilon
 
 expect {
 	view = Camera.look_at({ x: 0.0, y: 8.0, z: 8.0 }, { x: 1.0, y: 0.0, z: 0.0 })
