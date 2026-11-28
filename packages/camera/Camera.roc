@@ -150,22 +150,60 @@ Camera := [].{
 	## no more than 0.1 in front of the eye, the near plane, is `Behind`. A
 	## point outside the window still projects, so clip it yourself. A view
 	## with no right direction, such as straight down with no other `up`, sees
-	## nothing, so every point is `Behind`.
+	## nothing, so every point is `Behind`. To project many points through one
+	## View, make a `projector` once and give each point to `project_with`.
 	project : View, { width : F32, height : F32 }, Vec3 -> Try({ x : F32, y : F32 }, [Behind])
-	project = |view, size, point| match basis(view) {
+	project = |view, size, point| match projector(view, size) {
+		Ok(lens) => project_with(lens, point)
+		Err(SeesNothing) => Err(Behind)
+	}
+
+	## A View and a window size set up once for `project_with` and
+	## `unproject_with`, so each point skips the work that depends only on
+	## the View. Make one with `projector`. Its fields:
+	##
+	## - `eye`, `forward`, `right` and `true_up`: the eye and the host's
+	##   camera axes.
+	## - `focal`: the lens, `1 / tan(fov_y / 2)`.
+	## - `aspect`: `width / height`.
+	## - `x_focal`: `focal / aspect`.
+	## - `size`: the window size.
+	Projector : {
+		eye : Vec3,
+		forward : Vec3,
+		right : Vec3,
+		true_up : Vec3,
+		focal : F32,
+		aspect : F32,
+		x_focal : F32,
+		size : { width : F32, height : F32 },
+	}
+
+	## Sets up `view` for a window of `size`, once for as many points as you
+	## like. A view that sees nothing, as in `project`, is `SeesNothing`.
+	projector : View, { width : F32, height : F32 } -> Try(Camera.Projector, [SeesNothing])
+	projector = |view, size| match basis(view) {
 		Ok({ forward, right, true_up }) => {
-			offset = sub(point, view.eye)
-			depth = dot(forward, offset)
-			if depth <= near {
-				Err(Behind)
-			} else {
-				f = focal(view.fov_y)
-				ndc_x = f / (size.width / size.height) * dot(right, offset) / depth
-				ndc_y = f * dot(true_up, offset) / depth
-				Ok({ x: (ndc_x + 1.0) / 2.0 * size.width, y: (1.0 - ndc_y) / 2.0 * size.height })
-			}
+			f = focal(view.fov_y)
+			aspect = size.width / size.height
+			Ok({ eye: view.eye, forward, right, true_up, focal: f, aspect, x_focal: f / aspect, size })
 		}
-		Err(NoRight) => Err(Behind)
+		Err(NoRight) => Err(SeesNothing)
+	}
+
+	## `project` through a Projector: where `point` lands in the window, or
+	## `Behind`.
+	project_with : Camera.Projector, Vec3 -> Try({ x : F32, y : F32 }, [Behind])
+	project_with = |lens, point| {
+		offset = sub(point, lens.eye)
+		depth = dot(lens.forward, offset)
+		if depth <= near {
+			Err(Behind)
+		} else {
+			ndc_x = lens.x_focal * dot(lens.right, offset) / depth
+			ndc_y = lens.focal * dot(lens.true_up, offset) / depth
+			Ok({ x: (ndc_x + 1.0) / 2.0 * lens.size.width, y: (1.0 - ndc_y) / 2.0 * lens.size.height })
+		}
 	}
 
 	## A line from `origin` along the unit direction `dir`.
@@ -177,21 +215,24 @@ Camera := [].{
 	## find the Collider under the pointer; the answer comes the next step. A
 	## view that sees nothing, as in `project`, is `SeesNothing`.
 	unproject : View, { width : F32, height : F32 }, { x : F32, y : F32 } -> Try(Ray, [SeesNothing])
-	unproject = |view, size, position| match basis(view) {
-		Ok({ forward, right, true_up }) => {
-			f = focal(view.fov_y)
-			ndc_x = position.x / size.width * 2.0 - 1.0
-			ndc_y = 1.0 - position.y / size.height * 2.0
-			side = ndc_x * (size.width / size.height) / f
-			lift = ndc_y / f
-			dir = normalize({
-				x: forward.x + right.x * side + true_up.x * lift,
-				y: forward.y + right.y * side + true_up.y * lift,
-				z: forward.z + right.z * side + true_up.z * lift,
-			})
-			Ok({ origin: view.eye, dir })
-		}
-		Err(NoRight) => Err(SeesNothing)
+	unproject = |view, size, position| match projector(view, size) {
+		Ok(lens) => Ok(unproject_with(lens, position))
+		Err(SeesNothing) => Err(SeesNothing)
+	}
+
+	## `unproject` through a Projector: the world ray under a window position.
+	unproject_with : Camera.Projector, { x : F32, y : F32 } -> Ray
+	unproject_with = |lens, position| {
+		ndc_x = position.x / lens.size.width * 2.0 - 1.0
+		ndc_y = 1.0 - position.y / lens.size.height * 2.0
+		side = ndc_x * lens.aspect / lens.focal
+		lift = ndc_y / lens.focal
+		dir = normalize({
+			x: lens.forward.x + lens.right.x * side + lens.true_up.x * lift,
+			y: lens.forward.y + lens.right.y * side + lens.true_up.y * lift,
+			z: lens.forward.z + lens.right.z * side + lens.true_up.z * lift,
+		})
+		{ origin: lens.eye, dir }
 	}
 }
 
@@ -439,6 +480,75 @@ expect {
 		Ok(ray) => (ray.dir.x - want.x).abs() < 0.0001 and (ray.dir.y - want.y).abs() < 0.0001 and (ray.dir.z - want.z).abs() < 0.0001
 		Err(_) => Bool.False
 	}
+}
+
+# The views and points that pin a Projector to project and unproject: the
+# straight view, the tilted view, an up along the view and an Orbit's View.
+projector_views : List(Camera.View)
+projector_views = [
+	test_view,
+	{
+		eye: { x: 3.0, y: 5.0, z: 8.0 },
+		target: { x: -1.0, y: 0.5, z: 0.0 },
+		up: { x: 0.2, y: 1.0, z: 0.1 },
+		fov_y: 1.047,
+	},
+	{ ..test_view, up: { x: 0.0, y: 0.0, z: 1.0 } },
+	Camera.orbit_view(Camera.orbit(Camera.default_orbit_tuning, { pos: origin, heading: 0.7 }), origin),
+]
+
+# The middle, off axis, past the window and behind the eye.
+projector_points : List(Camera.Vec3)
+projector_points = [
+	{ x: 0.0, y: 0.0, z: 0.0 },
+	{ x: 1.0, y: 2.0, z: -1.0 },
+	{ x: 32.0, y: -3.0, z: 2.0 },
+	{ x: 0.0, y: 0.0, z: 20.0 },
+]
+
+# A Projector puts each point where project does, to the bit.
+expect {
+	projector_views.all(
+		|view|
+			match Camera.projector(view, test_size) {
+				Ok(lens) => projector_points.all(|point| Camera.project_with(lens, point) == Camera.project(view, test_size, point))
+				Err(_) => Bool.False
+			},
+	)
+}
+
+# A Projector gives the ray that unproject gives, to the bit.
+expect {
+	pointers = [{ x: 640.0, y: 400.0 }, { x: 0.0, y: 0.0 }, { x: 1280.0, y: 800.0 }, { x: 213.0, y: 611.0 }]
+	projector_views.all(
+		|view|
+			match Camera.projector(view, test_size) {
+				Ok(lens) => pointers.all(|pointer| Ok(Camera.unproject_with(lens, pointer)) == Camera.unproject(view, test_size, pointer))
+				Err(_) => Bool.False
+			},
+	)
+}
+
+# A Projector keeps the host's numbers: the off-axis point on the tilted view.
+expect {
+	match projector_views.get(1) {
+		Ok(view) =>
+			match Camera.projector(view, test_size) {
+				Ok(lens) =>
+					match Camera.project_with(lens, { x: 1.0, y: 2.0, z: -1.0 }) {
+						Ok(p) => (p.x - 787.527).abs() < 0.05 and (p.y - 274.871).abs() < 0.05
+						Err(_) => Bool.False
+					}
+				Err(_) => Bool.False
+			}
+		Err(_) => Bool.False
+	}
+}
+
+# Straight down with +y up sees nothing, so it gives no Projector.
+expect {
+	view = Camera.look_at({ x: 0.0, y: 10.0, z: 0.0 }, { x: 0.0, y: 0.0, z: 0.0 })
+	Camera.projector(view, test_size) == Err(SeesNothing)
 }
 
 ## The right stick turns the yaw and leaves the pitch.
