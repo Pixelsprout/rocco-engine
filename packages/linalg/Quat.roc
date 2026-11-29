@@ -54,8 +54,8 @@ Quat := [].{
 			{ x: axis.x, y: axis.y, z: axis.z, w: 0.0 }
 		} else {
 			c = Vec3.cross(a, b)
-			inv = 1.0 / (c.x * c.x + c.y * c.y + c.z * c.z + w * w).sqrt()
-			{ x: c.x * inv, y: c.y * inv, z: c.z * inv, w: w * inv }
+			inverse_length = 1.0 / (c.x * c.x + c.y * c.y + c.z * c.z + w * w).sqrt()
+			{ x: c.x * inverse_length, y: c.y * inverse_length, z: c.z * inverse_length, w: w * inverse_length }
 		}
 	}
 
@@ -113,12 +113,19 @@ expect near(Quat.rotate({ x: 0.0, y: 1.0, z: 0.0 }, Quat.between({ x: 0.0, y: 1.
 
 expect Quat.between({ x: 0.0, y: 1.0, z: 0.0 }, { x: 0.0, y: 1.0, z: 0.0 }) == Quat.identity
 
-# The turn is unit length and sends a to b, off every axis.
+## The turn is unit length and sends a to b, off every axis.
 expect {
 	a = Vec3.normalize({ x: 1.0, y: 2.0, z: 3.0 })
 	b = Vec3.normalize({ x: -2.0, y: 0.5, z: 1.0 })
-	q = Quat.between(a, b)
-	((q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) - 1.0).abs() < 0.0001 and near(Quat.rotate(a, q), b)
+	turn = Quat.between(a, b)
+	length_squared = turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w
+	actual =
+		\\unit length: ${Str.inspect((length_squared - 1.0).abs() < 0.0001)}
+		\\sends a to b: ${Str.inspect(near(Quat.rotate(a, turn), b))}
+	expected =
+		\\unit length: True
+		\\sends a to b: True
+	actual == expected
 }
 
 # Opposite vectors have no single axis. Any half turn that sends a to b will do.
