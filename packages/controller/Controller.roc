@@ -291,7 +291,9 @@ settle : Settle -> Settled
 settle = |{ tuning, ground, solids, from, pos, vy, motion, reach_down, dt }| {
 	on_steep = |hit|
 		if hit.y > from.y + rise_epsilon {
-			{ pos: from, vy: 0.0, motion: Air }
+			{ pos: from, vy: 0.0, motion: if (is_wedged(tuning, solids, from)) Ground else Air }
+		} else if is_wedged(tuning, solids, pos) {
+			{ pos: { ..pos, y: hit.y }, vy: 0.0, motion: Ground }
 		} else {
 			fall = F32.max(-vy, 0.0) * dt
 			x = pos.x + hit.normal.x * fall
@@ -324,6 +326,20 @@ settle = |{ tuning, ground, solids, from, pos, vy, motion, reach_down, dt }| {
 		}
 	}
 }
+
+# Steep ground against a Solid holds the character up. Sliding into the Solid and being pushed
+# back up the slope would keep it in the Air forever, where it cannot jump.
+is_wedged : Controller.Tuning, Solids, V.Vec3 -> Bool
+is_wedged = |tuning, solids, at| {
+	match Solids.push_out(solids, { foot: at, radius: tuning.radius + wedge_reach, height: tuning.height }) {
+		Pushed(_) => Bool.True
+		Clear => Bool.False
+	}
+}
+
+# How near a Solid the character counts as leaning on it, past its radius.
+wedge_reach : F32
+wedge_reach = 0.05
 
 is_steep : Controller.Tuning, V.Vec3 -> Bool
 is_steep = |tuning, normal| tuning.slope_limit > 0.0 and normal.y < tuning.slope_limit.cos()
@@ -725,5 +741,26 @@ expect {
 		\\downhill: True
 		\\on slope: True
 		\\motion: Air
+	actual == expected
+}
+
+## Sliding down steep Ground into a Solid leaves the character on Ground, so it can jump or walk
+## away instead of sliding against the Solid forever.
+expect {
+	rock = Solids.build([Sphere({ center: { x: 0.0, y: -2.5, z: 2.0 }, radius: 1.0 })], 4.0)
+	dropped = airborne(Controller.default_tuning, { pos: { x: 0.0, y: 1.0, z: 0.0 }, vel: V.zero })
+	rested = run(dropped, { intent: still, ground: ramp(-1.5), solids: rock, count: 120 }).last
+	jumped = Controller.step(rested, { ..still, jump_pressed: Bool.True }, ramp(-1.5), rock, 1.0 / 60.0)
+	aside = run(rested, { intent: { ..still, move: { x: 1.0, y: 0.0 } }, ground: ramp(-1.5), solids: rock, count: 60 }).last
+	actual =
+		\\motion: ${Str.inspect(rested.motion)}
+		\\against rock: ${Str.inspect(rested.pos.z > 0.5 and rested.pos.z < 1.5)}
+		\\jumps: ${Str.inspect(jumped.vel.y > 0.0)}
+		\\walks aside: ${Str.inspect(aside.pos.x.abs() > 1.0)}
+	expected =
+		\\motion: Ground
+		\\against rock: True
+		\\jumps: True
+		\\walks aside: True
 	actual == expected
 }

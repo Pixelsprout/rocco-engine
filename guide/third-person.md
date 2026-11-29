@@ -171,7 +171,9 @@ player = Controller.new(tuning, spawn)
 `step_up` is the tallest box that the character walks onto. The low box in
 the example is 0.3 m tall, under the default 0.35 m, so the character
 walks up it. `slope_limit` is the steepest ground it stands on. On steeper
-ground it is in the Air and slides down.
+ground it is in the Air and slides down. If a Solid stops the slide, such as
+a rock or a tree trunk at the foot of the slope, the character leans on the
+Solid. It is on Ground there, so it can jump or walk away.
 
 ## Ground that is solid all the way down
 
