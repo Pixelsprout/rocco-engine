@@ -11,6 +11,7 @@ import CiWait
 import GpuTimingSummary
 import HostCheck
 import MakeLinuxStubs
+import MakeMacosSysroot
 import PrePush
 import RocPatches
 import RunGames
@@ -23,6 +24,7 @@ Tool : [
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
+	MakeMacosSysroot(MakeMacosSysroot.Mode),
 	PrePush(PrePush.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
@@ -39,6 +41,7 @@ usage =
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
+	\\  make-macos-sysroot   Write, check or audit the macOS link stubs.
 	\\  pre-push             Run the checks that catch CI failures before a push.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
@@ -66,6 +69,10 @@ parse = |args| match args {
 	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
 		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
+	["make-macos-sysroot", .. as rest] => match MakeMacosSysroot.parse(rest) {
+		Ok(mode) => Ok(MakeMacosSysroot(mode))
+		Err(Usage) => Err(Usage(MakeMacosSysroot.usage))
 	}
 	["pre-push", .. as rest] => match PrePush.parse(rest) {
 		Ok(options) => Ok(PrePush(options))
@@ -97,6 +104,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
 	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)

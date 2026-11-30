@@ -117,13 +117,11 @@ jobs:
       - name: Test
         run: roc scripts/tools.roc test
 
-      - name: Regenerate the macOS sysroot
-        run: |
-          python3 scripts/make_macos_sysroot.py
-          git diff --exit-code
+      - name: Check the macOS sysroot
+        run: roc scripts/tools.roc make-macos-sysroot --check
 
       - name: Audit the macOS sysroot
-        run: python3 scripts/make_macos_sysroot.py --audit
+        run: roc scripts/tools.roc make-macos-sysroot --audit
 
   linux:
     runs-on: ubuntu-24.04
