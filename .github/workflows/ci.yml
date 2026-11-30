@@ -80,6 +80,12 @@ jobs:
       - name: Build the miniaudio archive
         run: sh scripts/macos/build-miniaudio.sh
 
+      # The diff check after Build fails if the output differs from the committed files.
+      - name: Regenerate the engine shaders
+        env:
+          ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc
+        run: roc scripts/build.roc shaders
+
       - name: Build
         env:
           ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc
@@ -261,6 +267,12 @@ jobs:
             build/shader-contract/
             build/shader-assets-native/
           if-no-files-found: warn
+
+      # The diff check after Build fails if the output differs from the committed files.
+      - name: Regenerate the engine shaders
+        env:
+          ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc.exe
+        run: roc scripts/build.roc shaders
 
       - name: Build
         env:

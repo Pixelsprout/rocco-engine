@@ -25,6 +25,8 @@ $RUN python3 platform/shader-tools/tests/contract/contract.py --shdc build/shade
 $RUN python3 platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc
 ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 
+# The CI job fails if the shaders differ from the committed files.
+ROCCO_SHDC=build/shader-tools/sokol-shdc roc scripts/build.roc shaders
 roc scripts/build.roc all "$@"
 
 echo "== docs check"
