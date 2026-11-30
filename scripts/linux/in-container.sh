@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: container entry (scripts/README.md).
 # Runs inside the image from scripts/linux/Dockerfile with the repo at /work.
 # Builds every game, checks the docs, and runs native rendering and host seams.
 # Pass --release to build the release host and inputs.
@@ -22,7 +23,7 @@ RUN="timeout 600 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1"
 python3 scripts/shader_contract/install.py
 $RUN python3 scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
 $RUN python3 scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc
-ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest scripts/test_shader_assets.py
+ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 
 roc scripts/build.roc all "$@"
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: native build glue (scripts/README.md).
 # Runs inside the image from scripts/linux/Dockerfile with the repo at /work.
 # Same flags as build_lib_x64_debug and build_lib_x64_release in
 # sokol-odin/sokol/build_clibs_linux.sh. That script also builds five unused

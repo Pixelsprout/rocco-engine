@@ -34,6 +34,9 @@ To play a game, drive it with `scripts/bridge.py`. See `guide/bridge.md` for the
 
 `scene` returns the QueryResults that the next `step` gets. So the game acts on a Contact one step after `scene` shows it.
 
+# Scripts
+Write a new tool in `scripts/` as a Roc subcommand of `scripts/tools.roc`. A script stays in Python or shell only under a rule in `scripts/README.md`, and its header line names that rule.
+
 # Spikes
 A spike in `spikes/` is temporary. When its question has an answer, record the answer in dex and delete the folder in the same commit. CI never builds a spike. `spikes/README.md` gives the rules.
 

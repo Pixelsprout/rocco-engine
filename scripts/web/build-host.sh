@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: native build glue (scripts/README.md).
 # Prebuilds the web host into platform/targets/wasm32. roc build links a
 # game's wasm against host.o there, and the page runs it with index.js.
 # Run it from the repository root through scripts/toolchain.sh run, so odin
