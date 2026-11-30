@@ -74,8 +74,8 @@ writes the patched copy into `<dir>`. Both download the pinned Roc with `curl`.
 
 The compile worker (`tour/compile-worker/`) takes the pinned Roc as a Zig
 package. Its `build.zig.zon` names the Roc commit in the package URL, and
-`scripts/test_tour_worker.py` fails if that commit is not `ROC_COMMIT`. When
-you move the Roc pin, run `zig fetch --save=roc
+an expect in `scripts/TourWorker.roc` fails if that commit is not
+`ROC_COMMIT`. When you move the Roc pin, run `zig fetch --save=roc
 https://codeload.github.com/roc-lang/roc/tar.gz/<commit>` in
 `tour/compile-worker/`. The worker build applies patches 0004 and 0006 to
 copies of the files they change. The Roc package itself stays unedited. Also
@@ -84,12 +84,13 @@ compare `roc_stack_size` in `tour/compile-worker/build.zig` with
 
 To build the compile worker and the source bundle, put Zig `ZIG_VERSION`
 (`scripts/linux/Dockerfile`) on `PATH` and run
-`python3 scripts/tour_worker.py build`. It writes
+`roc scripts/tools.roc tour build --only worker`. It writes
 `build/tour/compile-worker/`. Then run
-`node --test 'tour/compile-worker/test/*.test.mjs'`.
+`node --test 'tour/compile-worker/test/*.test.mjs'`. `--only host` builds
+only the Preview into `build/tour/preview/`.
 
-To build all the Tour artifacts, run `sh scripts/toolchain.sh run python3
-scripts/tour_artifacts.py build` with the same Zig on `PATH`. It writes
+To build all the Tour artifacts, run `sh scripts/toolchain.sh run roc
+scripts/tools.roc tour build` with the same Zig on `PATH`. It writes
 `build/tour/` in the layout of the `tour.tar.gz` release asset:
 `manifest.json`, `compile-worker/` and `preview/`. The compile worker and the
 Preview get one build id. Intermediate files go to `build/tour-work/`. A site
@@ -111,10 +112,11 @@ With no `suffix`, both load the plain names. `rocco.js` and the normal Web
 build do not read it.
 
 The release workflow's `tour` job runs the same build with `--tag <release
-tag>`. The `bundle` job then runs `python3 scripts/tour_artifacts.py pack`,
+tag>`. The `bundle` job then runs `roc scripts/tools.roc tour pack`,
 which writes the source bundle again with the docs tarball URLs and
-writes `tour.tar.gz`. `python3 scripts/tour_artifacts.py check <tour.tar.gz>
---tag <tag>` checks a tarball against the contract with the site.
+writes `tour.tar.gz` with GNU tar. `roc scripts/tools.roc tour check
+<tour.tar.gz> --tag <tag>` checks a tarball against the contract with the
+site. The `tour` CI job packs and checks a copy with example URLs.
 
 The submodules:
 
@@ -630,13 +632,14 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/roc-patches/` | The Roc patches that the Tour carries, one `.patch` file per change, each with a header that states its upstream status. |
 | `tour/compile-worker/` | The Tour compile worker: `build.zig` embeds the pinned Roc in a wasm32 module, `js/compile-worker.mjs` is its JS API and `test/` lowers Tutorial games with it. |
 | `scripts/TourContent.roc` | `roc scripts/tools.roc tour-content check`: checks the Tour markers in the Tutorial pages and the Tour step sources. The `tour` CI job runs it. |
-| `scripts/tour_worker.py` | Builds the compile worker and writes the source bundle into `build/tour/compile-worker/`. |
-| `scripts/tour_host.py` | Builds the Tour host and writes the Preview folder into `build/tour/preview/`. |
-| `scripts/tour_artifacts.py` | Builds the compile worker and the Preview into `build/tour/` with one build id, and writes `manifest.json`. The release job calls it. |
+| `scripts/Tour.roc` | `roc scripts/tools.roc tour build` builds the compile worker and the Preview into `build/tour/` with one build id, and writes `manifest.json`. `--only worker` or `--only host` builds one of them. `tour pack` writes `tour.tar.gz` and `tour check` checks it; the release job runs both. |
+| `scripts/TourWorker.roc` | Builds the compile worker and writes the source bundle into `build/tour/compile-worker/`. `Tour.roc` runs it. |
+| `scripts/TourHost.roc` | Builds the Tour host and writes the Preview folder into `build/tour/preview/`. `Tour.roc` runs it. |
+| `scripts/WebData.roc` | Writes a Web page's `index.data.js` and lists the assets for `index.data`, as `scripts/rocco_web.py` does. The Tour host uses it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
-| `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `pre-push` runs the checks of the pre-push hook. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `pre-push` runs the checks of the pre-push hook. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/WebPixelCheck.roc` | `roc scripts/tools.roc web-pixel-check <native png> <web png> [--tolerance N] [--limit N]` counts the pixels with a colour channel that differs by more than the tolerance, and fails above the limit. The `web-pixels` CI job runs it on the native and web pong frames. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols and its `PROVENANCE.md`. |
@@ -657,6 +660,8 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/screenshot.sh` | Runs a game with the Bridge and saves a frame to a PNG. |
 | `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/io/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. The package `scripts/io/` gives `lib.Driver` the socket and the clock, for tools.roc and the check apps. |
 | `scripts/lib/Driver.roc` | The Bridge Driver library for Roc tools and check apps: one call per op, and the PNG readers `png_size`, `png_rgba` and `png_changed_pixels`. |
+| `scripts/lib/Serve.roc` | The static file server for one folder on 127.0.0.1: GET and HEAD, the content types of a web build, and one `poll!` round at a time, so a tool can poll other sockets between rounds. |
+| `scripts/ServeFolder.roc`, `scripts/ServeIo.roc` | `roc scripts/tools.roc serve [--port <port>] <dir>` serves a folder with `lib.Serve` until it is stopped. `ServeIo` gives `lib.Serve` its effects on basic-cli. |
 | `scripts/bridge.py` | The Python Bridge Driver library that the Python checks import until they move to Roc. |
 | `scripts/bridge_check.py` | The Bridge check: drives tutorial chapter 3, checks Pip's movement and the screenshot size, then drives chapter 8 to a pickup and checks the `Play` in the `step` reply, then walks Pip in chapter 9 with a Bridge pad's stick, then walks Pip in chapter 10 and checks its Pose and that its screenshot differs from the still one, then screenshots attach half a Walk Clip apart and checks that the lantern on Pip's hand moved, then screenshots primitives and checks each cylinder's tint on its axis and the post's height, then screenshots animation mid-fade with Grounding on and checks its `ground.feet` and Pip's shoes, then checks pong's nested Panels in the `scene` reply. It drives bridge-echo first: two tells come back as Tell Commands in the step reply, and a tell on a port nobody listens to is dropped. It then points at bridge-echo's tagged Panels and reads ui.over, ui.scroll and a click Tell. With devices on, it injects a real click on bridge-echo's button and reads the Tell. Last it drives widgets with pointer requests: the thumb drag, the wheel, stick to bottom, Tab focus, the accordion, a dropdown item over another button and a press outside the menu. Then it screenshots glow twice, with the circling light left and then right of the ribbed panel. The neon must show teal, and the flank of each rib that faces the light must be brighter than the other. Then it taps T twice and checks that each pair of tone map screenshots changes at least ten times as many pixels as one step of the light does. Last it taps B off and on, and checks that a ring of pixels around the window is brighter with bloom, by at least ten times what one step of the light changes. A lit patch of floor far from every bright surface must not get brighter. Pass a path such as `build/bridge-check/bridge-check.png` to keep the screenshots; CI does, and keeps them as artifacts. |
 | `scripts/linux/` | The Linux Docker image, the script that runs in it, and `check.sh`, the wrapper that runs the check from any machine with Docker. |

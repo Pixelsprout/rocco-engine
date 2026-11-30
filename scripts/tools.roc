@@ -6,7 +6,6 @@ app [main!] {
 	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
 }
 
-import "release.py" as release_py : Str
 import pf.OsStr
 import pf.Stderr
 import AllocCheck
@@ -25,8 +24,11 @@ import RocLint
 import RocPatches
 import RunGames
 import Sdk
+import ServeFolder
 import TestAll
+import Tour
 import TourContent
+import WebPixelCheck
 import Worktree
 
 Tool : [
@@ -45,8 +47,11 @@ Tool : [
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
 	Sdk(Sdk.Command),
+	Serve(ServeFolder.Options),
 	Test(TestAll.Options),
+	Tour(Tour.Options),
 	TourContent,
+	WebPixelCheck(WebPixelCheck.Options),
 	Worktree(Worktree.Options),
 ]
 
@@ -71,8 +76,11 @@ usage =
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
+	\\  serve                Serve a folder, such as a web build, on 127.0.0.1.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
+	\\  tour                 Build, pack or check the Tour artifacts.
 	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
+	\\  web-pixel-check      Compare a native and a web screenshot of one frame.
 	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
@@ -137,13 +145,25 @@ parse = |args| match args {
 		Ok(command) => Ok(Sdk(command))
 		Err(Usage) => Err(Usage(Sdk.usage))
 	}
+	["serve", .. as rest] => match ServeFolder.parse(rest) {
+		Ok(options) => Ok(Serve(options))
+		Err(Usage) => Err(Usage(ServeFolder.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
 	}
+	["tour", .. as rest] => match Tour.parse(rest) {
+		Ok(options) => Ok(Tour(options))
+		Err(Usage) => Err(Usage(Tour.usage))
+	}
 	["tour-content", .. as rest] => match TourContent.parse(rest) {
 		Ok({}) => Ok(TourContent)
 		Err(Usage) => Err(Usage(TourContent.usage))
+	}
+	["web-pixel-check", .. as rest] => match WebPixelCheck.parse(rest) {
+		Ok(options) => Ok(WebPixelCheck(options))
+		Err(Usage) => Err(Usage(WebPixelCheck.usage))
 	}
 	["worktree", .. as rest] => match Worktree.parse(rest) {
 		Ok(options) => Ok(Worktree(options))
@@ -169,8 +189,11 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
+	Ok(Serve(options)) => ServeFolder.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(Tour(options)) => Tour.run!(options)
 	Ok(TourContent) => TourContent.run!({})
+	Ok(WebPixelCheck(options)) => WebPixelCheck.run!(options)
 	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -199,15 +222,14 @@ expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage
 ## sdk passes its command on.
 expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
 
-## The docs bundles in Release.roc and release.py are the bundled packages, in any order.
-expect {
-	prefix = "DOCS_BUNDLES = ["
-	python_bundles = release_py.split_on("\n").keep_if(|line| line.starts_with(prefix)).map(
-		|line| line.drop_prefix(prefix).drop_suffix("]").split_on(", ").map(|name| name.drop_prefix("\"").drop_suffix("\"")),
-	).join()
-	bundled = LinkStubs.sort_strs(Sdk.package_names)
-	LinkStubs.sort_strs(Release.docs_bundles) == bundled and LinkStubs.sort_strs(python_bundles) == bundled
-}
+## The docs bundles in Release.roc are the bundled packages, in any order.
+expect LinkStubs.sort_strs(Release.docs_bundles) == LinkStubs.sort_strs(Sdk.package_names)
+
+## tour passes its command on.
+expect parse(["tour", "check", "tour.tar.gz", "--tag", "v1"]) == Ok(Tour(Check({ tar_file: "tour.tar.gz", tag: "v1" })))
+
+## serve passes its folder and port on.
+expect parse(["serve", "--port", "0", "build/web"]) == Ok(Serve({ dir: "build/web", port: 0 }))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
@@ -217,6 +239,12 @@ expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["po
 
 ## tour-content takes only check.
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
+
+## web-pixel-check passes its two images on, and one image gives its usage.
+expect {
+	actual = [parse(["web-pixel-check", "n.png", "w.png"]), parse(["web-pixel-check", "n.png"])]
+	actual == [Ok(WebPixelCheck({ native: "n.png", web: "w.png", tolerance: 16, limit: 600 })), Err(Usage(WebPixelCheck.usage))]
+}
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))

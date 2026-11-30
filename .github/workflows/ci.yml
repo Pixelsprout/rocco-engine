@@ -438,8 +438,16 @@ jobs:
           name: web-check
           path: build/web-check
 
+      - name: Install Roc
+        run: |
+          release=$(sed -n 's/^ARG ROC_RELEASE=//p' scripts/linux/Dockerfile)
+          mkdir -p "$RUNNER_TEMP/roc"
+          curl -fsSL "https://github.com/roc-lang/roc/releases/download/${release}/roc-linux_x86_64-${release}.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/roc" --strip-components=1
+          echo "$RUNNER_TEMP/roc" >> "$GITHUB_PATH"
+
       - name: Compare the web and native pong frames
-        run: python3 scripts/web_pixel_check.py build/bridge-check/pong-native.png build/web-check/pong-web.png
+        run: roc scripts/tools.roc web-pixel-check build/bridge-check/pong-native.png build/web-check/pong-web.png
 
   generated:
     runs-on: ubuntu-24.04
@@ -604,11 +612,16 @@ jobs:
               - guide/tutorial/**
               - scripts/web/**
               - scripts/miniaudio/**
-              - scripts/tour_*.py
+              - scripts/Tour.roc
+              - scripts/TourHost.roc
+              - scripts/TourWorker.roc
+              - scripts/WebData.roc
               - scripts/TourContent.roc
               - scripts/Release.roc
-              - scripts/roc_patches.py
-              - scripts/rocco_web.py
+              - scripts/RocPatches.roc
+              - scripts/LinkStubs.roc
+              - scripts/tools.roc
+              - scripts/lib/**
               - scripts/toolchain.sh
               - scripts/linux/Dockerfile
               - .github/actions/tour/**
