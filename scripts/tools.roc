@@ -12,6 +12,7 @@ import AllocCheck
 import Bridge
 import BridgeCheck
 import CiWait
+import GpuTimingCheck
 import GpuTimingSummary
 import HostCheck
 import LinkStubs
@@ -25,6 +26,7 @@ import Release
 import RocLint
 import RocPatches
 import RunGames
+import Screenshot
 import Sdk
 import ServeFolder
 import TestAll
@@ -38,6 +40,7 @@ Tool : [
 	Bridge(Bridge.Options),
 	BridgeCheck(BridgeCheck.Options),
 	CiWait(CiWait.Options),
+	GpuTimingCheck(GpuTimingCheck.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
 	MacosSysrootEvidence(MacosSysrootEvidence.Options),
@@ -50,6 +53,7 @@ Tool : [
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
+	Screenshot(Screenshot.Options),
 	Sdk(Sdk.Command),
 	Serve(ServeFolder.Options),
 	Test(TestAll.Options),
@@ -67,6 +71,7 @@ usage =
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
 	\\  bridge-check         Drive eleven games over the Bridge and check the replies and screenshots.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
+	\\  gpu-timing-check     Run the D3D11 GPU timestamp fixture on Windows and check its CSV.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
 	\\  macos-sysroot-evidence
@@ -81,6 +86,7 @@ usage =
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
+	\\  screenshot           Run a game or its web page with the Bridge and save one frame to a PNG.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  serve                Serve a folder, such as a web build, on 127.0.0.1.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
@@ -106,6 +112,10 @@ parse = |args| match args {
 	["ci-wait", .. as rest] => match CiWait.parse(rest) {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
+	}
+	["gpu-timing-check", .. as rest] => match GpuTimingCheck.parse(rest) {
+		Ok(options) => Ok(GpuTimingCheck(options))
+		Err(Usage) => Err(Usage(GpuTimingCheck.usage))
 	}
 	["gpu-timing-summary", .. as rest] => match GpuTimingSummary.parse(rest) {
 		Ok(options) => Ok(GpuTimingSummary(options))
@@ -155,6 +165,10 @@ parse = |args| match args {
 		Ok(options) => Ok(RunGames(options))
 		Err(Usage) => Err(Usage(RunGames.usage))
 	}
+	["screenshot", .. as rest] => match Screenshot.parse(rest) {
+		Ok(options) => Ok(Screenshot(options))
+		Err(Usage) => Err(Usage(Screenshot.usage))
+	}
 	["sdk", .. as rest] => match Sdk.parse(rest) {
 		Ok(command) => Ok(Sdk(command))
 		Err(Usage) => Err(Usage(Sdk.usage))
@@ -192,6 +206,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(Bridge(options)) => Bridge.run!(options)
 	Ok(BridgeCheck(options)) => BridgeCheck.run!(options)
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(GpuTimingCheck(options)) => GpuTimingCheck.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
@@ -204,6 +219,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
+	Ok(Screenshot(options)) => Screenshot.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Serve(options)) => ServeFolder.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
@@ -256,6 +272,9 @@ expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 ## run-games passes its frame count and games on.
 expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
 
+## screenshot passes its page, game, PNG and steps on.
+expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ page: Web, game: "pong", out: "o.png", steps: Steps(60) }))
+
 ## tour-content takes only check.
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
 
@@ -267,6 +286,9 @@ expect {
 	actual = [parse(["web-pixel-check", "n.png", "w.png"]), parse(["web-pixel-check", "n.png"])]
 	actual == [Ok(WebPixelCheck({ native: "n.png", web: "w.png", tolerance: 16, limit: 600 })), Err(Usage(WebPixelCheck.usage))]
 }
+
+## gpu-timing-check passes its out folder on.
+expect parse(["gpu-timing-check", "--out", "o"]) == Ok(GpuTimingCheck({ out: "o" }))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))

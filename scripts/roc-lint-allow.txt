@@ -127,11 +127,6 @@ examples/village/Effects.roc: positional-arguments: emitters
 examples/village/main.roc: positional-arguments: clamp
 examples/village/main.roc: positional-arguments: walk
 
-# The lib.Driver and lib.Checks API that the next Bridge ports call
-# (gpu-timing-check and the check apps). The port that first calls one removes
-# its line, since roc-lint then reports the line as stale.
-scripts/lib/Checks.roc: unused-member: odin_link_flags!
-
 # The build script. Give a step a record when it moves into a module of its own.
 scripts/build.roc: positional-arguments: bench_heap_run
 scripts/build.roc: positional-arguments: bench_run

@@ -111,7 +111,7 @@ runs:
       shell: bash
       run: sudo dpkg -i "$RUNNER_TEMP"/vulkan-debs/*.deb
 
-    # The same Chrome flags as scripts/web/headless-shot.sh.
+    # The same Chrome flags as roc scripts/tools.roc screenshot --web --headless.
     - name: Run the Preview in headless Chrome
       shell: bash
       env:
