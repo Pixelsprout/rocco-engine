@@ -1,7 +1,7 @@
 #+build darwin
 package main
 
-import sg "../../sokol-odin/sokol/gfx"
+import sg "../../../../sokol-odin/sokol/gfx"
 import MTL "vendor:darwin/Metal"
 import NS "core:sys/darwin/Foundation"
 

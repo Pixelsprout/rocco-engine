@@ -3,18 +3,22 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 import pf.OsStr
 import pf.Stderr
 import CiWait
+import MakeLinuxStubs
 import PrePush
+import RocPatches
 import TestAll
 
-Tool : [CiWait(CiWait.Options), PrePush(PrePush.Options), Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), PrePush(PrePush.Options), RocPatches(RocPatches.Options), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  ci-wait   Wait for CI and print the output of each failed step.
-	\\  pre-push  Run the checks that catch CI failures before a push.
-	\\  test      Run roc check and roc test on each entry file, and the Odin tests.
+	\\  ci-wait            Wait for CI and print the output of each failed step.
+	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
+	\\  pre-push           Run the checks that catch CI failures before a push.
+	\\  roc-patches        Apply the Tour's Roc patches to a copy of the pinned Roc.
+	\\  test               Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
 
@@ -24,9 +28,17 @@ parse = |args| match args {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
 	}
+	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
+		Ok(mode) => Ok(MakeLinuxStubs(mode))
+		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
 	["pre-push", .. as rest] => match PrePush.parse(rest) {
 		Ok(options) => Ok(PrePush(options))
 		Err(Usage) => Err(Usage(PrePush.usage))
+	}
+	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
+		Ok(options) => Ok(RocPatches(options))
+		Err(Usage) => Err(Usage(RocPatches.usage))
 	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
@@ -38,7 +50,9 @@ parse = |args| match args {
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(PrePush(options)) => PrePush.run!(options)
+	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -48,6 +62,9 @@ main! = |args| match parse(args.map(OsStr.display)) {
 
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
+
+## roc-patches without apply or check gives its usage.
+expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))

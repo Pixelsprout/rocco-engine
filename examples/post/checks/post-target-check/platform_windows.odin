@@ -1,7 +1,7 @@
 #+build windows
 package main
 
-import sg "../../sokol-odin/sokol/gfx"
+import sg "../../../../sokol-odin/sokol/gfx"
 import d3d11 "vendor:directx/d3d11"
 import dxgi "vendor:directx/dxgi"
 

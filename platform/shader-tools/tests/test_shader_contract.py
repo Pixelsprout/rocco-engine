@@ -7,14 +7,14 @@ import struct
 import tempfile
 import unittest
 
-SPEC = importlib.util.spec_from_file_location("shader_contract", Path(__file__).resolve().parents[3] / "scripts/shader_contract/contract.py")
+SPEC = importlib.util.spec_from_file_location("shader_contract", Path(__file__).resolve().parents[3] / "platform/shader-tools/tests/contract/contract.py")
 contract = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(contract)
 
 
 class PackageTests(unittest.TestCase):
     def setUp(self):
-        interface = json.loads((contract.ROOT / "scripts/shader_contract/interface.json").read_text())
+        interface = json.loads((contract.ROOT / "platform/shader-tools/tests/contract/interface.json").read_text())
         stage = {"offset": 0, "size": 1, "entry_point": "main", "is_binary": False}
         self.manifest = {"interface": interface, "shaders": [{"slang": "glsl430", "programs": [
             {"name": "surface", "vertex_func": stage.copy(), "fragment_func": stage.copy(),
