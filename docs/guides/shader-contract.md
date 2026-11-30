@@ -19,7 +19,7 @@ Run these commands from the repository root:
 ```sh
 python3 scripts/shader_contract/install.py
 python3 scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
-python3 -m unittest scripts/test_shader_contract.py
+python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_contract.py
 ```
 
 On Windows, use `python` and `build/shader-tools/sokol-shdc.exe`.
