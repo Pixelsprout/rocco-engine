@@ -26,6 +26,7 @@ import RunGames
 import Sdk
 import TestAll
 import TourContent
+import WebPixelCheck
 import Worktree
 
 Tool : [
@@ -46,6 +47,7 @@ Tool : [
 	Sdk(Sdk.Command),
 	Test(TestAll.Options),
 	TourContent,
+	WebPixelCheck(WebPixelCheck.Options),
 	Worktree(Worktree.Options),
 ]
 
@@ -72,7 +74,8 @@ usage =
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
 	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
-	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
+	\\  web-pixel-check      Compare a native and a web screenshot of one frame.
+	\\  worktree            Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
 
@@ -144,6 +147,10 @@ parse = |args| match args {
 		Ok({}) => Ok(TourContent)
 		Err(Usage) => Err(Usage(TourContent.usage))
 	}
+	["web-pixel-check", .. as rest] => match WebPixelCheck.parse(rest) {
+		Ok(options) => Ok(WebPixelCheck(options))
+		Err(Usage) => Err(Usage(WebPixelCheck.usage))
+	}
 	["worktree", .. as rest] => match Worktree.parse(rest) {
 		Ok(options) => Ok(Worktree(options))
 		Err(Usage) => Err(Usage(Worktree.usage))
@@ -170,6 +177,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
 	Ok(TourContent) => TourContent.run!({})
+	Ok(WebPixelCheck(options)) => WebPixelCheck.run!(options)
 	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -216,6 +224,12 @@ expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["po
 
 ## tour-content takes only check.
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
+
+## web-pixel-check passes its two images on, and one image gives its usage.
+expect {
+	actual = [parse(["web-pixel-check", "n.png", "w.png"]), parse(["web-pixel-check", "n.png"])]
+	actual == [Ok(WebPixelCheck({ native: "n.png", web: "w.png", tolerance: 16, limit: 600 })), Err(Usage(WebPixelCheck.usage))]
+}
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))
