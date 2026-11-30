@@ -43,7 +43,8 @@ build of the same tag can report another commit and compile differently.
 
 Enable the hooks once per clone with `git config core.hooksPath .githooks`.
 The pre-push hook checks every Odin package for each CI target, links a
-game on macOS and runs the package tests when a file under `packages/`
+game on macOS, runs the package tests when a file under `packages/`
+changes and runs `roc scripts/tools.roc roc-lint` when a `.roc` file
 changes. See `scripts/pre-push.sh`.
 
 The Roc pin lives in `platform/main.roc`, in every app under `examples/` and
@@ -605,6 +606,10 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/FontTable.roc` | The font table generator. `build.roc` imports it to write `packages/ui/Font.roc`. |
 | `scripts/Regions.roc` | The region copy. `build.roc` imports it to copy each region into the `guide/` pages. |
 | `scripts/DocCheck.roc` | The missing-comment check. `build.roc` imports it to find each API item with no `##` comment. |
+| `scripts/tools.roc` | The tools app. Each tool is a module beside it, and `roc scripts/tools.roc` with no tool prints the list. `roc test scripts/tools.roc` runs their tests. |
+| `scripts/RocLint.roc` | `roc scripts/tools.roc roc-lint` checks every `.roc` file for four Roc style rules that a check finds more reliably than a reviewer. Pre-push and CI's generated job run it. |
+| `scripts/roc-lint-allow.txt` | The roc-lint findings that the code keeps for now, one `<path>: <rule>: <subject>` per line. A line that matches no finding fails roc-lint. New code fixes its findings. |
+| `scripts/roc-lint-fixture/` | One finding for each roc-lint rule. CI checks that `roc-lint scripts/roc-lint-fixture` finds each. |
 | `guide/` | The docs for game authors. `guide/install.md` is the first page. `guide/tutorial/` holds the tutorial chapters and `guide/images/` their screenshots. See "Docs". |
 | `tour/roc-patches/` | The Roc patches that the Tour carries, one `.patch` file per change, each with a header that states its upstream status. |
 | `tour/compile-worker/` | The Tour compile worker: `build.zig` embeds the pinned Roc in a wasm32 module, `js/compile-worker.mjs` is its JS API and `test/` lowers Tutorial games with it. |

@@ -452,6 +452,30 @@ jobs:
       - name: Test the village fixture
         run: python3 -m unittest discover -s examples/village/fixtures -p test_scene_effects.py
 
+      - name: Read the Roc pin
+        run: grep -E '^ARG ROC_RELEASE=' scripts/linux/Dockerfile | sed 's/^ARG //' >> "$GITHUB_ENV"
+
+      - name: Install Roc
+        run: |
+          mkdir -p "$RUNNER_TEMP/roc"
+          curl -fsSL "https://github.com/roc-lang/roc/releases/download/${ROC_RELEASE}/roc-linux_x86_64-${ROC_RELEASE}.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/roc" --strip-components=1
+          echo "$RUNNER_TEMP/roc" >> "$GITHUB_PATH"
+
+      - name: Check the Roc style rules
+        run: roc scripts/tools.roc roc-lint
+
+      # Exit status 1 means findings. 2 means git or a file read failed.
+      - name: Check that roc-lint finds each rule in its fixture
+        run: |
+          status=0
+          roc scripts/tools.roc roc-lint scripts/roc-lint-fixture > "$RUNNER_TEMP/roc-lint-fixture.txt" || status=$?
+          cat "$RUNNER_TEMP/roc-lint-fixture.txt"
+          test "$status" = 1
+          for rule in positional-arguments static-str-call ticket-in-comment unused-member; do
+            grep -q ": $rule: " "$RUNNER_TEMP/roc-lint-fixture.txt"
+          done
+
       - name: Regenerate the Linux stubs
         run: |
           python3 scripts/make_linux_stubs.py

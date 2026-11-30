@@ -56,6 +56,7 @@ Move a declaration's comment and attributes with it. The generated files `engine
 - Follow `docs/guides/roc-style.md`, a copy of Luke Boswell's Roc Style Guide (https://gist.github.com/lukewilliamboswell/241a4e8adb7c89c7e0e02f1d303a8fa1).
 - Call a method on its receiver: write `messages.last()`, not `List.last(messages)`.
 - Build a list from parts with one `List.join([...])`, one sub-list per part in order. Do not chain `.concat` calls.
+- Run `roc scripts/tools.roc roc-lint` after a Roc change. It checks four of these rules by machine, and pre-push and CI run it. Fix a finding in new code. Do not add a line to `scripts/roc-lint-allow.txt` for it.
 
 # Writing commits
 - Use conventional commits, eg: `feat(scripting): Updated dealloc logic...(Add list of changes, max 5 lines)`

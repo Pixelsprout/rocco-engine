@@ -3,14 +3,16 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 import pf.OsStr
 import pf.Stderr
 import CiWait
+import RocLint
 
-Tool : [CiWait(CiWait.Options)]
+Tool : [CiWait(CiWait.Options), RocLint(RocLint.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
 	\\  ci-wait   Wait for CI and print the output of each failed step.
+	\\  roc-lint  Check the .roc files for the mechanical Roc style rules.
 	\\
 	\\Run from the repository root.
 
@@ -20,12 +22,17 @@ parse = |args| match args {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
 	}
+	["roc-lint", .. as rest] => match RocLint.parse(rest) {
+		Ok(options) => Ok(RocLint(options))
+		Err(Usage) => Err(Usage(RocLint.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(RocLint(options)) => RocLint.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))

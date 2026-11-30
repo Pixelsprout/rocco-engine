@@ -6,19 +6,19 @@ DocCheck := [].{
 	# their anchor names, such as "Vocabulary" and "Vocabulary.Launch".
 	missing : Str -> List(Str)
 	missing = |html| {
-		chunks = Str.split_on(html, article_start)
+		chunks = html.split_on(article_start)
 		head = chunks.first() ?? ""
-		var $items = match between(head, "<h1 class=\"module-name\">", "</h1>") {
-			Ok(name) if !Str.contains(head, "<div class=\"module-doc\">") => [name]
+		var $items = match between(head, { start: "<h1 class=\"module-name\">", end: "</h1>" }) {
+			Ok(name) if !head.contains("<div class=\"module-doc\">") => [name]
 			_ => []
 		}
 		for chunk in chunks.drop_first(1) {
-			article = match Str.split_first(chunk, "</article>") {
+			article = match chunk.split_first("</article>") {
 				Ok({ before, .. }) => before
 				Err(_) => chunk
 			}
-			if !Str.contains(article, "<div class=\"entry-doc\">") {
-				$items = $items.append(between(article, "id=\"", "\"") ?? "an unnamed item")
+			if !article.contains("<div class=\"entry-doc\">") {
+				$items = $items.append(between(article, { start: "id=\"", end: "\"" }) ?? "an unnamed item")
 			}
 		}
 		$items
@@ -27,17 +27,17 @@ DocCheck := [].{
 	# A package with no item found means roc docs changed its HTML, and missing
 	# would pass everything.
 	has_items : Str -> Bool
-	has_items = |html| Str.contains(html, article_start)
+	has_items = |html| html.contains(article_start)
+}
 
-	article_start : Str
-	article_start = "<article class=\"entry"
+article_start : Str
+article_start = "<article class=\"entry"
 
-	between : Str, Str, Str -> Try(Str, [NotFound])
-	between = |text, start, end| {
-		{ after, .. } = Str.split_first(text, start) ? |_| NotFound
-		{ before, .. } = Str.split_first(after, end) ? |_| NotFound
-		Ok(before)
-	}
+between : Str, { start : Str, end : Str } -> Try(Str, [NotFound])
+between = |text, { start, end }| {
+	{ after, .. } = text.split_first(start) ? |_| NotFound
+	{ before, .. } = after.split_first(end) ? |_| NotFound
+	Ok(before)
 }
 
 documented : Str

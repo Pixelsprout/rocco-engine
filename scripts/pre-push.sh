@@ -95,6 +95,11 @@ if touches '\.odin$'; then
 	done
 fi
 
+if touches '(\.roc|^scripts/roc-lint-allow\.txt)$'; then
+	echo "== roc-lint"
+	roc scripts/tools.roc roc-lint
+fi
+
 # Games link against the committed macOS sysroot, which lacks some libc
 # symbols, such as snprintf. CI builds every archive fresh. A local archive
 # built before its sources changed can hide a link error, so rebuild it.
