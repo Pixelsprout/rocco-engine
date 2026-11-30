@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: container entry (scripts/README.md).
 # Screenshots a web build in the CI web job's browser setup, from any machine
 # with Docker:
 #
