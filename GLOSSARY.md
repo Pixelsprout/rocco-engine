@@ -264,7 +264,7 @@ _Avoid_: scene node, game object, entity, object
 **Group**:
 A Node with a Group id and a Pose that holds child Nodes local to it. It draws
 nothing itself.
-_Avoid_: parent, frame (a display refresh), transform, pivot, container, entity
+_Avoid_: parent, frame (a render), transform, pivot, container, entity
 
 **Attach**:
 A Node that holds child Nodes local to one Joint of a Draw's Skin. See ADR 0034.
@@ -454,6 +454,16 @@ _Avoid_: render target, canvas, framebuffer, viewport
 A Pack asset that supplies game-authored GPU programs for the Scene's appearance.
 _Avoid_: engine plugin, shader script, shader bundle
 
+**Shader contract**:
+The versioned rules a Shader asset is built against: the Prelude, the hook
+inputs, the uniform lanes and the bindings. Its number is the contract version.
+_Avoid_: ABI; never use it for the Vocabulary
+
+**Prelude**:
+The engine-written shader code that the shader tools build around a game's
+hooks, and that each Shader asset bakes in.
+_Avoid_: wrapper (the generated per-program code), header, engine include
+
 **Shader reload**:
 A development update to a loaded Shader asset.
 _Avoid_: game reload, Model reload
@@ -505,8 +515,9 @@ One advance of the simulation by the fixed interval: one `step` and one `view`.
 _Avoid_: tick, update, iteration, frame, sim step
 
 **Frame**:
-One display refresh: zero or more Fixed steps and one render.
-_Avoid_: step, tick, render pass
+One render and the Fixed steps before it. The display shows it for one or
+more refreshes.
+_Avoid_: step, tick, render pass, refresh
 
 **Frame render**:
 The host module that turns the previous Scene, the current Scene and the Alpha
