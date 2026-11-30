@@ -173,8 +173,9 @@ jobs:
             build/shader-assets-native/
           if-no-files-found: warn
 
+      # The runner has no Roc. The image has Roc and nm.
       - name: Audit the Linux stubs
-        run: python3 scripts/make_linux_stubs.py --audit
+        run: docker run --rm -v "$PWD":/work rocco-linux roc scripts/tools.roc make-linux-stubs --audit
 
   windows:
     runs-on: windows-2022
@@ -449,10 +450,16 @@ jobs:
       - name: Test the village fixture
         run: python3 -m unittest discover -s examples/village/fixtures -p test_scene_effects.py
 
-      - name: Regenerate the Linux stubs
+      - name: Install Roc
         run: |
-          python3 scripts/make_linux_stubs.py
-          git diff --exit-code
+          release=$(sed -n 's/^ARG ROC_RELEASE=//p' scripts/linux/Dockerfile)
+          mkdir -p "$RUNNER_TEMP/roc"
+          curl -fsSL "https://github.com/roc-lang/roc/releases/download/${release}/roc-linux_x86_64-${release}.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/roc" --strip-components=1
+          echo "$RUNNER_TEMP/roc" >> "$GITHUB_PATH"
+
+      - name: Check the Linux stubs
+        run: roc scripts/tools.roc make-linux-stubs --check
 
   roc-patches:
     runs-on: ubuntu-24.04
