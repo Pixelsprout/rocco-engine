@@ -31,11 +31,6 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 		_ => Err(Missing)
 	}
 
-	## The text of `json.dumps(value, separators=(",", ":"))`: one line with
-	## no spaces.
-	to_compact_str : JsonValue -> Str
-	to_compact_str = |value| write_compact(value)
-
 	## The items of an array.
 	items : JsonValue -> Try(List(JsonValue), [NotArray])
 	items = |value| match value {
@@ -58,13 +53,6 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 	}
 
 	is_eq : _
-}
-
-write_compact : JsonValue -> Str
-write_compact = |value| match value {
-	Array(items) => "[${Str.join_with(items.map(write_compact), ",")}]"
-	Object(members) => "{${Str.join_with(members.map(|{ key, value: member }| "${quote(key)}:${write_compact(member)}"), ",")}}"
-	_ => write(value, "")
 }
 
 # A value read from the bytes, and the offset just after it.
