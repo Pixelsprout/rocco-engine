@@ -65,6 +65,27 @@ Release := [].{
 
 	## The bundles whose API HTML docs.tar.gz holds.
 	docs_bundles = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller"]
+
+	## The bundle name of a local import path such as ../../packages/mesh/main.roc,
+	## or "platform" for ../../platform/main.roc.
+	local_package : Str -> Try(Str, [NotLocal])
+	local_package = |path| {
+		if !path.starts_with("../") {
+			return Err(NotLocal)
+		}
+		var $rest = path
+		while $rest.starts_with("../") {
+			$rest = $rest.drop_prefix("../")
+		}
+		name = $rest.drop_prefix("packages/").drop_suffix("/main.roc")
+		if $rest == "platform/main.roc" {
+			Ok("platform")
+		} else if $rest.starts_with("packages/") and $rest.ends_with("/main.roc") and is_package_name(name) {
+			Ok(name)
+		} else {
+			Err(NotLocal)
+		}
+	}
 }
 
 ## Release assets that the guide links but that have no API pages.
@@ -102,7 +123,7 @@ point_header = |source, urls| {
 	var $after_path = True
 	var $index = 0
 	for part in parts {
-		candidate = if ($after_path or $index == last) Err(NotLocal) else local_package(part)
+		candidate = if ($after_path or $index == last) Err(NotLocal) else Release.local_package(part)
 		$after_path = False
 		match candidate {
 			Ok(name) => {
@@ -160,27 +181,6 @@ notes = |{ tag, roc_pin, urls }| {
 		urls.map(|{ name, url }| "| ${name} | ${url} |"),
 	])
 	"${Str.join_with(lines, "\n")}\n"
-}
-
-## The bundle name of a local import path such as ../../packages/mesh/main.roc,
-## or "platform" for ../../platform/main.roc.
-local_package : Str -> Try(Str, [NotLocal])
-local_package = |path| {
-	if !path.starts_with("../") {
-		return Err(NotLocal)
-	}
-	var $rest = path
-	while $rest.starts_with("../") {
-		$rest = $rest.drop_prefix("../")
-	}
-	name = $rest.drop_prefix("packages/").drop_suffix("/main.roc")
-	if $rest == "platform/main.roc" {
-		Ok("platform")
-	} else if $rest.starts_with("packages/") and $rest.ends_with("/main.roc") and is_package_name(name) {
-		Ok(name)
-	} else {
-		Err(NotLocal)
-	}
 }
 
 ## Writes a .tar.gz of the named entries of each folder, in that order.
@@ -421,7 +421,7 @@ expect {
 
 ## Only a quoted ../ path to a platform or a package main.roc is local.
 expect {
-	actual = ["../../platform/main.roc", "../packages/ui-kit_2/main.roc", "platform/main.roc", "../../packages/main.roc", "../../packages/a b/main.roc", "../../packages/mesh/Mesh.roc"].map(local_package)
+	actual = ["../../platform/main.roc", "../packages/ui-kit_2/main.roc", "platform/main.roc", "../../packages/main.roc", "../../packages/a b/main.roc", "../../packages/mesh/Mesh.roc"].map(Release.local_package)
 	expected = [Ok("platform"), Ok("ui-kit_2"), Err(NotLocal), Err(NotLocal), Err(NotLocal), Err(NotLocal)]
 	actual == expected
 }
