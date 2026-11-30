@@ -625,7 +625,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/MacosSysrootEvidence.roc` | `roc scripts/tools.roc macos-sysroot-evidence <library> <symbol> <url>` fetches the evidence for one symbol and adds it to the catalog. |
 | `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/GpuTimingSummary.roc` | `roc scripts/tools.roc gpu-timing-summary <csv> --first-frame N --last-frame N [--out <json>]` prints the GPU timing summary of a frame range as JSON. |
-| `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` writes JSON as Python's `json.dumps(indent=2)` does. |
+| `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` reads JSON as Python's `json.loads` does and writes it as `json.dumps(indent=2)` does. |
 | `scripts/LinkStubs.roc` | The code that the stub generators share: the Zig version check, the catalog key check and the audit filter. |
 | `scripts/linux-stubs/` | The CRT assembly sources, the catalog `stubs.json`, and a `README.md` that says how to change a stub. |
 | `scripts/make_windows_import_libs.py` | Writes the import libraries in `platform/targets/x64win/` from the `.def` files with Zig. `--check` fails if a committed library differs. |

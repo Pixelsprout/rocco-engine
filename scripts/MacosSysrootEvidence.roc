@@ -1,10 +1,10 @@
-import pf.Http
+import pf.Cmd
+import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
 import pf.Utc
-import http.Request
-import parser.JsonValue
+import lib.JsonValue
 
 MacosSysrootEvidence := [].{
 	usage =
@@ -67,7 +67,7 @@ Member : { key : Str, value : JsonValue }
 
 add_evidence! : MacosSysrootEvidence.Options => Try({}, _)
 add_evidence! = |{ library, symbol, url }| {
-	catalog = JsonValue.parse_str(Path.utf8(catalog_path).read_utf8!()?, {}) ? |_| BadCatalog
+	catalog = JsonValue.parse(Path.utf8(catalog_path).read_utf8!()?) ? |_| BadCatalog
 	_ = library_index(catalog, library)?
 	kind = url_kind(url)?
 	fetch_url = match kind {
@@ -78,21 +78,20 @@ add_evidence! = |{ library, symbol, url }| {
 	retrieved_at = python_utc(Utc.now!().to_iso_8601())
 	source = source_record({ kind, symbol, url, body, retrieved_at })?
 	updated = add_source(catalog, { library, symbol, source })?
-	text = updated.encode({ indent: 2 }) ? |_| BadCatalog
-	Path.utf8(catalog_path).write_bytes!(text.append('\n'))?
+	Path.utf8(catalog_path).write_utf8!("${updated.to_pretty_str()}\n")?
 	Stdout.line!("${library} ${symbol}: ${url}")
 }
 
-fetch! : Str => Try(List(U8), [FetchFailed({ url : Str, detail : Str }), HttpStatus({ url : Str, status : U16 })])
+# curl, not Http: basic-cli trusts only its bundled WebPKI roots, so it fails
+# behind a proxy that re-signs TLS with a root from the OS trust store.
+fetch! : Str => Try(List(U8), [FetchFailed({ url : Str, detail : Str })])
 fetch! = |url| {
-	request = Request.from_method(GET).with_uri(url).add_header("User-Agent", "rocco-engine evidence")
-	response = match Http.send!(request, { max_redirects: redirect_limit }) {
-		Ok(answer) => answer
-		Err(HttpErr(Other(message))) => return Err(FetchFailed({ url, detail: Str.from_utf8_lossy(message) }))
-		Err(problem) => return Err(FetchFailed({ url, detail: Str.inspect(problem) }))
+	args = ["--fail", "--silent", "--show-error", "--location", "--max-redirs", redirect_limit.to_str(), "--user-agent", "rocco-engine evidence", url]
+	output = Cmd.new("curl").args(args.map(OsStr.from_str)).run!() ? |problem| FetchFailed({ url, detail: Str.inspect(problem) })
+	match output.status {
+		Exited(0) => Ok(output.stdout_bytes)
+		_ => Err(FetchFailed({ url, detail: output.stderr_utf8_lossy().trim() }))
 	}
-	status = response.status()
-	if (status >= 200 and status < 300) Ok(response.body()) else Err(HttpStatus({ url, status }))
 }
 
 describe : _ -> Str
@@ -104,7 +103,6 @@ describe = |problem| match problem {
 	NotShown({ url, name }) => "${url} does not show ${name}("
 	NotHeld({ url, identifier }) => "${url} does not hold ${identifier}"
 	FetchFailed({ url, detail }) => "${url}: ${detail}"
-	HttpStatus({ url, status }) => "${url}: HTTP ${status.to_str()}"
 	BadCatalog => "${catalog_path}: not a catalog this tool can read"
 	other => "macos-sysroot-evidence: ${Str.inspect(other)}"
 }
@@ -170,25 +168,26 @@ source_record = |{ kind, symbol, url, body, retrieved_at }| {
 	sha = Crypto.SHA256.hash(body).to_hex()
 	match kind {
 		Documentation({ data_url }) => {
-			metadata = (JsonValue.parse_str(Str.from_utf8(body) ? |_| NotDocumentation(data_url), {}) ? |_| NotDocumentation(data_url)).get("metadata") ? |_| NotDocumentation(data_url)
-			external_id = metadata.get("externalID") ?? String("")
-			title = metadata.get("title") ?? Null
-			named = ["c:@F@${name}", "c:@${name}", "c:objc(cs)${name}"].map(|text| String(text)).contains(external_id) or title == String(name)
+			document = JsonValue.parse(Str.from_utf8(body) ? |_| NotDocumentation(data_url)) ? |_| NotDocumentation(data_url)
+			metadata = document.get("metadata") ? |_| NotDocumentation(data_url)
+			external_id = metadata.get("externalID") ?? JsonValue.String("")
+			title = metadata.get("title") ?? JsonValue.Null
+			named = ["c:@F@${name}", "c:@${name}", "c:objc(cs)${name}"].map(|text| JsonValue.String(text)).contains(external_id) or title == JsonValue.String(name)
 			if !named {
 				return Err(DocumentsOther({ data_url, title: python_repr(title), external_id: python_repr(external_id), name }))
 			}
-			modules = metadata.get("modules") ?? Array([])
-			module_names = (modules.as_list() ? |_| NotDocumentation(data_url)).map_try(|entry| entry.get("name")) ? |_| NotDocumentation(data_url)
+			modules = items(metadata.get("modules") ?? JsonValue.Array([])) ? |_| NotDocumentation(data_url)
+			module_names = modules.map_try(|entry| entry.get("name")) ? |_| NotDocumentation(data_url)
 			Ok(
-				Object([
-					{ key: "url", value: String(url) },
-					{ key: "data_url", value: String(data_url) },
+				JsonValue.Object([
+					{ key: "url", value: JsonValue.String(url) },
+					{ key: "data_url", value: JsonValue.String(data_url) },
 					{ key: "external_id", value: external_id },
 					{ key: "title", value: title },
-					{ key: "documented_modules", value: Array(module_names) },
-					{ key: "evidence_kind", value: String("exact_C_identifier") },
-					{ key: "retrieved_at", value: String(retrieved_at) },
-					{ key: "response_sha256", value: String(sha) },
+					{ key: "documented_modules", value: JsonValue.Array(module_names) },
+					{ key: "evidence_kind", value: JsonValue.String("exact_C_identifier") },
+					{ key: "retrieved_at", value: JsonValue.String(retrieved_at) },
+					{ key: "response_sha256", value: JsonValue.String(sha) },
 				]),
 			)
 		}
@@ -199,12 +198,12 @@ source_record = |{ kind, symbol, url, body, retrieved_at }| {
 				return Err(NotShown({ url, name }))
 			}
 			Ok(
-				Object([
-					{ key: "url", value: String(url) },
-					{ key: "documented_modules", value: Array([]) },
-					{ key: "evidence_kind", value: String("exact_function_name_in_manpage_synopsis") },
-					{ key: "retrieved_at", value: String(retrieved_at) },
-					{ key: "response_sha256", value: String(sha) },
+				JsonValue.Object([
+					{ key: "url", value: JsonValue.String(url) },
+					{ key: "documented_modules", value: JsonValue.Array([]) },
+					{ key: "evidence_kind", value: JsonValue.String("exact_function_name_in_manpage_synopsis") },
+					{ key: "retrieved_at", value: JsonValue.String(retrieved_at) },
+					{ key: "response_sha256", value: JsonValue.String(sha) },
 				]),
 			)
 		}
@@ -215,14 +214,14 @@ source_record = |{ kind, symbol, url, body, retrieved_at }| {
 				Ok(start) => {
 					line = text.take_first(start).count_if(|byte| byte == '\n') + 1
 					Ok(
-						Object([
-							{ key: "url", value: String(url) },
-							{ key: "evidence_kind", value: String("public_open_source_identifier") },
-							{ key: "identifier", value: String(name) },
-							{ key: "line", value: Number(line.to_str()) },
-							{ key: "revision", value: String(revision) },
-							{ key: "retrieved_at", value: String(retrieved_at) },
-							{ key: "response_sha256", value: String(sha) },
+						JsonValue.Object([
+							{ key: "url", value: JsonValue.String(url) },
+							{ key: "evidence_kind", value: JsonValue.String("public_open_source_identifier") },
+							{ key: "identifier", value: JsonValue.String(name) },
+							{ key: "line", value: JsonValue.Int(line.to_i64_wrap()) },
+							{ key: "revision", value: JsonValue.String(revision) },
+							{ key: "retrieved_at", value: JsonValue.String(retrieved_at) },
+							{ key: "response_sha256", value: JsonValue.String(sha) },
 						]),
 					)
 				}
@@ -235,9 +234,9 @@ source_record = |{ kind, symbol, url, body, retrieved_at }| {
 # Quotes a title or id in an error message as Python's repr does.
 python_repr : JsonValue -> Str
 python_repr = |value| match value {
-	String(text) => "'${text}'"
-	Null => "None"
-	_ => Str.from_utf8_lossy(value.encode({}) ?? [])
+	JsonValue.String(text) => "'${text}'"
+	JsonValue.Null => "None"
+	_ => value.to_pretty_str()
 }
 
 # Utc gives "2026-10-15T03:49:45Z". The catalog writes "+00:00".
@@ -246,8 +245,8 @@ python_utc = |iso| "${iso.drop_suffix("Z")}+00:00"
 
 library_index : JsonValue, Str -> Try(U64, [UnknownLibrary(Str)])
 library_index = |catalog, library| {
-	libraries = catalog.get("libraries").map_ok(|list| list.as_list() ?? []) ?? []
-	libraries.find_first_index(|entry| entry.get("name") == Ok(String(library))).map_err(|_| UnknownLibrary(library))
+	libraries = catalog.get("libraries").map_ok(|list| items(list) ?? []) ?? []
+	libraries.find_first_index(|entry| entry.get("name") == Ok(JsonValue.String(library))).map_err(|_| UnknownLibrary(library))
 }
 
 # A new symbol keeps the list sorted by name. A known symbol replaces its
@@ -255,37 +254,46 @@ library_index = |catalog, library| {
 add_source : JsonValue, { library : Str, symbol : Str, source : JsonValue } -> Try(JsonValue, [UnknownLibrary(Str), BadCatalog])
 add_source = |catalog, { library, symbol, source }| {
 	index = library_index(catalog, library)?
-	libraries = (catalog.get("libraries") ? |_| BadCatalog).as_list() ? |_| BadCatalog
+	libraries = items(catalog.get("libraries") ? |_| BadCatalog) ? |_| BadCatalog
 	entry = libraries.get(index) ? |_| BadCatalog
-	symbols = (entry.get("symbols") ? |_| BadCatalog).as_list() ? |_| BadCatalog
+	symbols = items(entry.get("symbols") ? |_| BadCatalog) ? |_| BadCatalog
 	url = source.get("url") ? |_| BadCatalog
-	updated_symbols = match symbols.find_first_index(|record| record.get("name") == Ok(String(symbol))) {
+	updated_symbols = match symbols.find_first_index(|record| record.get("name") == Ok(JsonValue.String(symbol))) {
 		Ok(at) => {
 			record = symbols.get(at) ? |_| BadCatalog
-			sources = (record.get("sources") ? |_| BadCatalog).as_list() ? |_| BadCatalog
+			sources = items(record.get("sources") ? |_| BadCatalog) ? |_| BadCatalog
 			kept = sources.drop_if(|old| old.get("url") == Ok(url)).append(source)
-			symbols.set(at, with_member(record, { key: "sources", value: Array(kept) })) ? |_| BadCatalog
+			symbols.set(at, with_member(record, { key: "sources", value: JsonValue.Array(kept) })) ? |_| BadCatalog
 		}
 		Err(_) => {
 			added : JsonValue
-			added = Object([{ key: "name", value: String(symbol) }, { key: "sources", value: Array([source]) }])
+			added = JsonValue.Object([{ key: "name", value: JsonValue.String(symbol) }, { key: "sources", value: JsonValue.Array([source]) }])
 			symbols.append(added).sort_with(by_name)
 		}
 	}
-	updated_entry = with_member(entry, { key: "symbols", value: Array(updated_symbols) })
-	Ok(with_member(catalog, { key: "libraries", value: Array(libraries.set(index, updated_entry) ? |_| BadCatalog) }))
+	updated_entry = with_member(entry, { key: "symbols", value: JsonValue.Array(updated_symbols) })
+	Ok(with_member(catalog, { key: "libraries", value: JsonValue.Array(libraries.set(index, updated_entry) ? |_| BadCatalog) }))
+}
+
+items : JsonValue -> Try(List(JsonValue), [NotAnArray])
+items = |value| match value {
+	JsonValue.Array(list) => Ok(list)
+	_ => Err(NotAnArray)
 }
 
 # The object with the value of one member replaced in place.
 with_member : JsonValue, Member -> JsonValue
 with_member = |object, { key, value }| match object {
-	Object(members) => Object(members.map(|member| if (member.key == key) { key, value } else member))
+	JsonValue.Object(members) => JsonValue.Object(members.map(|member| if (member.key == key) { key, value } else member))
 	_ => object
 }
 
 by_name : JsonValue, JsonValue -> [Before, Same, After]
 by_name = |left, right| {
-	name_bytes = |record| ((record.get("name") ?? Null).as_str() ?? "").to_utf8()
+	name_bytes = |record| match record.get("name") {
+		Ok(JsonValue.String(name)) => name.to_utf8()
+		_ => []
+	}
 	compare_bytes(name_bytes(left), name_bytes(right))
 }
 
@@ -477,9 +485,6 @@ expect {
 
 retrieved_at = "2026-11-30T01:02:03+00:00"
 
-compact : JsonValue -> Str
-compact = |value| Str.from_utf8_lossy(value.encode({}) ?? [])
-
 ## A documentation url fetches the JSON behind the page.
 expect url_kind("https://developer.apple.com/documentation/appkit/nsapp") == Ok(Documentation({ data_url: "https://developer.apple.com/tutorials/data/documentation/appkit/nsapp.json" }))
 
@@ -520,7 +525,7 @@ expect {
 	source = source_record({ kind: doc_kind, symbol: "_CGMainDisplayID", url: "https://developer.apple.com/documentation/coregraphics/cgmaindisplayid", body: doc_json.to_utf8(), retrieved_at })?
 	expected =
 		\\{"url":"https://developer.apple.com/documentation/coregraphics/cgmaindisplayid","data_url":"https://developer.apple.com/tutorials/data/documentation/coregraphics/cgmaindisplayid.json","external_id":"c:@F@CGMainDisplayID","title":"CGMainDisplayID()","documented_modules":["Core Graphics"],"evidence_kind":"exact_C_identifier","retrieved_at":"2026-11-30T01:02:03+00:00","response_sha256":"28eddba1e41304773e4550f0e127c99319e38a6487bc5982a837180443313589"}
-	compact(source) == expected
+	Ok(source) == JsonValue.parse(expected)
 }
 
 ## A documentation page for another symbol is refused with its title and external id.
@@ -558,7 +563,7 @@ expect {
 	source = source_record({ kind: ManPage, symbol: "_strdup", url: "https://developer.apple.com/library/archive/x/man3/strdup.3.html", body: man_html.to_utf8(), retrieved_at })?
 	expected =
 		\\{"url":"https://developer.apple.com/library/archive/x/man3/strdup.3.html","documented_modules":[],"evidence_kind":"exact_function_name_in_manpage_synopsis","retrieved_at":"2026-11-30T01:02:03+00:00","response_sha256":"ba3eb15eeaeef7376628428e8a07e8c541f00bee583623b7c1b99b7c104b12a9"}
-	compact(source) == expected
+	Ok(source) == JsonValue.parse(expected)
 }
 
 ## A man page must show the whole name, followed by "(".
@@ -590,7 +595,7 @@ expect {
 	source = source_record({ kind: SourceFile({ revision: commit }), symbol: "_strdup", url, body: body.to_utf8(), retrieved_at })?
 	expected =
 		\\{"url":"https://raw.githubusercontent.com/apple-oss-distributions/libc/0123456789abcdef0123456789abcdef01234567/string/strdup.c","evidence_kind":"public_open_source_identifier","identifier":"strdup","line":3,"revision":"0123456789abcdef0123456789abcdef01234567","retrieved_at":"2026-11-30T01:02:03+00:00","response_sha256":"5160655fe830564db133203c84adf2e8e112470db3daefa31044d7a92e566837"}
-	compact(source) == expected
+	Ok(source) == JsonValue.parse(expected)
 }
 
 ## A source that holds the identifier only inside longer words is refused.
@@ -615,26 +620,26 @@ small_catalog =
 
 ## A new symbol is added with its source and the symbols stay sorted by name.
 expect {
-	catalog = JsonValue.parse_str(small_catalog, {})?
-	source = JsonValue.parse_str("{\"url\":\"u3\"}", {})?
+	catalog = JsonValue.parse(small_catalog)?
+	source = JsonValue.parse("{\"url\":\"u3\"}")?
 	updated = add_source(catalog, { library: "libSystem", symbol: "_c", source })?
 	expected =
 		\\{"schema_version":1,"libraries":[{"name":"libSystem","path":"p","symbols":[{"name":"_b","sources":[{"url":"u1"},{"url":"u2"}]},{"name":"_c","sources":[{"url":"u3"}]},{"name":"_d","sources":[]}]}]}
-	compact(updated) == expected
+	Ok(updated) == JsonValue.parse(expected)
 }
 
 ## A known symbol replaces its source with the same url, which moves to the end.
 expect {
-	catalog = JsonValue.parse_str(small_catalog, {})?
-	source = JsonValue.parse_str("{\"url\":\"u1\",\"line\":7}", {})?
+	catalog = JsonValue.parse(small_catalog)?
+	source = JsonValue.parse("{\"url\":\"u1\",\"line\":7}")?
 	updated = add_source(catalog, { library: "libSystem", symbol: "_b", source })?
 	expected =
 		\\{"schema_version":1,"libraries":[{"name":"libSystem","path":"p","symbols":[{"name":"_b","sources":[{"url":"u2"},{"url":"u1","line":7}]},{"name":"_d","sources":[]}]}]}
-	compact(updated) == expected
+	Ok(updated) == JsonValue.parse(expected)
 }
 
 ## A library that the catalog does not list is refused.
 expect {
-	catalog = JsonValue.parse_str(small_catalog, {})?
-	add_source(catalog, { library: "AppKit", symbol: "_b", source: Null }) == Err(UnknownLibrary("AppKit"))
+	catalog = JsonValue.parse(small_catalog)?
+	add_source(catalog, { library: "AppKit", symbol: "_b", source: JsonValue.Null }) == Err(UnknownLibrary("AppKit"))
 }
