@@ -372,9 +372,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
 
       # headless-shot.sh holds the Chrome flags. scripts/linux/web-shot.sh
-      # runs the same step locally in the Linux image.
+      # runs the same step locally in the Linux image. screenshot.sh makes
+      # its Bridge calls and runs the Relay with roc scripts/tools.roc bridge.
       - name: Screenshot pong on the web
-        run: sh scripts/web/headless-shot.sh pong build/web-check/pong-web.png 60
+        run: sh scripts/toolchain.sh run sh scripts/web/headless-shot.sh pong build/web-check/pong-web.png 60
 
       # The Default page logs this line when the host sends rocco:ready. Without
       # the event, every Page keeps its loading screen.
@@ -390,7 +391,7 @@ jobs:
       # rocco.js starts the game without the click, and the Page hides the
       # start screen on rocco:ready.
       - name: Screenshot 08-sound on the web
-        run: sh scripts/web/headless-shot.sh tutorial/08-sound build/web-check/08-sound/08-sound-web.png 60
+        run: sh scripts/toolchain.sh run sh scripts/web/headless-shot.sh tutorial/08-sound build/web-check/08-sound/08-sound-web.png 60
 
       # The Default page logs the same line, so the first check makes sure
       # the build used the game's own Page.
@@ -490,6 +491,16 @@ jobs:
           for rule in positional-arguments static-str-call ticket-in-comment unused-member; do
             grep -q ": $rule: " "$RUNNER_TEMP/roc-lint-fixture.txt"
           done
+
+      # The screenshot steps drive real runs through the bridge tool. This
+      # checks the exits that they do not reach: a free port and no host.
+      - name: Smoke test the bridge tool
+        run: |
+          port=$(roc scripts/tools.roc bridge free-port)
+          [ "$port" -ge 1 ] && [ "$port" -le 65535 ]
+          status=0
+          roc scripts/tools.roc bridge --port "$port" --wait 0.2 hello 2> "$RUNNER_TEMP/bridge-err.txt" || status=$?
+          [ "$status" -eq 2 ] && grep -q "cannot talk to the host" "$RUNNER_TEMP/bridge-err.txt"
 
   roc-patches:
     runs-on: ubuntu-24.04

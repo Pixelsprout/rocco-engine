@@ -178,8 +178,6 @@ engine -debug` runs the engine's tests. `odin test scripts/font_bake` runs
 the tests of the font bake tool.
 `roc test scripts/tools.roc` runs the tests of the Roc tools, the Linux stub,
 macOS sysroot and Windows import library generators among them.
-`python3 -m unittest scripts/test_bridge.py` runs the tests of the Bridge
-Driver against a fake host.
 `roc scripts/tools.roc test` runs `roc check` and `roc test` on every
 package, the tools, the build script, every example and every check app, then
 the Odin tests that run the same on every OS. `--packages`, `--roc` and
@@ -344,12 +342,14 @@ permission is needed. `ROCCO_*` variables pass through, so
 `ROCCO_DEBUG_CAMERA=1` and `ROCCO_SEED` work. Build the game first with
 `roc scripts/build.roc game <game>`.
 
-The script works on macOS, Linux and Windows (from Git Bash). It needs
-Python 3. Set `PYTHON=python` where the command is not `python3`. It picks a
-free port for `ROCCO_BRIDGE` unless you set one.
+The script works on macOS, Linux and Windows (from Git Bash). It needs roc.
+`--web` also needs Python 3 to serve the page. Set `PYTHON=python` where the
+command is not `python3`. It picks a free port for `ROCCO_BRIDGE` unless you
+set one.
 
-`scripts/bridge.py` is the Driver behind it. Use it as a CLI to drive a
-game by hand, or import its `Bridge` class in a Python script.
+`roc scripts/tools.roc bridge` is the Driver behind it. Use it to drive a
+game by hand. A Roc tool or check app uses `scripts/lib/Driver.roc`, and the
+Python checks that have not moved to Roc yet import `scripts/bridge.py`.
 `python3 scripts/bridge_check.py` is the Bridge check that CI runs. It
 first sends `tell` messages to bridge-echo and checks that each one comes
 back as a `Tell` in the `step` reply. Then it
@@ -654,7 +654,9 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/miniaudio/rocco_miniaudio.c` | The one C file of the miniaudio archive: its defines, miniaudio and stb_vorbis. |
 | `scripts/macos/build-miniaudio.sh`, `scripts/linux/build-miniaudio.sh`, `scripts/windows/build_miniaudio.cmd` | Build the debug and release miniaudio archive for each OS into `build/miniaudio/`. |
 | `scripts/screenshot.sh` | Runs a game with the Bridge and saves a frame to a PNG. |
-| `scripts/bridge.py` | The Bridge Driver: a Python library and a CLI with one command per op, `tell` included. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. |
+| `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. `BridgeIo.roc` gives `lib.Driver` the socket and the clock. |
+| `scripts/lib/Driver.roc` | The Bridge Driver library for Roc tools and check apps: one call per op, and the PNG readers `png_size`, `png_rgba` and `png_changed_pixels`. |
+| `scripts/bridge.py` | The Python Bridge Driver library that the Python checks import until they move to Roc. |
 | `scripts/bridge_check.py` | The Bridge check: drives tutorial chapter 3, checks Pip's movement and the screenshot size, then drives chapter 8 to a pickup and checks the `Play` in the `step` reply, then walks Pip in chapter 9 with a Bridge pad's stick, then walks Pip in chapter 10 and checks its Pose and that its screenshot differs from the still one, then screenshots attach half a Walk Clip apart and checks that the lantern on Pip's hand moved, then screenshots primitives and checks each cylinder's tint on its axis and the post's height, then screenshots animation mid-fade with Grounding on and checks its `ground.feet` and Pip's shoes, then checks pong's nested Panels in the `scene` reply. It drives bridge-echo first: two tells come back as Tell Commands in the step reply, and a tell on a port nobody listens to is dropped. It then points at bridge-echo's tagged Panels and reads ui.over, ui.scroll and a click Tell. With devices on, it injects a real click on bridge-echo's button and reads the Tell. Last it drives widgets with pointer requests: the thumb drag, the wheel, stick to bottom, Tab focus, the accordion, a dropdown item over another button and a press outside the menu. Then it screenshots glow twice, with the circling light left and then right of the ribbed panel. The neon must show teal, and the flank of each rib that faces the light must be brighter than the other. Then it taps T twice and checks that each pair of tone map screenshots changes at least ten times as many pixels as one step of the light does. Last it taps B off and on, and checks that a ring of pixels around the window is brighter with bloom, by at least ten times what one step of the light changes. A lit patch of floor far from every bright surface must not get brighter. Pass a path such as `build/bridge-check/bridge-check.png` to keep the screenshots; CI does, and keeps them as artifacts. |
 | `scripts/linux/` | The Linux Docker image, the script that runs in it, and `check.sh`, the wrapper that runs the check from any machine with Docker. |
 | `sokol-odin/` | Submodule: floooh/sokol-odin. The engine imports its `sokol/` folder. |

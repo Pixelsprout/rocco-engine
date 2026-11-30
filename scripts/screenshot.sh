@@ -2,8 +2,9 @@
 # Usage: scripts/screenshot.sh [--web] <game> <out.png> [steps]
 # Runs a built game from examples/ with the Bridge, runs [steps] fixed steps
 # with no Input (default: one second of steps), saves the frame to out.png
-# and quits the game. ROCCO_* variables pass through to the game. PYTHON
-# names the Python 3 to run (default: python3).
+# and quits the game. ROCCO_* variables pass through to the game. The
+# Bridge calls go through roc scripts/tools.roc bridge. PYTHON names the
+# Python 3 that serves a --web page (default: python3).
 #
 # --web runs the page from roc scripts/build.roc web <game> instead. It
 # starts a Relay, a static server and Chrome on ?bridge=P, and makes the
@@ -25,7 +26,7 @@ if [ $# -lt 2 ]; then
 	exit 2
 fi
 game=$1
-# bridge.py runs from the repo root, so make out.png absolute first.
+# The Bridge calls run from the repo root, so make out.png absolute first.
 case $2 in
 /* | [A-Za-z]:*) out=$2 ;;
 *) out=$PWD/$2 ;;
@@ -35,7 +36,7 @@ python=${PYTHON:-python3}
 
 cd "$(dirname "$0")/.."
 
-ROCCO_BRIDGE=${ROCCO_BRIDGE:-$("$python" scripts/bridge.py free-port)}
+ROCCO_BRIDGE=${ROCCO_BRIDGE:-$(roc scripts/tools.roc bridge free-port)}
 export ROCCO_BRIDGE
 
 if [ "$web" = 1 ]; then
@@ -51,9 +52,9 @@ if [ "$web" = 1 ]; then
 		*) CHROME=google-chrome ;;
 		esac
 	fi
-	http_port=$("$python" scripts/bridge.py free-port)
+	http_port=$(roc scripts/tools.roc bridge free-port)
 	profile=$(mktemp -d)
-	"$python" scripts/bridge.py relay --port "$ROCCO_BRIDGE" &
+	roc scripts/tools.roc bridge relay --port "$ROCCO_BRIDGE" &
 	relay=$!
 	"$python" -m http.server "$http_port" --bind 127.0.0.1 --directory "$page" > /dev/null 2>&1 &
 	server=$!
@@ -85,13 +86,13 @@ else
 	trap 'kill "$pid" 2>/dev/null || true' EXIT
 fi
 
-hello=$("$python" scripts/bridge.py --wait 60 hello)
+hello=$(roc scripts/tools.roc bridge --wait 60 hello)
 if [ -z "$steps" ]; then
 	steps=$(echo "$hello" | sed 's/.*"step_hz":\([0-9]*\).*/\1/')
 fi
-"$python" scripts/bridge.py step "$steps" > /dev/null
-"$python" scripts/bridge.py screenshot "$out"
-"$python" scripts/bridge.py quit > /dev/null
+roc scripts/tools.roc bridge step "$steps" > /dev/null
+roc scripts/tools.roc bridge screenshot "$out"
+roc scripts/tools.roc bridge quit > /dev/null
 if [ "$web" = 1 ]; then
 	# The Relay exits after it forwards the quit reply.
 	wait "$relay"

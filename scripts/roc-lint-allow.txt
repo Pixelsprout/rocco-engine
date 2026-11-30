@@ -127,6 +127,14 @@ examples/village/Effects.roc: positional-arguments: emitters
 examples/village/main.roc: positional-arguments: clamp
 examples/village/main.roc: positional-arguments: walk
 
+# The lib.Driver API that the next Bridge ports call (bridge-check,
+# web-pixel-check and the check apps). The port that first calls one removes its
+# line, since roc-lint then reports the line as stale.
+scripts/lib/Driver.roc: unused-member: png_changed_pixels
+scripts/lib/Driver.roc: unused-member: png_rgba
+scripts/lib/Driver.roc: unused-member: png_size
+scripts/lib/Driver.roc: unused-member: scene_emitters
+
 # The build script. Give a step a record when it moves into a module of its own.
 scripts/build.roc: positional-arguments: bench_heap_run
 scripts/build.roc: positional-arguments: bench_run

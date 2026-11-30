@@ -9,8 +9,8 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 	## order. A number with no fraction or exponent is an Int, unless it is too
 	## big for I64. The error gives the byte offset of the problem.
 	parse : Str -> Try(JsonValue, [InvalidJson(U64)])
-	parse = |text| {
-		bytes = text.to_utf8()
+	parse = |source| {
+		bytes = source.to_utf8()
 		parsed = read_value(bytes, skip_space(bytes, 0))?
 		end = skip_space(bytes, parsed.next)
 		if (end == bytes.len()) Ok(parsed.value) else Err(InvalidJson(end))
@@ -23,7 +23,40 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 		_ => Err(Missing)
 	}
 
+	## The text of `json.dumps(value, separators=(",", ":"))`: one line with
+	## no spaces.
+	to_compact_str : JsonValue -> Str
+	to_compact_str = |value| write_compact(value)
+
+	## The items of an array.
+	items : JsonValue -> Try(List(JsonValue), [NotArray])
+	items = |value| match value {
+		Array(list) => Ok(list)
+		_ => Err(NotArray)
+	}
+
+	## The text of a string.
+	text : JsonValue -> Try(Str, [NotString])
+	text = |value| match value {
+		String(content) => Ok(content)
+		_ => Err(NotString)
+	}
+
+	## The value of a true or a false.
+	flag : JsonValue -> Try(Bool, [NotBool])
+	flag = |value| match value {
+		Bool(on) => Ok(on)
+		_ => Err(NotBool)
+	}
+
 	is_eq : _
+}
+
+write_compact : JsonValue -> Str
+write_compact = |value| match value {
+	Array(items) => "[${Str.join_with(items.map(write_compact), ",")}]"
+	Object(members) => "{${Str.join_with(members.map(|{ key, value: member }| "${quote(key)}:${write_compact(member)}"), ",")}}"
+	_ => write(value, "")
 }
 
 # A value read from the bytes, and the offset just after it.
@@ -395,4 +428,31 @@ expect {
 		\\b: Err(Missing)
 		\\array: Err(Missing)
 	actual == expected
+}
+
+## The compact form has no spaces, as the Bridge's request lines do.
+expect {
+	value = JsonValue.Object([{ key: "op", value: JsonValue.String("step") }, { key: "n", value: JsonValue.Int(30) }, { key: "mouse", value: JsonValue.Array([JsonValue.Float(4.0), JsonValue.Float(-0.5)]) }, { key: "x", value: JsonValue.Object([]) }])
+	value.to_compact_str() == "{\"op\":\"step\",\"n\":30,\"mouse\":[4.0,-0.5],\"x\":{}}"
+}
+
+## Reading and writing the compact form gives the same text.
+expect {
+	text = "{\"a\":[1,-2.5,1e+16,true,false,null],\"b\":{\"c\":\"d\"},\"e\":[],\"f\":{}}"
+	JsonValue.parse(text).map_ok(JsonValue.to_compact_str) == Ok(text)
+}
+
+## Each escape reads back, a surrogate pair included.
+expect JsonValue.parse("\"q\\\"b\\\\s\\/n\\nt\\tu\\u00e9\\ud83d\\ude00\"").map_ok(JsonValue.text) == Ok(Ok("q\"b\\s/n\nt\tué😀"))
+
+## The accessors read their own kind and refuse the others.
+expect {
+	value = JsonValue.parse("[[1],2,2.5,\"s\",true]") ?? JsonValue.Null
+	list = value.items() ?? []
+	actual = [
+		Str.inspect(list.map(|item| item.items().is_ok())),
+		Str.inspect(list.map(|item| item.text().is_ok())),
+		Str.inspect(list.map(|item| item.flag().is_ok())),
+	]
+	actual == ["[True, False, False, False, False]", "[False, False, False, True, False]", "[False, False, False, False, True]"]
 }

@@ -252,12 +252,12 @@ A script, a CI test or an agent can drive a web build through the
 Relay, and the Driver connects to the same Relay:
 
 ```sh
-python3 scripts/bridge.py relay --port 7878 &
+roc scripts/tools.roc bridge relay --port 7878 &
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/web/pong &
 ```
 
 Then open http://127.0.0.1:8000/index.html?bridge=7878 in Chrome, and
-send requests with `python3 scripts/bridge.py --port 7878 hello` and the
+send requests with `roc scripts/tools.roc bridge --port 7878 hello` and the
 other commands. Each command is its own connection, and the page keeps its
 place between them. The Relay exits after it passes on the reply to `quit`.
 

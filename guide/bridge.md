@@ -34,19 +34,19 @@ ROCCO_BRIDGE=7878 roc main.roc
 
 The window opens and shows Pip at the first `view`. Nothing moves: the run
 waits for a Driver. In a second terminal, at the repository root, walk Pip
-forward for a quarter of a second with `scripts/bridge.py`:
+forward for a quarter of a second with `roc scripts/tools.roc bridge`:
 
 ```sh
 $ export ROCCO_BRIDGE=7878
-$ python3 scripts/bridge.py hello
+$ roc scripts/tools.roc bridge hello
 {"ok":true,"protocol":11,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
-$ python3 scripts/bridge.py step 30 --held W
+$ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
-$ python3 scripts/bridge.py scene
+$ roc scripts/tools.roc bridge scene
 {"ok":true,"steps":30,"scene":{"camera":{...},"nodes":[{"Light":{...}},{"Light":{...}},{"Draw":{"id":1,"mesh":1,...}},{"Draw":{"id":2,"mesh":4,"pos":{"x":0,"y":0,"z":-0.62499994},...}}],...},"results":{...}}
-$ python3 scripts/bridge.py screenshot pip.png
+$ roc scripts/tools.roc bridge screenshot pip.png
 {"ok":true,"path":".../pip.png","physical":[1920,1080],"logical":[960,540]}
-$ python3 scripts/bridge.py quit
+$ roc scripts/tools.roc bridge quit
 {"ok":true}
 ```
 
@@ -61,14 +61,45 @@ and the game runs 120 steps a second. The window shows Pip where `scene`
 says, and `pip.png` holds the same image. After `quit`, the game exits with
 code 0.
 
-Each `bridge.py` call connects, sends one request, prints the reply and
+Each `bridge` call connects, sends one request, prints the reply and
 disconnects. So an agent can drive a run across separate shell commands,
 and the run keeps its place between them.
 
+### From a Roc program
+
+A Roc tool or check app can use the Driver in `scripts/lib/Driver.roc`
+instead. `Driver.send!` sends one op and returns the reply line and its
+value. A package cannot use the platform, so the app passes in its
+own socket and clock: `scripts/BridgeIo.roc` is the one that
+`scripts/tools.roc` uses, and an app outside `scripts/` keeps a copy.
+
+```roc
+import lib.Driver
+import BridgeIo
+
+walk! : () => Try({}, _)
+walk! = || {
+	bridge = Driver.connect!(BridgeIo.io, { port: 7878, wait_millis: 30_000 })?
+	_ = Driver.send!(bridge, Hello({}))?
+	_ = Driver.send!(bridge, Step({ count: 30, held: ["W"] }))?
+	reply = Driver.send!(bridge, Scene)?
+	nodes = reply.value.get("scene")?.get("nodes")?.items()?
+	Stdout.line!("${nodes.len().to_str()} nodes")?
+	_ = Driver.send!(bridge, Screenshot("/tmp/pip.png"))?
+	_ = Driver.send!(bridge, Quit)?
+	Ok({})
+}
+```
+
+A reply with `"ok": false` is `Err(Refused(reply))`. `wait_millis` keeps
+trying to connect while the game starts. A screenshot path must be
+absolute, since the host writes the file from the game's folder.
+
 ### From a Python script
 
-A Python script can import `bridge.py` instead. `Bridge` has one method for
-each op, and each one returns the reply as a dict:
+The Python checks that have not moved to Roc yet import `scripts/bridge.py`.
+`Bridge` has one method for each op, and each one returns the reply as a
+dict:
 
 ```python
 import sys
@@ -450,7 +481,7 @@ characters.
 The host writes the file itself, so a relative `path` is relative to the
 folder the game runs in. This example wrote
 `examples/tutorial/03-moving/pip.png`. Send an absolute path when the
-Driver runs somewhere else. `bridge.py` does this for you. The reply gives
+Driver runs somewhere else. The `bridge` tool does this for you. The reply gives
 the path back as you sent it.
 
 The image has the window's physical pixels. `logical` is the size in the
@@ -583,7 +614,7 @@ The run remembers the held keys, not the Driver. A Driver that connects
 after another one left gets the held keys of the last step that ran. So if
 the last `step` held W, and the new Driver's first `step` holds W too, W is
 not Pressed. To press it, send a `step` without W first, or put W in `tap`.
-This is also why it does not matter that each `bridge.py` call connects
+This is also why it does not matter that each `bridge` call connects
 again.
 
 So to walk, put the key in `held`. To jump once, put Space in `tap`, or
@@ -629,7 +660,7 @@ To let a person play while a Driver steps the run, say hello with devices
 on and step on the same connection:
 
 ```sh
-python3 scripts/bridge.py --devices step 600
+roc scripts/tools.roc bridge --devices step 600
 ```
 
 The real devices reach the game during those 600 steps.
@@ -673,13 +704,13 @@ A web page cannot listen on a socket, so a [web build](web.md) connects
 out instead. A Relay sits between the page and the Driver:
 
 ```sh
-python3 scripts/bridge.py relay --port 7878
+roc scripts/tools.roc bridge relay --port 7878
 ```
 
 The Relay listens on one port. The page connects to it with a WebSocket,
 and each Driver connects to the same port with JSON Lines, as it would to
 a native run. The Relay passes each request to the page and each reply
-back, so every `bridge.py` command and every Driver works unchanged. The
+back, so every `bridge` command and every Driver works unchanged. The
 Relay runs until it passes on the reply to `quit`.
 
 Open the page with `?bridge=` and the Relay's port, such as
@@ -702,7 +733,7 @@ A page cannot write a file, so `screenshot` works a little differently
 inside. The page reads the frame back from the GPU, which takes until
 after the frame, and sends the PNG to the Relay. The Relay writes the file
 at `path`, and the Driver gets the same reply as in a native run. Send an
-absolute path, as `bridge.py` does, because the Relay writes it from its
+absolute path, as the `bridge` tool does, because the Relay writes it from its
 own folder.
 
 `quit` and a `Quit` Command from the game end a web run in the same way.
@@ -870,32 +901,32 @@ Two things differ from a native run:
 | `"button" must be a MouseButton name` | A mouse button event's `button` is missing or not a string. |
 | `unknown MouseButton "<name>" in "button"` | A mouse button event's `button` is not in `pf.MouseButton`. |
 
-### bridge.py
+### roc scripts/tools.roc bridge
 
 | Command | Sends |
 |---|---|
-| `bridge.py hello` | `hello` |
-| `bridge.py step [N] [--held KEY]... [--tap KEY]... [--mouse DX,DY]` | `step`. Give `--held` and `--tap` once for each key. |
-| `bridge.py step [N] [--slot S] [--held-button B]... [--tap-button B]... [--left-stick X,Y] [--right-stick X,Y] [--left-trigger V] [--right-trigger V]` | `step` with one pad. Any of these flags connects it. Give `--button` and `--tap-button` once for each button. |
-| `bridge.py step [N] --pointer X,Y [--held-mouse B]... [--tap-mouse B]... [--wheel DX,DY] [--outside]` | `step` with a `pointer`. The other pointer flags need `--pointer`. |
-| `bridge.py step [N] --gamepads JSON` | `step` with the whole `gamepads` list, such as `'[{"slot":1,"held":["Start"]}]'`. |
-| `bridge.py scene` | `scene` |
-| `bridge.py screenshot PATH` | `screenshot`, with `PATH` made absolute from the folder you run it in. |
-| `bridge.py tell PORT MSG` | `tell` with `MSG`. |
-| `bridge.py tell PORT --file PATH` | `tell` with the whole file, read as UTF-8 text. |
-| `bridge.py quit` | `quit` |
-| `bridge.py free-port` | Nothing. It prints a free localhost port for `ROCCO_BRIDGE`. |
-| `bridge.py relay --port P` | Nothing. It runs a Relay on port P for a web page and its Drivers, until the `quit` reply. |
+| `bridge hello` | `hello` |
+| `bridge step [N] [--held KEY]... [--tap KEY]... [--mouse DX,DY]` | `step`. Give `--held` and `--tap` once for each key. |
+| `bridge step [N] [--slot S] [--held-button B]... [--tap-button B]... [--left-stick X,Y] [--right-stick X,Y] [--left-trigger V] [--right-trigger V]` | `step` with one pad. Any of these flags connects it. Give `--held-button` and `--tap-button` once for each button. |
+| `bridge step [N] --pointer X,Y [--held-mouse B]... [--tap-mouse B]... [--wheel DX,DY] [--outside]` | `step` with a `pointer`. The other pointer flags need `--pointer`. |
+| `bridge step [N] --gamepads JSON` | `step` with the whole `gamepads` list, such as `'[{"slot":1,"held":["Start"]}]'`. |
+| `bridge scene` | `scene` |
+| `bridge screenshot PATH` | `screenshot`, with `PATH` made absolute from the folder you run it in. |
+| `bridge tell PORT MSG` | `tell` with `MSG`. |
+| `bridge tell PORT --file PATH` | `tell` with the whole file, read as UTF-8 text. |
+| `bridge quit` | `quit` |
+| `bridge free-port` | Nothing. It prints a free localhost port for `ROCCO_BRIDGE`. |
+| `bridge relay --port P` | Nothing. It runs a Relay on port P for a web page and its Drivers, until the `quit` reply. |
 
-`bridge.py` reads the port from `--port P` or from `ROCCO_BRIDGE`.
+The tool reads the port from `--port P` or from `ROCCO_BRIDGE`.
 `--wait S` keeps trying to connect for S seconds. `--devices` sends
 `hello` with devices on before the command, on the same connection, so the
 real devices reach the game during it. With `--devices hello`, it sends
-that one `hello`. The CLI has no `inject` command; use `Bridge.inject` from
-Python. It prints the reply as
+that one `hello`. The CLI has no `inject` command; send an `Inject` op
+with `Driver.send!` from Roc. It prints the reply as
 the host sent it. It exits with 0 on `"ok": true`, with 1 on
 `"ok": false`, and with 2 when it cannot talk to the host. So a shell
-script with `set -e` stops at the first failed request. It needs Python 3
-and nothing else.
+script with `set -e` stops at the first failed request. It needs roc and
+nothing else.
 
 [Gamepad]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Gamepad
