@@ -57,13 +57,14 @@ BridgeIo := [].{
 # Cmd resolves a relative program against a cwd that differs by OS, so the
 # game's path is absolute.
 start_game! : Checks.Launch => Try(Checks.Game, [StartFailed(Str)])
-start_game! = |{ prefix, binary, dir, port, log }| {
+start_game! = |{ prefix, binary, args, dir, port, log }| {
 	root = Env.cwd!() ? |_| StartFailed("cannot read the current folder")
 	under_root = |relative| relative.split_on("/").fold(root, |path, part| path.join(part))
 	game = under_root(binary).to_os_str()
+	game_args = args.map(OsStr.from_str)
 	command = match prefix {
-		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game]]))
-		[] => Cmd.new(game)
+		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game], game_args]))
+		[] => Cmd.new(game).args(game_args)
 	}
 	child = command
 		.cwd(under_root(dir))
