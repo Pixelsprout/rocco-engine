@@ -3,6 +3,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Checks
 
 HostCheck := [].{
 	usage =
@@ -40,8 +41,8 @@ HostCheck := [].{
 			Stderr.line!("host-check: ${lib} is missing. Run roc scripts/build.roc host first.") ?? {}
 			Err(Exit(2))
 		}
-		Err(NoHostLib) => {
-			Stderr.line!("host-check: roc scripts/build.roc target printed no host_lib= line") ?? {}
+		Err(TargetFailed(why)) => {
+			Stderr.line!("host-check: ${why}") ?? {}
 			Err(Exit(2))
 		}
 		Err(CmdErr(err)) => {
@@ -78,12 +79,6 @@ steps = [
 	{ program: "roc", args: ["scripts/build.roc", "game", "pong"] },
 ]
 
-host_lib_from : Str -> Try(Str, [NoHostLib])
-host_lib_from = |target_text| match target_text.split_on("\n").map(Str.trim).keep_if(|line| line.starts_with("host_lib=")).first() {
-	Ok(line) => Ok(line.drop_prefix("host_lib="))
-	Err(_) => Err(NoHostLib)
-}
-
 changes_between : Str, { before : Snapshot, after : Snapshot } -> List(Str)
 changes_between = |lib, { before, after }| List.join([
 	if (after.glue == before.glue) [] else ["the glue changed. The platform header is not the one the host was built from."],
@@ -95,7 +90,7 @@ changes_between = |lib, { before, after }| List.join([
 check! : () => Try({ lib : Str, changes : List(Str) }, _)
 check! = || {
 	target_text = Cmd.new("roc").args(["scripts/build.roc", "target"]).capture!()?
-	lib = host_lib_from(target_text)?
+	lib = Checks.target_value(target_text, "host_lib")?
 	if !(Path.utf8(lib).is_file!() ?? Bool.False) {
 		return Err(MissingHostLib(lib))
 	}
@@ -129,15 +124,6 @@ expect HostCheck.parse([]) == Ok({})
 
 ## Any argument is a usage error.
 expect HostCheck.parse(["--fast"]) == Err(Usage)
-
-## The host library path comes from the host_lib= line of build.roc target.
-expect host_lib_from("target=arm64mac\nsuffix=.bin\nhost_lib=platform/targets/arm64mac/libhost.a\nodin_linker=\n") == Ok("platform/targets/arm64mac/libhost.a")
-
-## Windows line ends do not reach the path.
-expect host_lib_from("target=x64win\r\nhost_lib=platform/targets/x64win/host.lib\r\n") == Ok("platform/targets/x64win/host.lib")
-
-## Output without a host_lib= line is an error.
-expect host_lib_from("target=arm64mac\n") == Err(NoHostLib)
 
 ## When nothing changed, there is nothing to report.
 expect {

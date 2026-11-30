@@ -71,12 +71,12 @@ Checks := [].{
 
 	## The file name ending of a linked game on this machine, such as ".bin".
 	binary_suffix! : Io(conn) => Try(Str, [TargetFailed(Str)])
-	binary_suffix! = |io| target_value((io.target!)()?, "suffix")
+	binary_suffix! = |io| Checks.target_value((io.target!)()?, "suffix")
 
 	## The flags to add to each `odin build` of an executable on this machine.
 	odin_link_flags! : Io(conn) => Try(List(Str), [TargetFailed(Str)])
 	odin_link_flags! = |io| {
-		linker = target_value((io.target!)()?, "odin_linker")?
+		linker = Checks.target_value((io.target!)()?, "odin_linker")?
 		Ok(if (linker.is_empty()) [] else ["-linker:${linker}"])
 	}
 
@@ -202,6 +202,18 @@ Checks := [].{
 		}
 	}
 
+	## The value of a key=value line that `roc scripts/build.roc target`
+	## prints, such as suffix. A Windows line end may follow the value.
+	target_value : Str, Str -> Try(Str, [TargetFailed(Str)])
+	target_value = |lines, key| {
+		for line in lines.split_on("\n") {
+			if line.starts_with("${key}=") {
+				return Ok(line.drop_prefix("${key}=").drop_suffix("\r"))
+			}
+		}
+		Err(TargetFailed("roc scripts/build.roc target printed no ${key}"))
+	}
+
 	## The words of RUN_PREFIX, split on spaces and tabs as the shell splits
 	## an unquoted value.
 	prefix_words : Str -> List(Str)
@@ -254,18 +266,6 @@ wait_for_exit! = |io, { started, deadline }| {
 	}
 }
 
-# A key=value line of `roc scripts/build.roc target`. A Windows line end may
-# follow the value.
-target_value : Str, Str -> Try(Str, [TargetFailed(Str)])
-target_value = |lines, key| {
-	for line in lines.split_on("\n") {
-		if line.starts_with("${key}=") {
-			return Ok(line.drop_prefix("${key}=").drop_suffix("\r"))
-		}
-	}
-	Err(TargetFailed("roc scripts/build.roc target printed no ${key}"))
-}
-
 # The start of a value's text, short enough for an error line.
 short_text : JsonValue -> Str
 short_text = |value| {
@@ -311,11 +311,11 @@ expect JsonValue.parse("{\"x\":1,\"y\":2}").map_ok(Checks.vec3_of) == Ok(Err(Not
 ## The target lines give the suffix and the Odin linker, and a missing key fails.
 expect {
 	lines = "target=x64win\r\nsuffix=.exe\r\nhost_lib=platform/targets/x64win/host.lib\r\nodin_linker=msvc\r\n"
-	[target_value(lines, "suffix"), target_value(lines, "odin_linker"), target_value("target=arm64mac\n", "suffix")] == [Ok(".exe"), Ok("msvc"), Err(TargetFailed("roc scripts/build.roc target printed no suffix"))]
+	[Checks.target_value(lines, "suffix"), Checks.target_value(lines, "odin_linker"), Checks.target_value("target=arm64mac\n", "suffix")] == [Ok(".exe"), Ok("msvc"), Err(TargetFailed("roc scripts/build.roc target printed no suffix"))]
 }
 
 ## An empty odin_linker gives an empty value.
-expect target_value("suffix=.bin\nodin_linker=\n", "odin_linker") == Ok("")
+expect Checks.target_value("suffix=.bin\nodin_linker=\n", "odin_linker") == Ok("")
 
 ## failure_text gives a check's message, the refused reply, or the inspected error.
 expect {

@@ -4,6 +4,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Checks
 
 AllocCheck := [].{
 	usage =
@@ -154,8 +155,7 @@ opt_name = |opt| match opt {
 
 parse_target : Str -> Try({ roc_target : Str, suffix : Str }, [NoTarget(Str)])
 parse_target = |text| {
-	value = |key| text.split_on("\n").find_first(|line| line.starts_with("${key}=")).map_ok(|line| line.drop_prefix("${key}="))
-	match (value("target"), value("suffix")) {
+	match (Checks.target_value(text, "target"), Checks.target_value(text, "suffix")) {
 		(Ok(roc_target), Ok(suffix)) if !roc_target.is_empty() => Ok({ roc_target, suffix })
 		_ => Err(NoTarget(text))
 	}
@@ -392,6 +392,9 @@ expect {
 		\\odin_linker=msvc
 	parse_target(lines) == Ok({ roc_target: "x64win", suffix: ".exe" })
 }
+
+## Windows line ends do not reach the target or the suffix.
+expect parse_target("target=x64win\r\nsuffix=.exe\r\n") == Ok({ roc_target: "x64win", suffix: ".exe" })
 
 ## Target lines with no target are refused.
 expect parse_target("suffix=.bin\n") == Err(NoTarget("suffix=.bin\n"))
