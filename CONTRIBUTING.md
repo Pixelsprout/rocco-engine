@@ -41,6 +41,14 @@ build of the same tag can report another commit and compile differently.
 `sh scripts/toolchain.sh install` downloads the pinned Odin and Roc into
 `~/tools`, and `sh scripts/toolchain.sh check` compares them with `PATH`.
 
+On macOS, `roc scripts/tools.roc worktree setup` fills the submodules and
+builds the sokol and miniaudio archives and the debug inputs. Run it again
+after a pull that moves a submodule pin. `roc scripts/tools.roc worktree new
+<path> <branch>` fetches origin, adds a git worktree on a new branch from
+`origin/main` and sets it up. A third word names another base. `new` stops if
+a local base is behind its upstream. With `--task <id>`, it stops if the base
+does not have that dex task.
+
 Enable the hooks once per clone with `git config core.hooksPath .githooks`.
 The pre-push hook checks every Odin package for each CI target, links a
 game on macOS and runs the package tests when a file under `packages/`
@@ -618,7 +626,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/roc_patches.py` | Downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply. |
 | `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `ci-wait` waits for CI. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |

@@ -4,8 +4,9 @@ import pf.OsStr
 import pf.Stderr
 import CiWait
 import TestAll
+import Worktree
 
-Tool : [CiWait(CiWait.Options), Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), Test(TestAll.Options), Worktree(Worktree.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
@@ -13,6 +14,7 @@ usage =
 	\\Tools:
 	\\  ci-wait   Wait for CI and print the output of each failed step.
 	\\  test      Run roc check and roc test on each entry file, and the Odin tests.
+	\\  worktree  Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
 
@@ -26,6 +28,10 @@ parse = |args| match args {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
 	}
+	["worktree", .. as rest] => match Worktree.parse(rest) {
+		Ok(options) => Ok(Worktree(options))
+		Err(Usage) => Err(Usage(Worktree.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
@@ -33,6 +39,7 @@ main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
