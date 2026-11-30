@@ -571,7 +571,7 @@ The `rocco_environment(direction, lod)` hook helper samples the specular cubemap
 
 ## Shadow appearance lanes
 
-The runtime and production Surface wrapper use the same shadow comparisons.
+The runtime and the Prelude use the same shadow comparisons.
 The `fs_lights` block remains 512 bytes.
 `camera_pos.w` contains comparison depth bias.
 `fog_color.w` contains the comparison filter radius: 0, 1 or 2.
@@ -581,6 +581,28 @@ The `fs_lights` block remains 512 bytes.
 A blend band that rounds to zero width uses a hard step and avoids an undefined smoothstep.
 Finite distance uses camera fitting with one or multiple cascades.
 All layouts preserve these lanes across rigid, skinned and instanced colour variants.
+
+## Contract versions
+
+ADR 0048 gives the rule.
+An additive change keeps the contract version.
+An old Shader asset draws exactly as before on a new host, and a new Shader asset draws the old look on an old host.
+New hook fields, Prelude code, and new data in a free lane whose zero value means the old behaviour are additive.
+A breaking change increases the version by one.
+A lane that changes meaning, a uniform block that changes size, and a binding that is added, removed or changes type are breaking.
+The host accepts one version and names both numbers when it rejects an asset.
+A hook input field never changes meaning; remove or rename it instead.
+
+Free lanes:
+
+| Lane | Block | Passes | Use |
+| --- | --- | --- | --- |
+| `shadow.y` | `fs_lights` | Main | Held for a shadow filter radius in metres. Zero means the texel radius in `fog_color.w`. |
+| `environment_params.z` | `fs_params` | All | Held for an Environment sky control, such as a sky yaw. Zero means the old behaviour. |
+| `environment_params.w` | `fs_params` | All | Held for an Environment sky control, such as a sky light strength. Zero means the old behaviour. |
+| `fog_ramp.w` | `fs_lights` | Main | Spare. |
+
+A change that needs more lanes than these is breaking.
 
 ## Selected Group production
 

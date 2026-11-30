@@ -454,6 +454,16 @@ _Avoid_: render target, canvas, framebuffer, viewport
 A Pack asset that supplies game-authored GPU programs for the Scene's appearance.
 _Avoid_: engine plugin, shader script, shader bundle
 
+**Shader contract**:
+The versioned rules a Shader asset is built against: the Prelude, the hook
+inputs, the uniform lanes and the bindings. Its number is the contract version.
+_Avoid_: ABI; never use it for the Vocabulary
+
+**Prelude**:
+The engine-written shader code that the shader tools build around a game's
+hooks, and that each Shader asset bakes in.
+_Avoid_: wrapper (the generated per-program code), header, engine include
+
 **Shader reload**:
 A development update to a loaded Shader asset.
 _Avoid_: game reload, Model reload

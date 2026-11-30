@@ -47,7 +47,7 @@ The renderer also owns one black fallback cube.
 
 ## Shader contract
 
-The built-in material and published Surface wrapper use identical environment inputs and equations.
+The built-in material and the Prelude use identical environment inputs and equations.
 The fragment `fs_params` block contains 96 bytes within its 128-byte ceiling.
 Its final vector is `environment_params = (enabled, specular_max_lod, 0, 0)`.
 The clustered `fs_lights` block remains 512 bytes.
