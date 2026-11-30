@@ -159,7 +159,7 @@ jobs:
           if-no-files-found: error
 
   # The steps live in .github/actions/tour, shared with ci.yml. The release URLs
-  # exist only after the bundle job runs bundle_sdk.py, so the bundle job
+  # exist only after the bundle job runs sdk bundle, so the bundle job
   # writes them into the source bundle and packs tour.tar.gz.
   tour:
     runs-on: ubuntu-24.04
@@ -238,18 +238,19 @@ jobs:
           name: tour-artifacts
           path: ${{ runner.temp }}/tour
 
-      # roc bundle does not discover dependencies, so include target files
-      # and shader tools. Roc takes URLs that differ only in
-      # the hash as one package, so each bundle is renamed <name>-<hash>.
+      # roc bundle does not discover dependencies, so sdk bundle includes target
+      # files and shader tools. Roc takes URLs that differ only in the hash as
+      # one package, so each bundle is named <name>-<hash>. sdk bundle prints
+      # one archive path per line, in package order.
       - name: Bundle the platform and the packages
         run: |
-          out="$RUNNER_TEMP/bundles"
-          python3 scripts/bundle_sdk.py "$out" --base "$RELEASE_BASE"
-          for name in platform linalg mesh ui camera collide controller; do
-            file=$(ls "$out/$name-"*.tar.zst)
+          roc scripts/tools.roc sdk bundle "$RUNNER_TEMP/bundles" --base "$RELEASE_BASE" > "$RUNNER_TEMP/bundles.txt"
+          while read -r file; do
+            test -f "$file"
+            archive=$(basename "$file")
             echo "$file" >> "$RUNNER_TEMP/assets"
-            echo "--url=$name=$RELEASE_BASE/$(basename "$file")" >> "$RUNNER_TEMP/urls"
-          done
+            echo "--url=${archive%%-*}=$RELEASE_BASE/$archive" >> "$RUNNER_TEMP/urls"
+          done < "$RUNNER_TEMP/bundles.txt"
           # A game outside a checkout downloads rocco_web.py to make its Web build.
           echo "$PWD/scripts/rocco_web.py" >> "$RUNNER_TEMP/assets"
           echo "--url=rocco_web=$RELEASE_BASE/rocco_web.py" >> "$RUNNER_TEMP/urls"

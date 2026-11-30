@@ -188,6 +188,9 @@ the Odin tests that run the same on every OS. `--packages`, `--roc` and
 `odin test` on every Odin twin.
 `python3 -m unittest bench/test_analyse.py bench/test_chart.py bench/test_compare_chart.py bench/test_headline.py bench/test_machine.py bench/test_realclock.py`
 runs the tests of the bench scripts.
+`python3 -m unittest discover -s examples/authoring -p test_proof.py` checks
+that only a clean CI artifact can claim the published gate of the external
+authoring proof.
 
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
@@ -209,17 +212,18 @@ and fails on a diff.
 
 `.github/workflows/release.yml` runs on each `v*` tag. Each OS builds its
 host and inputs with `--release` and uploads `platform/targets/<target>/`. A
-Linux job runs `scripts/bundle_sdk.py`, which runs `roc bundle` for the platform
+Linux job runs `roc scripts/tools.roc sdk bundle`, which runs `roc bundle` for the platform
 and for `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`,
 `packages/collide` and `packages/controller`. It publishes each bundle in a
 prerelease, named `<name>-<hash>.tar.zst`. `roc bundle` takes no file outside
 the package folder, so in a package that imports a sibling, such as
-`../linalg/main.roc`, `bundle_sdk.py --base` points the import at the
-sibling's release URL. The release is not published yet, so the script
+`../linalg/main.roc`, `sdk bundle --base` points the import at the
+sibling's release URL. The release is not published yet, so the tool
 unpacks each bundle into a private Roc cache, where `roc bundle` finds it by
-hash. The CI candidate passes a placeholder base, so each PR bundles every
-package. A test in `scripts/test_candidate_sdk.py` fails if `packages/`, the
-bundle list, the docs list, the release loop and `api_packages` disagree. Roc takes URLs that
+hash. The CI candidate, `sdk candidate`, passes a placeholder base, so each PR
+bundles every package. `sdk` fails if the folders in `packages/` differ from
+its package list, and a test in `scripts/Sdk.roc` fails if `api_packages` in
+`scripts/build.roc` differs from it. Roc takes URLs that
 differ only in the hash as one package, so the name must stay in front. The
 notes name each bundle URL and the Roc version. Next, a job on each OS
 installs only Roc and runs cards from the bundle URLs. If all three pass, the last job
@@ -632,11 +636,12 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
 | `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `pre-push` runs the checks of the pre-push hook. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `pre-push` runs the checks of the pre-push hook. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols and its `PROVENANCE.md`. |
 | `scripts/MacosSysrootEvidence.roc` | `roc scripts/tools.roc macos-sysroot-evidence <library> <symbol> <url>` fetches the evidence for one symbol and adds it to the catalog. |
+| `scripts/Sdk.roc` | `roc scripts/tools.roc sdk bundle <dir> [--base <url>]` bundles the platform and each package into `<dir>`; the release job runs it. `sdk candidate <dir>` also adds the external authoring fixture, `candidate.json` and `SHA256SUMS`; CI runs it on each PR. |
 | `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/GpuTimingSummary.roc` | `roc scripts/tools.roc gpu-timing-summary <csv> --first-frame N --last-frame N [--out <json>]` prints the GPU timing summary of a frame range as JSON. |
 | `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` reads JSON as Python's `json.loads` does and writes it as `json.dumps(indent=2)` does. |

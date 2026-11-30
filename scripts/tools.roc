@@ -4,12 +4,14 @@ app [main!] {
 	roc: "0.1.0-RC2",
 }
 
+import "release.py" as release_py : Str
 import pf.OsStr
 import pf.Stderr
 import AllocCheck
 import CiWait
 import GpuTimingSummary
 import HostCheck
+import LinkStubs
 import MacosSysrootEvidence
 import MakeLinuxStubs
 import MakeMacosSysroot
@@ -19,6 +21,7 @@ import Release
 import RocLint
 import RocPatches
 import RunGames
+import Sdk
 import TestAll
 import Worktree
 
@@ -36,6 +39,7 @@ Tool : [
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
+	Sdk(Sdk.Command),
 	Test(TestAll.Options),
 	Worktree(Worktree.Options),
 ]
@@ -59,6 +63,7 @@ usage =
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
+	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
 	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
@@ -116,6 +121,10 @@ parse = |args| match args {
 		Ok(options) => Ok(RunGames(options))
 		Err(Usage) => Err(Usage(RunGames.usage))
 	}
+	["sdk", .. as rest] => match Sdk.parse(rest) {
+		Ok(command) => Ok(Sdk(command))
+		Err(Usage) => Err(Usage(Sdk.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
@@ -142,6 +151,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
+	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
 	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
@@ -167,6 +177,19 @@ expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
 ## release check-docs without an asset gives its usage.
 expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage(Release.usage))
+
+## sdk passes its command on.
+expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
+
+## The docs bundles in Release.roc and release.py are the bundled packages, in any order.
+expect {
+	prefix = "DOCS_BUNDLES = ["
+	python_bundles = release_py.split_on("\n").keep_if(|line| line.starts_with(prefix)).map(
+		|line| line.drop_prefix(prefix).drop_suffix("]").split_on(", ").map(|name| name.drop_prefix("\"").drop_suffix("\"")),
+	).join()
+	bundled = LinkStubs.sort_strs(Sdk.package_names)
+	LinkStubs.sort_strs(Release.docs_bundles) == bundled and LinkStubs.sort_strs(python_bundles) == bundled
+}
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
