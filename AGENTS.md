@@ -26,10 +26,10 @@ To check a visual change yourself, build the game with `roc scripts/build.roc ga
 
 For a web build, run `scripts/screenshot.sh --web <game> <out.png> [steps]` after `roc scripts/build.roc web <game>`. It drives the page over the Bridge through a Relay and needs a windowed Chrome on macOS. `scripts/web/shot.sh <page dir> <out.png>` prints the page's own messages. Before you push a change to the web CI job, run `sh scripts/linux/web-shot.sh <game> <out.png> [steps]`: it runs the CI's headless Chrome in Docker. See `guide/web.md`.
 
-To play a game, drive it with `scripts/bridge.py`. See `guide/bridge.md` for the ops and the Input rules.
-1. Get a port with `python3 scripts/bridge.py free-port`.
+To play a game, drive it with `roc scripts/tools.roc bridge`. See `guide/bridge.md` for the ops and the Input rules.
+1. Get a port with `roc scripts/tools.roc bridge free-port`.
 2. Start the built game in the background from its own folder: `cd examples/<game> && ROCCO_BRIDGE=<port> ./<name>.bin`.
-3. Send each request (`hello`, `step N --held KEY`, `scene`, `screenshot PATH`) in its own Bash call as `bridge.py --port <port> <op>`. An exported `ROCCO_BRIDGE` does not survive between Bash calls. Add `--wait 60` to the first call.
+3. Send each request (`hello`, `step N --held KEY`, `scene`, `screenshot PATH`) in its own Bash call as `roc scripts/tools.roc bridge --port <port> <op>`. An exported `ROCCO_BRIDGE` does not survive between Bash calls. Add `--wait 60` to the first call.
 4. Send `quit`, then confirm that the game process exited.
 
 `scene` returns the QueryResults that the next `step` gets. So the game acts on a Contact one step after `scene` shows it.
