@@ -19,7 +19,7 @@ def load(name, path):
 class ProvenanceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # proof.py imports bridge; it must get the fixture's copy, not scripts/bridge.py.
+        # proof.py imports bridge; it must get the fixture's copy.
         standalone_bridge = load('authoring_bridge', FIXTURE / 'bridge.py')
         with patch.dict(sys.modules, {'bridge': standalone_bridge}):
             cls.proof = load('authoring_proof', FIXTURE / 'proof.py')

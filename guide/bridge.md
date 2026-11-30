@@ -97,38 +97,8 @@ A reply with `"ok": false` is `Err(Refused(reply))`. `wait_millis` keeps
 trying to connect while the game starts. A screenshot path must be
 absolute, since the host writes the file from the game's folder.
 
-### From a Python script
-
-The Python checks that have not moved to Roc yet import `scripts/bridge.py`.
-`Bridge` has one method for each op, and each one returns the reply as a
-dict:
-
-```python
-import sys
-sys.path.insert(0, "scripts")
-from bridge import Bridge
-
-def draw(reply, id):
-    nodes = reply["scene"]["nodes"]
-    return next(n["Draw"] for n in nodes if "Draw" in n and n["Draw"]["id"] == id)
-
-with Bridge.connect(7878, wait=30) as b:
-    b.hello()
-    before = draw(b.scene(), 2)["pos"]["z"]
-    b.step(30, held=["W"])
-    after = draw(b.scene(), 2)["pos"]["z"]
-    print(f"Pip walked from z {before} to z {after}")
-    b.screenshot("pip.png")
-    b.quit()
-```
-
-Against a fresh run of chapter 3, this prints
-`Pip walked from z 0 to z -0.62499994`. A reply with `"ok": false` raises
-`BridgeError`, and its `reply` holds the whole reply. `wait=30` keeps
-trying to connect for 30 seconds while the game starts.
-
-`roc scripts/tools.roc bridge-check` is the same session with checks, in
-Roc. It starts each game itself on a free port, and CI runs it on Linux
+`roc scripts/tools.roc bridge-check` drives a session like the one above
+and checks it. It starts each game itself on a free port, and CI runs it on Linux
 and Windows.
 It first sends messages to `examples/bridge-echo` and checks that each
 one comes back. It also walks Pip into a pickup in chapter 8 and checks that the `step`
