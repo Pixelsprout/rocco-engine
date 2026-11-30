@@ -1,8 +1,9 @@
 #!/bin/sh
-# Runs scripts/pre-push.sh from the checkout that pushes.
+# Stays shell: Git hook stub (scripts/README.md).
+# Runs roc scripts/tools.roc pre-push with the pinned compilers first on PATH,
+# when they are installed. Git runs the hook from the root of the checkout.
 # Enable once per clone: git config core.hooksPath .githooks
 set -eu
-script="$(git rev-parse --show-toplevel)/scripts/pre-push.sh"
-# A branch made before the script existed has nothing to run.
-[ -f "$script" ] || exit 0
-exec sh "$script" --hook
+PATH=$(sh scripts/toolchain.sh path 2>/dev/null || true):$PATH
+export PATH
+exec roc scripts/tools.roc pre-push --hook
