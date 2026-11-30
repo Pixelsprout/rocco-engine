@@ -180,6 +180,9 @@ the Odin tests that run the same on every OS. `--packages`, `--roc` and
 `odin test` on every Odin twin.
 `python3 -m unittest bench/test_analyse.py bench/test_chart.py bench/test_compare_chart.py bench/test_headline.py bench/test_machine.py bench/test_realclock.py`
 runs the tests of the bench scripts.
+`python3 -m unittest discover -s examples/authoring -p test_proof.py` checks
+that only a clean CI artifact can claim the published gate of the external
+authoring proof.
 
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
@@ -201,17 +204,18 @@ and fails on a diff.
 
 `.github/workflows/release.yml` runs on each `v*` tag. Each OS builds its
 host and inputs with `--release` and uploads `platform/targets/<target>/`. A
-Linux job runs `scripts/bundle_sdk.py`, which runs `roc bundle` for the platform
+Linux job runs `roc scripts/tools.roc sdk bundle`, which runs `roc bundle` for the platform
 and for `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`,
 `packages/collide` and `packages/controller`. It publishes each bundle in a
 prerelease, named `<name>-<hash>.tar.zst`. `roc bundle` takes no file outside
 the package folder, so in a package that imports a sibling, such as
-`../linalg/main.roc`, `bundle_sdk.py --base` points the import at the
-sibling's release URL. The release is not published yet, so the script
+`../linalg/main.roc`, `sdk bundle --base` points the import at the
+sibling's release URL. The release is not published yet, so the tool
 unpacks each bundle into a private Roc cache, where `roc bundle` finds it by
-hash. The CI candidate passes a placeholder base, so each PR bundles every
-package. A test in `scripts/test_candidate_sdk.py` fails if `packages/`, the
-bundle list, the docs list, the release loop and `api_packages` disagree. Roc takes URLs that
+hash. The CI candidate, `sdk candidate`, passes a placeholder base, so each PR
+bundles every package. `sdk` fails if the folders in `packages/` differ from
+its package list, and a test in `scripts/Sdk.roc` fails if `api_packages` in
+`scripts/build.roc` differs from it. Roc takes URLs that
 differ only in the hash as one package, so the name must stay in front. The
 notes name each bundle URL and the Roc version. Next, a job on each OS
 installs only Roc and runs cards from the bundle URLs. If all three pass, the last job
@@ -619,7 +623,8 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
 | `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
 | `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `roc-patches` applies the Tour's Roc patches. `make-linux-stubs` writes the Linux stubs. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `roc-patches` applies the Tour's Roc patches. `make-linux-stubs` writes the Linux stubs. `sdk` bundles the platform and the packages. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/Sdk.roc` | `roc scripts/tools.roc sdk bundle <dir> [--base <url>]` bundles the platform and each package into `<dir>`; the release job runs it. `sdk candidate <dir>` also adds the external authoring fixture, `candidate.json` and `SHA256SUMS`; CI runs it on each PR. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |

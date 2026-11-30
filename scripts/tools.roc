@@ -5,9 +5,10 @@ import pf.Stderr
 import CiWait
 import MakeLinuxStubs
 import RocPatches
+import Sdk
 import TestAll
 
-Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), RocPatches(RocPatches.Options), Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), RocPatches(RocPatches.Options), Sdk(Sdk.Command), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
@@ -16,6 +17,7 @@ usage =
 	\\  ci-wait            Wait for CI and print the output of each failed step.
 	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
 	\\  roc-patches        Apply the Tour's Roc patches to a copy of the pinned Roc.
+	\\  sdk                Bundle the platform and packages, or a CI candidate SDK.
 	\\  test               Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
@@ -34,6 +36,10 @@ parse = |args| match args {
 		Ok(options) => Ok(RocPatches(options))
 		Err(Usage) => Err(Usage(RocPatches.usage))
 	}
+	["sdk", .. as rest] => match Sdk.parse(rest) {
+		Ok(command) => Ok(Sdk(command))
+		Err(Usage) => Err(Usage(Sdk.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
@@ -46,6 +52,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
+	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -58,6 +65,9 @@ expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
 
 ## roc-patches without apply or check gives its usage.
 expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
+
+## sdk passes its command on.
+expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
