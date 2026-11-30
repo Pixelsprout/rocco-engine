@@ -7,8 +7,9 @@ import pf.Stdout
 import pf.System
 import io.BridgeIo
 import lib.Checks
-import lib.Csv
+import lib.CsvProblem
 import lib.JsonValue
+import parser.CSV
 
 GpuTimingCheck := [].{
 	usage =
@@ -105,34 +106,26 @@ evidence_text = |evidence| {
 	"${json.to_pretty_str()}\n"
 }
 
-Row : Dict(Str, Str)
+Row : { frame : I64, scope : Str, status : Str, frequency_hz : Try(I64, [Null]), start_tick : Try(I64, [Null]), end_tick : Try(I64, [Null]), gpu_ms : Try(F64, [Null]) }
 
 # Checks the fixture's gpu.csv: every frame row once in order, the pass
 # overflow in frame 1, ready pairs with sane ticks, and no numbers on a query
 # that is not Valid.
 verify : Str -> Try(Evidence, [CheckFailed(Str)])
 verify = |text| {
-	rows = Csv.parse_records(text)
-	var $frames = []
-	for row in rows {
-		if column(row, "scope")? == "frame" {
-			$frames = $frames.append(row)
-		}
-	}
-	var $numbers = []
-	for row in $frames {
-		$numbers = $numbers.append(I64.from_str(column(row, "frame")?) ?? 0)
-	}
-	if $numbers != one_to(120) {
+	decoded : Try(List(Row), [InvalidCsv(CSV.Error)])
+	decoded = CSV.decode_str(text, {})
+	rows = decoded ? |InvalidCsv(error)| CheckFailed("gpu.csv: ${CsvProblem.to_text(error)}")
+	frames = rows.keep_if(|row| row.scope == "frame")
+	if frames.map(|row| row.frame) != one_to(120) {
 		return Err(CheckFailed("native fixture did not preserve every frame"))
 	}
-	first = $frames.first() ?? Dict.empty()
-	if column(first, "status")? != "Overflow" {
+	if frames.first().map_ok(|row| row.status) != Ok("Overflow") {
 		return Err(CheckFailed("native pass overflow was not recorded"))
 	}
 	var $counts = []
-	for row in $frames {
-		$counts = add_count($counts, column(row, "status")?)
+	for row in frames {
+		$counts = add_count($counts, row.status)
 	}
 	if count_of($counts, "Valid") == 0 {
 		return Err(CheckFailed("native fixture returned no ready valid timestamp pairs"))
@@ -142,34 +135,28 @@ verify = |text| {
 	}
 	var $pass_ready = Bool.False
 	for row in rows {
-		if column(row, "status")? == "Valid" {
+		if row.status == "Valid" {
 			if !(ready_pair(row)) {
 				return Err(CheckFailed("invalid native timestamp conversion"))
 			}
-			if column(row, "scope")? == "pass" {
+			if row.scope == "pass" {
 				$pass_ready = Bool.True
 			}
-		} else if ["frequency_hz", "start_tick", "end_tick", "gpu_ms"].any(|name| !((row.get(name) ?? "").is_empty())) {
+		} else if row.frequency_hz.is_ok() or row.start_tick.is_ok() or row.end_tick.is_ok() or row.gpu_ms.is_ok() {
 			return Err(CheckFailed("unusable query must not have a numeric duration"))
 		}
 	}
 	if !$pass_ready {
 		return Err(CheckFailed("native pass timestamps never became ready"))
 	}
-	Ok({ frames: $frames.len(), status_counts: $counts })
+	Ok({ frames: frames.len(), status_counts: $counts })
 }
 
 ready_pair : Row -> Bool
-ready_pair = |row| {
-	whole = |name| I64.from_str(row.get(name) ?? "")
-	match (whole("frequency_hz"), whole("start_tick"), whole("end_tick"), F64.from_str(row.get("gpu_ms") ?? "")) {
-		(Ok(frequency), Ok(start), Ok(end), Ok(ms)) => frequency > 0 and end >= start and !(ms < 0)
-		_ => Bool.False
-	}
+ready_pair = |row| match (row.frequency_hz, row.start_tick, row.end_tick, row.gpu_ms) {
+	(Ok(frequency), Ok(start), Ok(end), Ok(ms)) => frequency > 0 and end >= start and !(ms < 0)
+	_ => Bool.False
 }
-
-column : Row, Str -> Try(Str, [CheckFailed(Str)])
-column = |row, name| row.get(name).map_err(|_| CheckFailed("a gpu.csv row has no ${name} column"))
 
 # The counts keep the order in which each status first appears.
 add_count : List({ status : Str, count : U64 }), Str -> List({ status : Str, count : U64 })
@@ -241,6 +228,8 @@ expect {
 		fail(fixture_csv({ frame: 5, lines: "5,frame,-1,,Disjoint,1000000,,," })),
 		fail(good.replace_each("pass,0,Main,Valid,1000000,120,300,0.180000", "pass,0,Main,Disjoint,,,,")),
 		fail(good.replace_each("\n", "\r\n")),
+		fail(fixture_csv({ frame: 5, lines: "5,frame" })),
+		fail(fixture_csv({ frame: 5, lines: "5,frame,-1,,Valid,fast,100,350,0.250000" })),
 	]
 	actual == [
 		"native fixture did not preserve every frame",
@@ -252,6 +241,8 @@ expect {
 		"unusable query must not have a numeric duration",
 		"native pass timestamps never became ready",
 		"passed",
+		"gpu.csv: line 10 has 2 fields, not 9",
+		"gpu.csv: line 10 has \"fast\" where I64 was expected",
 	]
 }
 
