@@ -77,7 +77,7 @@ usage =
 	\\  tour                 Build, pack or check the Tour artifacts.
 	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
 	\\  web-pixel-check      Compare a native and a web screenshot of one frame.
-	\\  worktree            Add a git worktree, or set one up to build and test, on macOS.
+	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
 
