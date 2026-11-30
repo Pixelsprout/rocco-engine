@@ -175,9 +175,8 @@ fails when the file is stale; the command in its header writes it again.
 `roc scripts/tools.roc host-check` runs the tests inside `platform/Key.roc`. `odin test
 engine -debug` runs the engine's tests. `odin test scripts/font_bake` runs
 the tests of the font bake tool.
-`roc test scripts/tools.roc` runs the tests of the Roc tools, the Linux stub
-and macOS sysroot generators among them. `python3 -m unittest scripts/test_make_windows_import_libs.py`
-runs the tests of the Windows import library generator.
+`roc test scripts/tools.roc` runs the tests of the Roc tools, the Linux stub,
+macOS sysroot and Windows import library generators among them.
 `python3 -m unittest scripts/test_bridge.py` runs the tests of the Bridge
 Driver against a fake host.
 `roc scripts/tools.roc test` runs `roc check` and `roc test` on every
@@ -202,7 +201,7 @@ builds sokol with `scripts\windows\build_sokol.cmd` and miniaudio with
 `scripts\windows\build_miniaudio.cmd`, then builds with
 `--release`, runs the same games and the Bridge check, and runs
 `roc scripts/tools.roc test --packages --roc` and
-`make_windows_import_libs.py --check`. Only
+`roc scripts/tools.roc make-windows-import-libs --check`. Only
 the sokol and miniaudio step runs `vcvars64.bat`, so the Roc link runs with `LIB` unset. A
 fourth job runs the generator tests, regenerates the Linux stubs
 and fails on a diff.
@@ -492,10 +491,10 @@ The C runtime comes from `ucrtbase.dll`. `build_miniaudio.cmd` builds
 miniaudio with the same flags.
 
 The import libraries in `platform/targets/x64win/` are committed, so the link
-needs no Windows SDK and no `LIB` variable. `make_windows_import_libs.py`
-writes them from `scripts/windows-import-libs/` with Zig 0.16.0. `python
-scripts\make_windows_import_libs.py --check` fails if a committed library
-differs from its `.def` file. The sokol build still needs the Windows SDK for
+needs no Windows SDK and no `LIB` variable. `roc scripts/tools.roc
+make-windows-import-libs` writes them from `scripts/windows-import-libs/` with
+Zig 0.16.0. `roc scripts/tools.roc make-windows-import-libs --check` fails if
+a committed library differs from its `.def` file. The sokol build still needs the Windows SDK for
 `windows.h`, `d3d11.h` and `dxgi.h`.
 
 ```bat
@@ -567,7 +566,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `platform/targets/arm64mac/` | `libhost.a`, the sokol Metal archives, `clay.a`, `miniaudio.a` and compiler-rt. Not committed. |
 | `platform/targets/macos-sysroot/` | The stubs the macOS link reads. `roc scripts/tools.roc make-macos-sysroot` writes them. Committed. Do not edit. |
 | `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
-| `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib` and `miniaudio.lib` are not committed. `scripts/make_windows_import_libs.py` writes the import libraries. They are committed. Do not edit them. |
+| `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib` and `miniaudio.lib` are not committed. `roc scripts/tools.roc make-windows-import-libs` writes the import libraries. They are committed. Do not edit them. |
 | `examples/cards/` | A game with no entities: SPACE deals a card. |
 | `examples/entity-game/` | A game with entities: WASD moves the player, the camera follows, pickups open a door. Its meshes are in `assets/meshes/` and its sky in `assets/sky/meadow/`. |
 | `examples/pong/` | Two-player pong: W and S move the left paddle, UP and DOWN the right, SPACE pauses. Its `Scene.ui` shows the score, a banner when paused or won, and the keys. It is the UI test for CI. |
@@ -626,7 +625,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
 | `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `pre-push` runs the checks of the pre-push hook. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `pre-push` runs the checks of the pre-push hook. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols, its `PROVENANCE.md`, and `evidence.py`, which adds a symbol with its evidence. |
@@ -635,7 +634,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` writes JSON as Python's `json.dumps(indent=2)` does. |
 | `scripts/LinkStubs.roc` | The code that the stub generators share: the Zig version check, the catalog key check and the audit filter. |
 | `scripts/linux-stubs/` | The CRT assembly sources, the catalog `stubs.json`, and a `README.md` that says how to change a stub. |
-| `scripts/make_windows_import_libs.py` | Writes the import libraries in `platform/targets/x64win/` from the `.def` files with Zig. `--check` fails if a committed library differs. |
+| `scripts/MakeWindowsImportLibs.roc` | `roc scripts/tools.roc make-windows-import-libs` writes the import libraries in `platform/targets/x64win/` from the `.def` files with Zig. `--check` fails if a committed library differs. |
 | `scripts/windows-import-libs/` | The `.def` files, one per DLL, and a `README.md` that says how to change one. |
 | `scripts/host_fltused.py` | Runs after each x64win host build. It turns the `_fltused` of Odin's `-no-crt` runtime into a weak external, so a Roc `--opt=speed` object, which defines its own, links in either order. A dev backend build falls back to the runtime's. |
 | `scripts/windows/build_sokol.cmd` | Builds the sokol D3D11 libraries with no CRT library names. |

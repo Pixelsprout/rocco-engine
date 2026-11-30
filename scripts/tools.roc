@@ -12,6 +12,7 @@ import GpuTimingSummary
 import HostCheck
 import MakeLinuxStubs
 import MakeMacosSysroot
+import MakeWindowsImportLibs
 import PrePush
 import RocPatches
 import RunGames
@@ -25,6 +26,7 @@ Tool : [
 	HostCheck,
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
 	MakeMacosSysroot(MakeMacosSysroot.Mode),
+	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
 	PrePush(PrePush.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
@@ -42,6 +44,8 @@ usage =
 	\\  host-check           Check that linking the games does not rebuild the host library.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
 	\\  make-macos-sysroot   Write, check or audit the macOS link stubs.
+	\\  make-windows-import-libs
+	\\                       Write or check the x64win import libraries.
 	\\  pre-push             Run the checks that catch CI failures before a push.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
@@ -74,6 +78,10 @@ parse = |args| match args {
 		Ok(mode) => Ok(MakeMacosSysroot(mode))
 		Err(Usage) => Err(Usage(MakeMacosSysroot.usage))
 	}
+	["make-windows-import-libs", .. as rest] => match MakeWindowsImportLibs.parse(rest) {
+		Ok(mode) => Ok(MakeWindowsImportLibs(mode))
+		Err(Usage) => Err(Usage(MakeWindowsImportLibs.usage))
+	}
 	["pre-push", .. as rest] => match PrePush.parse(rest) {
 		Ok(options) => Ok(PrePush(options))
 		Err(Usage) => Err(Usage(PrePush.usage))
@@ -105,6 +113,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
+	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
