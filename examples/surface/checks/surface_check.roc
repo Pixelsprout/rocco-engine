@@ -113,7 +113,11 @@ check_runs! = |session| {
 		{ key: "shadow_pixels", value: JsonValue.Int(count_pixels(base, is_shadow).to_i64_wrap()) },
 		{ key: "noncasting_shadow_pixels", value: JsonValue.Int(count_pixels(no_shadow, is_shadow).to_i64_wrap()) },
 		{ key: "result", value: JsonValue.String("passed") },
+		{ key: "wind_hashes", value: strings(wind_a) },
+		{ key: "instance_wind_hashes", value: strings(instances_a) },
 		{ key: "default_pbr_mean_difference", value: JsonValue.Float(parity.mean) },
+		{ key: "binary_sha256", value: JsonValue.String(sha256(Path.from_os_str(OsStr.from_str("examples/surface/surface${session.suffix}")).read_bytes!()?)) },
+		{ key: "packages", value: package_hashes!()? },
 	])
 	session.folder.join("surface-evidence.json").write_utf8!("${evidence.to_pretty_str()}\n")
 }
@@ -133,8 +137,8 @@ broken! = |session| {
 }
 
 # Runs the game with the Wind drive and checks its three frames. It gives
-# their pixels, so that a second run can be compared with it.
-wind! : Session, Run => Try(List(List(U8)), _)
+# the SHA-256 of their pixels, so that a second run can be compared with it.
+wind! : Session, Run => Try(List(Str), _)
 wind! = |session, run| {
 	run!(session, run)?
 	first = image!(session, "${run.label}-1")?
@@ -142,8 +146,27 @@ wind! = |session, run| {
 	third = image!(session, "${run.label}-120")?
 	check!(count_pixels(first, is_leaf) > min_leaf_pixels, "named leaf slot keeps imported material and cutouts")?
 	check!(first.pixels != second.pixels and second.pixels != third.pixels, "simulation steps change the wind pose")?
-	Ok([first.pixels, second.pixels, third.pixels])
+	Ok([first, second, third].map(|image| sha256(image.pixels)))
 }
+
+# The SHA-256 of each Shader Pack in the game's shader folder, by file name.
+package_hashes! : () => Try(JsonValue, _)
+package_hashes! = || {
+	var $members = []
+	for entry in Path.from_os_str(OsStr.from_str(shader_folder)).list!()? {
+		name = entry.filename().map_ok(Path.display) ?? ""
+		if name.ends_with(".shaderpack") {
+			$members = $members.append({ key: name, value: JsonValue.String(sha256(entry.read_bytes!()?)) })
+		}
+	}
+	Ok(JsonValue.Object($members))
+}
+
+sha256 : List(U8) -> Str
+sha256 = |bytes| Crypto.SHA256.hash(bytes).to_hex()
+
+strings : List(Str) -> JsonValue
+strings = |texts| JsonValue.Array(texts.map(|text| JsonValue.String(text)))
 
 run! : Session, Run => Try({}, _)
 run! = |{ folder, suffix, tmp }, { label, args, drive, shaders }| {
@@ -281,6 +304,9 @@ expect {
 	colours = [{ r: 40, g: 90, b: 40 }, { r: 50, g: 55, b: 60 }, { r: 220, g: 10, b: 230 }, { r: 10, g: 10, b: 10 }]
 	[colours.map(is_leaf), colours.map(is_shadow), colours.map(is_fallback)] == [[Bool.True, Bool.False, Bool.False, Bool.False], [Bool.False, Bool.True, Bool.False, Bool.False], [Bool.False, Bool.False, Bool.True, Bool.False]]
 }
+
+## sha256 gives the lower-case hex digest, as Python's hashlib does.
+expect sha256("abc".to_utf8()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 ## pbr_parity skips alpha and counts channels that differ by more than 2.
 expect pbr_parity({ width: 1, height: 1, pixels: [10, 20, 30, 0] }, { width: 1, height: 1, pixels: [13, 20, 31, 255] }) == { mean: 4 / 3, large: 1, count: 3 }
