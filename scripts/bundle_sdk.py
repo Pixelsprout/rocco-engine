@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # A package comes after each package that it imports.
 PACKAGES = ("platform", "linalg", "mesh", "ui", "camera", "collide", "controller")
 SIBLING = re.compile(r'"\.\./([A-Za-z0-9_-]+)/main\.roc"')
+# The platform's tests stay in the repo, so a game never ships them.
+SKIPPED = {"__pycache__", "tests"}
 
 
 # roc bundle refuses a file outside the package folder, so a bundled package
@@ -37,7 +39,8 @@ def bundle_into(out, base, cache):
         if name == "platform":
             for directory in ("targets", "shader-tools"):
                 inputs += sorted(path for path in (source / directory).rglob("*")
-                                 if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pdb")
+                                 if path.is_file() and not SKIPPED.intersection(path.relative_to(source).parts)
+                                 and path.suffix != ".pdb")
         header = (source / "main.roc").read_text()
         siblings = SIBLING.findall(header)
         if siblings and base is None:
