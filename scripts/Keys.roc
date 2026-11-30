@@ -60,7 +60,7 @@ capitalized : Str -> Str
 capitalized = |word| {
 	lower = word.with_ascii_lowercased().to_utf8()
 	first = word.to_utf8().take_first(1)
-	Str.from_utf8(List.concat(first, lower.drop_first(1))) ?? word
+	Str.from_utf8(first.concat(lower.drop_first(1))) ?? word
 }
 
 key_table_head : Str
