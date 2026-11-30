@@ -13,7 +13,7 @@ platform/targets/*/sokol_*.a
 platform/targets/*/clay.a
 platform/targets/*/miniaudio.a
 platform/targets/*/libclang_rt*.a
-# scripts/make_linux_stubs.py writes the committed x64glibc CRT objects and stubs.
+# roc scripts/tools.roc make-linux-stubs writes the committed x64glibc CRT objects and stubs.
 platform/targets/*/*.o
 platform/targets/*/*.so*
 !platform/targets/x64glibc/*.o

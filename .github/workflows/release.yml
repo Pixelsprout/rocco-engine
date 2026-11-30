@@ -169,8 +169,13 @@ jobs:
         with:
           submodules: recursive
 
+      # The tour action installs into the same ROCCO_TOOLS, so it reuses this Roc.
       - name: Check the carried Roc patches against the pinned Roc
-        run: python3 scripts/roc_patches.py check
+        env:
+          ROCCO_TOOLS: ${{ runner.temp }}/tools
+        run: |
+          sh scripts/toolchain.sh install
+          sh scripts/toolchain.sh run roc scripts/tools.roc roc-patches check
 
       - uses: ./.github/actions/tour
         with:

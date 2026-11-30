@@ -57,10 +57,10 @@ The Tour builds from a copy of the pinned Roc with rocco's patches applied.
 `tour/roc-patches/` holds one `.patch` file per change, applied in name order.
 The header of each patch states its upstream status. `ARG ROC_COMMIT` in
 `scripts/linux/Dockerfile` names the Roc commit of `ROC_RELEASE`. When you move
-the Roc pin, change both. Then run `python3 scripts/roc_patches.py check`. If a
-patch does not apply, update the patch before you move the pin. CI runs the
-same check on every push. `python3 scripts/roc_patches.py apply <dir>` writes
-the patched copy into `<dir>`.
+the Roc pin, change both. Then run `roc scripts/tools.roc roc-patches check`.
+If a patch does not apply, update the patch before you move the pin. CI runs
+the same check on every push. `roc scripts/tools.roc roc-patches apply <dir>`
+writes the patched copy into `<dir>`. Both download the pinned Roc with `curl`.
 
 The compile worker (`tour/compile-worker/`) takes the pinned Roc as a Zig
 package. Its `build.zig.zon` names the Roc commit in the package URL, and
@@ -140,9 +140,9 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | `shaders` | When `engine/shaders/basic.glsl` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin`. Skips if `sokol-shdc` is not on `PATH`. |
 | `font` | When the bake tool or the font changes. | `odin run scripts/font_bake`, which writes `engine/font_baked.odin` from `scripts/fonts/AtkinsonHyperlegible-Regular.ttf`. Keeps the committed file if `odin` is not on `PATH` or the tool fails. On Linux, build Odin's stb libraries first with `"$(odin root)/vendor/stb/src/build_stb.sh"`. Then runs `font-table`. |
 | `font-table` | When `engine/font_baked.odin` changes. | Writes `packages/ui/Font.roc`, the advances and the kern pairs that `Ui.measure` reads, from `engine/font_baked.odin`. `all` runs it, so CI fails on a stale file. |
-| `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `scripts/host-check.sh` fails if either file is stale. |
+| `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `roc scripts/tools.roc host-check` fails if either file is stale. |
 | `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide` and `packages/controller`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
-| `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `scripts/alloc-check.sh` and `scripts/host-check.sh` read them. |
+| `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `scripts/alloc-check.sh` and `roc scripts/tools.roc host-check` read them. |
 | `bench <game>[,<game>...] [n...] [--windowed]` | To measure one or more bench games. | `host --release --spans`, `inputs --release` and `roc build` in each `bench/<game>/`. Then it runs one sweep over N from 64 to 16,384 in powers of two, or only the N given, with all games and N in one shuffled order. See "Benchmarks". A Spans host stops any run without `ROCCO_SPANS_CSV` and `ROCCO_EXIT_AFTER_FRAMES`, so run `all` again before you run the examples. |
 | `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`. With `--release`, it passes `--release` to `host` and `inputs`. |
 
@@ -163,17 +163,19 @@ scripts/DocCheck.roc` runs only the tests of the missing-comment check.
 `roc test packages/ui/TextCorpus.roc` checks `Ui.measure`, `Ui.fit` and
 `Ui.wrap` against the host. The Odin test `test_text_corpus_matches_packages_ui`
 fails when the file is stale; the command in its header writes it again.
-`./scripts/host-check.sh` runs the tests inside `platform/Key.roc`. `odin test
+`roc scripts/tools.roc host-check` runs the tests inside `platform/Key.roc`. `odin test
 engine -debug` runs the engine's tests. `odin test scripts/font_bake` runs
 the tests of the font bake tool. `python3 -m unittest
 scripts/test_make_macos_sysroot.py` runs the tests of the sysroot generator.
-`python3 -m unittest scripts/test_make_linux_stubs.py` runs the tests of the
-stub generator. `python3 -m unittest scripts/test_make_windows_import_libs.py`
+`roc test scripts/tools.roc` runs the tests of the Roc tools, the Linux stub
+generator among them. `python3 -m unittest scripts/test_make_windows_import_libs.py`
 runs the tests of the Windows import library generator.
 `python3 -m unittest scripts/test_bridge.py` runs the tests of the Bridge
 Driver against a fake host.
-`./scripts/test-all.sh` runs `roc check` and `roc test` on every app, every
-package and the build scripts, then the engine tests.
+`roc scripts/tools.roc test` runs `roc check` and `roc test` on every
+package, the tools, the build script, every example and every check app, then
+the Odin tests that run the same on every OS. `--packages`, `--roc` and
+`--odin` run one slice each. `scripts/TestFiles.roc` lists the entry files.
 `sh bench/check.sh` runs `roc check` and `roc test` on every bench game, and
 `odin test` on every Odin twin.
 `python3 -m unittest bench/test_analyse.py bench/test_chart.py bench/test_compare_chart.py bench/test_headline.py bench/test_machine.py bench/test_realclock.py`
@@ -182,15 +184,16 @@ runs the tests of the bench scripts.
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
 pong, bridge-echo, glow, mask, widgets and each tutorial chapter for one
-frame, runs the Bridge check, `scripts/test-packages.sh`, `roc test` on the
-village and `odin test engine`. It regenerates the macOS sysroot, fails on a
+frame, runs the Bridge check and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
 diff and runs the audit. The Linux job runs
 `scripts/linux/in-container.sh --release` in the Docker image and runs the
-stub audit. The container script also runs `docs --check` and the Bridge
-check under xvfb. The Windows job
+stub audit. The container script also runs `docs --check`,
+`roc scripts/tools.roc test --packages --roc` and the Bridge check under xvfb.
+The Windows job
 builds sokol with `scripts\windows\build_sokol.cmd` and miniaudio with
 `scripts\windows\build_miniaudio.cmd`, then builds with
 `--release`, runs the same games and the Bridge check, and runs
+`roc scripts/tools.roc test --packages --roc` and
 `make_windows_import_libs.py --check`. Only
 the sokol and miniaudio step runs `vcvars64.bat`, so the Roc link runs with `LIB` unset. A
 fourth job runs the generator tests, regenerates the Linux stubs
@@ -235,9 +238,9 @@ a sokol, Clay or engine change, run `python3 scripts/make_macos_sysroot.py
 `scripts/macos-sysroot/PROVENANCE.md` says.
 
 The Linux CRT objects and stubs in `platform/targets/x64glibc/` are
-committed. After a sokol, Clay or engine change, run `python3
-scripts/make_linux_stubs.py --audit`. If it lists a symbol, add the symbol to
-the catalog as `scripts/linux-stubs/README.md` says.
+committed. After a sokol, Clay or engine change, run `roc scripts/tools.roc
+make-linux-stubs --audit`. If it lists a symbol, add the symbol to the catalog
+as `scripts/linux-stubs/README.md` says.
 
 Roc files follow `roc fmt`. Run `git config core.hooksPath .githooks` once
 per clone. The pre-commit hook then stops a commit that stages a `.roc` file
@@ -289,7 +292,7 @@ leaves that host in place, so run `host` again after it. Run `inputs`
 first. Each game opens a window. Do not type into it during the check,
 because a key press allocates the `Input` lists.
 
-`./scripts/host-check.sh` regenerates the glue and links cards, entity-game
+`roc scripts/tools.roc host-check` regenerates the glue and links cards, entity-game
 and pong, then checks that the host library and the glue did not change.
 
 ### Benchmarks
@@ -298,8 +301,8 @@ and pong, then checks that the host library and the glue did not change.
 benchmarks: the run modes, the Spans, the build flags, the bench games, the
 protocol, the headline figure, the hardware rules and the reference run.
 
-The bench games live in `bench/`, outside `examples/`. `run-games.sh`,
-`test-all.sh` and `screenshot.sh` do not run them. To run a quick sweep and
+The bench games live in `bench/`, outside `examples/`. `roc scripts/tools.roc run-games`,
+`roc scripts/tools.roc test` and `screenshot.sh` do not run them. To run a quick sweep and
 draw its curves:
 
 ```sh
@@ -555,7 +558,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `platform/Input.roc` | Gives `Input.empty`, the Input a test gives `step`. |
 | `platform/targets/arm64mac/` | `libhost.a`, the sokol Metal archives, `clay.a`, `miniaudio.a` and compiler-rt. Not committed. |
 | `platform/targets/macos-sysroot/` | The stubs the macOS link reads. `scripts/make_macos_sysroot.py` writes them. Committed. Do not edit. |
-| `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `scripts/make_linux_stubs.py` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
+| `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
 | `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib` and `miniaudio.lib` are not committed. `scripts/make_windows_import_libs.py` writes the import libraries. They are committed. Do not edit them. |
 | `examples/cards/` | A game with no entities: SPACE deals a card. |
 | `examples/entity-game/` | A game with entities: WASD moves the player, the camera follows, pickups open a door. Its meshes are in `assets/meshes/` and its sky in `assets/sky/meadow/`. |
@@ -613,16 +616,17 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/tour_host.py` | Builds the Tour host and writes the Preview folder into `build/tour/preview/`. |
 | `scripts/tour_artifacts.py` | Builds the compile worker and the Preview into `build/tour/` with one build id, and writes `manifest.json`. The release job calls it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
-| `scripts/roc_patches.py` | Downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply. |
-| `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/test-all.sh` | Runs `roc check` and `roc test` on every app, every package and the build scripts, then `odin test engine -debug`. |
-| `scripts/test-packages.sh` | Runs `roc check` and `roc test` on every package. CI's macOS job and pre-push run it. |
+| `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
+| `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
+| `scripts/tools.roc` | The tools app. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
-| `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols and its `PROVENANCE.md`. |
 | `scripts/MacosSysrootEvidence.roc` | `roc scripts/tools.roc macos-sysroot-evidence <library> <symbol> <url>` fetches the evidence for one symbol and adds it to the catalog. |
-| `scripts/make_linux_stubs.py` | Writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/GpuTimingSummary.roc` | `roc scripts/tools.roc gpu-timing-summary <csv> --first-frame N --last-frame N [--out <json>]` prints the GPU timing summary of a frame range as JSON. |
+| `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` writes JSON as Python's `json.dumps(indent=2)` does. |
+| `scripts/LinkStubs.roc` | The code that the stub generators share: the Zig version check, the catalog key check and the audit filter. |
 | `scripts/linux-stubs/` | The CRT assembly sources, the catalog `stubs.json`, and a `README.md` that says how to change a stub. |
 | `scripts/make_windows_import_libs.py` | Writes the import libraries in `platform/targets/x64win/` from the `.def` files with Zig. `--check` fails if a committed library differs. |
 | `scripts/windows-import-libs/` | The `.def` files, one per DLL, and a `README.md` that says how to change one. |
