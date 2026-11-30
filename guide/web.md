@@ -288,6 +288,11 @@ It builds a small Linux image with Chrome and Mesa, and screenshots the
 page you built. A page that fails in CI fails here too, so you can fix it
 before you push.
 
+CI compares the two frames with
+`roc scripts/tools.roc web-pixel-check <native png> <web png>`. It prints
+the count of changed pixels at a few tolerances and fails when too many
+pixels changed.
+
 `scripts/web/shot.sh` stays for checks of the page itself: it prints the
 page's messages and presses a key to start the audio.
 
