@@ -6,7 +6,7 @@ import pf.Stdout
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
-import BridgeIo
+import io.BridgeIo
 
 BridgeCheck := [].{
 	usage =
@@ -57,13 +57,7 @@ BridgeCheck := [].{
 		}
 
 		Err(problem) => {
-			text = match problem {
-				CheckFailed(message) => message
-				Refused(reply) => "the host refused a request: ${reply.line}"
-				NoField(why) | GaveUp(why) | GameLost(why) | NoExit(why) | StartFailed(why) | ConnectFailed(why) | TargetFailed(why) => why
-				_ => Str.inspect(problem)
-			}
-			Stderr.line!("FAIL: ${text}") ?? {}
+			Stderr.line!("FAIL: ${Checks.failure_text(problem)}") ?? {}
 			Err(Exit(1))
 		}
 	}
@@ -421,40 +415,40 @@ Side : [Left, Right]
 
 drive_echo! = |bridge| {
 	hello = send!(bridge, Hello({}))?
-	check!(field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)), "hello: ${hello.to_compact_str()}")?
+	check!(Checks.field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)), "hello: ${hello.to_compact_str()}")?
 
 	tricky = "a \"q\"\n\tü"
 	_ = send!(bridge, Tell({ port: "echo", message: "" }))?
 	_ = send!(bridge, Tell({ port: "echo", message: tricky }))?
-	echoed = field(send!(bridge, Step({}))?, ["commands"])?
+	echoed = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(echoed.same_as(JsonValue.Array([tell_command("echo", ""), tell_command("echo", tricky)])), "bridge-echo Tells both messages back in order: ${echoed.to_compact_str()}")?
 
 	_ = send!(bridge, Tell({ port: "nobody", message: "lost" }))?
-	dropped = field(send!(bridge, Step({}))?, ["commands"])?
+	dropped = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(dropped.same_as(JsonValue.Array([])), "a tell on a port that nobody Listens to is dropped: ${dropped.to_compact_str()}")?
 
-	idle = field(send!(bridge, Step({}))?, ["commands"])?
+	idle = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(idle.same_as(JsonValue.Array([])), "with nothing queued, nothing comes back: ${idle.to_compact_str()}")?
 
 	_ = send!(bridge, hover(echo_button))?
-	ui = field(send!(bridge, Scene)?, ["results", "ui"])?
-	check!(field(ui, ["over"])?.same_as(ints([echo_button_id])), "the pointer is over the button: ${ui.to_compact_str()}")?
+	ui = Checks.field(send!(bridge, Scene)?, ["results", "ui"])?
+	check!(Checks.field(ui, ["over"])?.same_as(ints([echo_button_id])), "the pointer is over the button: ${ui.to_compact_str()}")?
 	want_scroll = json("[{\"id\":9,\"view\":{\"width\":200,\"height\":100},\"content\":{\"width\":200,\"height\":200}}]")
-	check!(field(ui, ["scroll"])?.same_as(want_scroll), "the log lists its view and content sizes: ${ui.to_compact_str()}")?
+	check!(Checks.field(ui, ["scroll"])?.same_as(want_scroll), "the log lists its view and content sizes: ${ui.to_compact_str()}")?
 
-	clicked = field(send!(bridge, point_step(echo_button, tap_left))?, ["commands"])?
+	clicked = Checks.field(send!(bridge, point_step(echo_button, tap_left))?, ["commands"])?
 	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a click on the button Tells click: ${clicked.to_compact_str()}")?
 
 	_ = send!(bridge, hover({ x: 884, y: 75 }))?
-	over_menu = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	over_menu = Checks.field(send!(bridge, Scene)?, ["results", "ui", "over"])?
 	check!(over_menu.same_as(ints([echo_menu_id])), "the menu floats under the button: ${over_menu.to_compact_str()}")?
 
 	_ = send!(bridge, hover({ x: 100, y: 500 }))?
-	over_log = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	over_log = Checks.field(send!(bridge, Scene)?, ["results", "ui", "over"])?
 	check!(over_log.same_as(ints([echo_log_id])), "the pointer is over the log: ${over_log.to_compact_str()}")?
 
 	_ = send!(bridge, Step({}))?
-	over_nothing = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	over_nothing = Checks.field(send!(bridge, Scene)?, ["results", "ui", "over"])?
 	check!(over_nothing.same_as(JsonValue.Array([])), "with no pointer, nothing is under it: ${over_nothing.to_compact_str()}")?
 
 	check!(pick_at!(bridge, { x: 480, y: 270 })? == "1", "a click on the cube in the middle of the window picks it")?
@@ -484,23 +478,23 @@ pick_at! = |bridge, point| {
 # the merge with no OS input.
 drive_echo_devices! = |bridge| {
 	hello = send!(bridge, Hello({ devices: DevicesOn }))?
-	devices_on = field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)) and field(hello, ["devices"])? == JsonValue.Bool(Bool.True)
+	devices_on = Checks.field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)) and Checks.field(hello, ["devices"])? == JsonValue.Bool(Bool.True)
 	check!(devices_on, "hello with devices: ${hello.to_compact_str()}")?
 
 	_ = send!(bridge, Inject([json("{\"type\":\"mouse_move\",\"x\":884,\"y\":36}")]))?
 	_ = send!(bridge, Step({}))?
-	over = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	over = Checks.field(send!(bridge, Scene)?, ["results", "ui", "over"])?
 	check!(over.same_as(ints([echo_button_id])), "the real pointer passes through to the button: ${over.to_compact_str()}")?
 
 	click = [json("{\"type\":\"mouse_down\",\"button\":\"Left\"}"), json("{\"type\":\"mouse_up\",\"button\":\"Left\"}")]
 	_ = send!(bridge, Inject(click))?
-	clicked = field(send!(bridge, Step({}))?, ["commands"])?
+	clicked = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a real click on the button Tells click: ${clicked.to_compact_str()}")?
 
 	_ = send!(bridge, Inject(click))?
 	plain = send!(bridge, Hello({}))?
-	check!(field(plain, ["devices"])? == JsonValue.Bool(Bool.False), "hello without devices turns them off: ${plain.to_compact_str()}")?
-	lost = field(send!(bridge, Step({}))?, ["commands"])?
+	check!(Checks.field(plain, ["devices"])? == JsonValue.Bool(Bool.False), "hello without devices turns them off: ${plain.to_compact_str()}")?
+	lost = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(lost.same_as(JsonValue.Array([])), "with devices off, the real click does not reach the game: ${lost.to_compact_str()}")?
 
 	match Driver.send!(bridge, Inject(click.take_first(1))) {
@@ -516,14 +510,14 @@ drive_echo_devices! = |bridge| {
 
 drive_moving! = |bridge, out| {
 	hello = send!(bridge, Hello({}))?
-	check!(number_at(hello, ["step_hz"])? == 120 and field(hello, ["headless"])? == JsonValue.Bool(Bool.False), "hello: ${hello.to_compact_str()}")?
+	check!(Checks.number_at(hello, ["step_hz"])? == 120 and Checks.field(hello, ["headless"])? == JsonValue.Bool(Bool.False), "hello: ${hello.to_compact_str()}")?
 
 	before = pip_pos(send!(bridge, Scene)?)?
 	stepped = send!(bridge, Step({ count: held_steps, held: ["W"] }))?
-	steps = number_at(stepped, ["steps"])?
-	check!(steps == number_at(hello, ["steps"])? + held_steps.to_f64(), "step ran ${held_steps.to_str()} steps, steps is now ${steps.to_str()}")?
+	steps = Checks.number_at(stepped, ["steps"])?
+	check!(steps == Checks.number_at(hello, ["steps"])? + held_steps.to_f64(), "step ran ${held_steps.to_str()} steps, steps is now ${steps.to_str()}")?
 	after_reply = send!(bridge, Scene)?
-	scene_steps = number_at(after_reply, ["steps"])?
+	scene_steps = Checks.number_at(after_reply, ["steps"])?
 	check!(scene_steps == steps, "scene is from step ${scene_steps.to_str()}")?
 	after = pip_pos(after_reply)?
 	dz = after.z - before.z
@@ -538,10 +532,10 @@ drive_moving! = |bridge, out| {
 
 # physical is logical times the display scale: 1 under xvfb, 1 or 2 on a Mac.
 check_screenshot! = |{ shot, path, label }| {
-	logical = field(shot, ["logical"])?
+	logical = Checks.field(shot, ["logical"])?
 	check!(logical.same_as(ints([window_width.to_i64_wrap(), window_height.to_i64_wrap()])), "screenshot logical size ${logical.to_compact_str()}")?
 	size = Driver.png_size(Path.read_bytes!(path_of(path))?)?
-	physical = field(shot, ["physical"])?
+	physical = Checks.field(shot, ["physical"])?
 	check!(ints([size.width.to_i64_wrap(), size.height.to_i64_wrap()]).same_as(physical), "${label} size ${size.width.to_str()}x${size.height.to_str()} is the physical size ${physical.to_compact_str()}")?
 	Ok(size)
 }
@@ -549,49 +543,49 @@ check_screenshot! = |{ shot, path, label }| {
 drive_sound! = |bridge| {
 	_ = send!(bridge, Hello({}))?
 
-	scene = field(send!(bridge, Scene)?, ["scene"])?
-	root = speakers_in(items_at(scene, ["nodes"])?)
+	scene = Checks.field(send!(bridge, Scene)?, ["scene"])?
+	root = speakers_in(Checks.items_at(scene, ["nodes"])?)
 	check!(root.map(id_of) == [music_speaker_id], "the root Speaker is the music: ${list_text(root)}")?
 	music = root.first() ?? JsonValue.Null
-	music_sound = number_at(music, ["sound"])?
-	check!(music_sound != 0 and field(music, ["at"])? == JsonValue.String("Here"), "the music plays Here: ${music.to_compact_str()}")?
+	music_sound = Checks.number_at(music, ["sound"])?
+	check!(music_sound != 0 and Checks.field(music, ["at"])? == JsonValue.String("Here"), "the music plays Here: ${music.to_compact_str()}")?
 	door = door_speakers(scene)?
 	check!(door.map(id_of) == [hum_speaker_id], "the door's Group holds the hum and no creak: ${list_text(door)}")?
 	hum = door.first() ?? JsonValue.Null
-	hum_sound = number_at(hum, ["sound"])?
-	check!(hum_sound != 0 and field(hum, ["at"])?.same_as(door_speaker_at), "the hum plays at the centre of the door's Group: ${hum.to_compact_str()}")?
+	hum_sound = Checks.number_at(hum, ["sound"])?
+	check!(hum_sound != 0 and Checks.field(hum, ["at"])?.same_as(door_speaker_at), "the hum plays at the centre of the door's Group: ${hum.to_compact_str()}")?
 
 	stepped = send!(bridge, Step({ count: held_steps, held: ["W"] }))?
 	commands = commands_of(stepped)?
 	plays = commands.keep_oks(|command| command.get("Play"))
 	check!(plays.len() == 1, "one Play in ${held_steps.to_str()} steps, commands ${list_text(commands)}")?
 	play = plays.first() ?? JsonValue.Null
-	play_sound = number_at(play, ["sound"])?
+	play_sound = Checks.number_at(play, ["sound"])?
 	check!(![0, music_sound, hum_sound].contains(play_sound), "the Play has the blip's Sound id ${play_sound.to_str()}")?
-	is_plain_play = number_at(play, ["gain"])? == 1 and number_at(play, ["pitch"])? == 1 and field(play, ["at"])? == JsonValue.String("Here")
+	is_plain_play = Checks.number_at(play, ["gain"])? == 1 and Checks.number_at(play, ["pitch"])? == 1 and Checks.field(play, ["at"])? == JsonValue.String("Here")
 	check!(is_plain_play, "the Play is Sound.play: ${play.to_compact_str()}")?
 
 	for leg in pickup_route {
 		_ = send!(bridge, Step({ count: leg.count, held: [leg.key] }))?
 	}
 	shut = send!(bridge, Scene)?
-	check!(ui_strings(items_at(shut, ["scene", "ui"])?).contains("Pickups: 4 / 5"), "Pip took four pickups")?
-	check!(door_speakers(field(shut, ["scene"])?)?.map(id_of) == [hum_speaker_id], "the door is shut, so there is no creak")?
+	check!(ui_strings(Checks.items_at(shut, ["scene", "ui"])?).contains("Pickups: 4 / 5"), "Pip took four pickups")?
+	check!(door_speakers(Checks.field(shut, ["scene"])?)?.map(id_of) == [hum_speaker_id], "the door is shut, so there is no creak")?
 
 	_ = send!(bridge, Step({ count: last_pickup_steps, held: ["W"] }))?
-	rising = door_speakers(field(send!(bridge, Scene)?, ["scene"])?)?
+	rising = door_speakers(Checks.field(send!(bridge, Scene)?, ["scene"])?)?
 	check!(rising.map(id_of) == [hum_speaker_id, creak_speaker_id], "the door rises with the hum and the creak in its Group: ${list_text(rising)}")?
 	creak = rising.get(1) ?? JsonValue.Null
-	creak_sound = number_at(creak, ["sound"])?
+	creak_sound = Checks.number_at(creak, ["sound"])?
 	check!(![0, music_sound, hum_sound, play_sound].contains(creak_sound), "the creak has its own Sound id ${creak_sound.to_str()}")?
-	check!(field(creak, ["repeat"])? == JsonValue.String("Once") and field(creak, ["at"])?.same_as(door_speaker_at), "the creak plays once at the door: ${creak.to_compact_str()}")?
+	check!(Checks.field(creak, ["repeat"])? == JsonValue.String("Once") and Checks.field(creak, ["at"])?.same_as(door_speaker_at), "the creak plays once at the door: ${creak.to_compact_str()}")?
 
 	_ = send!(bridge, Step({ count: to_doorway_steps, held: ["A"] }))?
 	_ = send!(bridge, Step({ count: through_steps, held: ["W"] }))?
 	won = send!(bridge, Scene)?
-	check!(ui_strings(items_at(won, ["scene", "ui"])?).contains("You win! Press Escape to quit."), "Pip walked through the open door")?
-	check!(door_speakers(field(won, ["scene"])?)?.is_empty(), "the creak left the door's Group, after the hum")?
-	elapsed = number_at(won, ["steps"])? - number_at(shut, ["steps"])?
+	check!(ui_strings(Checks.items_at(won, ["scene", "ui"])?).contains("You win! Press Escape to quit."), "Pip walked through the open door")?
+	check!(door_speakers(Checks.field(won, ["scene"])?)?.is_empty(), "the creak left the door's Group, after the hum")?
+	elapsed = Checks.number_at(won, ["steps"])? - Checks.number_at(shut, ["steps"])?
 	check!(elapsed < creak_steps, "Pip walked through less than ${elapsed.to_str()} steps after the creak started, before it ended")?
 
 	_ = send!(bridge, Quit)?
@@ -611,32 +605,32 @@ drive_gamepad! = |bridge| {
 	check!(after.x == before.x, "Pip stayed at x ${after.x.to_str()}")?
 
 	stepped = send!(bridge, Step({ count: 10, gamepads: [json("{\"slot\":0,\"tap\":[\"Start\"]}")] }))?
-	commands = field(stepped, ["commands"])?
+	commands = Checks.field(stepped, ["commands"])?
 	check!(commands.same_as(JsonValue.Array([JsonValue.String("Quit")])), "a tap of Start returns Quit: ${commands.to_compact_str()}")?
-	steps = number_at(stepped, ["steps"])?
-	check!(steps == number_at(after_reply, ["steps"])? + 1, "the run stopped at the step that quit, step ${steps.to_str()}")
+	steps = Checks.number_at(stepped, ["steps"])?
+	check!(steps == Checks.number_at(after_reply, ["steps"])? + 1, "the run stopped at the step that quit, step ${steps.to_str()}")
 }
 
 drive_animation! = |bridge, out| {
 	_ = send!(bridge, Hello({}))?
 
-	still = field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
-	clip = number_at(still, ["clip"])?
-	fade_clip = number_at(still, ["fade_clip"])?
+	still = Checks.field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
+	clip = Checks.number_at(still, ["clip"])?
+	fade_clip = Checks.number_at(still, ["fade_clip"])?
 	check!(clip != 0 and ![0, clip].contains(fade_clip), "Pip's Pose names Idle and Walk: ${still.to_compact_str()}")?
-	check!(number_at(still, ["fade"])? == 0, "Pip stands in Idle: ${still.to_compact_str()}")?
+	check!(Checks.number_at(still, ["fade"])? == 0, "Pip stands in Idle: ${still.to_compact_str()}")?
 	still_out = beside(out, "-still")
 	_ = send!(bridge, Screenshot(still_out))?
 
 	_ = send!(bridge, Step({ count: walk_steps, held: ["D"] }))?
-	walking = field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
-	check!(number_at(walking, ["fade"])? == 1, "D held faded all the way to Walk: ${walking.to_compact_str()}")?
-	walk_time = number_at(walking, ["fade_time"])?
+	walking = Checks.field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
+	check!(Checks.number_at(walking, ["fade"])? == 1, "D held faded all the way to Walk: ${walking.to_compact_str()}")?
+	walk_time = Checks.number_at(walking, ["fade_time"])?
 	check!((walk_time - expected_walk_time).abs() < walk_tolerance, "the walk time is ${walk_time.to_str()}, expected ${expected_walk_time.to_str()}")?
 
 	walk_out = beside(out, "-walk")
 	shot = send!(bridge, Screenshot(walk_out))?
-	physical = field(shot, ["physical"])?
+	physical = Checks.field(shot, ["physical"])?
 	walk_bytes = Path.read_bytes!(path_of(walk_out))?
 	size = Driver.png_size(walk_bytes)?
 	check!(ints([size.width.to_i64_wrap(), size.height.to_i64_wrap()]).same_as(physical), "PNG of Pip mid-walk is the physical size ${physical.to_compact_str()}")?
@@ -692,12 +686,12 @@ drive_primitives! = |bridge, out| {
 	reply = send!(bridge, Scene)?
 	for draw_id in primitive_ids {
 		draw = draw_with_id(reply, draw_id)?
-		check!(number_at(draw, ["mesh"])? == cylinder_mesh.to_f64(), "Draw ${draw_id.to_str()} carries the cylinder mesh id: ${draw.to_compact_str()}")?
+		check!(Checks.number_at(draw, ["mesh"])? == cylinder_mesh.to_f64(), "Draw ${draw_id.to_str()} carries the cylinder mesh id: ${draw.to_compact_str()}")?
 	}
 
 	shot = beside(out, "-primitives")
 	_ = send!(bridge, Screenshot(shot))?
-	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
 	image = read_image!(shot)?
 	for primitive in primitive_points {
 		for point in primitive.points {
@@ -715,7 +709,7 @@ drive_primitives! = |bridge, out| {
 colour_at : Driver.Image, { camera : Checks.Camera, point : Checks.Vec3 } -> Rgb
 colour_at = |image, { camera, point }| {
 	centre = Checks.project(camera, { point, width: image.width, height: image.height })
-	near = [-1, 0, 1].join_map(|dy| [-1, 0, 1].map(|dx| pixel_at(image, { x: centre.x + dx, y: centre.y + dy })))
+	near = [-1, 0, 1].join_map(|dy| [-1, 0, 1].map(|dx| Checks.pixel_at(image, { x: centre.x + dx, y: centre.y + dy })))
 	{ r: near.map(|rgb| rgb.r).sum() / 9, g: near.map(|rgb| rgb.g).sum() / 9, b: near.map(|rgb| rgb.b).sum() / 9 }
 }
 
@@ -737,23 +731,23 @@ drive_grounding! = |bridge, out| {
 	_ = send!(bridge, Hello({}))?
 	_ = send!(bridge, Step({ count: 2 }))?
 	first = draw_with_id(send!(bridge, Scene)?, animation_pip_id)?
-	ground = field(first, ["ground"])?
-	check!(field(ground, ["feet"])?.same_as(strings(animation_feet)), "Pip's Draw names its foot Joints: ${ground.to_compact_str()}")?
+	ground = Checks.field(first, ["ground"])?
+	check!(Checks.field(ground, ["feet"])?.same_as(strings(animation_feet)), "Pip's Draw names its foot Joints: ${ground.to_compact_str()}")?
 
-	time = number_at(first, ["pose", "time"])?
+	time = Checks.number_at(first, ["pose", "time"])?
 	to_stride = (round_int((1 - time) * stride_steps.to_f64()) % stride_steps.to_i64_wrap()).to_u64_wrap()
 	_ = send!(bridge, Step({ count: if (to_stride == 0) stride_steps else to_stride }))?
 	walk_reply = send!(bridge, Scene)?
-	walk_pose = field(draw_with_id(walk_reply, animation_pip_id)?, ["pose"])?
-	check!(number_at(walk_pose, ["fade"])? == 0 and is_stride_start(number_at(walk_pose, ["time"])?), "Pip walks at the start of a stride: ${walk_pose.to_compact_str()}")?
+	walk_pose = Checks.field(draw_with_id(walk_reply, animation_pip_id)?, ["pose"])?
+	check!(Checks.number_at(walk_pose, ["fade"])? == 0 and is_stride_start(Checks.number_at(walk_pose, ["time"])?), "Pip walks at the start of a stride: ${walk_pose.to_compact_str()}")?
 	walk_row = shoe_row!(bridge, { reply: walk_reply, path: beside(out, "-animation-walk") })?
 
 	_ = send!(bridge, Step({ count: stride_steps - half_fade_steps }))?
 	_ = send!(bridge, Step({ count: half_fade_steps, tap: ["Space"] }))?
 	fade_reply = send!(bridge, Scene)?
-	fade_pose = field(draw_with_id(fade_reply, animation_pip_id)?, ["pose"])?
-	fade = number_at(fade_pose, ["fade"])?
-	check!(fade > 0 and fade < 1 and is_stride_start(number_at(fade_pose, ["time"])?), "Pip is in the Walk-to-Run fade at the start of a stride: ${fade_pose.to_compact_str()}")?
+	fade_pose = Checks.field(draw_with_id(fade_reply, animation_pip_id)?, ["pose"])?
+	fade = Checks.number_at(fade_pose, ["fade"])?
+	check!(fade > 0 and fade < 1 and is_stride_start(Checks.number_at(fade_pose, ["time"])?), "Pip is in the Walk-to-Run fade at the start of a stride: ${fade_pose.to_compact_str()}")?
 	fade_row = shoe_row!(bridge, { reply: fade_reply, path: beside(out, "-animation") })?
 	check!((fade_row - walk_row).abs() <= shoe_row_tolerance, "the lowest shoe row is ${fade_row.to_str()} in the fade and ${walk_row.to_str()} in Walk, want at most ${shoe_row_tolerance.to_str()} apart")?
 	_ = send!(bridge, Quit)?
@@ -767,7 +761,7 @@ is_stride_start = |time| (time - round_int(time).to_f64()).abs() < 0.01
 shoe_row! = |bridge, { reply, path }| {
 	_ = send!(bridge, Screenshot(path))?
 	image = read_image!(path)?
-	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
 	top = Checks.project(camera, { point: shoe_top, width: image.width, height: image.height }).y.max(0).to_u64_wrap()
 	var $count = 0.U64
 	var $lowest = 0.U64
@@ -786,13 +780,13 @@ shoe_row! = |bridge, { reply, path }| {
 drive_ui! = |bridge| {
 	_ = send!(bridge, Hello({}))?
 
-	ui = items_at(send!(bridge, Scene)?, ["scene", "ui"])?
+	ui = Checks.items_at(send!(bridge, Scene)?, ["scene", "ui"])?
 	scoreboard = match ui {
 		[first, ..] => first.get("Panel")
 		[] => Err(Missing)
 	}
 	check!(scoreboard.is_ok(), "the first of ${ui.len().to_str()} UI roots is a Panel")?
-	children = items_at(scoreboard ?? JsonValue.Null, ["children"])?
+	children = Checks.items_at(scoreboard ?? JsonValue.Null, ["children"])?
 	cells = children.keep_oks(|child| child.get("Panel"))
 	check!(cells.len() == 2, "the scoreboard Panel holds ${cells.len().to_str()} nested Panels, expected 2")?
 	texts = children.map(cell_text)
@@ -800,11 +794,11 @@ drive_ui! = |bridge| {
 
 	south = [json("{\"slot\":0,\"held\":[\"South\"]}")]
 	_ = send!(bridge, Step({ gamepads: south }))?
-	paused = field(send!(bridge, Scene)?, ["scene"])?
-	check!(ui_strings(items_at(paused, ["ui"])?).contains("Paused"), "South on a pad pauses pong")?
+	paused = Checks.field(send!(bridge, Scene)?, ["scene"])?
+	check!(ui_strings(Checks.items_at(paused, ["ui"])?).contains("Paused"), "South on a pad pauses pong")?
 	_ = send!(bridge, Step({ count: 10, gamepads: south }))?
 	held = send!(bridge, Scene)?
-	check!(ball_pos(field(held, ["scene"])?)?.same_as(ball_pos(paused)?), "South held for 10 steps does not press again, so the ball stays")?
+	check!(ball_pos(Checks.field(held, ["scene"])?)?.same_as(ball_pos(paused)?), "South held for 10 steps does not press again, so the ball stays")?
 
 	match Driver.send!(bridge, Step({ gamepads: [json("{\"held\":[\"Jump\"]}")] })) {
 		Err(Refused(reply)) => {
@@ -815,7 +809,7 @@ drive_ui! = |bridge| {
 		Ok(_) => check!(Bool.False, "an unknown GamepadButton fails the step")?
 		Err(other) => return Err(other)
 	}
-	check!(number_at(send!(bridge, Scene)?, ["steps"])? == number_at(held, ["steps"])?, "the failed step ran no step")?
+	check!(Checks.number_at(send!(bridge, Scene)?, ["steps"])? == Checks.number_at(held, ["steps"])?, "the failed step ran no step")?
 
 	_ = send!(bridge, Quit)?
 	Ok({})
@@ -826,15 +820,15 @@ cell_text : JsonValue -> Str
 cell_text = |child| {
 	text = match child.get("Text") {
 		Ok(found) => found
-		Err(_) => field(child, ["Panel", "children"]).map_ok(|cell| cell.items() ?? []).map_ok(|cell| cell.first() ?? JsonValue.Null).map_ok(|first| first.get("Text") ?? JsonValue.Null) ?? JsonValue.Null
+		Err(_) => Checks.field(child, ["Panel", "children"]).map_ok(|cell| cell.items() ?? []).map_ok(|cell| cell.first() ?? JsonValue.Null).map_ok(|first| first.get("Text") ?? JsonValue.Null) ?? JsonValue.Null
 	}
 	text_at(text, ["str"]) ?? ""
 }
 
 # The ball's draw id changes with each serve, and it is the last root Draw.
 ball_pos = |scene| {
-	draws = items_at(scene, ["nodes"])?.keep_oks(|node| node.get("Draw"))
-	field(draws.last() ?? JsonValue.Null, ["pos"])
+	draws = Checks.items_at(scene, ["nodes"])?.keep_oks(|node| node.get("Draw"))
+	Checks.field(draws.last() ?? JsonValue.Null, ["pos"])
 }
 
 drive_widgets! = |bridge, out| {
@@ -843,10 +837,10 @@ drive_widgets! = |bridge, out| {
 		_ = send!(bridge, Step({}))?
 	}
 	reply = send!(bridge, Scene)?
-	rows = items_at(reply, ["results", "ui", "scroll"])?.keep_if(|row| has_id(row, widgets_log_id))
-	sizes = rows.map(|row| (number_at(row, ["view", "height"]) ?? 0, number_at(row, ["content", "height"]) ?? 0))
+	rows = Checks.items_at(reply, ["results", "ui", "scroll"])?.keep_if(|row| has_id(row, widgets_log_id))
+	sizes = rows.map(|row| (Checks.number_at(row, ["view", "height"]) ?? 0, Checks.number_at(row, ["content", "height"]) ?? 0))
 	check!(sizes == [(108, 216)], "the log is 108 high and its 12 rows are 216: ${list_text(rows)}")?
-	check!(log_y(items_at(reply, ["scene", "ui"])?)? == -108, "the log starts stuck to the bottom")?
+	check!(log_y(Checks.items_at(reply, ["scene", "ui"])?)? == -108, "the log starts stuck to the bottom")?
 
 	_ = send!(bridge, hover(thumb_point))?
 	_ = send!(bridge, point_step(thumb_point, held_left))?
@@ -918,18 +912,18 @@ drive_widgets! = |bridge, out| {
 
 	iconed = tells(tap_at!(bridge, icon_point)?)
 	check!(iconed == ["clicked 7"], "a click on the icon Button Tells it: ${Str.inspect(iconed)}")?
-	show = field(find_panel(widgets_ui!(bridge)?, widgets_icon_id)?, ["image", "Show"])?
+	show = Checks.field(find_panel(widgets_ui!(bridge)?, widgets_icon_id)?, ["image", "Show"])?
 	frame = json("{\"Px\":{\"x\":0,\"y\":0,\"w\":16,\"h\":16}}")
-	shows_frame = field(show, ["fit"])? == JsonValue.String("Fit") and field(show, ["image", "region"])?.same_as(frame) and number_at(show, ["image", "id"])? != 0
+	shows_frame = Checks.field(show, ["fit"])? == JsonValue.String("Fit") and Checks.field(show, ["image", "region"])?.same_as(frame) and Checks.number_at(show, ["image", "id"])? != 0
 	check!(shows_frame, "the icon Button shows the first frame of the loaded sheet: ${show.to_compact_str()}")?
 
 	_ = send!(bridge, Quit)?
 	Ok({})
 }
 
-widgets_ui! = |bridge| items_at(send!(bridge, Scene)?, ["scene", "ui"])
+widgets_ui! = |bridge| Checks.items_at(send!(bridge, Scene)?, ["scene", "ui"])
 
-log_y = |ui| number_at(find_panel(ui, widgets_log_id)?, ["overflow", "Scroll", "y"])
+log_y = |ui| Checks.number_at(find_panel(ui, widgets_log_id)?, ["overflow", "Scroll", "y"])
 
 tells : JsonValue -> List(Str)
 tells = |reply| tell_messages(commands_of(reply) ?? [], "widgets")
@@ -950,7 +944,7 @@ find_element = |elements, id| {
 				if panel.get("config").map_ok(|config| has_id(config, id)) == Ok(Bool.True) {
 					return Ok(element)
 				}
-				match find_element(items_at(panel, ["children"]) ?? [], id) {
+				match find_element(Checks.items_at(panel, ["children"]) ?? [], id) {
 					Ok(found) => {
 						return Ok(found)
 					}
@@ -968,7 +962,7 @@ find_element = |elements, id| {
 find_panel : List(JsonValue), I64 -> Try(JsonValue, [NoPanel(I64)])
 find_panel = |elements, id| {
 	element = find_element(elements, id)?
-	Ok(field(element, ["Panel", "config"]) ? |_| NoPanel(id))
+	Ok(Checks.field(element, ["Panel", "config"]) ? |_| NoPanel(id))
 }
 
 drive_glow! = |bridge, out| {
@@ -977,10 +971,10 @@ drive_glow! = |bridge, out| {
 	reply = send!(bridge, Scene)?
 	for { id, name } in [{ id: salvage_id, name: "salvage block" }, { id: panel_id, name: "panel" }, { id: tube_id, name: "tube" }] {
 		draw = draw_with_id(reply, id)?
-		check!(number_at(draw, ["mesh"])? != 0, "the ${name} has its loaded mesh: ${draw.to_compact_str()}")?
+		check!(Checks.number_at(draw, ["mesh"])? != 0, "the ${name} has its loaded mesh: ${draw.to_compact_str()}")?
 	}
-	centre = Checks.vec3_of(field(draw_with_id(reply, panel_id)?, ["pos"])?)?
-	spark_left = Checks.vec3_of(field(draw_with_id(reply, spark_id)?, ["pos"])?)?
+	centre = Checks.vec3_of(Checks.field(draw_with_id(reply, panel_id)?, ["pos"])?)?
+	spark_left = Checks.vec3_of(Checks.field(draw_with_id(reply, spark_id)?, ["pos"])?)?
 	check!(spark_left.x < centre.x - 0.4, "the spark is left of the panel: ${vec3_text(spark_left)}")?
 
 	glow_out = beside(out, "-glow")
@@ -991,12 +985,12 @@ drive_glow! = |bridge, out| {
 	glow = read_image!(glow_out)?
 	teal = count_pixels(glow, { box: whole(glow), keep: is_teal })
 	check!(teal >= min_neon_pixels * scale * (size.height // window_height), "${teal.to_str()} teal pixels show the neon material")?
-	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
 	check_ribs!(glow, { camera, centre, lit: Left })?
 	check_glass!(bridge, { reply, on: glow, out, scale: scale.to_i64_wrap() })?
 
 	_ = send!(bridge, Step({ count: half_turn_steps }))?
-	spark_right = Checks.vec3_of(field(draw_with_id(send!(bridge, Scene)?, spark_id)?, ["pos"])?)?
+	spark_right = Checks.vec3_of(Checks.field(draw_with_id(send!(bridge, Scene)?, spark_id)?, ["pos"])?)?
 	check!(spark_right.x > centre.x + 0.4, "the spark is right of the panel: ${vec3_text(spark_right)}")?
 	right_out = beside(out, "-glow-right")
 	_ = send!(bridge, Screenshot(right_out))?
@@ -1014,7 +1008,7 @@ is_teal : Rgb -> Bool
 is_teal = |{ r, g, b }| g > 150 and g - r >= 20 and g >= b
 
 check_ribs! = |image, { camera, centre, lit }| {
-	brightness = |x, y| luminance(pixel_at(image, Checks.project(camera, { point: { x: centre.x + x, y: centre.y + y, z: centre.z + panel_face }, width: image.width, height: image.height })))
+	brightness = |x, y| luminance(Checks.pixel_at(image, Checks.project(camera, { point: { x: centre.x + x, y: centre.y + y, z: centre.z + panel_face }, width: image.width, height: image.height })))
 	flank = |x_of| {
 		values = flank_offsets.join_map(|offset| flank_ys.map(|y| brightness(x_of(offset), y)))
 		values.sum() / values.len().to_f64()
@@ -1038,10 +1032,10 @@ check_ribs! = |image, { camera, centre, lit }| {
 }
 
 check_glass! = |bridge, { reply, on, out, scale }| {
-	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
 	project = |point| Checks.project(camera, { point, width: on.width, height: on.height })
-	centre = Checks.vec3_of(field(draw_with_id(reply, tube_id)?, ["pos"])?)?
-	orb = project(Checks.vec3_of(field(draw_with_id(reply, tube_orb_id)?, ["pos"])?)?)
+	centre = Checks.vec3_of(Checks.field(draw_with_id(reply, tube_id)?, ["pos"])?)?
+	orb = project(Checks.vec3_of(Checks.field(draw_with_id(reply, tube_orb_id)?, ["pos"])?)?)
 	left = project({ ..centre, x: centre.x - tube_half_length }).x
 	right = project({ ..centre, x: centre.x + tube_half_length }).x
 	top = project({ ..centre, y: centre.y + tube_radius }).y
@@ -1054,7 +1048,7 @@ check_glass! = |bridge, { reply, on, out, scale }| {
 	check!(blue >= min_tube_blue_pixels * area, "${blue.to_str()} blue orb pixels show through the tube")?
 
 	_ = send!(bridge, Step({ tap: ["G"] }))?
-	hidden = items_at(send!(bridge, Scene)?, ["scene", "nodes"])?
+	hidden = Checks.items_at(send!(bridge, Scene)?, ["scene", "nodes"])?
 	check!(hidden.keep_oks(|node| node.get("Draw")).all(|draw| !has_id(draw, tube_id)), "G hides the tube")?
 	off_out = beside(out, "-glow-no-tube")
 	_ = send!(bridge, Screenshot(off_out))?
@@ -1099,10 +1093,10 @@ check_tone_maps! = |bridge, { out, last }| {
 
 check_bloom! = |bridge, { out, camera, window }| {
 	_ = send!(bridge, Step({ tap: ["T"] }))?
-	environment = field(send!(bridge, Scene)?, ["scene", "environment"])?
+	environment = Checks.field(send!(bridge, Scene)?, ["scene", "environment"])?
 	tone_map = text_at(environment, ["tone_map"])?
 	check!(tone_map == "Aces", "a third tap of T sets the tone map back to Aces: ${tone_map}")?
-	check!(number_at(environment, ["bloom", "strength"])? > 0, "glow starts with bloom: ${(field(environment, ["bloom"]) ?? JsonValue.Null).to_compact_str()}")?
+	check!(Checks.number_at(environment, ["bloom", "strength"])? > 0, "glow starts with bloom: ${(Checks.field(environment, ["bloom"]) ?? JsonValue.Null).to_compact_str()}")?
 	bloom_out = beside(out, "-glow-bloom")
 	_ = send!(bridge, Screenshot(bloom_out))?
 	paths = [bloom_out, beside(out, "-glow-no-bloom"), beside(out, "-glow-bloom-again")]
@@ -1110,7 +1104,7 @@ check_bloom! = |bridge, { out, camera, window }| {
 	for path in paths.drop_first(1) {
 		$tap = $tap + 1
 		_ = send!(bridge, Step({ tap: ["B"] }))?
-		strength = number_at(send!(bridge, Scene)?, ["scene", "environment", "bloom", "strength"])?
+		strength = Checks.number_at(send!(bridge, Scene)?, ["scene", "environment", "bloom", "strength"])?
 		check!((strength > 0) == ($tap == 2), "tap ${$tap.to_str()} of B sets the bloom strength to ${strength.to_str()}")?
 		_ = send!(bridge, Screenshot(path))?
 	}
@@ -1143,8 +1137,8 @@ bloom_gain = |means| match means {
 
 # The pixel box of the front face of a box Draw with no rotation.
 face_box = |camera, { draw, width, height }| {
-	pos = Checks.vec3_of(field(draw, ["pos"])?)?
-	size = Checks.vec3_of(field(draw, ["scale"])?)?
+	pos = Checks.vec3_of(Checks.field(draw, ["pos"])?)?
+	size = Checks.vec3_of(Checks.field(draw, ["scale"])?)?
 	corners = [-1, 1].join_map(|sx| [-1, 1].map(|sy| Checks.project(camera, { point: { x: pos.x + sx * size.x / 2, y: pos.y + sy * size.y / 2, z: pos.z + size.z / 2 }, width, height })))
 	xs = corners.map(|corner| corner.x)
 	ys = corners.map(|corner| corner.y)
@@ -1180,15 +1174,15 @@ box_points = |image, { left, top, right, bottom }| {
 }
 
 count_pixels : Driver.Image, { box : PixelBox, keep : Rgb -> Bool } -> U64
-count_pixels = |image, { box, keep }| box_points(image, box).keep_if(|point| keep(pixel_at(image, point))).len()
+count_pixels = |image, { box, keep }| box_points(image, box).keep_if(|point| keep(Checks.pixel_at(image, point))).len()
 
 changed_pixels_in_box : Driver.Image, { other : Driver.Image, box : PixelBox, threshold : F64 } -> U64
 changed_pixels_in_box = |image, { other, box, threshold }|
 	box_points(image, box)
 		.keep_if(
 			|point| {
-				a = pixel_at(image, point)
-				b = pixel_at(other, point)
+				a = Checks.pixel_at(image, point)
+				b = Checks.pixel_at(other, point)
 				(a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) > threshold
 			},
 		)
@@ -1198,20 +1192,11 @@ changed_pixels_in_box = |image, { other, box, threshold }|
 mean_brightness : Driver.Image, { box : PixelBox, hole : PixelBox } -> F64
 mean_brightness = |image, { box, hole }| {
 	inside = box_points(image, box).keep_if(|{ x, y }| !(x >= hole.left and x < hole.right and y >= hole.top and y < hole.bottom))
-	inside.map(|point| luminance(pixel_at(image, point))).sum() / inside.len().to_f64()
+	inside.map(|point| luminance(Checks.pixel_at(image, point))).sum() / inside.len().to_f64()
 }
 
 luminance : Rgb -> F64
 luminance = |{ r, g, b }| 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-# A pixel outside the image reads as black.
-pixel_at : Driver.Image, Point -> Rgb
-pixel_at = |image, { x, y }|
-	if x < 0 or y < 0 or x >= image.width.to_i64_wrap() or y >= image.height.to_i64_wrap() {
-		{ r: 0, g: 0, b: 0 }
-	} else {
-		rgb_at(image.pixels, (y.to_u64_wrap() * image.width + x.to_u64_wrap()) * 4)
-	}
 
 rgb_at : List(U8), U64 -> Rgb
 rgb_at = |pixels, index| { r: byte_at(pixels, index).to_f64(), g: byte_at(pixels, index + 1).to_f64(), b: byte_at(pixels, index + 2).to_f64() }
@@ -1237,31 +1222,15 @@ tap_left = [member("tap", strings(["Left"]))]
 held_left : List({ key : Str, value : JsonValue })
 held_left = [member("held", strings(["Left"]))]
 
-# The value at a path of keys.
-field : JsonValue, List(Str) -> Try(JsonValue, [NoField(Str)])
-field = |value, keys| {
-	var $current = value
-	for key in keys {
-		$current = $current.get(key) ? |_| NoField("no ${Str.join_with(keys, ".")} in ${short_text(value)}")
-	}
-	Ok($current)
-}
-
-number_at : JsonValue, List(Str) -> Try(F64, [NoField(Str)])
-number_at = |value, keys| Ok(field(value, keys)?.number() ? |_| NoField("${Str.join_with(keys, ".")} is not a number in ${short_text(value)}"))
-
-items_at : JsonValue, List(Str) -> Try(List(JsonValue), [NoField(Str)])
-items_at = |value, keys| Ok(field(value, keys)?.items() ? |_| NoField("${Str.join_with(keys, ".")} is not a list in ${short_text(value)}"))
-
 text_at : JsonValue, List(Str) -> Try(Str, [NoField(Str)])
-text_at = |value, keys| Ok(field(value, keys)?.text() ? |_| NoField("${Str.join_with(keys, ".")} is not a string in ${short_text(value)}"))
+text_at = |value, keys| Ok(Checks.field(value, keys)?.text() ? |_| NoField("${Str.join_with(keys, ".")} is not a string in ${short_text(value)}"))
 
 commands_of : JsonValue -> Try(List(JsonValue), [NoField(Str)])
-commands_of = |reply| items_at(reply, ["commands"])
+commands_of = |reply| Checks.items_at(reply, ["commands"])
 
 # The id of a Speaker or a Draw, or -1 without one.
 id_of : JsonValue -> I64
-id_of = |value| (number_at(value, ["id"]) ?? -1).to_i64_wrap()
+id_of = |value| (Checks.number_at(value, ["id"]) ?? -1).to_i64_wrap()
 
 has_id : JsonValue, I64 -> Bool
 has_id = |value, id| value.get("id").map_ok(|found| found.same_as(JsonValue.Int(id))) == Ok(Bool.True)
@@ -1270,23 +1239,23 @@ has_id = |value, id| value.get("id").map_ok(|found| found.same_as(JsonValue.Int(
 # tutorial's Scene, so its pos is in the world.
 draw_with_id : JsonValue, I64 -> Try(JsonValue, [CheckFailed(Str), NoField(Str)])
 draw_with_id = |reply, id| {
-	nodes = items_at(reply, ["scene", "nodes"])?
+	nodes = Checks.items_at(reply, ["scene", "nodes"])?
 	match nodes.keep_oks(|node| node.get("Draw")).keep_if(|draw| has_id(draw, id)) {
 		[draw] => Ok(draw)
 		_ => Err(CheckFailed("expected one root Draw with id ${id.to_str()}, got ${short_text(JsonValue.Array(nodes))}"))
 	}
 }
 
-pip_pos = |reply| Checks.vec3_of(field(draw_with_id(reply, pip_id)?, ["pos"])?)
+pip_pos = |reply| Checks.vec3_of(Checks.field(draw_with_id(reply, pip_id)?, ["pos"])?)
 
 speakers_in : List(JsonValue) -> List(JsonValue)
 speakers_in = |nodes| nodes.keep_oks(|node| node.get("Speaker"))
 
 door_speakers : JsonValue -> Try(List(JsonValue), [CheckFailed(Str), NoField(Str)])
 door_speakers = |scene| {
-	nodes = items_at(scene, ["nodes"])?
+	nodes = Checks.items_at(scene, ["nodes"])?
 	match nodes.keep_oks(|node| node.get("Group")).keep_if(|group| has_id(group, door_group_id)) {
-		[group] => Ok(speakers_in(items_at(group, ["children"])?))
+		[group] => Ok(speakers_in(Checks.items_at(group, ["children"])?))
 		_ => Err(CheckFailed("expected one Group with id ${door_group_id.to_str()}, got ${short_text(JsonValue.Array(nodes))}"))
 	}
 }
@@ -1295,7 +1264,7 @@ door_speakers = |scene| {
 ui_strings : List(JsonValue) -> List(Str)
 ui_strings = |elements|
 	elements.join_map(
-		|element| match (text_at(element, ["Text", "str"]), items_at(element, ["Panel", "children"])) {
+		|element| match (text_at(element, ["Text", "str"]), Checks.items_at(element, ["Panel", "children"])) {
 			(Ok(text), _) => [text]
 			(_, Ok(children)) => ui_strings(children)
 			_ => []
@@ -1386,9 +1355,6 @@ expect [beside("/a/out.png", "-walk"), beside("C:\\b.d\\out", "-walk"), beside("
 
 ## fixed rounds to the places and pads the fraction.
 expect [fixed(15.04, 1), fixed(0.4449, 2), fixed(-2.5, 2), fixed(3.0, 2), fixed(-0.001, 2)] == ["15.0", "0.44", "-2.50", "3.00", "0.00"]
-
-## field names the path it could not find.
-expect field(json("{\"a\":{\"b\":1}}"), ["a", "c"]) == Err(NoField("no a.c in {\"a\":{\"b\":1}}"))
 
 ## ui_strings reads the Texts of nested Panels in order.
 expect ui_strings(json("[{\"Panel\":{\"children\":[{\"Text\":{\"str\":\"0\"}},{\"Panel\":{\"children\":[{\"Text\":{\"str\":\"1\"}}]}}]}},{\"Text\":{\"str\":\"2\"}}]").items() ?? []) == ["0", "1", "2"]

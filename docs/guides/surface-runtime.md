@@ -153,8 +153,8 @@ The combined Draw limit is 278653.
 
 ## Checks and later integration
 
-Build `examples/surface` and run `python3 examples/surface/checks/surface_check.py`.
-The script checks deterministic wind, named changes, cutout shadows, casting, Pack invalidation, invalid versions, and default PBR parity.
+Build `examples/surface` and run `roc examples/surface/checks/surface_check.roc`.
+The check app checks deterministic wind, named changes, cutout shadows, casting, Pack invalidation, invalid versions, and default PBR parity.
 CI does not run the check.
 The merged Metal fixture passed with both 820-test engine suites on 2026-11-05.
 The engine checks used CI-pinned Odin `902106f`.

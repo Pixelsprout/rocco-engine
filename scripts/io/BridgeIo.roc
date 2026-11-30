@@ -11,14 +11,15 @@ import pf.Utc
 import lib.Checks
 import lib.Driver
 
-## The effects of lib.Driver and lib.Checks on basic-cli, for tools.roc. A
-## check app outside scripts/ keeps a copy of this module, since a package
-## cannot import the platform.
+## The effects of lib.Driver and lib.Checks on basic-cli, for tools.roc and
+## the check apps.
 BridgeIo := [].{
 	io : Driver.Io(Tcp.Connection)
 	io = {
+		# A full village scene reply is several MiB, past basic-cli's 1 MiB default line limit.
 		connect!: |port|
 			Tcp.connect!("127.0.0.1", port, { connect_timeout: Duration.seconds(5), io_timeout: Duration.seconds(300) })
+				.map_ok(|conn| conn.with_line_limit(256 * 1024 * 1024))
 				.map_err(|problem| ConnectFailed(Str.inspect(problem))),
 		write!: |conn, text| conn.write_utf8!(text).map_err(|problem| WriteFailed(Str.inspect(problem))),
 		read_line!: |conn| match conn.read_line!() {
@@ -56,13 +57,14 @@ BridgeIo := [].{
 # Cmd resolves a relative program against a cwd that differs by OS, so the
 # game's path is absolute.
 start_game! : Checks.Launch => Try(Checks.Game, [StartFailed(Str)])
-start_game! = |{ prefix, binary, dir, port, log }| {
+start_game! = |{ prefix, binary, args, dir, port, log }| {
 	root = Env.cwd!() ? |_| StartFailed("cannot read the current folder")
 	under_root = |relative| relative.split_on("/").fold(root, |path, part| path.join(part))
 	game = under_root(binary).to_os_str()
+	game_args = args.map(OsStr.from_str)
 	command = match prefix {
-		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game]]))
-		[] => Cmd.new(game)
+		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game], game_args]))
+		[] => Cmd.new(game).args(game_args)
 	}
 	child = command
 		.cwd(under_root(dir))
