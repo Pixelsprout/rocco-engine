@@ -62,7 +62,7 @@ runs:
       shell: bash
       env:
         TAG: ${{ inputs.tag }}
-      run: sh scripts/toolchain.sh run python3 scripts/tour_artifacts.py build ${TAG:+--tag "$TAG"}
+      run: sh scripts/toolchain.sh run roc scripts/tools.roc tour build ${TAG:+--tag "$TAG"}
 
     # Above 3 GiB the job keeps the restored cache and saves no new one.
     - id: zig-cache-size
@@ -119,3 +119,17 @@ runs:
       run: |
         google-chrome --version
         node --test 'tour/host/test/*.test.mjs'
+
+    # Only a release packs the Tour for real. This packs a copy with example
+    # URLs, so a broken pack or check fails before a release tag.
+    - name: Pack and check a Tour tarball
+      shell: bash
+      run: |
+        tag=$(jq -r .tag build/tour/manifest.json)
+        cp -R build/tour "$RUNNER_TEMP/tour-pack"
+        urls=()
+        for name in platform linalg mesh ui camera collide controller; do
+          urls+=("--url=$name=https://example.invalid/$name.tar.zst")
+        done
+        sh scripts/toolchain.sh run roc scripts/tools.roc tour pack "$RUNNER_TEMP/tour-pack" "$RUNNER_TEMP/tour.tar.gz" --tag "$tag" "${urls[@]}"
+        sh scripts/toolchain.sh run roc scripts/tools.roc tour check "$RUNNER_TEMP/tour.tar.gz" --tag "$tag"

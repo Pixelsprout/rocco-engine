@@ -1,7 +1,7 @@
 // How the built compile worker starts: from bytes, a compiled Module or a
 // fetch Response, from its own URL with a file suffix, and what a failed
 // start reports. Build it first:
-//   python3 scripts/tour_worker.py build
+//   roc scripts/tools.roc tour build --only worker
 //   node --test 'tour/compile-worker/test/*.test.mjs'
 // TOUR_WORKER_DIR names another build folder.
 import { test } from "node:test";

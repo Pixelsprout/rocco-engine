@@ -1,7 +1,7 @@
 // Lowers every Tour step source with the built compile worker: the step 1
 // stub and each chapter app, which is one step's answer and the next step's
 // starting source. Build the worker first:
-//   python3 scripts/tour_worker.py build
+//   roc scripts/tools.roc tour build --only worker
 //   node --test 'tour/compile-worker/test/*.test.mjs'
 // TOUR_WORKER_DIR names another build folder.
 import { test } from "node:test";

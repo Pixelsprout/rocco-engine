@@ -12,8 +12,8 @@ ARG ROC_PIN=0.1.0-RC2
 # The roc-lang/roc commit of ROC_RELEASE. `roc scripts/tools.roc roc-patches`
 # applies the carried Roc patches to it.
 ARG ROC_COMMIT=ee835686f9eae076bee7422c26e7cf8deb20aa0e
-# The Zig that builds the Tour compile worker (scripts/tour_worker.py). Roc's
-# build.zig.zon asks for it.
+# The Zig that builds the Tour compile worker (`roc scripts/tools.roc tour`).
+# Roc's build.zig.zon asks for it.
 ARG ZIG_VERSION=0.17.0
 
 RUN DEBIAN_FRONTEND=noninteractive apt-get update && \

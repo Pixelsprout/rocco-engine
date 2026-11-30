@@ -1,5 +1,5 @@
 //! Builds the Tour compile worker: the pinned Roc compiler, as a Zig package,
-//! embedded in a wasm32 module. scripts/tour_worker.py runs this build.
+//! embedded in a wasm32 module. scripts/TourWorker.roc runs this build.
 //!
 //!   zig build -Droc-deps-path=<empty dir> -Dbuild-id=<git describe>
 //!

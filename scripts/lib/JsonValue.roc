@@ -5,6 +5,14 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 	to_pretty_str : JsonValue -> Str
 	to_pretty_str = |value| write(value, "\n")
 
+	## The text of `json.dumps(value)`: one line, with ", " and ": " between items.
+	to_str : JsonValue -> Str
+	to_str = |value| write_line(value, { item: ", ", key: ": " })
+
+	## The text of `json.dumps(value, separators=(",", ":"))`.
+	to_compact_str : JsonValue -> Str
+	to_compact_str = |value| write_line(value, { item: ",", key: ":" })
+
 	## Reads one JSON document as `json.loads` does. Objects keep their key
 	## order. A number with no fraction or exponent is an Int, unless it is too
 	## big for I64. The error gives the byte offset of the problem.
@@ -22,11 +30,6 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 		Object(members) => members.find_first(|member| member.key == key).map_ok(|member| member.value).map_err(|_| Missing)
 		_ => Err(Missing)
 	}
-
-	## The text of `json.dumps(value, separators=(",", ":"))`: one line with
-	## no spaces.
-	to_compact_str : JsonValue -> Str
-	to_compact_str = |value| write_compact(value)
 
 	## The items of an array.
 	items : JsonValue -> Try(List(JsonValue), [NotArray])
@@ -50,13 +53,6 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 	}
 
 	is_eq : _
-}
-
-write_compact : JsonValue -> Str
-write_compact = |value| match value {
-	Array(items) => "[${Str.join_with(items.map(write_compact), ",")}]"
-	Object(members) => "{${Str.join_with(members.map(|{ key, value: member }| "${quote(key)}:${write_compact(member)}"), ",")}}"
-	_ => write(value, "")
 }
 
 # A value read from the bytes, and the offset just after it.
@@ -217,6 +213,16 @@ write = |value, newline| match value {
 		}
 }
 
+write_line : JsonValue, { item : Str, key : Str } -> Str
+write_line = |value, separators| match value {
+	Array(items) => "[${Str.join_with(items.map(|item| write_line(item, separators)), separators.item)}]"
+	Object(members) => {
+		pairs = members.map(|{ key, value: member }| "${quote(key)}${separators.key}${write_line(member, separators)}")
+		"{${Str.join_with(pairs, separators.item)}}"
+	}
+	other => write(other, "")
+}
+
 # F64.to_str and Python's repr pick the same shortest digits. Only the layout
 # differs, so this takes the digits apart and lays them out Python's way.
 float_text : F64 -> Str
@@ -320,6 +326,21 @@ code_points = |bytes| {
 		$index = $index + width
 	}
 	$points
+}
+
+## The one-line writers give the text of json.dumps with its default and its compact separators.
+expect {
+	value = JsonValue.Object([
+		{ key: "a", value: JsonValue.Array([JsonValue.Int(1), JsonValue.String("é"), JsonValue.Object([])]) },
+		{ key: "b", value: JsonValue.Null },
+		{ key: "c", value: JsonValue.Object([{ key: "d", value: JsonValue.Bool(True) }, { key: "e", value: JsonValue.Array([]) }]) },
+	])
+	actual = [value.to_str(), value.to_compact_str()]
+	expected = [
+		"{\"a\": [1, \"\\u00e9\", {}], \"b\": null, \"c\": {\"d\": true, \"e\": []}}",
+		"{\"a\":[1,\"\\u00e9\",{}],\"b\":null,\"c\":{\"d\":true,\"e\":[]}}",
+	]
+	actual == expected
 }
 
 ## An object writes one member per line, indented by two spaces.
