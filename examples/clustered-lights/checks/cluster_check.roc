@@ -185,7 +185,7 @@ send! = |bridge, op| Driver.send!(bridge, op).map_ok(|reply| reply.value)
 vec3_text : Checks.Vec3 -> Str
 vec3_text = |{ x, y, z }| "{x: ${x.to_str()}, y: ${y.to_str()}, z: ${z.to_str()}}"
 
-# The value with two digits after the point, as Python's f"{value:.2f}" writes it.
+# The value rounded half up to two digits after the point.
 fixed : F64 -> Str
 fixed = |value| {
 	rounded = (value.abs() * 100 + 0.5).to_u64_wrap()

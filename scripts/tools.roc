@@ -15,7 +15,6 @@ import CiWait
 import GpuTimingCheck
 import GpuTimingSummary
 import HostCheck
-import LinkStubs
 import MacosSysrootEvidence
 import MakeLinuxStubs
 import MakeMacosSysroot
@@ -253,9 +252,6 @@ expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage
 
 ## sdk passes its command on.
 expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
-
-## The docs bundles in Release.roc are the bundled packages, in any order.
-expect LinkStubs.sort_strs(Release.docs_bundles) == LinkStubs.sort_strs(Sdk.package_names)
 
 ## tour passes its command on.
 expect parse(["tour", "check", "tour.tar.gz", "--tag", "v1"]) == Ok(Tour(Check({ tar_file: "tour.tar.gz", tag: "v1" })))

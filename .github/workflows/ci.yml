@@ -570,7 +570,8 @@ jobs:
       - name: Pack and check the docs tarball
         run: |
           urls=() assets=(docs.tar.gz)
-          for name in platform linalg mesh ui camera collide controller; do
+          names=$(roc scripts/tools.roc sdk packages)
+          for name in $names; do
             mkdir -p "$RUNNER_TEMP/api/$name/Module"
             echo "<h1>$name</h1>" > "$RUNNER_TEMP/api/$name/index.html"
             echo "<h1>Module</h1>" > "$RUNNER_TEMP/api/$name/Module/index.html"

@@ -4,6 +4,8 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Checks
+import lib.Text
 
 AllocCheck := [].{
 	usage =
@@ -40,19 +42,13 @@ AllocCheck := [].{
 # Each count records what the game makes today. None is a target: a change
 # that moves a count updates it here, and its commit says why.
 #
-# cards: the box shell and the cards list. Prepending the Lights grows that
-# list without a separate Lights allocation, so it reallocs once.
-# entity-game: view makes one list for the leaves of each entity, and
-# List.keep_if one list for each root it keeps. Under --opt=dev, List.map
-# copies the entity list in each of the 9 stages that map it. With no input
-# the player carries no drops, so it is no Group.
-# pong: the box shell, the nodes list, the ui list, the scoreboard's children
-# and its two cells' children. The realloc is the concat that joins the
-# scoreboard, the banner and the hints.
-# tutorial/10-animation: its view builds the Nodes, the pickup Draws and
-# Colliders, the HUD with its count text, the door Group's children and the
-# door's Speakers, and each concat grows a list. Under --opt=dev, Roc
-# 0.1.0-RC2 makes one more alloc.
+# cards: prepending the Lights grows the cards list, so it reallocs once.
+# entity-game: under --opt=dev, List.map copies the entity list in each of the
+# 9 stages that map it.
+# pong: the realloc is the concat that joins the scoreboard, the banner and
+# the hints.
+# tutorial/10-animation: each concat in its view grows a list. Under
+# --opt=dev, Roc 0.1.0-RC2 makes one more alloc.
 expectations : List({ game : Str, dev_allocs : U64, speed_allocs : U64, reallocs : U64 })
 expectations = [
 	{ game: "cards", dev_allocs: 2, speed_allocs: 2, reallocs: 1 },
@@ -160,16 +156,14 @@ opt_name = |opt| match opt {
 
 parse_target : Str -> Try({ roc_target : Str, suffix : Str }, [NoTarget(Str)])
 parse_target = |text| {
-	value = |key| text.split_on("\n").find_first(|line| line.starts_with("${key}=")).map_ok(|line| line.drop_prefix("${key}="))
-	match (value("target"), value("suffix")) {
+	match (Checks.target_value(text, "target"), Checks.target_value(text, "suffix")) {
 		(Ok(roc_target), Ok(suffix)) if !roc_target.is_empty() => Ok({ roc_target, suffix })
 		_ => Err(NoTarget(text))
 	}
 }
 
-# RUN_PREFIX splits on spaces, as the shell split it.
 prefixed : { run_prefix : Str, binary : Str } -> { program : Str, args : List(Str) }
-prefixed = |{ run_prefix, binary }| match run_prefix.split_on(" ").keep_if(|word| !word.is_empty()) {
+prefixed = |{ run_prefix, binary }| match Checks.prefix_words(run_prefix) {
 	[program, .. as args] => { program, args: args.append(binary) }
 	[] => { program: binary, args: [] }
 }
@@ -220,7 +214,7 @@ judge = |{ label, want, status, log }| {
 # The lines of a captured log, without the empty line after its last newline.
 log_lines : Str -> List(Str)
 log_lines = |log| {
-	lines = log.split_on("\n").map(|line| line.drop_suffix("\r"))
+	lines = Text.lines(log)
 	if (lines.last() == Ok("")) lines.drop_last(1) else lines
 }
 
@@ -398,6 +392,9 @@ expect {
 		\\odin_linker=msvc
 	parse_target(lines) == Ok({ roc_target: "x64win", suffix: ".exe" })
 }
+
+## Windows line ends do not reach the target or the suffix.
+expect parse_target("target=x64win\r\nsuffix=.exe\r\n") == Ok({ roc_target: "x64win", suffix: ".exe" })
 
 ## Target lines with no target are refused.
 expect parse_target("suffix=.bin\n") == Err(NoTarget("suffix=.bin\n"))

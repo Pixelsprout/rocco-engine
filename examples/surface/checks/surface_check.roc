@@ -305,7 +305,7 @@ expect {
 	[colours.map(is_leaf), colours.map(is_shadow), colours.map(is_fallback)] == [[Bool.True, Bool.False, Bool.False, Bool.False], [Bool.False, Bool.True, Bool.False, Bool.False], [Bool.False, Bool.False, Bool.True, Bool.False]]
 }
 
-## sha256 gives the lower-case hex digest, as Python's hashlib does.
+## sha256 gives the lower-case hex digest.
 expect sha256("abc".to_utf8()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 ## pbr_parity skips alpha and counts channels that differ by more than 2.

@@ -3,6 +3,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 
 RocLint := [].{
 	usage =
@@ -77,7 +78,7 @@ read_sources! = |scope| {
 	}
 	listed = Cmd.new("git").args(List.join([["ls-files", "--"], pathspec]).map(OsStr.from_str)).capture!()?
 	var $sources = []
-	for path in listed.split_on("\n").keep_if(|line| !line.is_empty()) {
+	for path in Text.lines(listed).keep_if(|line| !line.is_empty()) {
 		text = Path.read_utf8!(Path.utf8(path))?
 		$sources = $sources.append({ path, text })
 	}
@@ -153,7 +154,7 @@ scan = |text| {
 	var $openers = []
 	var $lines = []
 	var $number = 1
-	for raw in text.split_on("\n") {
+	for raw in Text.lines(text) {
 		{ code, comment } = split_comment(raw.to_utf8())
 		place =
 			if $openers.is_empty() {

@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.Checks
+import lib.Text
 
 RunGames := [].{
 	usage =
@@ -44,7 +45,7 @@ RunGames := [].{
 run_games! : RunGames.Options => Try({}, _)
 run_games! = |{ frames, games }| {
 	target_lines = Cmd.new("roc").args(["scripts/build.roc", "target"]).capture!()?
-	suffix = binary_suffix(target_lines)?
+	suffix = Checks.target_value(target_lines, "suffix")?
 	prefix = match Env.var_str!("RUN_PREFIX") {
 		Ok(text) => Checks.prefix_words(text)
 		Err(VarNotFound(_)) => []
@@ -92,16 +93,6 @@ run_games! = |{ frames, games }| {
 	Ok({})
 }
 
-binary_suffix : Str -> Try(Str, [NoSuffix])
-binary_suffix = |target_lines| {
-	for line in target_lines.split_on("\n") {
-		if line.starts_with("suffix=") {
-			return Ok(line.drop_prefix("suffix=").drop_suffix("\r"))
-		}
-	}
-	Err(NoSuffix)
-}
-
 last_lines : Str, U64 -> Str
 last_lines = |text, count| Str.join_with(text.drop_suffix("\n").split_on("\n").take_last(count), "\n")
 
@@ -110,7 +101,7 @@ last_lines = |text, count| Str.join_with(text.drop_suffix("\n").split_on("\n").t
 verdict : { frames : U64, status : [Exited(I32), Signaled(I32)], stdout : Str } -> [Passed, Failed(Str)]
 verdict = |{ frames, status, stdout }| {
 	expected = "Frame Count: ${frames.to_str()}"
-	lines = stdout.split_on("\n").map(|line| line.drop_suffix("\r"))
+	lines = Text.lines(stdout)
 	count = lines.keep_if(|line| line.starts_with("Frame Count: ")).len()
 	status_text = match status {
 		Exited(code) => "exit=${code.to_str()}"
@@ -155,12 +146,6 @@ expect verdict({ frames: 1, status: Exited(0), stdout: "a\r\nFrame Count: 1\r\n"
 
 ## A game killed by a signal fails.
 expect verdict({ frames: 1, status: Signaled(9), stdout: "" }) == Failed("signal=9, frame count lines=0, expected 'Frame Count: 1'")
-
-## The suffix comes from the target lines of build.roc.
-expect binary_suffix("target=x64glibc\nsuffix=_linux.bin\nhost_lib=platform/targets/x64glibc/libhost.a\nodin_linker=\n") == Ok("_linux.bin")
-
-## Target lines with no suffix line are an error.
-expect binary_suffix("target=x64glibc\n") == Err(NoSuffix)
 
 ## The tail keeps the last lines and ignores the final newline.
 expect last_lines("a\nb\nc\n", 2) == "b\nc"

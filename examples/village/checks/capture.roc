@@ -9,6 +9,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stdout
 import lib.JsonValue
+import lib.Text
 import village.Village
 
 usage =
@@ -94,7 +95,7 @@ check! = |args| {
 	}
 	Village.quit!(game)?
 	route = JsonValue.Array($route)
-	route_sha256 = Crypto.SHA256.hash(route.to_compact_str().to_utf8()).to_hex()
+	route_sha256 = route_hash(route)
 	observations = JsonValue.Object(
 		List.join([
 			[
@@ -154,6 +155,18 @@ is_between = |value, { low, high }| value > low and value < high
 is_near : F64, F64 -> Bool
 is_near = |value, wanted| (value - wanted).abs() < 0.1
 
+# The SHA-256 of json.dumps(route, sort_keys=True), so a hash matches the
+# older evidence.
+route_hash : JsonValue -> Str
+route_hash = |route| Crypto.SHA256.hash(sorted_keys(route).to_str().to_utf8()).to_hex()
+
+sorted_keys : JsonValue -> JsonValue
+sorted_keys = |value| match value {
+	JsonValue.Object(members) => JsonValue.Object(members.map(|member| { key: member.key, value: sorted_keys(member.value) }).sort_with(|a, b| Text.compare(a.key, b.key)))
+	JsonValue.Array(items) => JsonValue.Array(items.map(sorted_keys))
+	_ => value
+}
+
 frame_name : U64 -> Str
 frame_name = |frame| {
 	digits = frame.to_str()
@@ -177,6 +190,12 @@ expect [parse(["/tmp/r", "--retina-1080", "--movie"]), parse(["/tmp/r"]), parse(
 
 ## Route frames are named with four digits.
 expect [frame_name(0), frame_name(42), frame_name(149)] == ["0000", "0042", "0149"]
+
+## The route hash is the one Python gives for json.dumps(route, sort_keys=True).
+expect {
+	text = "[{\"eye\":{\"x\":1.5,\"y\":2,\"z\":-3.25},\"target\":{\"x\":0,\"y\":0.1,\"z\":1e-05},\"up\":{\"x\":0,\"y\":1,\"z\":0},\"fov_y\":0.8},{\"fov_y\":0.8,\"up\":{\"z\":0,\"y\":1,\"x\":0},\"eye\":{\"x\":12.0,\"y\":2.5,\"z\":6},\"target\":{\"x\":-1,\"y\":0,\"z\":1e20}}]"
+	JsonValue.parse(text).map_ok(route_hash) == Ok("d9465e78a294f7566fe2d20d1e80a99333c02f3b6e180c669dfe625a636e98fa")
+}
 
 ## A point reads the three coordinates, whole or not.
 expect {

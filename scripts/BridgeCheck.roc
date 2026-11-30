@@ -1332,7 +1332,8 @@ rgb_text = |{ r, g, b }| "[${round_int(r).to_str()}, ${round_int(g).to_str()}, $
 round_int : F64 -> I64
 round_int = |value| (value + 0.5).floor_to_i64_try() ?? 0
 
-# The value with places digits after the point, as Python's f"{value:.2f}" writes it.
+# The value rounded half up to places digits after the point. A value that
+# rounds to zero has no minus sign.
 fixed : F64, U64 -> Str
 fixed = |value, places| {
 	scale = (10.U64).pow(places)

@@ -6,7 +6,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.JsonValue
-import LinkStubs
+import lib.Text
 import RocPatches
 import TestFiles
 
@@ -14,6 +14,7 @@ Sdk := [].{
 	usage =
 		\\usage: roc scripts/tools.roc sdk bundle <out dir> [--base <url>]
 		\\       roc scripts/tools.roc sdk candidate <out dir>
+		\\       roc scripts/tools.roc sdk packages
 		\\
 		\\bundle runs roc bundle for the platform and each package in packages/,
 		\\writes each archive into <out dir> as <name>-<hash>.tar.zst and prints its
@@ -24,13 +25,17 @@ Sdk := [].{
 		\\external authoring fixture, candidate.json and SHA256SUMS. It needs the
 		\\host of every release target in platform/targets/.
 		\\
+		\\packages prints the name of the platform and each package, one a line,
+		\\in bundle order.
+		\\
 		\\  --base   the release download URL that holds the bundles
 
-	Command : [Bundle({ out : Str, base : Base }), Candidate(Str)]
+	Command : [Bundle({ out : Str, base : Base }), Candidate(Str), Packages]
 
 	Base : [SkipImporters, Base(Str)]
 
-	# A package comes after each package that it imports.
+	# The one list of the platform and the packages that a release bundles and
+	# documents. A package comes after each package that it imports.
 	package_names = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller"]
 
 	parse : List(Str) -> Try(Command, [Usage])
@@ -39,6 +44,7 @@ Sdk := [].{
 		["bundle", out, "--base", url] if is_operand(out) and is_operand(url) => Ok(Bundle({ out, base: Base(url) }))
 		["bundle", "--base", url, out] if is_operand(out) and is_operand(url) => Ok(Bundle({ out, base: Base(url) }))
 		["candidate", out] if is_operand(out) => Ok(Candidate(out))
+		["packages"] => Ok(Packages)
 		_ => Err(Usage)
 	}
 
@@ -95,6 +101,12 @@ run_command! = |command| match command {
 		Ok({})
 	}
 	Candidate(out) => candidate!(Path.utf8(out))
+	Packages => {
+		for name in Sdk.package_names {
+			Stdout.line!(name)?
+		}
+		Ok({})
+	}
 }
 
 # roc bundle downloads each URL that a header names, but the release is not
@@ -196,10 +208,10 @@ package_inputs! = |name, source| {
 	var $tools = []
 	if name == "platform" {
 		for folder in platform_tool_folders {
-			$tools = $tools.concat(LinkStubs.sort_strs(walk!(source, folder)?.keep_if(is_shipped)))
+			$tools = $tools.concat(Text.sort(walk!(source, folder)?.keep_if(is_shipped)))
 		}
 	}
-	Ok(LinkStubs.sort_strs($modules).concat($tools))
+	Ok(Text.sort($modules).concat($tools))
 }
 
 # Each file under folder, as a path relative to root with / separators.
@@ -258,9 +270,17 @@ candidate! = |out| {
 			$files = $files.append(file)
 		}
 	}
-	sums = Cmd.new("sha256sum").args(LinkStubs.sort_strs($files).map(OsStr.from_str)).cwd(target).capture!()?
-	target.join(checksums).write_utf8!(sums)
+	var $hashed = []
+	for file in Text.sort($files) {
+		$hashed = $hashed.append({ name: file, bytes: target.join(file).read_bytes!()? })
+	}
+	target.join(checksums).write_utf8!(checksum_lines($hashed))
 }
+
+# The SHA256SUMS text that sha256sum prints: the hex digest, two spaces and
+# the name, one file a line.
+checksum_lines : List({ name : Str, bytes : List(U8) }) -> Str
+checksum_lines = |files| Str.join_with(files.map(|{ name, bytes }| "${Crypto.SHA256.hash(bytes).to_hex()}  ${name}\n"), "")
 
 env_value! : Str => Try([Unset, Set(Str)], _)
 env_value! = |name| match Env.var!(OsStr.from_str(name)) {
@@ -318,8 +338,8 @@ is_shipped = |relative| !relative.split_on("/").any(|part| part == "tests" or pa
 ## would not ship.
 check_package_list : List(Str) -> Try({}, [PackageListDiffers({ folders : List(Str), listed : List(Str) })])
 check_package_list = |folders| {
-	on_disk = LinkStubs.sort_strs(folders.prepend("platform"))
-	listed = LinkStubs.sort_strs(Sdk.package_names)
+	on_disk = Text.sort(folders.prepend("platform"))
+	listed = Text.sort(Sdk.package_names)
 	if (on_disk == listed) Ok({}) else Err(PackageListDiffers({ folders: on_disk, listed }))
 }
 
@@ -366,11 +386,13 @@ expect {
 		\\with base: ${Str.inspect(Sdk.parse(["bundle", "build/sdk", "--base", "https://example.com/v1"]))}
 		\\base first: ${Str.inspect(Sdk.parse(["bundle", "--base", "https://example.com/v1", "build/sdk"]))}
 		\\candidate: ${Str.inspect(Sdk.parse(["candidate", "build/candidate"]))}
+		\\packages: ${Str.inspect(Sdk.parse(["packages"]))}
 	expected =
 		\\bundle: Ok(Bundle({ base: SkipImporters, out: "build/sdk" }))
 		\\with base: Ok(Bundle({ base: Base("https://example.com/v1"), out: "build/sdk" }))
 		\\base first: Ok(Bundle({ base: Base("https://example.com/v1"), out: "build/sdk" }))
 		\\candidate: Ok(Candidate("build/candidate"))
+		\\packages: Ok(Packages)
 	actual == expected
 }
 
@@ -461,8 +483,11 @@ expect {
 			[] => ""
 		},
 	)
-	LinkStubs.sort_strs(documented) == LinkStubs.sort_strs(Sdk.package_names)
+	Text.sort(documented) == Text.sort(Sdk.package_names)
 }
+
+## Each SHA256SUMS line is the digest, two spaces and the name, as sha256sum -c reads it.
+expect checksum_lines([{ name: "a.txt", bytes: "abc".to_utf8() }, { name: "empty", bytes: [] }]) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.txt\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n"
 
 ## The fixture ships sources, not built outputs.
 expect !fixture_files.any(|file| [".odin", ".bin", ".exe", ".shaderpack"].any(|suffix| file.ends_with(suffix)))

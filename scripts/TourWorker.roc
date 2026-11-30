@@ -5,7 +5,7 @@ import pf.Env
 import pf.OsStr
 import pf.Path
 import lib.JsonValue
-import LinkStubs
+import lib.Text
 import Release
 import RocPatches
 
@@ -99,7 +99,7 @@ package_folders! = || {
 			$names = $names.append(entry.filename()?.display())
 		}
 	}
-	Ok(LinkStubs.sort_strs($names).map(|name| { name, dir: "packages/${name}" }).prepend({ name: "platform", dir: "platform" }))
+	Ok(Text.sort($names).map(|name| { name, dir: "packages/${name}" }).prepend({ name: "platform", dir: "platform" }))
 }
 
 # The .roc files under dir, a folder's own before its subfolders', in name order.
@@ -117,8 +117,8 @@ roc_files! = |dir| {
 			$files = $files.append("${dir}/${name}")
 		}
 	}
-	var $all = LinkStubs.sort_strs($files)
-	for name in LinkStubs.sort_strs($folders) {
+	var $all = Text.sort($files)
+	for name in Text.sort($folders) {
 		$all = $all.concat(roc_files!("${dir}/${name}")?)
 	}
 	Ok($all)
@@ -129,9 +129,9 @@ source_bundle : { folders : List(Folder), files : List({ path : Str, text : Str 
 source_bundle = |{ folders, files, urls }| {
 	unknown = urls.drop_if(|bundle| folders.any(|folder| folder.name == bundle.name)).map(|bundle| bundle.name)
 	if !unknown.is_empty() {
-		return Err(UnknownUrl(LinkStubs.sort_strs(unknown)))
+		return Err(UnknownUrl(Text.sort(unknown)))
 	}
-	by_key = |left, right| LinkStubs.compare_strs(left.key, right.key)
+	by_key = |left, right| Text.compare(left.key, right.key)
 	file_members = files.map(|{ path, text }| { key: "${bundle_root}/${path}", value: JsonValue.String(text) }).sort_with(by_key)
 	mounts = urls.keep_oks(
 		|bundle| folders.find_first(|folder| folder.name == bundle.name).map_ok(|folder| { key: bundle.url, value: JsonValue.String("${bundle_root}/${folder.dir}") }),

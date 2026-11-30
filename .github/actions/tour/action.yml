@@ -128,7 +128,8 @@ runs:
         tag=$(jq -r .tag build/tour/manifest.json)
         cp -R build/tour "$RUNNER_TEMP/tour-pack"
         urls=()
-        for name in platform linalg mesh ui camera collide controller; do
+        names=$(sh scripts/toolchain.sh run roc scripts/tools.roc sdk packages)
+        for name in $names; do
           urls+=("--url=$name=https://example.invalid/$name.tar.zst")
         done
         sh scripts/toolchain.sh run roc scripts/tools.roc tour pack "$RUNNER_TEMP/tour-pack" "$RUNNER_TEMP/tour.tar.gz" --tag "$tag" "${urls[@]}"

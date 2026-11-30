@@ -43,8 +43,8 @@ exits, and agents depend on that: the run keeps its place between calls.
   exits after it forwards the `quit` reply.
 - `scripts/screenshot.sh --web` starts the Relay, a static server and
   Chrome on `?bridge=P`, then makes the native Bridge calls.
-  `roc scripts/tools.roc page-shot` stays for the page's own messages and
-  the key press that starts audio.
+  `scripts/web/shot.sh` stays for the page's own messages and the key press
+  that starts audio.
 
 ## Considered options
 

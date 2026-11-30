@@ -3,6 +3,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 import LinkStubs
 
 MakeMacosSysroot := [].{
@@ -225,7 +226,7 @@ is_sha256 = |text| {
 render : List(Stub) -> List(LinkStubs.Output)
 render = |stubs| stubs.map(
 	|stub| {
-		names = LinkStubs.sort_strs(stub.symbols)
+		names = Text.sort(stub.symbols)
 		exports = if (names.is_empty()) [] else List.join([["exports:", "  - targets: [ ${target} ]", "    symbols:"], names.map(|name| "      - '${name}'")])
 		lines = List.join([
 			["--- !tapi-tbd", "tbd-version: 4", "targets: [ ${target} ]", "install-name: '${stub.install_name}'"],
@@ -239,7 +240,7 @@ render = |stubs| stubs.map(
 # Reads `nm -g -j`: one name a line, with an archive(member.o): line before
 # each member.
 nm_names : Str -> List(Str)
-nm_names = |text| text.split_on("\n").keep_if(|line| !line.is_empty() and !line.ends_with(":"))
+nm_names = |text| Text.lines(text).keep_if(|line| !line.is_empty() and !line.ends_with(":"))
 
 nm_names! : Str, Str => Try(List(Str), _)
 nm_names! = |archive, flag| Ok(nm_names(Cmd.new("nm").args(["-g", "-j", OsStr.from_str(flag), OsStr.from_str(archive)]).capture!()?))

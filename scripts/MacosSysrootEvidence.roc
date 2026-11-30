@@ -5,6 +5,7 @@ import pf.Stderr
 import pf.Stdout
 import pf.Utc
 import lib.JsonValue
+import lib.Text
 
 MacosSysrootEvidence := [].{
 	usage =
@@ -290,20 +291,11 @@ with_member = |object, { key, value }| match object {
 
 by_name : JsonValue, JsonValue -> [Before, Same, After]
 by_name = |left, right| {
-	name_bytes = |record| match record.get("name") {
-		Ok(JsonValue.String(name)) => name.to_utf8()
-		_ => []
+	name_of = |record| match record.get("name") {
+		Ok(JsonValue.String(name)) => name
+		_ => ""
 	}
-	compare_bytes(name_bytes(left), name_bytes(right))
-}
-
-# Byte order of UTF-8 is code point order, which Python sorts by.
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |left, right| match (left, right) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([l, .. as left_rest], [r, .. as right_rest]) => if (l < r) Before else if (l > r) After else compare_bytes(left_rest, right_rest)
+	Text.compare(name_of(left), name_of(right))
 }
 
 # Drops each tag, as the regex <[^>]+> does: a "<" closed by a later ">"
@@ -413,17 +405,17 @@ digit_value = |byte, base|
 # Like Python, a code point that is not a scalar value becomes U+FFFD.
 utf8_of : U32 -> List(U8)
 utf8_of = |code| {
-	continuation = |shift| (0x80 + ((code // shift) % 64)).to_u8_wrap()
+	continuation = |shift| (0x80 + code.shr_zf_wrap(shift).bitwise_and(0x3f)).to_u8_wrap()
 	if code == 0 or code > 0x10FFFF or (code >= 0xD800 and code <= 0xDFFF) {
 		utf8_of(0xFFFD)
 	} else if code < 0x80 {
 		[code.to_u8_wrap()]
 	} else if code < 0x800 {
-		[(0xC0 + code // 64).to_u8_wrap(), continuation(1)]
+		[(0xC0 + code.shr_zf_wrap(6)).to_u8_wrap(), continuation(0)]
 	} else if code < 0x10000 {
-		[(0xE0 + code // 4096).to_u8_wrap(), continuation(64), continuation(1)]
+		[(0xE0 + code.shr_zf_wrap(12)).to_u8_wrap(), continuation(6), continuation(0)]
 	} else {
-		[(0xF0 + code // 262144).to_u8_wrap(), continuation(4096), continuation(64), continuation(1)]
+		[(0xF0 + code.shr_zf_wrap(18)).to_u8_wrap(), continuation(12), continuation(6), continuation(0)]
 	}
 }
 
@@ -520,7 +512,7 @@ doc_json =
 
 doc_kind = Documentation({ data_url: "https://developer.apple.com/tutorials/data/documentation/coregraphics/cgmaindisplayid.json" })
 
-## A documentation page that names the C identifier gives the same record as evidence.py.
+## A documentation page that names the C identifier gives this record in the interfaces.json format.
 expect {
 	source = source_record({ kind: doc_kind, symbol: "_CGMainDisplayID", url: "https://developer.apple.com/documentation/coregraphics/cgmaindisplayid", body: doc_json.to_utf8(), retrieved_at })?
 	expected =
@@ -558,7 +550,7 @@ man_html =
 	\\<p><b>char *</b>
 	\\<b>strdup</b>&nbsp;(<i>const char *s1</i>);</p> &amp;lt; &#x28;
 
-## A man page that shows the function before "(" gives the same record as evidence.py.
+## A man page that shows the function before "(" gives this record in the interfaces.json format.
 expect {
 	source = source_record({ kind: ManPage, symbol: "_strdup", url: "https://developer.apple.com/library/archive/x/man3/strdup.3.html", body: man_html.to_utf8(), retrieved_at })?
 	expected =
@@ -643,3 +635,6 @@ expect {
 	catalog = JsonValue.parse(small_catalog)?
 	add_source(catalog, { library: "AppKit", symbol: "_b", source: JsonValue.Null }) == Err(UnknownLibrary("AppKit"))
 }
+
+## utf8_of writes each width of UTF-8, and a surrogate becomes U+FFFD.
+expect [utf8_of(0x41), utf8_of(0xe9), utf8_of(0x20ac), utf8_of(0x1f600), utf8_of(0xd800)] == ["A", "\u(e9)", "\u(20ac)", "\u(1f600)", "\u(fffd)"].map(Str.to_utf8)

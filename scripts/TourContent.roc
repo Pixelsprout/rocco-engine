@@ -1,7 +1,9 @@
 import pf.Path
 import pf.Stderr
+import lib.Text
 import LinkStubs
 import Release
+import Sdk
 
 TourContent := [].{
 	usage =
@@ -43,7 +45,7 @@ read_content! = |{}| {
 			$page_names = $page_names.append(name.drop_suffix(".md"))
 		}
 	}
-	page_names = LinkStubs.sort_strs($page_names)
+	page_names = Text.sort($page_names)
 	var $pages = []
 	for name in page_names {
 		path = "guide/tutorial/${name}.md"
@@ -78,7 +80,7 @@ shader_packs! = |folder, prefix| {
 		}
 	}
 	var $packs = if ($files.contains("shaders.json")) ["${prefix}/shaders.json"] else []
-	for name in LinkStubs.sort_strs($folders) {
+	for name in Text.sort($folders) {
 		$packs = $packs.concat(shader_packs!(folder.join(name), "${prefix}/${name}")?)
 	}
 	Ok($packs)
@@ -233,7 +235,7 @@ header_problems = |source, file| {
 	header = source.split_on("\n").find_first(|line| line.starts_with("app ")) ?? ""
 	quoted_paths(header).keep_if(
 		|path| match Release.local_package(path) {
-			Ok(name) => !Release.docs_bundles.contains(name)
+			Ok(name) => !Sdk.package_names.contains(name)
 			Err(NotLocal) => True
 		},
 	).map(|path| "${file}: the header names \"${path}\", which has no release URL marker")

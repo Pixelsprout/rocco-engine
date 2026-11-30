@@ -1,4 +1,5 @@
 import pf.Path
+import lib.Text
 
 # roc test follows imports, so an entry file also tests each module it
 # imports. A * in a pattern stands for one name in one folder.
@@ -61,20 +62,7 @@ list_names! = |folder| {
 			Err(_) => {}
 		}
 	}
-	Ok($names.sort_with(compare_names))
-}
-
-# Str has no ordering, so this compares the UTF-8 bytes.
-compare_names : Str, Str -> [Before, Same, After]
-compare_names = |left, right| compare_bytes(left.to_utf8(), right.to_utf8())
-
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |left, right| match left {
-	[] => if (right.is_empty()) Same else Before
-	[left_first, .. as left_rest] => match right {
-		[] => After
-		[right_first, .. as right_rest] => if (left_first < right_first) Before else if (left_first > right_first) After else compare_bytes(left_rest, right_rest)
-	}
+	Ok(Text.sort($names))
 }
 
 # A pattern holds at most one *.
@@ -83,9 +71,6 @@ is_match = |{ pattern, name }| match pattern.split_on("*") {
 	[prefix, suffix] => !name.starts_with(".") and name.to_utf8().len() >= prefix.to_utf8().len() + suffix.to_utf8().len() and name.starts_with(prefix) and name.ends_with(suffix)
 	_ => name == pattern
 }
-
-## Names sort by their bytes, so a shorter name sorts before a longer one that starts with it.
-expect ["pong", "post", "camera", "cards", "card"].sort_with(compare_names) == ["camera", "card", "cards", "pong", "post"]
 
 ## A * matches any name except a hidden one, as in the shell.
 expect {

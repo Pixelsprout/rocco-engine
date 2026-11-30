@@ -4,6 +4,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 import LinkStubs
 
 MakeLinuxStubs := [].{
@@ -134,9 +135,9 @@ is_soname = |soname| match soname.drop_prefix("lib").split_first(".so.") {
 render : List(Stub) -> List({ soname : Str, text : Str })
 render = |stubs| stubs.map(
 	|stub| {
-		functions = LinkStubs.sort_strs(stub.functions).join_map(|name| [".globl ${name}", ".type ${name}, @function", "${name}:", "\tret", ""])
+		functions = Text.sort(stub.functions).join_map(|name| [".globl ${name}", ".type ${name}, @function", "${name}:", "\tret", ""])
 		# The executable copies an object into its own .bss, so the size must match the library's.
-		objects = stub.objects.sort_with(|left, right| LinkStubs.compare_strs(left.name, right.name)).join_map(
+		objects = stub.objects.sort_with(|left, right| Text.compare(left.name, right.name)).join_map(
 			|{ name, size }| [".globl ${name}", ".type ${name}, @object", ".size ${name}, ${size.to_str()}", "${name}:", "\t.zero ${size.to_str()}", ""],
 		)
 		data = if (objects.is_empty()) [] else [".data", ""]
