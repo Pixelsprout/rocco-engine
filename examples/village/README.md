@@ -22,7 +22,7 @@ They require neither Blender, Godot, Pillow, nor the source archive.
 ```sh
 python3 examples/village/source/validate.py
 roc scripts/build.roc game village
-python3 examples/village/fixtures/scene_effects.py /tmp/village-native
+roc examples/village/checks/scene_effects.roc /tmp/village-native
 ```
 
 The native fixture keeps the complete layout and full default density.
@@ -35,7 +35,7 @@ On a 2x Retina display, append `--retina-1080` to each fixture command.
 The game then requests 960 by 540 logical pixels with high DPI enabled.
 Other displays use the default 1920 by 1080 window with high DPI disabled.
 The strict fixtures verify actual physical dimensions of 1920 by 1080.
-For hosted native compatibility, append `--hosted-compat` to the `scene_effects.py` command.
+For hosted native compatibility, append `--hosted-compat` to the `scene_effects.roc` command.
 This mode requires exactly 960 by 540 physical and logical pixels with high DPI disabled.
 It preserves the 16:9 camera aspect, full density, effects, and simulation schedule.
 Each capture records its actual dimensions and evidence mode.
@@ -45,13 +45,13 @@ Window settings require a restart.
 Capture the four foliage and lighting review views with effects disabled:
 
 ```sh
-python3 examples/village/fixtures/foliage.py /tmp/village-foliage --hero-steps 240 --replay --retina-1080
+roc examples/village/checks/foliage.roc /tmp/village-foliage --hero-steps 240 --replay --retina-1080
 ```
 
 Capture a bounded route preview with the combined effects checks:
 
 ```sh
-python3 examples/village/fixtures/scene_effects.py /tmp/village-review --retina-1080 --movie
+roc examples/village/checks/scene_effects.roc /tmp/village-review --retina-1080 --movie
 ```
 
 The preview records eight camera poses at 120-step intervals along the unchanged source tour.
@@ -62,7 +62,7 @@ The movie requires `ffmpeg`.
 The longer interaction and route fixture remains available:
 
 ```sh
-python3 examples/village/fixtures/capture.py /tmp/village-route --retina-1080 --movie
+roc examples/village/checks/capture.roc /tmp/village-route --retina-1080 --movie
 ```
 
 That fixture checks source Draw loading, both initial house collisions, Group selection, mouse look, and the free camera.

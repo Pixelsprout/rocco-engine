@@ -1,8 +1,10 @@
 # macOS sysroot provenance
 
-`scripts/make_macos_sysroot.py` writes `platform/targets/macos-sysroot/` from
-`interfaces.json` in this folder. Roc's linker reads the sysroot to link the
-host with the system libraries that macOS supplies at run time.
+`roc scripts/tools.roc make-macos-sysroot` writes
+`platform/targets/macos-sysroot/` from `interfaces.json` in this folder.
+Roc's linker reads the sysroot to link the host with the system libraries
+that macOS supplies at run time. CI runs the tool with `--check` and
+`--audit` on macOS.
 
 ## What the generator reads
 
@@ -36,19 +38,19 @@ which library owns a symbol. Ownership comes from the evidence only.
 
 ## Change the catalog
 
-1. Build the host and run `python3 scripts/make_macos_sysroot.py --audit`.
+1. Build the host and run `roc scripts/tools.roc make-macos-sysroot --audit`.
    It lists the undefined references in `platform/targets/arm64mac/` that
    the catalog does not cover.
 2. Run a game with `roc main.roc`, then audit Roc's dev shim too:
-   `python3 scripts/make_macos_sysroot.py --audit $TMPDIR/roc/<version>/<hash>/libroc_machine_code_shim.a`.
+   `roc scripts/tools.roc make-macos-sysroot --audit $TMPDIR/roc/<version>/<hash>/libroc_machine_code_shim.a`.
    `roc main.roc` links this shim, and `roc build` does not.
 3. For each new symbol, find the public page or pinned source that declares
    it, and the library that owns it.
-4. Run `python3 scripts/macos-sysroot/evidence.py <library> <symbol> <url>`.
-   The script fetches the page, checks that it names the symbol, and adds the
+4. Run `roc scripts/tools.roc macos-sysroot-evidence <library> <symbol> <url>`.
+   The tool fetches the page, checks that it names the symbol, and adds the
    record.
 5. Review the diff of `interfaces.json`.
-6. Run `python3 scripts/make_macos_sysroot.py`. Build and run every
+6. Run `roc scripts/tools.roc make-macos-sysroot`. Build and run every
    example with `roc build` in debug and release, and with `roc main.roc`.
 7. Commit the catalog and the sysroot together.
 

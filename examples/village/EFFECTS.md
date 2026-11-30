@@ -95,12 +95,13 @@ Build the village with `roc scripts/build.roc game village`.
 Run the fixture from the repository root:
 
 ```sh
-python3 examples/village/fixtures/effects.py /tmp/village-effects --retina-1080
+roc examples/village/checks/effects.roc /tmp/village-effects --retina-1080
 ```
 
 Use `--retina-1080` on the 2x Retina display to produce 1920 by 1080 physical pixels.
-A 1x display uses the default 1920 by 1080 window.
-The fixture requires 1080p output in either case.
+A 1x display does not pass: the UI parity pair (hero-ui and hero-ui-no-colour) needs `--retina-1080`.
+At 1x the UI is half the size, so the compared region takes in scene pixels.
+The fixture requires 1080p output.
 The fixture keeps seeds, input sequences, and simulation steps in its report.
 Its occluded comparison uses existing free-camera controls behind a tree.
 It preserves every approved comparison view.

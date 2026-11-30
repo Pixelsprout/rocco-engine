@@ -150,7 +150,7 @@ click.
 
 A Driver can't click a button. So when the page is served from `localhost`
 or `127.0.0.1` with `?bridge=PORT`, `rocco.js` starts the game at once,
-as if the page had called `rocco_start()`. `scripts/screenshot.sh --web`
+as if the page had called `rocco_start()`. `roc scripts/tools.roc screenshot --web`
 and an agent can then drive a page with any start screen. On itch.io, the
 page waits for its own call as usual.
 
@@ -252,12 +252,12 @@ A script, a CI test or an agent can drive a web build through the
 Relay, and the Driver connects to the same Relay:
 
 ```sh
-python3 scripts/bridge.py relay --port 7878 &
-python3 -m http.server 8000 --bind 127.0.0.1 --directory build/web/pong &
+roc scripts/tools.roc bridge relay --port 7878 &
+roc scripts/tools.roc serve --port 8000 build/web/pong &
 ```
 
 Then open http://127.0.0.1:8000/index.html?bridge=7878 in Chrome, and
-send requests with `python3 scripts/bridge.py --port 7878 hello` and the
+send requests with `roc scripts/tools.roc bridge --port 7878 hello` and the
 other commands. Each command is its own connection, and the page keeps its
 place between them. The Relay exits after it passes on the reply to `quit`.
 
@@ -268,13 +268,15 @@ no connection. So you upload the same build that you test.
 To save one frame in a single command, build the page and run:
 
 ```sh
-sh scripts/screenshot.sh --web pong out.png 60
+roc scripts/tools.roc screenshot --web pong out.png 60
 ```
 
 It starts the Relay, the server and a Chrome window, runs 60 steps and
-saves the frame. On macOS the window must stay open, because headless
-Chrome there stops drawing after the first frame. CI runs it headless on
-Linux, with WebGPU on Mesa's software Vulkan, and compares the frame with a native
+saves the frame. Chrome's log goes to `chrome.log` beside the PNG. On macOS
+the window must stay open, because headless Chrome there stops drawing
+after the first frame. CI adds `--headless` on Linux, which runs Chrome
+headless with WebGPU on Mesa's software Vulkan and stops the run after
+180 s, and compares the frame with a native
 screenshot of the same step. The two differ a little, so the check allows
 a small difference in each pixel and a small count of changed pixels.
 To run that same headless browser on your own machine, start Docker and
@@ -288,8 +290,23 @@ It builds a small Linux image with Chrome and Mesa, and screenshots the
 page you built. A page that fails in CI fails here too, so you can fix it
 before you push.
 
-`scripts/web/shot.sh` stays for checks of the page itself: it prints the
-page's messages and presses a key to start the audio.
+CI compares the two frames with
+`roc scripts/tools.roc web-pixel-check <native png> <web png>`. It prints
+the count of changed pixels at a few tolerances and fails when too many
+pixels changed.
+
+To check the page itself, run:
+
+```sh
+roc scripts/tools.roc page-shot build/web/08-sound out.png
+```
+
+It serves the page, opens it in a Chrome window and starts the game. It
+prints the page's console and the WebGPU errors, presses a key to start
+the audio and prints the state of the AudioContext before and after the
+key press. Then it saves a screenshot. It needs no Node. Set `CHROME` to
+use another Chrome, and `CHROME_FLAGS` to add switches, such as
+`--disable-gpu` to see the message that a browser with no WebGPU shows.
 
 The Bridge's `quit` and a `Quit` Command from the game end a web run in
 the same way. The engine sends any reply it owes, stops drawing, shuts

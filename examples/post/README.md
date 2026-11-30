@@ -1,7 +1,7 @@
 # Post fixture
 
 Build with `roc scripts/build.roc game post`.
-Run `python3 scripts/post_check.py` from the repository root.
+Run `roc examples/post/checks/post_check.roc` from the repository root.
 
 The default scene applies two LDR effects with independent values.
 Press R to reverse their order.

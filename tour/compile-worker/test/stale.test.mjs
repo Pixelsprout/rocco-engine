@@ -2,7 +2,7 @@
 // a reader makes across the Tour, in order. Each image and identity must be
 // the bytes that a fresh worker gives for the same source, so the warm cache
 // never serves a stale proc. Build the worker first:
-//   python3 scripts/tour_worker.py build
+//   roc scripts/tools.roc tour build --only worker
 //   node --test 'tour/compile-worker/test/*.test.mjs'
 // TOUR_WORKER_DIR names another build folder.
 import { test } from "node:test";

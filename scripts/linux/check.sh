@@ -1,6 +1,9 @@
 #!/bin/sh
-# Build the Linux image, then build every game for x64glibc inside it, run
-# each one, and run the alloc check and the host check.
+# Stays shell: container entry (scripts/README.md).
+# Build the Linux image, then run scripts/linux/in-container.sh inside it:
+# the shader tools tests, every game built for x64glibc, the docs check, the
+# Roc tests, a run of each game, the Bridge check, the host check and the
+# bench games.
 # Needs Docker. Pass --release to check the release build.
 set -eu
 cd "$(dirname "$0")/../.."

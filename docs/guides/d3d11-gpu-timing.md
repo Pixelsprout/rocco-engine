@@ -42,7 +42,7 @@ Select an explicit measured frame range after warmup.
 This example summarises frames 6001 through 9600:
 
 ```powershell
-python scripts/gpu_timing_summary.py build/village-gpu-run1.csv --first-frame 6001 --last-frame 9600 --out build/village-gpu-run1.json
+roc scripts/tools.roc gpu-timing-summary build/village-gpu-run1.csv --first-frame 6001 --last-frame 9600 --out build/village-gpu-run1.json
 ```
 
 The example range does not define a camera route.
@@ -160,7 +160,7 @@ Run the focused native fixture on Windows:
 
 ```powershell
 odin test engine -debug -vet -strict-style -define:ROCCO_D3D_GPU_TIMING=true
-python scripts/gpu_timing_check.py
+roc scripts/tools.roc gpu-timing-check
 ```
 
 The tests inject readiness, disjoint, and query-error results at the COM boundary.
@@ -168,6 +168,7 @@ They verify bounded slots, pass overflow, missing rows, and current-frame exclus
 The fixture uses the production hooks and native Sokol D3D11 device.
 It checks ready timestamp pairs, actual pass timestamps, overflow reporting, complete cleanup, and repeated cleanup.
 It preserves `gpu.csv`, `native.log`, and `evidence.json` in `build/gpu-timing-check`.
+Windows CI then summarises all 120 fixture frames of `gpu.csv` into `summary.json` there.
 Windows CI uploads that directory as `gpu-timing-d3d11`.
 Cross-compilation checks types and declarations only.
 Native CI verifies diagnostic operation, including WARP fallback.

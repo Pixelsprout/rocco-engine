@@ -14,25 +14,28 @@ We use matt-pocock skills to work through tasks:
 - `/wait-what` - The human uses when confused by the AI.
 
 # Worktrees, toolchain and CI
-- Prepare a new worktree with `sh scripts/worktree.sh new <path> <branch> [<base>] [--task <id>]`, or run `sh scripts/worktree.sh setup` inside one. Both fill the submodules and build the archives that the host links.
+- Prepare a new worktree with `roc scripts/tools.roc worktree new <path> <branch> [<base>] [--task <id>]`, or run `roc scripts/tools.roc worktree setup` inside one. Both fill the submodules and build the archives that the host links.
 - `new` fetches origin and starts from origin/main unless you give a base. It stops if a local base is behind its upstream. With `--task <id>`, it stops if the base does not have the dex task.
-- After a rebase or pull that moves a submodule pin, run `sh scripts/worktree.sh setup` again. A link error such as `undefined symbol: _sg_...` means the archives are stale.
+- After a rebase or pull that moves a submodule pin, run `roc scripts/tools.roc worktree setup` again. A link error such as `undefined symbol: _sg_...` means the archives are stale.
 - If `sh scripts/toolchain.sh check` reports a mismatch, prefix each `odin` and `roc` command with `sh scripts/toolchain.sh run`. CI uses the pinned compilers.
-- The pre-push hook runs `scripts/pre-push.sh`. Run it yourself before a push from a clone without the hook.
+- The pre-push hook runs `roc scripts/tools.roc pre-push`. Run it yourself before a push from a clone without the hook.
 - After a push, run `roc scripts/tools.roc ci-wait`. It waits for CI and prints the output of each failed step.
 
 # Seeing a frame
-To check a visual change yourself, build the game with `roc scripts/build.roc game <game>`, run `scripts/screenshot.sh <game> <out.png> [steps]` and read the PNG. It drives the game over the Bridge, so it works on macOS, Linux and Windows and needs no Screen Recording permission. See "Screenshots" in `CONTRIBUTING.md`.
+To check a visual change yourself, build the game with `roc scripts/build.roc game <game>`, run `roc scripts/tools.roc screenshot <game> <out.png> [steps]` and read the PNG. It drives the game over the Bridge, so it works on macOS, Linux and Windows and needs no Screen Recording permission. See "Screenshots" in `CONTRIBUTING.md`.
 
-For a web build, run `scripts/screenshot.sh --web <game> <out.png> [steps]` after `roc scripts/build.roc web <game>`. It drives the page over the Bridge through a Relay and needs a windowed Chrome on macOS. `scripts/web/shot.sh <page dir> <out.png>` prints the page's own messages. Before you push a change to the web CI job, run `sh scripts/linux/web-shot.sh <game> <out.png> [steps]`: it runs the CI's headless Chrome in Docker. See `guide/web.md`.
+For a web build, run `roc scripts/tools.roc screenshot --web <game> <out.png> [steps]` after `roc scripts/build.roc web <game>`. It drives the page over the Bridge through a Relay and needs a windowed Chrome on macOS. Chrome's log goes to `chrome.log` beside the PNG. `roc scripts/tools.roc page-shot <page dir> <out.png> [seconds]` prints the page's own messages and its AudioContext state after a key press. Before you push a change to the web CI job, run `sh scripts/linux/web-shot.sh <game> <out.png> [steps]`: it runs `screenshot --web --headless`, the CI's headless Chrome, in Docker. See `guide/web.md`.
 
-To play a game, drive it with `scripts/bridge.py`. See `guide/bridge.md` for the ops and the Input rules.
-1. Get a port with `python3 scripts/bridge.py free-port`.
+To play a game, drive it with `roc scripts/tools.roc bridge`. See `guide/bridge.md` for the ops and the Input rules.
+1. Get a port with `roc scripts/tools.roc bridge free-port`.
 2. Start the built game in the background from its own folder: `cd examples/<game> && ROCCO_BRIDGE=<port> ./<name>.bin`.
-3. Send each request (`hello`, `step N --held KEY`, `scene`, `screenshot PATH`) in its own Bash call as `bridge.py --port <port> <op>`. An exported `ROCCO_BRIDGE` does not survive between Bash calls. Add `--wait 60` to the first call.
+3. Send each request (`hello`, `step N --held KEY`, `scene`, `screenshot PATH`) in its own Bash call as `roc scripts/tools.roc bridge --port <port> <op>`. An exported `ROCCO_BRIDGE` does not survive between Bash calls. Add `--wait 60` to the first call.
 4. Send `quit`, then confirm that the game process exited.
 
 `scene` returns the QueryResults that the next `step` gets. So the game acts on a Contact one step after `scene` shows it.
+
+# Scripts
+Write a new tool in `scripts/` as a Roc subcommand of `scripts/tools.roc`. A script stays in Python or shell only under a rule in `scripts/README.md`, and its header line names that rule.
 
 # Spikes
 A spike in `spikes/` is temporary. When its question has an answer, record the answer in dex and delete the folder in the same commit. CI never builds a spike. `spikes/README.md` gives the rules.
@@ -53,6 +56,7 @@ Move a declaration's comment and attributes with it. The generated files `engine
 - Follow `docs/guides/roc-style.md`, a copy of Luke Boswell's Roc Style Guide (https://gist.github.com/lukewilliamboswell/241a4e8adb7c89c7e0e02f1d303a8fa1).
 - Call a method on its receiver: write `messages.last()`, not `List.last(messages)`.
 - Build a list from parts with one `List.join([...])`, one sub-list per part in order. Do not chain `.concat` calls.
+- Run `roc scripts/tools.roc roc-lint` after a Roc change. It checks four of these rules by machine, and pre-push and CI run it. Fix a finding in new code. Do not add a line to `scripts/roc-lint-allow.txt` for it.
 
 # Writing commits
 - Use conventional commits, eg: `feat(scripting): Updated dealloc logic...(Add list of changes, max 5 lines)`

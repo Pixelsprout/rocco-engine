@@ -82,7 +82,7 @@ Reproduce the comparisons after connecting the documented integration seam:
 
 ```sh
 roc scripts/build.roc game village
-python3 examples/village/fixtures/lighting.py /tmp/village-lighting-final --retina-1080 --require-1080
+roc examples/village/checks/lighting.roc /tmp/village-lighting-final --retina-1080 --require-1080
 ```
 
 ## Integrated baseline checks

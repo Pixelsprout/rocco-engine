@@ -3,6 +3,7 @@ import pf.OsStr
 import pf.Sleep
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 
 CiWait := [].{
 	usage =
@@ -16,8 +17,10 @@ CiWait := [].{
 		\\  --start-wait   seconds to wait for a run of HEAD to appear (default 120)
 		\\
 		\\Exit status: 0 when every job passed, 1 when a job failed or was
-		\\cancelled, 2 when gh failed. It needs gh, logged in. The job logs come
-		\\from a host other than api.github.com, so a sandbox must allow it too.
+		\\cancelled, 2 when gh failed. A poll of a running run gets ${poll_tries.to_str()} tries,
+		\\${poll_retry_seconds.to_str()} s apart, before it counts as failed. It needs gh,
+		\\logged in. The job logs come from a host other than api.github.com, so a
+		\\sandbox must allow it too.
 
 	Options : { target : [Head, Run(U64)], interval : U64, start_wait : U64 }
 
@@ -147,7 +150,7 @@ failure_excerpt : Str, { tail : U64 } -> Try(Str, [NoErrorLine])
 failure_excerpt = |log, { tail }| {
 	var $step = "unknown"
 	var $output = []
-	for line in log.split_on("\n").map(clean_log_line) {
+	for line in Text.lines(log).map(clean_log_line) {
 		if line.starts_with(step_start) {
 			$step = line.drop_prefix(step_start)
 			$output = []
@@ -169,6 +172,21 @@ failure_excerpt = |log, { tail }| {
 ci_workflow = "CI"
 
 head_poll_seconds = 10
+
+# gh can fail for a moment, such as on a network timeout, so a poll of a
+# running run is tried this many times before the wait gives up.
+poll_tries : U64
+poll_tries = 3
+
+poll_retry_seconds : U64
+poll_retry_seconds = 10
+
+# The line of the last try is the message the wait exits with.
+after_failed_poll : { id : U64, try : U64, detail : Str } -> [Retry(Str), GiveUp(Str)]
+after_failed_poll = |{ id, try, detail }| {
+	line = "gh run view ${id.to_str()} failed, try ${try.to_str()} of ${poll_tries.to_str()}: ${detail}"
+	if (try < poll_tries) Retry(line) else GiveUp(line)
+}
 
 parse_from : List(Str), CiWait.Options -> Try(CiWait.Options, [Usage])
 parse_from = |args, options| match args {
@@ -193,10 +211,7 @@ wait! = |options| {
 	while !$pending.is_empty() {
 		var $running = []
 		for run in $pending {
-			id = run.id.to_str()
-			gh_run : GhRun
-			gh_run = Json.parse(read_gh_text!(["run", "view", id, "--json", "status,conclusion,url,jobs"])?) ? |_| GhFailed("gh run view ${id}: unexpected JSON")
-			state = decode_run(gh_run)
+			state = decode_run(poll_run!(run.id, 1)?)
 			polled = observe($watch, { run, state })
 			$watch = polled.watch
 			for event in polled.events {
@@ -247,20 +262,45 @@ print_failure! = |job| {
 	}
 }
 
-run_gh! : List(Str) => Try(Cmd.Output, [GhFailed(Str)])
-run_gh! = |args| {
-	command = "gh ${Str.join_with(args, " ")}"
-	output = Cmd.new("gh").args(args.map(OsStr.from_str)).run!() ? |err| GhFailed("${command}: ${Str.inspect(err)}")
-	match output.status {
-		Exited(0) => Ok(output)
-		_ => Err(GhFailed("${command}: ${output.stderr_utf8_lossy().trim()}"))
+poll_run! : U64, U64 => Try(GhRun, _)
+poll_run! = |id, try| match read_poll!(id) {
+	Ok(gh_run) => Ok(gh_run)
+	Err(GhError(detail)) => match after_failed_poll({ id, try, detail }) {
+		Retry(line) => {
+			Stderr.line!(line)?
+			Sleep.millis!(poll_retry_seconds * 1000)?
+			poll_run!(id, try + 1)
+		}
+		GiveUp(line) => Err(GhFailed(line))
 	}
 }
 
+read_poll! : U64 => Try(GhRun, [GhError(Str)])
+read_poll! = |id| {
+	text = read_gh_stdout!(["run", "view", id.to_str(), "--json", "status,conclusion,url,jobs"])?
+	Ok(Json.parse(text) ? |_| GhError("unexpected JSON"))
+}
+
+# The GhError message leaves out the command line. The GhFailed one starts with it.
+run_gh! : List(Str) => Try(Cmd.Output, [GhFailed(Str)])
+run_gh! = |args| Ok(run_gh_output!(args) ? |GhError(detail)| GhFailed("gh ${Str.join_with(args, " ")}: ${detail}"))
+
 read_gh_text! : List(Str) => Try(Str, [GhFailed(Str)])
-read_gh_text! = |args| match run_gh!(args)?.stdout_utf8() {
+read_gh_text! = |args| Ok(read_gh_stdout!(args) ? |GhError(detail)| GhFailed("gh ${Str.join_with(args, " ")}: ${detail}"))
+
+run_gh_output! : List(Str) => Try(Cmd.Output, [GhError(Str)])
+run_gh_output! = |args| {
+	output = Cmd.new("gh").args(args.map(OsStr.from_str)).run!() ? |err| GhError(Str.inspect(err))
+	match output.status {
+		Exited(0) => Ok(output)
+		_ => Err(GhError(output.stderr_utf8_lossy().trim()))
+	}
+}
+
+read_gh_stdout! : List(Str) => Try(Str, [GhError(Str)])
+read_gh_stdout! = |args| match run_gh_output!(args)?.stdout_utf8() {
 	Ok(text) => Ok(text)
-	Err(BadUtf8(_)) => Err(GhFailed("gh ${Str.join_with(args, " ")}: the output is not UTF-8"))
+	Err(BadUtf8(_)) => Err(GhError("the output is not UTF-8"))
 }
 
 step_start = "##[group]Run "
@@ -272,7 +312,7 @@ error_start = "##[error]"
 csi = "\u(1b)["
 
 clean_log_line : Str -> Str
-clean_log_line = |line| strip_ansi(drop_timestamp(line.drop_suffix("\r")))
+clean_log_line = |line| strip_ansi(drop_timestamp(line))
 
 # Drops a leading "2026-11-06T21:14:59.5800020Z " that GitHub puts on each line.
 drop_timestamp : Str -> Str
@@ -509,3 +549,17 @@ expect {
 		\\unknown option: Err(Usage)
 	actual == expected
 }
+
+## A failed poll is tried again until the last try, with one line for each failure.
+expect {
+	actual =
+		\\try 1: ${Str.inspect(after_failed_poll({ id: 42, try: 1, detail: "dial tcp: i/o timeout" }))}
+		\\try 2: ${Str.inspect(after_failed_poll({ id: 42, try: 2, detail: "HTTP 502" }))}
+	expected =
+		\\try 1: Retry("gh run view 42 failed, try 1 of 3: dial tcp: i/o timeout")
+		\\try 2: Retry("gh run view 42 failed, try 2 of 3: HTTP 502")
+	actual == expected
+}
+
+## A poll that fails on the last try gives up with the last gh message.
+expect after_failed_poll({ id: 42, try: 3, detail: "HTTP 502" }) == GiveUp("gh run view 42 failed, try 3 of 3: HTTP 502")

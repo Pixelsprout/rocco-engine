@@ -556,7 +556,7 @@ test_seam_step_never_passes_a_consumed_box :: proc(t: ^testing.T) {
 	}
 }
 
-// scripts/alloc-check.sh checks the same rule on the real games.
+// roc scripts/tools.roc alloc-check checks the same rule on the real games.
 @(test)
 test_seam_step_with_empty_input_makes_two_allocs_and_two_frees :: proc(t: ^testing.T) {
 	roc_heap_test_begin()

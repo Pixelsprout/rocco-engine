@@ -19,7 +19,7 @@ FontTable := [].{
 		var $advances = []
 		var $kerns = []
 		# A trim drops the \r of a CRLF checkout, so Font.roc is the same on every OS.
-		for line in Str.split_on(source, "\n").map(Str.trim) {
+		for line in source.split_on("\n").map(Str.trim) {
 			match $section {
 				Glyphs =>
 					if line == "}" {
@@ -34,12 +34,12 @@ FontTable := [].{
 						$kerns = $kerns.append(kern(line)?)
 					}
 				Constants =>
-					if Str.starts_with(line, "FONT_GLYPHS := [") {
+					if line.starts_with("FONT_GLYPHS := [") {
 						$section = Glyphs
-					} else if Str.starts_with(line, "FONT_KERNING := [") {
+					} else if line.starts_with("FONT_KERNING := [") {
 						$section = Kerns
 					} else {
-						match Str.split_first(line, " :: ") {
+						match line.split_first(" :: ") {
 							Ok({ before: "FONT_FIRST", after }) => {
 								$first = Found(U8.from_str(after) ? |_| BadConstantLine(line))
 							}
@@ -84,7 +84,7 @@ FontTable := [].{
 		advances = Str.join_with(metrics.advances.map(|advance| "\t\t${advance},\n"), "")
 		var $rows = ""
 		for char in metrics.first.to(metrics.last) {
-			$rows = Str.concat($rows, kern_row(metrics.kerns.keep_if(|pair| pair.first == char)))
+			$rows = $rows.concat(kern_row(metrics.kerns.keep_if(|pair| pair.first == char)))
 		}
 		Str.join_with(
 			[
@@ -127,19 +127,19 @@ kern_record = |pair| "{ second: ${pair.second.to_str()}, advance: ${pair.advance
 # {advance = 7.225806, bearing = {0, 0}, rect = {0, 0, 0, 0}}, // ' '
 glyph_advance : Str -> Try(Str, [BadGlyphLine(Str), ExponentNumber(Str)])
 glyph_advance = |line| {
-	after = Str.split_first(line, "{advance = ").map_ok(|parts| parts.after) ? |_| BadGlyphLine(line)
-	text = Str.split_first(after, ",").map_ok(|parts| parts.before) ? |_| BadGlyphLine(line)
+	after = line.split_first("{advance = ").map_ok(|parts| parts.after) ? |_| BadGlyphLine(line)
+	text = after.split_first(",").map_ok(|parts| parts.before) ? |_| BadGlyphLine(line)
 	number_text(text, BadGlyphLine(line))
 }
 
 # {pair = 0x2837, advance = 0.8}, // "(7"
 kern : Str -> Try({ first : U8, second : U8, advance : Str }, [BadKernLine(Str), ExponentNumber(Str)])
 kern = |line| {
-	pair_text = Str.split_first(line, "{pair = ").map_ok(|parts| parts.after) ? |_| BadKernLine(line)
-	hex = Str.split_first(pair_text, ",").map_ok(|parts| parts.before) ? |_| BadKernLine(line)
+	pair_text = line.split_first("{pair = ").map_ok(|parts| parts.after) ? |_| BadKernLine(line)
+	hex = pair_text.split_first(",").map_ok(|parts| parts.before) ? |_| BadKernLine(line)
 	pair = U16.from_str(hex) ? |_| BadKernLine(line)
-	advance_text = Str.split_first(line, "advance = ").map_ok(|parts| parts.after) ? |_| BadKernLine(line)
-	text = Str.split_first(advance_text, "}").map_ok(|parts| parts.before) ? |_| BadKernLine(line)
+	advance_text = line.split_first("advance = ").map_ok(|parts| parts.after) ? |_| BadKernLine(line)
+	text = advance_text.split_first("}").map_ok(|parts| parts.before) ? |_| BadKernLine(line)
 	advance = number_text(text, BadKernLine(line))?
 	Ok({ first: pair.shr_zf_wrap(8).to_u8_wrap(), second: pair.to_u8_wrap(), advance })
 }
@@ -147,8 +147,8 @@ kern = |line| {
 # FONT_BAKE_SIZE :: f32(32)
 f32_constant : Str, Str -> Try(Str, [BadConstantLine(Str), ExponentNumber(Str)])
 f32_constant = |line, value|
-	if Str.starts_with(value, "f32(") and Str.ends_with(value, ")") {
-		number_text(Str.drop_suffix(Str.drop_prefix(value, "f32("), ")"), BadConstantLine(line))
+	if value.starts_with("f32(") and value.ends_with(")") {
+		number_text(value.drop_prefix("f32(").drop_suffix(")"), BadConstantLine(line))
 	} else {
 		Err(BadConstantLine(line))
 	}
@@ -157,11 +157,11 @@ f32_constant = |line, value|
 # error for text that is not a number.
 number_text : Str, [ExponentNumber(Str), ..others] -> Try(Str, [ExponentNumber(Str), ..others])
 number_text = |text, bad|
-	if Str.contains(text, "e") or Str.contains(text, "E") {
+	if text.contains("e") or text.contains("E") {
 		Err(ExponentNumber(text))
 	} else {
 		match F32.from_str(text) {
-			Ok(_) if Str.contains(text, ".") => Ok(text)
+			Ok(_) if text.contains(".") => Ok(text)
 			Ok(_) => Ok("${text}.0")
 			Err(_) => Err(bad)
 		}
@@ -188,31 +188,31 @@ baked_sample =
 expect FontTable.parse_baked(baked_sample) == Ok({ first: 32, last: 34, bake_size: "32.0", line_height: "32.0", advances: ["7.225806", "7.0", "7.7677417"], kerns: [{ first: 33, second: 34, advance: "-0.5419355" }, { first: 34, second: 33, advance: "0.8" }] })
 
 ## CRLF line ends parse the same as LF.
-expect FontTable.parse_baked(Str.join_with(Str.split_on(baked_sample, "\n"), "\r\n")) == FontTable.parse_baked(baked_sample)
+expect FontTable.parse_baked(Str.join_with(baked_sample.split_on("\n"), "\r\n")) == FontTable.parse_baked(baked_sample)
 
 ## A file with no FONT_LAST is refused.
-expect FontTable.parse_baked(Str.replace_first(baked_sample, "FONT_LAST", "FONT_END")) == Err(MissingConstant("FONT_LAST"))
+expect FontTable.parse_baked(baked_sample.replace_first("FONT_LAST", "FONT_END")) == Err(MissingConstant("FONT_LAST"))
 
 ## A constant that is not a number is refused.
-expect FontTable.parse_baked(Str.replace_first(baked_sample, "f32(32)", "f32(big)")) == Err(BadConstantLine("FONT_BAKE_SIZE :: f32(big)"))
+expect FontTable.parse_baked(baked_sample.replace_first("f32(32)", "f32(big)")) == Err(BadConstantLine("FONT_BAKE_SIZE :: f32(big)"))
 
 ## A glyph table shorter than FONT_LAST - FONT_FIRST + 1 is refused.
-expect FontTable.parse_baked(Str.replace_first(baked_sample, "FONT_LAST :: 34", "FONT_LAST :: 35")) == Err(GlyphCount(3))
+expect FontTable.parse_baked(baked_sample.replace_first("FONT_LAST :: 34", "FONT_LAST :: 35")) == Err(GlyphCount(3))
 
 ## A glyph line with no advance is refused.
-expect FontTable.parse_baked(Str.replace_first(baked_sample, "{advance = 7,", "{width = 7,")) == Err(BadGlyphLine("{width = 7, bearing = {-4, -23}, rect = {0, 0, 15, 29}}, // '!'"))
+expect FontTable.parse_baked(baked_sample.replace_first("{advance = 7,", "{width = 7,")) == Err(BadGlyphLine("{width = 7, bearing = {-4, -23}, rect = {0, 0, 15, 29}}, // '!'"))
 
 ## A kern pair that is not hex is refused.
-expect FontTable.parse_baked(Str.replace_first(baked_sample, "0x2122", "0xZZ")) == Err(BadKernLine("{pair = 0xZZ, advance = -0.5419355}, // \"!\\\"\""))
+expect FontTable.parse_baked(baked_sample.replace_first("0x2122", "0xZZ")) == Err(BadKernLine("{pair = 0xZZ, advance = -0.5419355}, // \"!\\\"\""))
 
 ## A number in exponent form is refused, because the generator copies number text.
-expect FontTable.parse_baked(Str.replace_first(baked_sample, "0.8}", "1e-05}")) == Err(ExponentNumber("1e-05"))
+expect FontTable.parse_baked(baked_sample.replace_first("0.8}", "1e-05}")) == Err(ExponentNumber("1e-05"))
 
 ## The module groups the pairs by first character, one row per character.
 expect {
 	out = FontTable.parse_baked(baked_sample).map_ok(FontTable.font_module) ?? ""
-	Str.contains(out, "\tkerns = [\n\t\t[],\n\t\t[{ second: 34, advance: -0.5419355 }],\n\t\t[{ second: 33, advance: 0.8 }],\n\t]\n")
-		and Str.starts_with(out, "# Generated by roc scripts/build.roc font-table")
+	out.contains("\tkerns = [\n\t\t[],\n\t\t[{ second: 34, advance: -0.5419355 }],\n\t\t[{ second: 33, advance: 0.8 }],\n\t]\n")
+		and out.starts_with("# Generated by roc scripts/build.roc font-table")
 }
 
 ## A row with more than one pair stacks them, one per line.

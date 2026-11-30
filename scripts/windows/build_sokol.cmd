@@ -1,4 +1,5 @@
 @echo off
+rem Stays cmd: native build glue (scripts/README.md).
 rem Builds the four sokol D3D11 libraries the engine links, debug and release,
 rem under the names that sokol-odin and the inputs step read.
 rem

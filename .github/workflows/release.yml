@@ -159,7 +159,7 @@ jobs:
           if-no-files-found: error
 
   # The steps live in .github/actions/tour, shared with ci.yml. The release URLs
-  # exist only after the bundle job runs bundle_sdk.py, so the bundle job
+  # exist only after the bundle job runs sdk bundle, so the bundle job
   # writes them into the source bundle and packs tour.tar.gz.
   tour:
     runs-on: ubuntu-24.04
@@ -169,8 +169,13 @@ jobs:
         with:
           submodules: recursive
 
+      # The tour action installs into the same ROCCO_TOOLS, so it reuses this Roc.
       - name: Check the carried Roc patches against the pinned Roc
-        run: python3 scripts/roc_patches.py check
+        env:
+          ROCCO_TOOLS: ${{ runner.temp }}/tools
+        run: |
+          sh scripts/toolchain.sh install
+          sh scripts/toolchain.sh run roc scripts/tools.roc roc-patches check
 
       - uses: ./.github/actions/tour
         with:
@@ -233,18 +238,19 @@ jobs:
           name: tour-artifacts
           path: ${{ runner.temp }}/tour
 
-      # roc bundle does not discover dependencies, so include target files
-      # and shader tools. Roc takes URLs that differ only in
-      # the hash as one package, so each bundle is renamed <name>-<hash>.
+      # roc bundle does not discover dependencies, so sdk bundle includes target
+      # files and shader tools. Roc takes URLs that differ only in the hash as
+      # one package, so each bundle is named <name>-<hash>. sdk bundle prints
+      # one archive path per line, in package order.
       - name: Bundle the platform and the packages
         run: |
-          out="$RUNNER_TEMP/bundles"
-          python3 scripts/bundle_sdk.py "$out" --base "$RELEASE_BASE"
-          for name in platform linalg mesh ui camera collide controller; do
-            file=$(ls "$out/$name-"*.tar.zst)
+          roc scripts/tools.roc sdk bundle "$RUNNER_TEMP/bundles" --base "$RELEASE_BASE" > "$RUNNER_TEMP/bundles.txt"
+          while read -r file; do
+            test -f "$file"
+            archive=$(basename "$file")
             echo "$file" >> "$RUNNER_TEMP/assets"
-            echo "--url=$name=$RELEASE_BASE/$(basename "$file")" >> "$RUNNER_TEMP/urls"
-          done
+            echo "--url=${archive%%-*}=$RELEASE_BASE/$archive" >> "$RUNNER_TEMP/urls"
+          done < "$RUNNER_TEMP/bundles.txt"
           # A game outside a checkout downloads rocco_web.py to make its Web build.
           echo "$PWD/scripts/rocco_web.py" >> "$RUNNER_TEMP/assets"
           echo "--url=rocco_web=$RELEASE_BASE/rocco_web.py" >> "$RUNNER_TEMP/urls"
@@ -255,15 +261,15 @@ jobs:
         run: |
           roc scripts/build.roc docs --check
           mapfile -t urls < "$RUNNER_TEMP/urls"
-          python3 scripts/release.py docs build/docs "$RUNNER_TEMP/docs.tar.gz" "${ROC_PIN}" "${urls[@]}"
+          roc scripts/tools.roc release docs build/docs "$RUNNER_TEMP/docs.tar.gz" "${ROC_PIN}" "${urls[@]}"
           echo "$RUNNER_TEMP/docs.tar.gz" >> "$RUNNER_TEMP/assets"
 
-      # The source bundle mounts the same URLs as release.py docs, so a
+      # The source bundle mounts the same URLs as the docs tarball, so a
       # Tour step header that names any docs bundle compiles.
       - name: Make the Tour tarball
         run: |
           mapfile -t urls < "$RUNNER_TEMP/urls"
-          python3 scripts/tour_artifacts.py pack "$RUNNER_TEMP/tour" "$RUNNER_TEMP/tour.tar.gz" --tag "${{ github.ref_name }}" "${urls[@]}"
+          roc scripts/tools.roc tour pack "$RUNNER_TEMP/tour" "$RUNNER_TEMP/tour.tar.gz" --tag "${{ github.ref_name }}" "${urls[@]}"
           echo "$RUNNER_TEMP/tour.tar.gz" >> "$RUNNER_TEMP/assets"
 
       # Cards has no checkout on the test runners, so its header points at the
@@ -271,7 +277,7 @@ jobs:
       - name: Prepare cards for the test runners
         run: |
           mapfile -t urls < "$RUNNER_TEMP/urls"
-          python3 scripts/release.py app examples/cards "$RUNNER_TEMP/cards" "${urls[@]}"
+          roc scripts/tools.roc release app examples/cards "$RUNNER_TEMP/cards" "${urls[@]}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -285,7 +291,7 @@ jobs:
         run: |
           mapfile -t urls < "$RUNNER_TEMP/urls"
           mapfile -t assets < "$RUNNER_TEMP/assets"
-          python3 scripts/release.py notes "${{ github.ref_name }}" "${ROC_PIN}" "${urls[@]}" > "$RUNNER_TEMP/notes.md"
+          roc scripts/tools.roc release notes "${{ github.ref_name }}" "${ROC_PIN}" "${urls[@]}" > "$RUNNER_TEMP/notes.md"
           gh release create "${{ github.ref_name }}" --verify-tag --prerelease \
             --title "${{ github.ref_name }}" --notes-file "$RUNNER_TEMP/notes.md" "${assets[@]}"
 
@@ -295,14 +301,14 @@ jobs:
         run: |
           gh release download "${{ github.ref_name }}" --pattern docs.tar.gz --dir "$RUNNER_TEMP/published"
           mapfile -t assets < <(gh release view "${{ github.ref_name }}" --json assets --jq '.assets[].name')
-          python3 scripts/release.py check-docs "$RUNNER_TEMP/published/docs.tar.gz" "$RELEASE_BASE" "${assets[@]}"
+          roc scripts/tools.roc release check-docs "$RUNNER_TEMP/published/docs.tar.gz" "$RELEASE_BASE" "${assets[@]}"
 
       - name: Check the published Tour tarball
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "${{ github.ref_name }}" --pattern tour.tar.gz --dir "$RUNNER_TEMP/published"
-          python3 scripts/tour_artifacts.py check "$RUNNER_TEMP/published/tour.tar.gz" --tag "${{ github.ref_name }}"
+          roc scripts/tools.roc tour check "$RUNNER_TEMP/published/tour.tar.gz" --tag "${{ github.ref_name }}"
 
   # Fresh runners with only Roc installed and no checkout, so every platform
   # file comes from the release URLs.

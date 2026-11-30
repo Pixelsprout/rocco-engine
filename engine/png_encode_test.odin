@@ -3,14 +3,14 @@ package engine
 
 import "core:testing"
 
-// scripts/test_png_encode.py decodes this file with Python's zlib and checks
-// the same pixels, so the Odin writer and an outside reader agree. If the
+// scripts/lib/Driver.roc decodes this file with roc-png and checks the same
+// pixels, so the Odin writer and an outside reader agree. If the
 // writer's output changes on purpose, write the file again from png_encode.
 PNG_FIXTURE :: #load("testdata/png_encode_4x3.png")
 PNG_FIXTURE_WIDTH :: 4
 PNG_FIXTURE_HEIGHT :: 3
 
-// Keep in step with pixel() in scripts/test_png_encode.py.
+// Keep in step with the pixel expect in scripts/lib/Driver.roc.
 png_fixture_pixels :: proc(width, height: int) -> []byte {
 	rgba := make([]byte, width * height * 4, context.temp_allocator)
 	for y in 0 ..< height {

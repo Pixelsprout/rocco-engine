@@ -104,7 +104,7 @@ Reproduce the complete fixed-input comparison set:
 
 ```sh
 roc scripts/build.roc game village
-python3 examples/village/fixtures/effects.py /tmp/village-effects --retina-1080 --steps 480
+roc examples/village/checks/effects.roc /tmp/village-effects --retina-1080 --steps 480
 ```
 
 Use the default 1800 steps for a longer particle buildup comparison.
