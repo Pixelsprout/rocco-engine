@@ -40,7 +40,7 @@ RUN_PREFIX="$RUN" roc scripts/tools.roc run-games "$FRAMES" cards entity-game po
 RUN_PREFIX="$RUN" python3 scripts/bridge_check.py build/bridge-check/bridge-check.png
 
 # The web job takes the same frame in Chrome, and the web-pixels job compares them.
-$RUN sh scripts/screenshot.sh pong build/bridge-check/pong-native.png 60
+$RUN roc scripts/tools.roc screenshot pong build/bridge-check/pong-native.png 60
 
 echo "== host check"
 roc scripts/tools.roc host-check

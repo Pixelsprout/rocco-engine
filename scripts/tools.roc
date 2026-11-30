@@ -22,6 +22,7 @@ import Release
 import RocLint
 import RocPatches
 import RunGames
+import Screenshot
 import Sdk
 import ServeFolder
 import TestAll
@@ -45,6 +46,7 @@ Tool : [
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
+	Screenshot(Screenshot.Options),
 	Sdk(Sdk.Command),
 	Serve(ServeFolder.Options),
 	Test(TestAll.Options),
@@ -74,6 +76,7 @@ usage =
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
+	\\  screenshot           Run a game or its web page with the Bridge and save one frame to a PNG.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  serve                Serve a folder, such as a web build, on 127.0.0.1.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
@@ -140,6 +143,10 @@ parse = |args| match args {
 		Ok(options) => Ok(RunGames(options))
 		Err(Usage) => Err(Usage(RunGames.usage))
 	}
+	["screenshot", .. as rest] => match Screenshot.parse(rest) {
+		Ok(options) => Ok(Screenshot(options))
+		Err(Usage) => Err(Usage(Screenshot.usage))
+	}
 	["sdk", .. as rest] => match Sdk.parse(rest) {
 		Ok(command) => Ok(Sdk(command))
 		Err(Usage) => Err(Usage(Sdk.usage))
@@ -187,6 +194,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
+	Ok(Screenshot(options)) => Screenshot.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Serve(options)) => ServeFolder.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
@@ -235,6 +243,9 @@ expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 
 ## run-games passes its frame count and games on.
 expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
+
+## screenshot passes its page, game, PNG and steps on.
+expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ page: Web, game: "pong", out: "o.png", steps: Steps(60) }))
 
 ## tour-content takes only check.
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))

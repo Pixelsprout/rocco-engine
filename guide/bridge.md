@@ -134,7 +134,7 @@ stick of a pad and quits with Start.
 
 ### Screenshots of any example
 
-`scripts/screenshot.sh <game> <out.png> [steps]` saves one frame of an
+`roc scripts/tools.roc screenshot <game> <out.png> [steps]` saves one frame of an
 example in `examples/`, such as `tutorial/04-lights`. It starts the built
 game with the Bridge on a free port, runs the steps with no Input, saves the
 screenshot and quits. With no step count, it runs one second of steps. It
@@ -742,13 +742,14 @@ dispatches a `rocco:quit` event on `window`. What the player sees next is
 up to the page. The default page shows that the game has ended, with a
 button that loads the page again.
 
-`scripts/screenshot.sh --web <game> <out.png> [steps]` does all of this
+`roc scripts/tools.roc screenshot --web <game> <out.png> [steps]` does all of this
 for you. It needs the page from `roc scripts/build.roc web <game>`. It
 starts a Relay, a static server and Chrome on the page with `?bridge`,
 then makes the same Bridge calls as a native screenshot. Chrome opens a
-window at 960 by 540, and `CHROME_WINDOW` changes that size. On macOS,
+window at 960 by 540, and `CHROME_WINDOW` changes that size. Chrome's log,
+with the page's console, goes to `chrome.log` beside the PNG. On macOS,
 headless Chrome stops drawing after the first frame, so the window must
-stay open. CI runs it headless on Linux, as [Web builds](web.md#the-bridge)
+stay open. CI adds `--headless` on Linux, as [Web builds](web.md#the-bridge)
 shows.
 
 Two things differ from a native run:
