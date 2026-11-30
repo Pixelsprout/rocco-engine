@@ -87,7 +87,7 @@ Explicit dependency Pack unload still invalidates affected materials at the next
 Run the native reload checks after building `examples/post`:
 
 ```sh
-python3 -m unittest scripts/test_shader_reload.py
+python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_reload.py
 python3 scripts/shader_reload_check.py build/bridge-check/reload
 ```
 
@@ -270,7 +270,7 @@ See [the loader handoff](shader-loader-handoff.md) for exact bindings.
 Run independent compiler checks:
 
 ```sh
-ROCCO_SHDC=/path/to/pinned/sokol-shdc python3 -m unittest scripts/test_shader_assets.py
+ROCCO_SHDC=/path/to/pinned/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 python3 scripts/shader_assets/native.py --shdc /path/to/pinned/sokol-shdc
 ```
 
