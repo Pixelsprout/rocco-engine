@@ -270,9 +270,17 @@ candidate! = |out| {
 			$files = $files.append(file)
 		}
 	}
-	sums = Cmd.new("sha256sum").args(Text.sort($files).map(OsStr.from_str)).cwd(target).capture!()?
-	target.join(checksums).write_utf8!(sums)
+	var $hashed = []
+	for file in Text.sort($files) {
+		$hashed = $hashed.append({ name: file, bytes: target.join(file).read_bytes!()? })
+	}
+	target.join(checksums).write_utf8!(checksum_lines($hashed))
 }
+
+# The SHA256SUMS text that sha256sum prints: the hex digest, two spaces and
+# the name, one file a line.
+checksum_lines : List({ name : Str, bytes : List(U8) }) -> Str
+checksum_lines = |files| Str.join_with(files.map(|{ name, bytes }| "${Crypto.SHA256.hash(bytes).to_hex()}  ${name}\n"), "")
 
 env_value! : Str => Try([Unset, Set(Str)], _)
 env_value! = |name| match Env.var!(OsStr.from_str(name)) {
@@ -477,6 +485,9 @@ expect {
 	)
 	Text.sort(documented) == Text.sort(Sdk.package_names)
 }
+
+## Each SHA256SUMS line is the digest, two spaces and the name, as sha256sum -c reads it.
+expect checksum_lines([{ name: "a.txt", bytes: "abc".to_utf8() }, { name: "empty", bytes: [] }]) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.txt\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n"
 
 ## The fixture ships sources, not built outputs.
 expect !fixture_files.any(|file| [".odin", ".bin", ".exe", ".shaderpack"].any(|suffix| file.ends_with(suffix)))
