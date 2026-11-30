@@ -156,6 +156,7 @@ roc scripts/build.roc host --release
 roc scripts/build.roc game environment-lighting
 python3 scripts/environment_check.py
 python3 scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc
-ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest scripts/test_shader_assets.py scripts/test_build_shader.py
+ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
+python3 -m unittest scripts/test_build_shader.py
 odin test engine -debug
 ```
