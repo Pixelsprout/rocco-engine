@@ -7,7 +7,7 @@ import struct
 import tempfile
 import unittest
 
-SPEC = importlib.util.spec_from_file_location("shader_contract", Path(__file__).parent / "shader_contract/contract.py")
+SPEC = importlib.util.spec_from_file_location("shader_contract", Path(__file__).resolve().parents[3] / "scripts/shader_contract/contract.py")
 contract = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(contract)
 

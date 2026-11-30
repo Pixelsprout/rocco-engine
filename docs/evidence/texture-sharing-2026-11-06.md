@@ -6,7 +6,7 @@ No atlas or shared cache was implemented.
 
 ## Method and commands
 
-The [native harness](../../scripts/texture-sharing-check/main.odin) loads only `Grass_Common_Short.glb` and `Grass_Common_Tall.glb`.
+The [native harness](https://github.com/Pixelsprout/rocco-engine/blob/a21d75b7c5e974ecaae6f839fad48913559f8ee2/scripts/texture-sharing-check/main.odin) loads only `Grass_Common_Short.glb` and `Grass_Common_Tall.glb`.
 It uses the real GLB parser, mesh table, and texture upload procedures.
 It creates a Metal device without a window or village scene.
 Before upload, it compares all decoded mip bytes, dimensions, colour space, alpha cutoff, and sampler settings.
