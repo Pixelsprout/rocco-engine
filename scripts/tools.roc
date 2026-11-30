@@ -4,12 +4,14 @@ app [main!] {
 	roc: "0.1.0-RC2",
 }
 
+import "release.py" as release_py : Str
 import pf.OsStr
 import pf.Stderr
 import AllocCheck
 import CiWait
 import GpuTimingSummary
 import HostCheck
+import LinkStubs
 import MacosSysrootEvidence
 import MakeLinuxStubs
 import MakeMacosSysroot
@@ -170,6 +172,16 @@ expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage
 
 ## sdk passes its command on.
 expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
+
+## The docs bundles in Release.roc and release.py are the bundled packages, in any order.
+expect {
+	prefix = "DOCS_BUNDLES = ["
+	python_bundles = release_py.split_on("\n").keep_if(|line| line.starts_with(prefix)).map(
+		|line| line.drop_prefix(prefix).drop_suffix("]").split_on(", ").map(|name| name.drop_prefix("\"").drop_suffix("\"")),
+	).join()
+	bundled = LinkStubs.sort_strs(Sdk.package_names)
+	LinkStubs.sort_strs(Release.docs_bundles) == bundled and LinkStubs.sort_strs(python_bundles) == bundled
+}
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
