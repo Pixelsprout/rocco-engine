@@ -20,10 +20,10 @@ Checks := [].{
 		target! : () => Try(Str, [TargetFailed(Str)]),
 	}
 
-	## A game to start. binary and dir are relative to the repository root,
-	## with "/" between their parts. The game runs in dir with ROCCO_BRIDGE
-	## set to port, after the words of prefix and with args after the
-	## binary, and its stdout and stderr go to the file log.
+	## A game to start. binary and dir are absolute, or relative to the
+	## repository root with "/" between their parts. The game runs in dir with
+	## ROCCO_BRIDGE set to port, after the words of prefix and with args after
+	## the binary, and its stdout and stderr go to the file log.
 	Launch : { prefix : List(Str), binary : Str, args : List(Str), dir : Str, port : U16, log : Str }
 
 	## A started game. stop! kills it if it still runs, and waits for it.
@@ -34,6 +34,10 @@ Checks := [].{
 	## drive! gets the Bridge once it connects, and must end the run, such as
 	## with Quit.
 	Run(conn, err) := { game : Str, suffix : Str, args : List(Str) ?? [], log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
+
+	## One run of any game binary, as Launch gives binary, dir and args. The
+	## run prints label first, and gives what drive! gives.
+	Start(conn, a, err) : { label : Str, binary : Str, dir : Str, args : List(Str), log : Str, drive! : Driver.Bridge(conn) => Try(a, [..err]) }
 
 	Vec3 : { x : F64, y : F64, z : F64 }
 
@@ -85,12 +89,18 @@ Checks := [].{
 		game = run.game
 		name = game.split_on("/").last() ?? game
 		dir = "examples/${game}"
+		Checks.run!(io, { label: game, binary: "${dir}/${name}${run.suffix}", dir, args: run.args, log: "${run.log_dir}/${name}.log", drive!: run.drive! })
+	}
+
+	## Starts a game binary with its arguments on a free port, drives it, and
+	## checks that it exits with 0, as run_game! does.
+	run! : Io(conn), Start(conn, a, err) => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
+	run! = |io, { label, binary, dir, args, log, drive! }| {
 		port = (io.free_port!)()?
-		log = "${run.log_dir}/${name}.log"
-		(io.line!)("== ${game} on Bridge port ${port.to_str()}")
-		started = (io.start!)({ prefix: Checks.prefix_words((io.env_var!)("RUN_PREFIX")), binary: "${dir}/${name}${run.suffix}", args: run.args, dir, port, log })?
-		match drive_game!(io, { started, port, drive!: run.drive! }) {
-			Ok({}) => Ok({})
+		(io.line!)("== ${label} on Bridge port ${port.to_str()}")
+		started = (io.start!)({ prefix: Checks.prefix_words((io.env_var!)("RUN_PREFIX")), binary, dir, args, port, log })?
+		match drive_game!(io, { started, port, drive! }) {
+			Ok(value) => Ok(value)
 			Err(problem) => {
 				(started.stop!)()
 				tail = match (io.read_text!)(log) {
@@ -204,15 +214,16 @@ Checks := [].{
 
 # Connects, drives and waits for the exit. The Bridge goes out of scope before
 # the wait, so its socket is closed while the game exits.
-drive_game! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try({}, [..err]) } => Try({}, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
+drive_game! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try(a, [..err]) } => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
 drive_game! = |io, { started, port, drive! }| {
-	connect_and_drive!(io, { started, port, drive! })?
+	value = connect_and_drive!(io, { started, port, drive! })?
 	deadline = (io.driver.now_millis!)() + 60_000
 	code = wait_for_exit!(io, { started, deadline })?
-	Checks.checker(io.line!)(code == 0, "the game exited with code ${code.to_str()}")
+	Checks.checker(io.line!)(code == 0, "the game exited with code ${code.to_str()}")?
+	Ok(value)
 }
 
-connect_and_drive! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try({}, [..err]) } => Try({}, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
+connect_and_drive! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try(a, [..err]) } => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
 connect_and_drive! = |io, { started, port, drive! }| {
 	keep_trying! = || match (started.poll!)() {
 		Running => KeepTrying

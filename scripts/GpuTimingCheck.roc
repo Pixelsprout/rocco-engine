@@ -5,10 +5,10 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import pf.System
+import io.BridgeIo
 import lib.Checks
 import lib.Csv
 import lib.JsonValue
-import io.BridgeIo
 
 GpuTimingCheck := [].{
 	usage =

@@ -91,13 +91,13 @@ frame :: proc "c" () {
 		assert(r.target.post.failed_logged)
 		engine.renderer_prepare_post(&r, nil)
 		assert(r.target.post.selection.test.id == 0)
-		// A DPI change also replaces optional inputs when physical size stays equal.
+		// A DPI change alone keeps the optional inputs when the physical size stays equal.
 		effects := []engine.Resolved_Post{{location = .BeforeBloom, inputs = {.Scene_Depth}}}
 		engine.renderer_prepare_post(&r, effects)
 		old := r.target.post.scene.depth.image
 		engine.render_target_fit(&r.target, r.target.size, 1)
 		engine.renderer_prepare_post(&r, effects)
-		assert(r.target.post.scene.depth.image != old)
+		assert(r.target.post.scene.depth.image == old)
 		engine.render_target_destroy(&r.target)
 		sg.commit()
 	}

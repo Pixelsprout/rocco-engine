@@ -105,7 +105,7 @@ Driver := [].{
 	send! : Bridge(conn), Op => Try(Reply, [Refused(Reply), PathNotAbsolute(Str), HostClosed, WriteFailed(Str), ReadFailed(Str), BadReply(Str)])
 	send! = |bridge, op| {
 		match op {
-			Screenshot(path) if !is_absolute(path) => {
+			Screenshot(path) if !Driver.is_absolute(path) => {
 				return Err(PathNotAbsolute(path))
 			}
 			_ => {}
@@ -212,6 +212,16 @@ Driver := [].{
 		}
 		Ok($changed)
 	}
+
+	## True for a path that does not depend on the current folder. A Windows
+	## path starts with a drive letter or with two backslashes.
+	is_absolute : Str -> Bool
+	is_absolute = |path| match path.to_utf8() {
+		['/', ..] => Bool.True
+		['\\', '\\', ..] => Bool.True
+		[letter, ':', separator, ..] => ((letter >= 'A' and letter <= 'Z') or (letter >= 'a' and letter <= 'z')) and (separator == '\\' or separator == '/')
+		_ => Bool.False
+	}
 }
 
 png_signature : List(U8)
@@ -219,15 +229,6 @@ png_signature = [0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n']
 
 u32_be : List(U8), U64 -> U64
 u32_be = |bytes, start| bytes.sublist({ start, len: 4 }).fold(0, |total, byte| total * 256 + byte.to_u64())
-
-# A Windows path starts with a drive letter or with two backslashes.
-is_absolute : Str -> Bool
-is_absolute = |path| match path.to_utf8() {
-	['/', ..] => Bool.True
-	['\\', '\\', ..] => Bool.True
-	[letter, ':', separator, ..] => ((letter >= 'A' and letter <= 'Z') or (letter >= 'a' and letter <= 'z')) and (separator == '\\' or separator == '/')
-	_ => Bool.False
-}
 
 # The children of a Group or an Attach node, or none for another kind.
 children_of : JsonValue, Str -> List(JsonValue)
@@ -287,7 +288,7 @@ expect {
 }
 
 ## A screenshot path must be absolute on Unix or on Windows.
-expect ["/a.png", "C:\\a.png", "c:/a.png", "\\\\host\\a.png", "a.png", "./a.png", "C:a.png"].map(is_absolute) == [Bool.True, Bool.True, Bool.True, Bool.True, Bool.False, Bool.False, Bool.False]
+expect ["/a.png", "C:\\a.png", "c:/a.png", "\\\\host\\a.png", "a.png", "./a.png", "C:a.png"].map(Driver.is_absolute) == [Bool.True, Bool.True, Bool.True, Bool.True, Bool.False, Bool.False, Bool.False]
 
 ## scene_emitters finds the Emitters inside Groups and Attaches, depth first.
 expect {

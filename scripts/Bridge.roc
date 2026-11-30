@@ -5,9 +5,9 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import pf.Tcp
+import io.BridgeIo
 import lib.Driver
 import lib.JsonValue
-import io.BridgeIo
 import Relay
 
 Bridge := [].{

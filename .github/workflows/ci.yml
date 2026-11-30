@@ -627,6 +627,7 @@ jobs:
               - scripts/RocPatches.roc
               - scripts/LinkStubs.roc
               - scripts/tools.roc
+              - scripts/io/**
               - scripts/lib/**
               - scripts/toolchain.sh
               - scripts/linux/Dockerfile

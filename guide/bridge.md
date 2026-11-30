@@ -76,8 +76,8 @@ its own socket and clock. The package `scripts/io/` gives them as
 `io: "../../../scripts/io/main.roc"` from a check app.
 
 ```roc
-import lib.Driver
 import io.BridgeIo
+import lib.Driver
 
 walk! : () => Try({}, _)
 walk! = || {
