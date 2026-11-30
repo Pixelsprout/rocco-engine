@@ -19,7 +19,7 @@ Use `--1080` for a 1920 by 1080 physical window.
 Use `--none` to start without a Sky.
 Both options preserve the fixed comparison camera.
 
-Run `python3 scripts/environment_check.py` from the repository root for image checks.
+Run `python3 examples/environment-lighting/checks/environment_check.py` from the repository root for image checks.
 The check writes screenshots and numeric evidence under `build/environment-check/`.
 It checks both material rows, roughness, exposure, missing resources, Pack unload, and Pack reload.
 Metal, GL, and D3D use the same inputs and pixel thresholds.

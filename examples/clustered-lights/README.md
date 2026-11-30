@@ -11,7 +11,7 @@ The 200 lamps illuminate one checker floor Mesh with one Material part.
 A per-Draw list of eight lights leaves most of this floor dark.
 The CPU cluster grid preserves every visible lamp contribution below its density limit.
 
-Run `python3 scripts/cluster_check.py build/bridge-check/clustered.png` from the repository root for deterministic Bridge checks.
+Run `python3 examples/clustered-lights/checks/cluster_check.py build/bridge-check/clustered.png` from the repository root for deterministic Bridge checks.
 The check saves screenshots and numeric evidence.
 CI does not run the check.
 

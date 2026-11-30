@@ -7,7 +7,7 @@ TestFiles := [].{
 
 	# packages/ui/main.roc does not expose TextCorpus.roc, so roc test on the
 	# package skips its expects.
-	package_entry_files = ["packages/*/main.roc", "packages/ui/TextCorpus.roc"]
+	package_entry_files = ["packages/*/main.roc", "packages/ui/TextCorpus.roc", "scripts/lib/main.roc"]
 
 	# Gives the files that the patterns name, in pattern order, each pattern's
 	# files sorted by name.

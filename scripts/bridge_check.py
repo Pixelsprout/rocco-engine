@@ -85,7 +85,7 @@ must be much brighter with bloom than without it, and than one step of the
 spark changes it. A patch of lit floor far from every bright surface is below
 the threshold, so it must get no more than the faint edge of the halo.
 
-RUN_PREFIX wraps each game, as in run-games.sh, for example the xvfb-run line
+RUN_PREFIX wraps each game, as in `roc scripts/tools.roc run-games`, for example the xvfb-run line
 in the Linux image.
 """
 
