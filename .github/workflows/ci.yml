@@ -596,11 +596,16 @@ jobs:
               - guide/tutorial/**
               - scripts/web/**
               - scripts/miniaudio/**
-              - scripts/tour_*.py
+              - scripts/Tour.roc
+              - scripts/TourHost.roc
+              - scripts/TourWorker.roc
+              - scripts/WebData.roc
               - scripts/TourContent.roc
               - scripts/Release.roc
-              - scripts/roc_patches.py
-              - scripts/rocco_web.py
+              - scripts/RocPatches.roc
+              - scripts/LinkStubs.roc
+              - scripts/tools.roc
+              - scripts/lib/**
               - scripts/toolchain.sh
               - scripts/linux/Dockerfile
               - .github/actions/tour/**

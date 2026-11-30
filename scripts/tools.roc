@@ -4,7 +4,6 @@ app [main!] {
 	roc: "0.1.0-RC2",
 }
 
-import "release.py" as release_py : Str
 import pf.OsStr
 import pf.Stderr
 import AllocCheck
@@ -23,6 +22,7 @@ import RocPatches
 import RunGames
 import Sdk
 import TestAll
+import Tour
 import TourContent
 import Worktree
 
@@ -42,6 +42,7 @@ Tool : [
 	RunGames(RunGames.Options),
 	Sdk(Sdk.Command),
 	Test(TestAll.Options),
+	Tour(Tour.Options),
 	TourContent,
 	Worktree(Worktree.Options),
 ]
@@ -67,6 +68,7 @@ usage =
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
+	\\  tour                 Build, pack or check the Tour artifacts.
 	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
 	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
@@ -132,6 +134,10 @@ parse = |args| match args {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
 	}
+	["tour", .. as rest] => match Tour.parse(rest) {
+		Ok(options) => Ok(Tour(options))
+		Err(Usage) => Err(Usage(Tour.usage))
+	}
 	["tour-content", .. as rest] => match TourContent.parse(rest) {
 		Ok({}) => Ok(TourContent)
 		Err(Usage) => Err(Usage(TourContent.usage))
@@ -160,6 +166,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(Tour(options)) => Tour.run!(options)
 	Ok(TourContent) => TourContent.run!({})
 	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
@@ -189,15 +196,11 @@ expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage
 ## sdk passes its command on.
 expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
 
-## The docs bundles in Release.roc and release.py are the bundled packages, in any order.
-expect {
-	prefix = "DOCS_BUNDLES = ["
-	python_bundles = release_py.split_on("\n").keep_if(|line| line.starts_with(prefix)).map(
-		|line| line.drop_prefix(prefix).drop_suffix("]").split_on(", ").map(|name| name.drop_prefix("\"").drop_suffix("\"")),
-	).join()
-	bundled = LinkStubs.sort_strs(Sdk.package_names)
-	LinkStubs.sort_strs(Release.docs_bundles) == bundled and LinkStubs.sort_strs(python_bundles) == bundled
-}
+## The docs bundles in Release.roc are the bundled packages, in any order.
+expect LinkStubs.sort_strs(Release.docs_bundles) == LinkStubs.sort_strs(Sdk.package_names)
+
+## tour passes its command on.
+expect parse(["tour", "check", "tour.tar.gz", "--tag", "v1"]) == Ok(Tour(Check({ tar_file: "tour.tar.gz", tag: "v1" })))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))

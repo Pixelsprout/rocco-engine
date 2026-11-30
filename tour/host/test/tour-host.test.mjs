@@ -1,6 +1,6 @@
 // Runs the built Preview folder in headless Chrome: alone with ?image=<url>,
 // and in an iframe of a test page that speaks the ADR 0041 messages. Build first:
-//   sh scripts/toolchain.sh run python3 scripts/tour_artifacts.py build
+//   sh scripts/toolchain.sh run roc scripts/tools.roc tour build
 //   node --test 'tour/host/test/*.test.mjs'
 // TOUR_DIR names another build/tour/ folder. CHROME names
 // the Chrome program and CHROME_FLAGS adds switches, such as CI's Vulkan ones.

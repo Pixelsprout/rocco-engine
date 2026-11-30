@@ -13,7 +13,7 @@
 // ?suffix=<suffix> loads index.wasm<suffix> and index.data<suffix>, so a site
 // can deploy them under other names, such as index.wasm.br.
 (function () {
-	// tour_host.py writes the build id, the same as the compile worker's.
+	// scripts/TourHost.roc writes the build id, the same as the compile worker's.
 	var BUILD_ID = "@BUILD_ID@";
 
 	var framed = window.parent !== window;

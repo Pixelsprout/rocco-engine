@@ -4,7 +4,7 @@
     .fingerprint = 0x7e180a75a10b423,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        // scripts/test_tour_worker.py checks that this commit is ROC_COMMIT in
+        // scripts/TourWorker.roc checks that this commit is ROC_COMMIT in
         // scripts/linux/Dockerfile. Move both with `zig fetch --save=roc <url>`.
         .roc = .{
             .url = "https://codeload.github.com/roc-lang/roc/tar.gz/ee835686f9eae076bee7422c26e7cf8deb20aa0e",

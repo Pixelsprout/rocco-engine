@@ -1,5 +1,5 @@
 // The Tour compile worker's JS API. It runs in Node and in a module Web
-// Worker. scripts/tour_worker.py copies it beside compile-worker.wasm and
+// Worker. scripts/TourWorker.roc copies it beside compile-worker.wasm and
 // source-bundle.json.
 //
 //   const worker = await startCompileWorker(wasm, sourceBundle);
