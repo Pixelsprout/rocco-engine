@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: native build glue (scripts/README.md).
 # Same flags as build_lib_arm64_debug and build_lib_arm64_release in
 # sokol-odin/sokol/build_clibs_macos.sh, for only the four modules the
 # engine links. The engine tests link the debug archives.

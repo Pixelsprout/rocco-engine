@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: bootstrap (scripts/README.md).
 # Pins the Odin, Roc and emscripten that CI uses on this machine.
 # scripts/linux/Dockerfile holds the one copy of the pins.
 #

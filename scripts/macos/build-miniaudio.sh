@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: native build glue (scripts/README.md).
 # Builds the miniaudio archive, debug and release, from
 # scripts/miniaudio/rocco_miniaudio.c into build/miniaudio/, with the same
 # flags as scripts/macos/build-sokol.sh. The engine tests link the debug

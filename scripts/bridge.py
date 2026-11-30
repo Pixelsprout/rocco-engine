@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Stays Python: library for an excepted importer (scripts/README.md).
 """A Bridge Driver. See guide/bridge.md for the requests and replies.
 
 As a library:

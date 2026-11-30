@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: container entry (scripts/README.md).
 # Runs inside the image from scripts/linux/Dockerfile with the repo at /work.
 # Builds every game, checks the docs, and runs native rendering and host seams.
 # Pass --release to build the release host and inputs.
