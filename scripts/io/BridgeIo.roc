@@ -4,9 +4,8 @@ import pf.Tcp
 import pf.Utc
 import lib.Driver
 
-## The effects of lib.Driver on basic-cli, for each Driver in tools.roc. A
-## check app outside scripts/ keeps a copy of this module, since a package
-## cannot import the platform.
+## The effects of lib.Driver on basic-cli, for each Driver in tools.roc and
+## the check apps.
 BridgeIo := [].{
 	io : Driver.Io(Tcp.Connection)
 	io = {
