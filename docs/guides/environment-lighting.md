@@ -154,8 +154,8 @@ Run these commands from the repository root:
 ROCCO_SHDC=build/shader-tools/sokol-shdc roc scripts/build.roc shaders
 roc scripts/build.roc host --release
 roc scripts/build.roc game environment-lighting
-python3 scripts/environment_check.py
-python3 scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc
+python3 examples/environment-lighting/checks/environment_check.py
+python3 platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc
 ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 roc test scripts/build.roc
 odin test engine -debug

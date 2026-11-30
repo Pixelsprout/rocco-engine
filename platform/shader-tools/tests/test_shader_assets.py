@@ -20,7 +20,7 @@ from helpers import mesh_materials
 from build import write_changed
 from package import BACKEND_MASK, FORMAT, HEADER, canonical, digest, fingerprint, parse_reflection, validate_reflection
 
-EXAMPLE = ROOT / "scripts/shader_assets/example"
+EXAMPLE = ROOT / "platform/shader-tools/tests/assets/example"
 SHDC = os.environ.get("ROCCO_SHDC") or shutil.which("sokol-shdc")
 ROC = shutil.which("roc")
 ROC_PIN = re.search(r"^ARG ROC_PIN=(\S+)$", (ROOT / "scripts/linux/Dockerfile").read_text(), re.M).group(1)

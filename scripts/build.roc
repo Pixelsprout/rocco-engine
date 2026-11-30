@@ -875,7 +875,7 @@ inputs! = |target, mode| {
 		}
 		# scripts/make_windows_import_libs.py writes these inputs, and they are committed.
 		WindowsImportLibs => Ok({})
-		# scripts/make_linux_stubs.py writes these inputs, and they are committed.
+		# roc scripts/tools.roc make-linux-stubs writes these inputs, and they are committed.
 		LinuxStubs => Ok({})
 	}
 }
