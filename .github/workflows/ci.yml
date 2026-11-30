@@ -107,11 +107,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Test
-        run: |
-          sh scripts/test-packages.sh
-          roc test examples/village/main.roc
-          roc test scripts/tools.roc
-          odin test engine -debug
+        run: roc scripts/tools.roc test
 
       - name: Regenerate the macOS sysroot
         run: |
@@ -264,8 +260,9 @@ jobs:
           ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc.exe
         run: roc scripts/build.roc all --release
 
-      - name: Test the tools
-        run: roc test scripts/tools.roc
+      # The Odin tests need -linker:msvc here, so the steps above run them.
+      - name: Test the Roc code
+        run: roc scripts/tools.roc test --packages --roc
 
       # Capture the ordinary release host before benchmarks enable Spans.
       - uses: actions/upload-artifact@v4

@@ -29,8 +29,7 @@ roc scripts/build.roc all "$@"
 echo "== docs check"
 roc scripts/build.roc docs --check
 
-echo "== tools test"
-roc test scripts/tools.roc
+roc scripts/tools.roc test --packages --roc
 
 RUN_PREFIX="$RUN" sh scripts/run-games.sh "$FRAMES" cards entity-game pong bridge-echo glow mask widgets clustered-lights particles tutorial/00-start tutorial/01-window tutorial/02-character tutorial/03-moving tutorial/04-lights tutorial/05-pickups tutorial/06-door tutorial/07-hud tutorial/08-sound tutorial/09-gamepad tutorial/10-animation
 
