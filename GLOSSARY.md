@@ -264,7 +264,7 @@ _Avoid_: scene node, game object, entity, object
 **Group**:
 A Node with a Group id and a Pose that holds child Nodes local to it. It draws
 nothing itself.
-_Avoid_: parent, frame (a display refresh), transform, pivot, container, entity
+_Avoid_: parent, frame (a render), transform, pivot, container, entity
 
 **Attach**:
 A Node that holds child Nodes local to one Joint of a Draw's Skin. See ADR 0034.
@@ -515,8 +515,9 @@ One advance of the simulation by the fixed interval: one `step` and one `view`.
 _Avoid_: tick, update, iteration, frame, sim step
 
 **Frame**:
-One display refresh: zero or more Fixed steps and one render.
-_Avoid_: step, tick, render pass
+One render and the Fixed steps before it. The display shows it for one or
+more refreshes.
+_Avoid_: step, tick, render pass, refresh
 
 **Frame render**:
 The host module that turns the previous Scene, the current Scene and the Alpha
