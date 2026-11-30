@@ -85,7 +85,7 @@ roc_heap_report :: proc(step: u64, before: Roc_Heap_Counters, step_us, view_us: 
 	}
 }
 
-// scripts/alloc-check.sh parses this line.
+// scripts/AllocCheck.roc parses this line and expects its fields in this order.
 alloc_report_print :: proc(r: Alloc_Report) {
 	line := strings.builder_make(context.temp_allocator)
 	strings.write_string(&line, "alloc ")
