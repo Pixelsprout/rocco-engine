@@ -1,6 +1,6 @@
 import pf.Path
 import lib.JsonValue
-import LinkStubs
+import lib.Text
 
 ## The data file of a Web page: index.data holds the asset bytes, and
 ## index.data.js puts them into the Emscripten FS before main runs.
@@ -94,10 +94,10 @@ walk! = |{ dir, fs_path }| {
 }
 
 kept_folders : { fs_path : Str, names : List(Str) } -> List(Str)
-kept_folders = |{ fs_path, names }| LinkStubs.sort_strs(names.drop_if(|name| name.starts_with(".") or (fs_path == "/assets/shaders" and name.ends_with(".sources"))))
+kept_folders = |{ fs_path, names }| Text.sort(names.drop_if(|name| name.starts_with(".") or (fs_path == "/assets/shaders" and name.ends_with(".sources"))))
 
 kept_files : List(Str) -> List(Str)
-kept_files = |names| LinkStubs.sort_strs(names.drop_if(|name| name.starts_with(".")))
+kept_files = |names| Text.sort(names.drop_if(|name| name.starts_with(".")))
 
 sample_folders = [{ parent: "/", name: "assets" }, { parent: "/assets", name: "meshes" }, { parent: "/assets", name: "sound" }]
 

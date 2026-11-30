@@ -1,5 +1,6 @@
 import pf.Path
 import pf.Stderr
+import lib.Text
 import LinkStubs
 import Release
 
@@ -43,7 +44,7 @@ read_content! = |{}| {
 			$page_names = $page_names.append(name.drop_suffix(".md"))
 		}
 	}
-	page_names = LinkStubs.sort_strs($page_names)
+	page_names = Text.sort($page_names)
 	var $pages = []
 	for name in page_names {
 		path = "guide/tutorial/${name}.md"
@@ -78,7 +79,7 @@ shader_packs! = |folder, prefix| {
 		}
 	}
 	var $packs = if ($files.contains("shaders.json")) ["${prefix}/shaders.json"] else []
-	for name in LinkStubs.sort_strs($folders) {
+	for name in Text.sort($folders) {
 		$packs = $packs.concat(shader_packs!(folder.join(name), "${prefix}/${name}")?)
 	}
 	Ok($packs)

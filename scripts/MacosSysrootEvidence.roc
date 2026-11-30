@@ -5,6 +5,7 @@ import pf.Stderr
 import pf.Stdout
 import pf.Utc
 import lib.JsonValue
+import lib.Text
 
 MacosSysrootEvidence := [].{
 	usage =
@@ -290,20 +291,11 @@ with_member = |object, { key, value }| match object {
 
 by_name : JsonValue, JsonValue -> [Before, Same, After]
 by_name = |left, right| {
-	name_bytes = |record| match record.get("name") {
-		Ok(JsonValue.String(name)) => name.to_utf8()
-		_ => []
+	name_of = |record| match record.get("name") {
+		Ok(JsonValue.String(name)) => name
+		_ => ""
 	}
-	compare_bytes(name_bytes(left), name_bytes(right))
-}
-
-# Byte order of UTF-8 is code point order, which Python sorts by.
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |left, right| match (left, right) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([l, .. as left_rest], [r, .. as right_rest]) => if (l < r) Before else if (l > r) After else compare_bytes(left_rest, right_rest)
+	Text.compare(name_of(left), name_of(right))
 }
 
 # Drops each tag, as the regex <[^>]+> does: a "<" closed by a later ">"

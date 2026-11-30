@@ -4,7 +4,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.JsonValue
-import LinkStubs
+import lib.Text
 import Release
 import RocPatches
 import TourHost
@@ -193,7 +193,7 @@ pack! = |{ dir, tar_file, tag, urls }| {
 	check_layout(names)?
 	check_manifest({ text: dir.join("manifest.json").read_utf8!()?, tag })?
 	TourWorker.write_source_bundle!({ urls: docs_urls, out: dir.join(source_bundle_name) })?
-	Release.write_tar_gz!({ out_file: tar_file, folders: [{ dir, names: LinkStubs.sort_strs(names) }] })?
+	Release.write_tar_gz!({ out_file: tar_file, folders: [{ dir, names: Text.sort(names) }] })?
 	check!({ tar_file, tag })
 }
 
@@ -266,7 +266,7 @@ manifest_json = |{ build_id, tag, roc_pin }| {
 check_layout : List(Str) -> Try({}, [BadLayout({ missing : List(Str), extra : List(Str) })])
 check_layout = |names| {
 	missing = layout.drop_if(|name| names.contains(name))
-	extra = LinkStubs.sort_strs(Set.from_list(names.drop_if(|name| layout.contains(name))).to_list())
+	extra = Text.sort(Set.from_list(names.drop_if(|name| layout.contains(name))).to_list())
 	if (missing.is_empty() and extra.is_empty()) Ok({}) else Err(BadLayout({ missing, extra }))
 }
 
@@ -277,7 +277,7 @@ check_manifest = |{ text, tag }| {
 		Ok(JsonValue.Object(found)) => found
 		_ => return Err(BadManifest(text.trim()))
 	}
-	keys = LinkStubs.sort_strs(members.map(|member| member.key))
+	keys = Text.sort(members.map(|member| member.key))
 	strings = members.keep_oks(
 		|member| match member.value {
 			JsonValue.String(value) if !value.is_empty() => Ok(value)
@@ -308,7 +308,7 @@ check_source_bundle = |text| {
 		_ => []
 	}
 	want = Release.docs_bundles.map(|name| if (name == "platform") "/rocco/platform" else "/rocco/packages/${name}")
-	missing = LinkStubs.sort_strs(want.drop_if(|folder| mounted.contains(folder)))
+	missing = Text.sort(want.drop_if(|folder| mounted.contains(folder)))
 	if (missing.is_empty()) Ok({}) else Err(NoMount(missing))
 }
 
@@ -421,7 +421,7 @@ expect {
 		check_layout(layout.append("roc-deps-empty/lib/x")),
 	]
 	expected = [
-		Err(BadLayout({ missing: layout, extra: LinkStubs.sort_strs(layout.map(|name| "tour/${name}")) })),
+		Err(BadLayout({ missing: layout, extra: Text.sort(layout.map(|name| "tour/${name}")) })),
 		Err(BadLayout({ missing: ["preview/index.wasm"], extra: [] })),
 		Err(BadLayout({ missing: [], extra: ["roc-deps-empty/lib/x"] })),
 	]
@@ -454,7 +454,7 @@ expect {
 expect check_manifest({ text: good_manifest, tag: "v0.16.0" }) == Err(WrongTag({ manifest: "v0.15.0", release: "v0.16.0" }))
 
 ## A source bundle without the docs URLs fails.
-expect check_source_bundle("{\"files\":{},\"urls\":{}}") == Err(NoMount(LinkStubs.sort_strs(["/rocco/platform", "/rocco/packages/linalg", "/rocco/packages/mesh", "/rocco/packages/ui", "/rocco/packages/camera", "/rocco/packages/collide", "/rocco/packages/controller"])))
+expect check_source_bundle("{\"files\":{},\"urls\":{}}") == Err(NoMount(Text.sort(["/rocco/platform", "/rocco/packages/linalg", "/rocco/packages/mesh", "/rocco/packages/ui", "/rocco/packages/camera", "/rocco/packages/collide", "/rocco/packages/controller"])))
 
 ## Each failure says what is wrong.
 expect {

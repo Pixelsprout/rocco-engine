@@ -6,7 +6,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.JsonValue
-import LinkStubs
+import lib.Text
 import RocPatches
 import TestFiles
 
@@ -196,10 +196,10 @@ package_inputs! = |name, source| {
 	var $tools = []
 	if name == "platform" {
 		for folder in platform_tool_folders {
-			$tools = $tools.concat(LinkStubs.sort_strs(walk!(source, folder)?.keep_if(is_shipped)))
+			$tools = $tools.concat(Text.sort(walk!(source, folder)?.keep_if(is_shipped)))
 		}
 	}
-	Ok(LinkStubs.sort_strs($modules).concat($tools))
+	Ok(Text.sort($modules).concat($tools))
 }
 
 # Each file under folder, as a path relative to root with / separators.
@@ -258,7 +258,7 @@ candidate! = |out| {
 			$files = $files.append(file)
 		}
 	}
-	sums = Cmd.new("sha256sum").args(LinkStubs.sort_strs($files).map(OsStr.from_str)).cwd(target).capture!()?
+	sums = Cmd.new("sha256sum").args(Text.sort($files).map(OsStr.from_str)).cwd(target).capture!()?
 	target.join(checksums).write_utf8!(sums)
 }
 
@@ -318,8 +318,8 @@ is_shipped = |relative| !relative.split_on("/").any(|part| part == "tests" or pa
 ## would not ship.
 check_package_list : List(Str) -> Try({}, [PackageListDiffers({ folders : List(Str), listed : List(Str) })])
 check_package_list = |folders| {
-	on_disk = LinkStubs.sort_strs(folders.prepend("platform"))
-	listed = LinkStubs.sort_strs(Sdk.package_names)
+	on_disk = Text.sort(folders.prepend("platform"))
+	listed = Text.sort(Sdk.package_names)
 	if (on_disk == listed) Ok({}) else Err(PackageListDiffers({ folders: on_disk, listed }))
 }
 
@@ -461,7 +461,7 @@ expect {
 			[] => ""
 		},
 	)
-	LinkStubs.sort_strs(documented) == LinkStubs.sort_strs(Sdk.package_names)
+	Text.sort(documented) == Text.sort(Sdk.package_names)
 }
 
 ## The fixture ships sources, not built outputs.

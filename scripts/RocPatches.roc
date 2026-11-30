@@ -4,6 +4,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 
 RocPatches := [].{
 	usage =
@@ -194,18 +195,8 @@ check_commit = |value| {
 
 patch_names : List(Str) -> Try(List(Str), [NoPatches])
 patch_names = |names| {
-	sorted = names.keep_if(|name| name.ends_with(".patch")).sort_with(|left, right| compare_bytes(left.to_utf8(), right.to_utf8()))
+	sorted = Text.sort(names.keep_if(|name| name.ends_with(".patch")))
 	if (sorted.is_empty()) Err(NoPatches) else Ok(sorted)
-}
-
-# Str has no ordering. The byte order of UTF-8 is code point order.
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |left, right| match (left, right) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([first_left, .. as rest_left], [first_right, .. as rest_right]) =>
-		if (first_left < first_right) Before else if (first_left > first_right) After else compare_bytes(rest_left, rest_right)
 }
 
 check_header : Str, Str -> Try({}, [NoUpstreamLine(Str)])

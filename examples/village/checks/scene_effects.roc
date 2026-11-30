@@ -18,6 +18,7 @@ import pf.Tcp
 import io.BridgeIo
 import lib.Driver
 import lib.JsonValue
+import lib.Text
 
 usage =
 	\\usage: roc examples/village/checks/scene_effects.roc <out> [--retina-1080 | --hosted-compat] [--movie] [--canopy-only] [--compare-probe <dir>]
@@ -917,7 +918,7 @@ relative_files! = |dir| {
 			$found = $found.append(name)
 		}
 	}
-	Ok($found.sort_with(compare_names))
+	Ok(Text.sort($found))
 }
 
 sha256! : Path => Try(Str, _)
@@ -1127,25 +1128,6 @@ size_of = |value| match value {
 
 size_text : Size -> Str
 size_text = |{ width, height }| "${width.to_str()}x${height.to_str()}"
-
-# Str has no ordering, so this compares the UTF-8 bytes.
-compare_names : Str, Str -> [Before, Same, After]
-compare_names = |left, right| compare_bytes(left.to_utf8(), right.to_utf8())
-
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |left, right| match (left, right) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([left_first, .. as left_rest], [right_first, .. as right_rest]) =>
-		if left_first < right_first {
-			Before
-		} else if left_first > right_first {
-			After
-		} else {
-			compare_bytes(left_rest, right_rest)
-		}
-}
 
 ## The UI panel spans logical pixels 40..250 by 40..75, scaled to physical pixels.
 expect {

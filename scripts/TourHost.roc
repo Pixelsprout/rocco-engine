@@ -5,7 +5,7 @@ import pf.Env
 import pf.OsStr
 import pf.Path
 import pf.Stdout
-import LinkStubs
+import lib.Text
 import RocPatches
 import TourWorker
 import WebData
@@ -195,7 +195,7 @@ write_shared_data! = |out| {
 		$names = $names.append(entry.filename()?.display())
 	}
 	var $steps = []
-	for name in LinkStubs.sort_strs($names) {
+	for name in Text.sort($names) {
 		assets = tutorial.join(name).join("assets")
 		if assets.is_dir!() ?? False {
 			listed = WebData.asset_files!(assets)?

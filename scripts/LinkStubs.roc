@@ -1,5 +1,6 @@
 import pf.Cmd
 import pf.Path
+import lib.Text
 
 # Code that the three link stub generators share: make-linux-stubs,
 # make-macos-sysroot and make-windows-import-libs.
@@ -47,7 +48,7 @@ LinkStubs := [].{
 		)
 		built_names = built.map(|output| output.name)
 		unexpected = committed_names.keep_if(|name| !built_names.contains(name)).map(|name| Unexpected(name))
-		changed.concat(unexpected).sort_with(|left, right| compare_strs(difference_name(left), difference_name(right)))
+		changed.concat(unexpected).sort_with(|left, right| Text.compare(difference_name(left), difference_name(right)))
 	}
 
 	## Reads each file in folder whose name passes keep. A missing folder has no files.
@@ -71,16 +72,8 @@ LinkStubs := [].{
 	uncovered = |{ undefined, defined, known, skip_prefixes }| {
 		skip = Set.from_list(known.concat(defined))
 		missing = undefined.keep_if(|name| !skip.contains(name) and !skip_prefixes.any(|prefix| name.starts_with(prefix)) and !name.contains("::"))
-		sort_strs(Set.from_list(missing).to_list())
+		Text.sort(Set.from_list(missing).to_list())
 	}
-
-	## Sorts by bytes, as Python's sorted() does for ASCII names. Str has no
-	## order of its own, so List.sort does not take a List(Str).
-	sort_strs : List(Str) -> List(Str)
-	sort_strs = |strs| strs.sort_with(compare_strs)
-
-	compare_strs : Str, Str -> [Before, Same, After]
-	compare_strs = |left, right| compare_bytes(left.to_utf8(), right.to_utf8())
 
 	## Fails on the first JSON object that has a key its rule does not list.
 	## Json.parse skips unknown keys, so a misspelled optional key would
@@ -227,15 +220,6 @@ difference_name = |difference| match difference {
 	Missing(name) | Differs(name) | Unexpected(name) => name
 }
 
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |left, right| match (left, right) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([a, .. as left_rest], [b, .. as right_rest]) =>
-		if (a < b) Before else if (a > b) After else compare_bytes(left_rest, right_rest)
-}
-
 ## A reference is uncovered only when no archive and no catalog entry defines it.
 expect {
 	actual = LinkStubs.uncovered({
@@ -276,9 +260,6 @@ expect {
 	actual = ["malloc", "_start", "x11", "XOpenDisplay", "1st", "memcpy@GLIBC_2.14", "a::b", ""].keep_if(LinkStubs.is_c_identifier)
 	actual == ["malloc", "_start", "x11", "XOpenDisplay"]
 }
-
-## Names sort by bytes: a prefix comes first, and capitals before lower case.
-expect LinkStubs.sort_strs(["libc.so.6", "libX11.so.6", "libGL.so.1", "lib", "libc"]) == ["lib", "libGL.so.1", "libX11.so.6", "libc", "libc.so.6"]
 
 ## An escaped quote does not end a string, so the key after it is still read.
 expect object_keys("{\"a\": \"x\\\"}\", \"b\": [{}]}") == Ok([{ at: "", shape: "", keys: ["a", "b"] }, { at: "b[0]", shape: "b[]", keys: [] }])

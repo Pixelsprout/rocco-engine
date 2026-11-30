@@ -3,6 +3,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 import LinkStubs
 
 MakeMacosSysroot := [].{
@@ -225,7 +226,7 @@ is_sha256 = |text| {
 render : List(Stub) -> List(LinkStubs.Output)
 render = |stubs| stubs.map(
 	|stub| {
-		names = LinkStubs.sort_strs(stub.symbols)
+		names = Text.sort(stub.symbols)
 		exports = if (names.is_empty()) [] else List.join([["exports:", "  - targets: [ ${target} ]", "    symbols:"], names.map(|name| "      - '${name}'")])
 		lines = List.join([
 			["--- !tapi-tbd", "tbd-version: 4", "targets: [ ${target} ]", "install-name: '${stub.install_name}'"],

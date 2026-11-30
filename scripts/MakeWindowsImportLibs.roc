@@ -3,6 +3,7 @@ import pf.Env
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 import LinkStubs
 
 MakeWindowsImportLibs := [].{
@@ -92,7 +93,7 @@ load! = || {
 		}
 	}
 	var $definitions = []
-	for name in LinkStubs.sort_strs($names) {
+	for name in Text.sort($names) {
 		path = "${sources}/${name}"
 		stem = name.drop_suffix(".def")
 		match read_def(stem, Path.utf8(path).read_utf8!()?) {
@@ -187,7 +188,7 @@ validate = |stem, definition| {
 		Ok(name) => return Err(Invalid("${name} is not a C identifier"))
 		Err(_) => {}
 	}
-	if definition.exports != LinkStubs.sort_strs(Set.from_list(definition.exports).to_list()) {
+	if definition.exports != Text.sort(Set.from_list(definition.exports).to_list()) {
 		return Err(Invalid("list each name once, in sorted order"))
 	}
 	Ok(definition)

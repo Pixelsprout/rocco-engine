@@ -16,6 +16,7 @@ import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
+import lib.Text
 import crc32.Crc32
 
 usage =
@@ -571,7 +572,7 @@ le16 = |half| [half.to_u8_wrap(), half.shr_zf_wrap(8).to_u8_wrap()]
 files_under! : Path, Str => Try(List({ path : Path, relative : Str }), _)
 files_under! = |folder, prefix| {
 	var $found = []
-	entries = Path.list!(folder)?.sort_with(|a, b| compare_text(a.display(), b.display()))
+	entries = Path.list!(folder)?.sort_with(|a, b| Text.compare(a.display(), b.display()))
 	for entry in entries {
 		name = entry.filename()?.display()
 		relative = if (prefix.is_empty()) name else "${prefix}/${name}"
@@ -582,24 +583,6 @@ files_under! = |folder, prefix| {
 		}
 	}
 	Ok($found)
-}
-
-compare_text : Str, Str -> [Before, Same, After]
-compare_text = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())
-
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |a, b| match (a, b) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([x, .. as a_rest], [y, .. as b_rest]) =>
-		if x < y {
-			Before
-		} else if x > y {
-			After
-		} else {
-			compare_bytes(a_rest, b_rest)
-		}
 }
 
 # The python.org installer for Windows puts python on PATH, not python3.

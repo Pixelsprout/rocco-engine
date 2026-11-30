@@ -4,6 +4,7 @@ import pf.Stderr
 import pf.Stdout
 import lib.Csv
 import lib.JsonValue
+import lib.Text
 
 GpuTimingSummary := [].{
 	usage =
@@ -115,13 +116,13 @@ summarise = |text, range| {
 					NoSamples => crash "summarise: a pass group has at least one sample"
 				},
 			)
-			.sort_with(|a, b| compare_text(a.pass, b.pass))
+			.sort_with(|a, b| Text.compare(a.pass, b.pass))
 	expected_frames = (range.last - range.first + 1).to_u64_try() ?? crash "summarise: parse keeps first <= last"
 	# This replaces the count of any frame row whose status is "Absent".
 	$counts = $counts.insert("Absent", expected_frames - $frames.len())
 	Ok({
 		range,
-		status_counts: $counts.to_list().map(|(status, count)| { status, count }).sort_with(|a, b| compare_text(a.status, b.status)),
+		status_counts: $counts.to_list().map(|(status, count)| { status, count }).sort_with(|a, b| Text.compare(a.status, b.status)),
 		excluded_frames: expected_frames - $values.len(),
 		frame_elapsed: distribution($values),
 		pass_totals,
@@ -226,25 +227,6 @@ distribution = |values| {
 		Ok(max) => Measured({ p50: rank(0.50), p95: rank(0.95), p99: rank(0.99), samples: count, max })
 		Err(ListWasEmpty) => NoSamples
 	}
-}
-
-# Python sorts str by code point, which is UTF-8 byte order.
-compare_text : Str, Str -> [Before, Same, After]
-compare_text = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())
-
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |a, b| match (a, b) {
-	([], []) => Same
-	([], _) => Before
-	(_, []) => After
-	([x, .. as rest_a], [y, .. as rest_b]) =>
-		if x < y {
-			Before
-		} else if x > y {
-			After
-		} else {
-			compare_bytes(rest_a, rest_b)
-		}
 }
 
 Found : { csv : [NotGiven, Given(Str)], first : [NotGiven, Given(I64)], last : [NotGiven, Given(I64)], save : [PrintOnly, SaveTo(Str)] }
