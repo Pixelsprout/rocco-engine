@@ -1,9 +1,9 @@
 #+build linux
 package main
 
-import engine "../../engine"
+import engine "../../../../engine"
 import "core:os"
-import sg "../../sokol-odin/sokol/gfx"
+import sg "../../../../sokol-odin/sokol/gfx"
 import "core:fmt"
 
 foreign import gl "system:GL"

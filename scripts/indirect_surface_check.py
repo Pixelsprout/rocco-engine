@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from bridge_check import check
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'examples/surface/checks'))
 from surface_check import green, pixels, run, single
 
 

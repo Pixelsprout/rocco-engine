@@ -14,10 +14,11 @@ import subprocess
 import sys
 import zlib
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
 from bridge import png_rgba
 from bridge_check import binary_suffix, check, odin_link_flags
 
-ROOT = Path(__file__).resolve().parents[1]
 STRICT_DEPTH_LIMITS = dict(absolute=2**-28, relative=2**-22, ulp=3)
 # GL clip conversion amplifies the CPU and GPU matrix-product difference.
 GL_DEPTH_LIMITS = dict(absolute=2**-25, relative=2**-18, ulp=32)
@@ -34,7 +35,7 @@ def fixtures(out, probe=None):
     fixture.mkdir(exist_ok=True)
     for name in ('wind.glsl', 'leaves.glsl'):
         shutil.copy2(source / name, fixture / name)
-    shutil.copy2(ROOT / 'scripts/scene-depth-check/inspect.glsl', fixture / 'inspect.glsl')
+    shutil.copy2(ROOT / 'examples/post/checks/scene-depth-check/inspect.glsl', fixture / 'inspect.glsl')
     (fixture / 'shaders.json').write_text(json.dumps(dict(contract=1, shaders=shaders)))
     meshes = fixture / 'assets/meshes'
     meshes.mkdir(parents=True, exist_ok=True)
@@ -219,7 +220,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     assets = fixtures(out)
     binary = out / ('scene-depth-check' + binary_suffix())
-    command = [os.environ.get('ODIN', 'odin'), 'build', 'scripts/scene-depth-check', '-o:speed', '-strict-style', '-vet', '-out:' + str(binary)] + odin_link_flags()
+    command = [os.environ.get('ODIN', 'odin'), 'build', 'examples/post/checks/scene-depth-check', '-o:speed', '-strict-style', '-vet', '-out:' + str(binary)] + odin_link_flags()
     subprocess.run(command, cwd=ROOT, check=True)
     result, log = run_fixture(binary, assets, out)
     print(log, end='')

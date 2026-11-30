@@ -1,10 +1,10 @@
 package main
 
-import engine "../../engine"
-import sapp "../../sokol-odin/sokol/app"
-import sg "../../sokol-odin/sokol/gfx"
-import sglue "../../sokol-odin/sokol/glue"
-import slog "../../sokol-odin/sokol/log"
+import engine "../../../../engine"
+import sapp "../../../../sokol-odin/sokol/app"
+import sg "../../../../sokol-odin/sokol/gfx"
+import sglue "../../../../sokol-odin/sokol/glue"
+import slog "../../../../sokol-odin/sokol/log"
 import "base:runtime"
 import "core:fmt"
 import "core:os"
