@@ -37,7 +37,7 @@ roc scripts/tools.roc test --packages --roc
 RUN_PREFIX="$RUN" roc scripts/tools.roc run-games "$FRAMES" cards entity-game pong bridge-echo glow mask widgets clustered-lights particles tutorial/00-start tutorial/01-window tutorial/02-character tutorial/03-moving tutorial/04-lights tutorial/05-pickups tutorial/06-door tutorial/07-hud tutorial/08-sound tutorial/09-gamepad tutorial/10-animation
 
 # CI uploads the screenshots from build/bridge-check.
-RUN_PREFIX="$RUN" python3 scripts/bridge_check.py build/bridge-check/bridge-check.png
+RUN_PREFIX="$RUN" roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png
 
 # The web job takes the same frame in Chrome, and the web-pixels job compares them.
 $RUN sh scripts/screenshot.sh pong build/bridge-check/pong-native.png 60

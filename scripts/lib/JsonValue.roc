@@ -49,7 +49,40 @@ JsonValue := [Null, Bool(Bool), Int(I64), Float(F64), String(Str), Array(List(Js
 		_ => Err(NotBool)
 	}
 
+	## The value of a number, with or without a fraction.
+	number : JsonValue -> Try(F64, [NotNumber])
+	number = |value| match value {
+		Int(whole) => Ok(whole.to_f64())
+		Float(fraction) => Ok(fraction)
+		_ => Err(NotNumber)
+	}
+
+	## Python's == on two json.loads values. Unlike ==, it ignores the order
+	## of an object's members, and an Int equals a Float of the same value.
+	same_as : JsonValue, JsonValue -> Bool
+	same_as = |first, second| match (first, second) {
+		(Int(whole), Float(fraction)) => whole.to_f64() == fraction
+		(Float(fraction), Int(whole)) => whole.to_f64() == fraction
+		(Array(firsts), Array(seconds)) => same_items(firsts, seconds)
+		(Object(firsts), Object(seconds)) =>
+			firsts.len() == seconds.len() and firsts.all(
+				|member| match seconds.find_first(|other| other.key == member.key) {
+					Ok(other) => member.value.same_as(other.value)
+					Err(_) => Bool.False
+				},
+			)
+
+		_ => first == second
+	}
+
 	is_eq : _
+}
+
+same_items : List(JsonValue), List(JsonValue) -> Bool
+same_items = |firsts, seconds| match (firsts, seconds) {
+	([], []) => Bool.True
+	([first, .. as first_rest], [second, .. as second_rest]) => first.same_as(second) and same_items(first_rest, second_rest)
+	_ => Bool.False
 }
 
 write_compact : JsonValue -> Str
@@ -455,4 +488,26 @@ expect {
 		Str.inspect(list.map(|item| item.flag().is_ok())),
 	]
 	actual == ["[True, False, False, False, False]", "[False, False, False, True, False]", "[False, False, False, False, True]"]
+}
+
+## number reads an integer or a fraction as an F64 and refuses the other kinds.
+expect {
+	value = JsonValue.parse("[2,-2.5,\"2\"]") ?? JsonValue.Null
+	(value.items() ?? []).map(JsonValue.number) == [Ok(2.0), Ok(-2.5), Err(NotNumber)]
+}
+
+## same_as compares as Python compares json.loads values: an object is a map, and 1 is 1.0.
+expect {
+	read = |text| JsonValue.parse(text) ?? JsonValue.Null
+	pairs = [
+		{ first: "{\"a\":1,\"b\":[2,{\"c\":null}]}", second: "{\"b\":[2.0,{\"c\":null}],\"a\":1.0}", same: Bool.True },
+		{ first: "{\"a\":1}", second: "{\"a\":1,\"b\":2}", same: Bool.False },
+		{ first: "{\"a\":1,\"b\":2}", second: "{\"a\":1,\"c\":2}", same: Bool.False },
+		{ first: "[1,2]", second: "[2,1]", same: Bool.False },
+		{ first: "[1]", second: "[1,1]", same: Bool.False },
+		{ first: "1.5", second: "1", same: Bool.False },
+		{ first: "\"1\"", second: "1", same: Bool.False },
+		{ first: "true", second: "true", same: Bool.True },
+	]
+	pairs.all(|{ first, second, same }| read(first).same_as(read(second)) == same)
 }
