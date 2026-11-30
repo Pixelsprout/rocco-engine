@@ -10,7 +10,10 @@ import AllocCheck
 import CiWait
 import GpuTimingSummary
 import HostCheck
+import MacosSysrootEvidence
 import MakeLinuxStubs
+import MakeMacosSysroot
+import MakeWindowsImportLibs
 import PrePush
 import RocLint
 import RocPatches
@@ -23,7 +26,10 @@ Tool : [
 	CiWait(CiWait.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
+	MacosSysrootEvidence(MacosSysrootEvidence.Options),
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
+	MakeMacosSysroot(MakeMacosSysroot.Mode),
+	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
 	PrePush(PrePush.Options),
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
@@ -40,7 +46,12 @@ usage =
 	\\  ci-wait              Wait for CI and print the output of each failed step.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
+	\\  macos-sysroot-evidence
+	\\                       Fetch the evidence for one macOS symbol and add it to the catalog.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
+	\\  make-macos-sysroot   Write, check or audit the macOS link stubs.
+	\\  make-windows-import-libs
+	\\                       Write or check the x64win import libraries.
 	\\  pre-push             Run the checks that catch CI failures before a push.
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
@@ -66,9 +77,21 @@ parse = |args| match args {
 		Ok({}) => Ok(HostCheck)
 		Err(Usage) => Err(Usage(HostCheck.usage))
 	}
+	["macos-sysroot-evidence", .. as rest] => match MacosSysrootEvidence.parse(rest) {
+		Ok(options) => Ok(MacosSysrootEvidence(options))
+		Err(Usage) => Err(Usage(MacosSysrootEvidence.usage))
+	}
 	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
 		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
+	["make-macos-sysroot", .. as rest] => match MakeMacosSysroot.parse(rest) {
+		Ok(mode) => Ok(MakeMacosSysroot(mode))
+		Err(Usage) => Err(Usage(MakeMacosSysroot.usage))
+	}
+	["make-windows-import-libs", .. as rest] => match MakeWindowsImportLibs.parse(rest) {
+		Ok(mode) => Ok(MakeWindowsImportLibs(mode))
+		Err(Usage) => Err(Usage(MakeWindowsImportLibs.usage))
 	}
 	["pre-push", .. as rest] => match PrePush.parse(rest) {
 		Ok(options) => Ok(PrePush(options))
@@ -103,7 +126,10 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
+	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
+	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
@@ -121,6 +147,9 @@ expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
 
 ## host-check takes no arguments.
 expect parse(["host-check"]) == Ok(HostCheck)
+
+## macos-sysroot-evidence passes its library, symbol and url on.
+expect parse(["macos-sysroot-evidence", "AppKit", "_NSApp", "u"]) == Ok(MacosSysrootEvidence({ library: "AppKit", symbol: "_NSApp", url: "u" }))
 
 ## alloc-check takes no arguments.
 expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
