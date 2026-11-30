@@ -520,7 +520,7 @@ doc_json =
 
 doc_kind = Documentation({ data_url: "https://developer.apple.com/tutorials/data/documentation/coregraphics/cgmaindisplayid.json" })
 
-## A documentation page that names the C identifier gives the same record as evidence.py.
+## A documentation page that names the C identifier gives this record in the interfaces.json format.
 expect {
 	source = source_record({ kind: doc_kind, symbol: "_CGMainDisplayID", url: "https://developer.apple.com/documentation/coregraphics/cgmaindisplayid", body: doc_json.to_utf8(), retrieved_at })?
 	expected =
@@ -558,7 +558,7 @@ man_html =
 	\\<p><b>char *</b>
 	\\<b>strdup</b>&nbsp;(<i>const char *s1</i>);</p> &amp;lt; &#x28;
 
-## A man page that shows the function before "(" gives the same record as evidence.py.
+## A man page that shows the function before "(" gives this record in the interfaces.json format.
 expect {
 	source = source_record({ kind: ManPage, symbol: "_strdup", url: "https://developer.apple.com/library/archive/x/man3/strdup.3.html", body: man_html.to_utf8(), retrieved_at })?
 	expected =

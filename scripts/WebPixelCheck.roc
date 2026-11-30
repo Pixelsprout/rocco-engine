@@ -47,8 +47,8 @@ WebPixelCheck := [].{
 }
 
 # For pong after 60 steps: native Linux on Mesa llvmpipe GL, web on headless
-# Chrome with WebGPU on Mesa lavapipe, both 960x540. CI run 43571158993
-# measured 3768 changed pixels at 0, 280 at 16 and 24 at 64, mostly along
+# Chrome with WebGPU on Mesa lavapipe, both 960x540. A CI run measured 3768
+# changed pixels at 0, 280 at 16 and 24 at 64, mostly along
 # edges. The limit is about twice the count at 16. A missing paddle changes
 # about 900 pixels.
 default_tolerance : U64

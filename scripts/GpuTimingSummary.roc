@@ -202,7 +202,8 @@ duration = |row| {
 	F64.from_str(text).map_err(|_| NotANumber(text))
 }
 
-# Sums each pass kind within one frame, in row order, as Python's float sum did.
+# Sums each pass kind within one frame in row order. Another order can change
+# the last digits of a total.
 add_to_total : List({ pass : Str, ms : F64 }), { pass : Str, ms : F64 } -> List({ pass : Str, ms : F64 })
 add_to_total = |totals, sample|
 	if (totals.any(|total| total.pass == sample.pass))
@@ -330,7 +331,7 @@ sample_csv =
 	\\3,frame,-1,,Valid,0.00001
 	\\9,frame,-1,,Valid,99
 
-## The text matches what gpu_timing_summary.py printed for the same CSV.
+## The summary text keeps this layout and key order byte for byte.
 expect {
 	expected =
 		\\{

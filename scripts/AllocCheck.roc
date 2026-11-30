@@ -40,19 +40,13 @@ AllocCheck := [].{
 # Each count records what the game makes today. None is a target: a change
 # that moves a count updates it here, and its commit says why.
 #
-# cards: the box shell and the cards list. Prepending the Lights grows that
-# list without a separate Lights allocation, so it reallocs once.
-# entity-game: view makes one list for the leaves of each entity, and
-# List.keep_if one list for each root it keeps. Under --opt=dev, List.map
-# copies the entity list in each of the 9 stages that map it. With no input
-# the player carries no drops, so it is no Group.
-# pong: the box shell, the nodes list, the ui list, the scoreboard's children
-# and its two cells' children. The realloc is the concat that joins the
-# scoreboard, the banner and the hints.
-# tutorial/10-animation: its view builds the Nodes, the pickup Draws and
-# Colliders, the HUD with its count text, the door Group's children and the
-# door's Speakers, and each concat grows a list. Under --opt=dev, Roc
-# 0.1.0-RC2 makes one more alloc.
+# cards: prepending the Lights grows the cards list, so it reallocs once.
+# entity-game: under --opt=dev, List.map copies the entity list in each of the
+# 9 stages that map it.
+# pong: the realloc is the concat that joins the scoreboard, the banner and
+# the hints.
+# tutorial/10-animation: each concat in its view grows a list. Under
+# --opt=dev, Roc 0.1.0-RC2 makes one more alloc.
 expectations : List({ game : Str, dev_allocs : U64, speed_allocs : U64, reallocs : U64 })
 expectations = [
 	{ game: "cards", dev_allocs: 2, speed_allocs: 2, reallocs: 1 },

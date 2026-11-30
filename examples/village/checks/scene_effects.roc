@@ -1055,7 +1055,7 @@ members_of = |value| match value {
 int : U64 -> JsonValue
 int = |number| JsonValue.Int(number.to_i64_wrap())
 
-# Sets key, in place when the object has it, as a Python dict does.
+# Sets key. An existing key keeps its place.
 put : JsonValue, { key : Str, value : JsonValue } -> JsonValue
 put = |target, { key, value }| match target {
 	JsonValue.Object(members) =>

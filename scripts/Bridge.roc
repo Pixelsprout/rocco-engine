@@ -274,7 +274,7 @@ pair = |text, read| match text.split_on(",") {
 	_ => Err(Usage)
 }
 
-# A whole number stays an Int, as Python's int() reads it, and any other is a Float.
+# A whole number stays an Int, and any other number is a Float.
 number_value : Str -> Try(JsonValue, [Usage])
 number_value = |text| {
 	trimmed = text.trim()
