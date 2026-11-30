@@ -4,6 +4,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import pf.System
+import lib.Text
 
 Worktree := [].{
 	usage =
@@ -207,7 +208,7 @@ Submodule : { path : Str, clone : [Cloned, NotCloned] }
 submodules_in : Str -> Try(List(Submodule), [UnexpectedStatus(Str)])
 submodules_in = |status| {
 	var $submodules = []
-	for line in status.split_on("\n") {
+	for line in Text.lines(status) {
 		if line != "" {
 			bytes = line.to_utf8()
 			clone = if (bytes.first() == Ok('-')) NotCloned else Cloned

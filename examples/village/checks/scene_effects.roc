@@ -621,8 +621,7 @@ log_problems = |text| {
 		[digit, ..] => digit >= '0' and digit <= '9'
 		[] => Bool.False
 	}
-	text
-		.split_on("\n")
+	Text.lines(text)
 		.keep_if(
 			|line| {
 				lower = line.with_ascii_lowercased()

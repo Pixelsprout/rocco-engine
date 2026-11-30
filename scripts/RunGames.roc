@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.Checks
+import lib.Text
 
 RunGames := [].{
 	usage =
@@ -100,7 +101,7 @@ last_lines = |text, count| Str.join_with(text.drop_suffix("\n").split_on("\n").t
 verdict : { frames : U64, status : [Exited(I32), Signaled(I32)], stdout : Str } -> [Passed, Failed(Str)]
 verdict = |{ frames, status, stdout }| {
 	expected = "Frame Count: ${frames.to_str()}"
-	lines = stdout.split_on("\n").map(|line| line.drop_suffix("\r"))
+	lines = Text.lines(stdout)
 	count = lines.keep_if(|line| line.starts_with("Frame Count: ")).len()
 	status_text = match status {
 		Exited(code) => "exit=${code.to_str()}"

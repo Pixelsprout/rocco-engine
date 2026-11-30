@@ -11,6 +11,7 @@ import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
+import lib.Text
 
 Screenshot := [].{
 	usage =
@@ -373,9 +374,7 @@ chrome_args = |{ profile, headless, window, extra, url }|
 
 console_lines : Str, U64 -> List(Str)
 console_lines = |log, count|
-	log
-		.split_on("\n")
-		.map(|line| line.drop_suffix("\r"))
+	Text.lines(log)
 		.keep_if(|line| ["CONSOLE", "ERROR", "WebGPU", "Vulkan"].any(|word| line.contains(word)))
 		.take_last(count)
 

@@ -5,6 +5,7 @@ import pf.Stderr
 import pf.Stdin
 import pf.Stdout
 import pf.System
+import lib.Text
 
 PrePush := [].{
 	usage =
@@ -194,7 +195,7 @@ spike_lines : { file : Str, text : Str } -> List(Str)
 spike_lines = |{ file, text }| {
 	var $found = []
 	var $number = 0.U64
-	for line in text.split_on("\n") {
+	for line in Text.lines(text) {
 		$number = $number + 1
 		if line.contains("spikes/") {
 			$found = $found.append("${file}:${$number.to_str()}:${line}")
@@ -312,7 +313,7 @@ is_git_ok! : List(Str) => Bool
 is_git_ok! = |args| read_git!(args).is_ok()
 
 lines_of : Str -> List(Str)
-lines_of = |text| text.split_on("\n").map(|line| line.drop_suffix("\r")).keep_if(|line| line != "")
+lines_of = |text| Text.lines(text).keep_if(|line| line != "")
 
 ## With no arguments it checks the changes since origin/main.
 expect PrePush.parse([]) == Ok({ changes: Since("origin/main") })

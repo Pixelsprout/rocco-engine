@@ -208,7 +208,7 @@ release_urls = |urls| {
 check! : { tar_file : Path.Path, tag : Str } => Try({}, _)
 check! = |{ tar_file, tag }| {
 	listing = Cmd.new("tar").args(["-tzf", tar_file.to_os_str()]).output_limit(NoLimit).capture!()?
-	check_layout(listing.split_on("\n").drop_if(|name| name.is_empty() or name.ends_with("/")))?
+	check_layout(Text.lines(listing).drop_if(|name| name.is_empty() or name.ends_with("/")))?
 	member! = |name| Cmd.new("tar").args(["-xzOf", tar_file.to_os_str(), OsStr.from_str(name)]).output_limit(NoLimit).capture!()
 	check_manifest({ text: member!("manifest.json")?, tag })?
 	check_source_bundle(member!(source_bundle_name)?)

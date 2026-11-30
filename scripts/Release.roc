@@ -4,6 +4,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 
 Release := [].{
 	usage =
@@ -280,7 +281,7 @@ urls_json = |markers| {
 read_docs! : Str => Try({ members : List(Str), urls_file : [Missing, Read(List(Release.Marker))] }, _)
 read_docs! = |docs_file| {
 	listing = Cmd.new("tar").args(["-tzf", OsStr.from_str(docs_file)]).capture!()?
-	stored = listing.split_on("\n").drop_if(Str.is_empty)
+	stored = Text.lines(listing).drop_if(Str.is_empty)
 	members = stored.map(member_name)
 	urls_file = match stored.find_first(|name| member_name(name) == "urls.json") {
 		Err(NotFound) => Missing

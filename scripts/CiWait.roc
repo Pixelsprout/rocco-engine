@@ -3,6 +3,7 @@ import pf.OsStr
 import pf.Sleep
 import pf.Stderr
 import pf.Stdout
+import lib.Text
 
 CiWait := [].{
 	usage =
@@ -149,7 +150,7 @@ failure_excerpt : Str, { tail : U64 } -> Try(Str, [NoErrorLine])
 failure_excerpt = |log, { tail }| {
 	var $step = "unknown"
 	var $output = []
-	for line in log.split_on("\n").map(clean_log_line) {
+	for line in Text.lines(log).map(clean_log_line) {
 		if line.starts_with(step_start) {
 			$step = line.drop_prefix(step_start)
 			$output = []
@@ -311,7 +312,7 @@ error_start = "##[error]"
 csi = "\u(1b)["
 
 clean_log_line : Str -> Str
-clean_log_line = |line| strip_ansi(drop_timestamp(line.drop_suffix("\r")))
+clean_log_line = |line| strip_ansi(drop_timestamp(line))
 
 # Drops a leading "2026-11-06T21:14:59.5800020Z " that GitHub puts on each line.
 drop_timestamp : Str -> Str

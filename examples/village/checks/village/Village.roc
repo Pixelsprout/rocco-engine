@@ -10,6 +10,7 @@ import pf.Tcp
 import io.BridgeIo
 import lib.Driver
 import lib.JsonValue
+import lib.Text
 
 ## The village game under a check: its process, its Bridge, and readers for
 ## its scene replies. A check runs from the repository root.
@@ -248,7 +249,7 @@ Village := [].{
 	## warning line, a missing or failed asset, or a full capacity.
 	log_problems : Str -> List(Str)
 	log_problems = |log|
-		log.split_on("\n").map(|line| line.drop_suffix("\r")).keep_if(
+		Text.lines(log).keep_if(
 			|line| {
 				lower = line.with_ascii_lowercased()
 				problem_words.any(|word| lower.contains(word)) or has_first_count(lower)

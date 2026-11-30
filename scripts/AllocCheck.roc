@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.Checks
+import lib.Text
 
 AllocCheck := [].{
 	usage =
@@ -213,7 +214,7 @@ judge = |{ label, want, status, log }| {
 # The lines of a captured log, without the empty line after its last newline.
 log_lines : Str -> List(Str)
 log_lines = |log| {
-	lines = log.split_on("\n").map(|line| line.drop_suffix("\r"))
+	lines = Text.lines(log)
 	if (lines.last() == Ok("")) lines.drop_last(1) else lines
 }
 

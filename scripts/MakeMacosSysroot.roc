@@ -240,7 +240,7 @@ render = |stubs| stubs.map(
 # Reads `nm -g -j`: one name a line, with an archive(member.o): line before
 # each member.
 nm_names : Str -> List(Str)
-nm_names = |text| text.split_on("\n").keep_if(|line| !line.is_empty() and !line.ends_with(":"))
+nm_names = |text| Text.lines(text).keep_if(|line| !line.is_empty() and !line.ends_with(":"))
 
 nm_names! : Str, Str => Try(List(Str), _)
 nm_names! = |archive, flag| Ok(nm_names(Cmd.new("nm").args(["-g", "-j", OsStr.from_str(flag), OsStr.from_str(archive)]).capture!()?))
