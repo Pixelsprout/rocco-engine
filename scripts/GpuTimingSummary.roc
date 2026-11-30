@@ -48,113 +48,113 @@ GpuTimingSummary := [].{
 			Err(Exit(1))
 		}
 	}
+}
 
-	## Summarises the frames in the range. A bad row in the range gives an
-	## error, not a summary. Rows outside the range need only a frame number.
-	summarise : Str, FrameRange -> Try(Summary, _)
-	summarise = |text, range| {
-		var $frames = []
-		var $seen = Dict.empty()
-		var $passes = Dict.empty()
-		for row in Csv.parse_records(text) {
-			frame = integer(row, "frame")?
-			if frame >= range.first and frame <= range.last {
-				match column(row, "scope")? {
-					"frame" => {
-						if $seen.contains(frame) {
-							return Err(DuplicateFrame(frame))
-						}
-						$seen = $seen.insert(frame, {})
-						$frames = $frames.append({ frame, row })
+## Summarises the frames in the range. A bad row in the range gives an
+## error, not a summary. Rows outside the range need only a frame number.
+summarise : Str, FrameRange -> Try(Summary, _)
+summarise = |text, range| {
+	var $frames = []
+	var $seen = Dict.empty()
+	var $passes = Dict.empty()
+	for row in Csv.parse_records(text) {
+		frame = integer(row, "frame")?
+		if frame >= range.first and frame <= range.last {
+			match column(row, "scope")? {
+				"frame" => {
+					if $seen.contains(frame) {
+						return Err(DuplicateFrame(frame))
 					}
-					"pass" => {
-						$passes = $passes.insert(frame, ($passes.get(frame) ?? []).append(row))
-					}
-					scope => return Err(UnknownScope(scope))
+					$seen = $seen.insert(frame, {})
+					$frames = $frames.append({ frame, row })
 				}
+				"pass" => {
+					$passes = $passes.insert(frame, ($passes.get(frame) ?? []).append(row))
+				}
+				scope => return Err(UnknownScope(scope))
 			}
 		}
-		var $counts = Dict.empty()
-		var $values = []
-		var $groups = Dict.empty()
-		for { frame, row } in $frames {
-			status = column(row, "status")?
-			$counts = $counts.insert(status, ($counts.get(status) ?? 0) + 1)
-			if status == "Valid" {
-				frame_ms = duration(row)?
-				if !(frame_ms.is_finite()) or frame_ms < 0 {
-					return Err(InvalidFrameDuration(frame))
+	}
+	var $counts = Dict.empty()
+	var $values = []
+	var $groups = Dict.empty()
+	for { frame, row } in $frames {
+		status = column(row, "status")?
+		$counts = $counts.insert(status, ($counts.get(status) ?? 0) + 1)
+		if status == "Valid" {
+			frame_ms = duration(row)?
+			if !(frame_ms.is_finite()) or frame_ms < 0 {
+				return Err(InvalidFrameDuration(frame))
+			}
+			$values = $values.append(frame_ms)
+			var $totals = []
+			var $indices = []
+			for sample in $passes.get(frame) ?? [] {
+				index = integer(sample, "pass_index")?
+				if column(sample, "status")? != "Valid" or $indices.contains(index) {
+					return Err(InvalidPass(frame))
 				}
-				$values = $values.append(frame_ms)
-				var $totals = []
-				var $indices = []
-				for sample in $passes.get(frame) ?? [] {
-					index = integer(sample, "pass_index")?
-					if column(sample, "status")? != "Valid" or $indices.contains(index) {
-						return Err(InvalidPass(frame))
-					}
-					$indices = $indices.append(index)
-					pass_ms = duration(sample)?
-					if !(pass_ms.is_finite()) or pass_ms < 0 {
-						return Err(InvalidPassDuration(frame))
-					}
-					$totals = add_to_total($totals, { pass: column(sample, "pass")?, ms: pass_ms })
+				$indices = $indices.append(index)
+				pass_ms = duration(sample)?
+				if !(pass_ms.is_finite()) or pass_ms < 0 {
+					return Err(InvalidPassDuration(frame))
 				}
-				for total in $totals {
-					$groups = $groups.insert(total.pass, ($groups.get(total.pass) ?? []).append(total.ms))
-				}
+				$totals = add_to_total($totals, { pass: column(sample, "pass")?, ms: pass_ms })
+			}
+			for total in $totals {
+				$groups = $groups.insert(total.pass, ($groups.get(total.pass) ?? []).append(total.ms))
 			}
 		}
-		pass_totals =
-			$groups
-				.to_list()
-				.map(
-					|(pass, samples)| match distribution(samples) {
-						Measured(measured) => { pass, distribution: measured }
-						NoSamples => crash "GpuTimingSummary.summarise: a pass group has at least one sample"
-					},
-				)
-				.sort_with(|a, b| compare_text(a.pass, b.pass))
-		expected_frames = (range.last - range.first + 1).to_u64_try() ?? crash "GpuTimingSummary.summarise: parse keeps first <= last"
-		# This replaces the count of any frame row whose status is "Absent".
-		$counts = $counts.insert("Absent", expected_frames - $frames.len())
-		Ok({
-			range,
-			status_counts: $counts.to_list().map(|(status, count)| { status, count }).sort_with(|a, b| compare_text(a.status, b.status)),
-			excluded_frames: expected_frames - $values.len(),
-			frame_elapsed: distribution($values),
-			pass_totals,
-		})
 	}
+	pass_totals =
+		$groups
+			.to_list()
+			.map(
+				|(pass, samples)| match distribution(samples) {
+					Measured(measured) => { pass, distribution: measured }
+					NoSamples => crash "summarise: a pass group has at least one sample"
+				},
+			)
+			.sort_with(|a, b| compare_text(a.pass, b.pass))
+	expected_frames = (range.last - range.first + 1).to_u64_try() ?? crash "summarise: parse keeps first <= last"
+	# This replaces the count of any frame row whose status is "Absent".
+	$counts = $counts.insert("Absent", expected_frames - $frames.len())
+	Ok({
+		range,
+		status_counts: $counts.to_list().map(|(status, count)| { status, count }).sort_with(|a, b| compare_text(a.status, b.status)),
+		excluded_frames: expected_frames - $values.len(),
+		frame_elapsed: distribution($values),
+		pass_totals,
+	})
+}
 
-	## The JSON text that the summary prints, with Python's layout and key order.
-	to_text : Summary -> Str
-	to_text = |summary| {
-		dist = |measured| JsonValue.Object([
-			{ key: "p50", value: JsonValue.Float(measured.p50) },
-			{ key: "p95", value: JsonValue.Float(measured.p95) },
-			{ key: "p99", value: JsonValue.Float(measured.p99) },
-			{ key: "samples", value: JsonValue.Int(measured.samples.to_i64_wrap()) },
-			{ key: "max", value: JsonValue.Float(measured.max) },
-		])
-		count = |number| JsonValue.Int(number.to_i64_wrap())
-		frame_elapsed = match summary.frame_elapsed {
-			Measured(measured) => dist(measured)
-			NoSamples => JsonValue.Null
-		}
-		json = JsonValue.Object([
-			{ key: "first_frame", value: JsonValue.Int(summary.range.first) },
-			{ key: "last_frame", value: JsonValue.Int(summary.range.last) },
-			{ key: "expected_frames", value: JsonValue.Int(summary.range.last - summary.range.first + 1) },
-			{ key: "status_counts", value: JsonValue.Object(summary.status_counts.map(|{ status, count: n }| { key: status, value: count(n) })) },
-			{ key: "excluded_frames", value: count(summary.excluded_frames) },
-			{ key: "gpu_frame_elapsed_ms", value: frame_elapsed },
-			{ key: "gpu_pass_totals_per_frame_ms", value: JsonValue.Object(summary.pass_totals.map(|{ pass, distribution: measured }| { key: pass, value: dist(measured) })) },
-			{ key: "percentile_method", value: JsonValue.String("nearest rank; valid frames only; absent pass kinds excluded from that pass distribution") },
-			{ key: "acceptance", value: JsonValue.String("Review all exclusions before acceptance. Missing slow frames can bias percentiles. Pacing requires a separate capture.") },
-		])
-		"${json.to_pretty_str()}\n"
+## The JSON text that the summary prints, with Python's layout and key order.
+to_text : Summary -> Str
+to_text = |summary| {
+	dist = |measured| JsonValue.Object([
+		{ key: "p50", value: JsonValue.Float(measured.p50) },
+		{ key: "p95", value: JsonValue.Float(measured.p95) },
+		{ key: "p99", value: JsonValue.Float(measured.p99) },
+		{ key: "samples", value: JsonValue.Int(measured.samples.to_i64_wrap()) },
+		{ key: "max", value: JsonValue.Float(measured.max) },
+	])
+	count = |number| JsonValue.Int(number.to_i64_wrap())
+	frame_elapsed = match summary.frame_elapsed {
+		Measured(measured) => dist(measured)
+		NoSamples => JsonValue.Null
 	}
+	json = JsonValue.Object([
+		{ key: "first_frame", value: JsonValue.Int(summary.range.first) },
+		{ key: "last_frame", value: JsonValue.Int(summary.range.last) },
+		{ key: "expected_frames", value: JsonValue.Int(summary.range.last - summary.range.first + 1) },
+		{ key: "status_counts", value: JsonValue.Object(summary.status_counts.map(|{ status, count: n }| { key: status, value: count(n) })) },
+		{ key: "excluded_frames", value: count(summary.excluded_frames) },
+		{ key: "gpu_frame_elapsed_ms", value: frame_elapsed },
+		{ key: "gpu_pass_totals_per_frame_ms", value: JsonValue.Object(summary.pass_totals.map(|{ pass, distribution: measured }| { key: pass, value: dist(measured) })) },
+		{ key: "percentile_method", value: JsonValue.String("nearest rank; valid frames only; absent pass kinds excluded from that pass distribution") },
+		{ key: "acceptance", value: JsonValue.String("Review all exclusions before acceptance. Missing slow frames can bias percentiles. Pacing requires a separate capture.") },
+	])
+	"${json.to_pretty_str()}\n"
 }
 
 Row : Dict(Str, Str)
@@ -163,8 +163,8 @@ summarise_file! : GpuTimingSummary.Options => Try({}, Str)
 summarise_file! = |options| {
 	bytes = Path.read_bytes!(path_of(options.csv)) ? |_| "cannot read ${options.csv}"
 	text = Str.from_utf8(bytes) ? |_| "${options.csv} is not UTF-8"
-	summary = GpuTimingSummary.summarise(text, options.range) ? problem_text
-	output = GpuTimingSummary.to_text(summary)
+	summary = summarise(text, options.range) ? problem_text
+	output = to_text(summary)
 	match options.save {
 		SaveTo(out) => Path.write_bytes!(path_of(out), output.to_utf8()) ? |_| "cannot write ${out}"
 		PrintOnly => {}
@@ -268,7 +268,7 @@ expect {
 		\\2,frame,-1,,Disjoint,
 		\\3,frame,-1,,Missing_Busy,
 		\\4,frame,-1,,Valid,20
-	summary = GpuTimingSummary.summarise(csv, { first: 1, last: 5 })?
+	summary = summarise(csv, { first: 1, last: 5 })?
 	shadow = summary.pass_totals.find_first(|total| total.pass == "Shadow")?.distribution
 	frame_p95 = match summary.frame_elapsed {
 		Measured(measured) => measured.p95
@@ -291,8 +291,8 @@ expect {
 expect {
 	header = "frame,scope,pass_index,pass,status,gpu_ms\n"
 	actual =
-		\\nan: ${Str.inspect(GpuTimingSummary.summarise("${header}1,frame,-1,,Valid,nan\n", { first: 1, last: 1 }))}
-		\\duplicate: ${Str.inspect(GpuTimingSummary.summarise("${header}1,frame,-1,,Valid,1\n1,frame,-1,,Valid,1\n", { first: 1, last: 1 }))}
+		\\nan: ${Str.inspect(summarise("${header}1,frame,-1,,Valid,nan\n", { first: 1, last: 1 }))}
+		\\duplicate: ${Str.inspect(summarise("${header}1,frame,-1,,Valid,1\n1,frame,-1,,Valid,1\n", { first: 1, last: 1 }))}
 	expected =
 		\\nan: Err(InvalidFrameDuration(1))
 		\\duplicate: Err(DuplicateFrame(1))
@@ -305,11 +305,11 @@ expect {
 	header = "frame,scope,pass_index,pass,status,gpu_ms\n"
 	frame = "1,frame,-1,,Valid,1\n"
 	actual =
-		\\pass status: ${Str.inspect(GpuTimingSummary.summarise("${header}${frame}1,pass,0,Main,Disjoint,\n", { first: 1, last: 1 }))}
-		\\pass index: ${Str.inspect(GpuTimingSummary.summarise("${header}${frame}1,pass,0,Main,Valid,1\n1,pass,0,Post,Valid,1\n", { first: 1, last: 1 }))}
-		\\pass duration: ${Str.inspect(GpuTimingSummary.summarise("${header}${frame}1,pass,0,Main,Valid,-1\n", { first: 1, last: 1 }))}
-		\\scope: ${Str.inspect(GpuTimingSummary.summarise("${header}1,draw,-1,,Valid,1\n", { first: 1, last: 1 }))}
-		\\outside: ${Str.inspect(GpuTimingSummary.summarise("${header}${frame}2,draw\n", { first: 1, last: 1 }).is_ok())}
+		\\pass status: ${Str.inspect(summarise("${header}${frame}1,pass,0,Main,Disjoint,\n", { first: 1, last: 1 }))}
+		\\pass index: ${Str.inspect(summarise("${header}${frame}1,pass,0,Main,Valid,1\n1,pass,0,Post,Valid,1\n", { first: 1, last: 1 }))}
+		\\pass duration: ${Str.inspect(summarise("${header}${frame}1,pass,0,Main,Valid,-1\n", { first: 1, last: 1 }))}
+		\\scope: ${Str.inspect(summarise("${header}1,draw,-1,,Valid,1\n", { first: 1, last: 1 }))}
+		\\outside: ${Str.inspect(summarise("${header}${frame}2,draw\n", { first: 1, last: 1 }).is_ok())}
 	expected =
 		\\pass status: Err(InvalidPass(1))
 		\\pass index: Err(InvalidPass(1))
@@ -370,12 +370,12 @@ expect {
 		\\  "acceptance": "Review all exclusions before acceptance. Missing slow frames can bias percentiles. Pacing requires a separate capture."
 		\\}
 		\\
-	GpuTimingSummary.to_text(GpuTimingSummary.summarise(sample_csv, { first: 1, last: 4 })?) == expected
+	to_text(summarise(sample_csv, { first: 1, last: 4 })?) == expected
 }
 
 ## A range with no valid frame has a null frame distribution and no pass totals.
 expect {
-	text = GpuTimingSummary.to_text(GpuTimingSummary.summarise(sample_csv, { first: 2, last: 2 })?)
+	text = to_text(summarise(sample_csv, { first: 2, last: 2 })?)
 	text.contains("\"gpu_frame_elapsed_ms\": null,\n  \"gpu_pass_totals_per_frame_ms\": {},") and text.contains("\"Absent\": 0,")
 }
 

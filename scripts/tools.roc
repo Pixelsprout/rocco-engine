@@ -18,6 +18,7 @@ import MakeMacosSysroot
 import MakeWindowsImportLibs
 import PrePush
 import Release
+import RocLint
 import RocPatches
 import RunGames
 import Sdk
@@ -35,6 +36,7 @@ Tool : [
 	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
 	PrePush(PrePush.Options),
 	Release(Release.Options),
+	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
 	Sdk(Sdk.Command),
@@ -58,6 +60,7 @@ usage =
 	\\                       Write or check the x64win import libraries.
 	\\  pre-push             Run the checks that catch CI failures before a push.
 	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
+	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
@@ -106,6 +109,10 @@ parse = |args| match args {
 		Ok(options) => Ok(Release(options))
 		Err(Usage) => Err(Usage(Release.usage))
 	}
+	["roc-lint", .. as rest] => match RocLint.parse(rest) {
+		Ok(options) => Ok(RocLint(options))
+		Err(Usage) => Err(Usage(RocLint.usage))
+	}
 	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
 		Ok(options) => Ok(RocPatches(options))
 		Err(Usage) => Err(Usage(RocPatches.usage))
@@ -141,6 +148,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(Release(options)) => Release.run!(options)
+	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)

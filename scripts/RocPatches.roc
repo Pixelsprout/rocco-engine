@@ -21,9 +21,6 @@ RocPatches := [].{
 
 	Options : { command : [Apply(Str), Check], roc_src : [Download, Local(Str)] }
 
-	patch_dir : Path.Path
-	patch_dir = Path.utf8("tour/roc-patches")
-
 	parse : List(Str) -> Try(Options, [Usage])
 	parse = |args| parse_from(args, { command: Unset, roc_src: Download })
 
@@ -35,86 +32,89 @@ RocPatches := [].{
 			Err(Exit(1))
 		}
 	}
+}
 
-	## The value of an `ARG <name>=` line in scripts/linux/Dockerfile.
-	pin! : Str => Try(Str, [NoPin(Str), PathErr(_, Path.Path)])
-	pin! = |name| find_pin(Path.utf8(dockerfile).read_utf8!()?, name)
+patch_dir : Path.Path
+patch_dir = Path.utf8("tour/roc-patches")
 
-	## The names of the .patch files in a folder, in apply order. Fails when a
-	## patch has no Upstream: line in its header.
-	patches! : Path.Path => Try(List(Str), _)
-	patches! = |dir| {
-		var $names = []
-		for entry in dir.list!()? {
-			$names = $names.append(entry.filename()?.display())
-		}
-		sorted = patch_names($names) ? |NoPatches| NoPatches(dir.display())
-		for name in sorted {
-			check_header(name, dir.join(name).read_utf8!()?)?
-		}
-		Ok(sorted)
+## The value of an `ARG <name>=` line in scripts/linux/Dockerfile.
+pin! : Str => Try(Str, [NoPin(Str), PathErr(_, Path.Path)])
+pin! = |name| find_pin(Path.utf8(dockerfile).read_utf8!()?, name)
+
+## The names of the .patch files in a folder, in apply order. Fails when a
+## patch has no Upstream: line in its header.
+patches! : Path.Path => Try(List(Str), _)
+patches! = |dir| {
+	var $names = []
+	for entry in dir.list!()? {
+		$names = $names.append(entry.filename()?.display())
 	}
+	sorted = patch_names($names) ? |NoPatches| NoPatches(dir.display())
+	for name in sorted {
+		check_header(name, dir.join(name).read_utf8!()?)?
+	}
+	Ok(sorted)
+}
 
-	## Replaces out with a copy of roc_src and applies each patch in patch_dir.
-	copy_and_apply! : { roc_src : Path.Path, out : Path.Path, patch_dir : Path.Path } => Try({}, _)
-	copy_and_apply! = |{ roc_src, out, patch_dir: dir }| {
-		names = patches!(dir)?
-		if out.exists!()? {
-			out.delete_all!()?
-		}
-		roc_src.copy_dir_with!(out, { symlinks: Preserve, destination: RequireNew })?
-		target = out.absolute!()?
-		# The ceiling stops git from treating an enclosing repository as the
-		# target, which would apply the patch relative to that repository's root.
-		ceiling = match target.parent() {
-			Ok(parent) => parent
-			Err(NoParent) => crash "RocPatches.copy_and_apply!: the out dir is a root"
-		}
-		patch_root = dir.absolute!()?
-		for name in names {
-			patch = patch_root.join(name).to_os_str()
-			for flags in [["--check"], []] {
-				output = Cmd.new("git")
-					.args(List.join([["apply"], flags, [patch]]))
-					.cwd(target)
-					.env("GIT_CEILING_DIRECTORIES", ceiling.to_os_str())
-					.run!()?
-				if output.status != Exited(0) {
-					return Err(DoesNotApply({ name, detail: output.stderr_utf8_lossy().trim() }))
-				}
+## Replaces out with a copy of roc_src and applies each patch in patch_dir.
+copy_and_apply! : { roc_src : Path.Path, out : Path.Path, patch_dir : Path.Path } => Try({}, _)
+copy_and_apply! = |{ roc_src, out, patch_dir: dir }| {
+	names = patches!(dir)?
+	if out.exists!()? {
+		out.delete_all!()?
+	}
+	roc_src.copy_dir_with!(out, { symlinks: Preserve, destination: RequireNew })?
+	target = out.absolute!()?
+	# The ceiling stops git from treating an enclosing repository as the
+	# target, which would apply the patch relative to that repository's root.
+	ceiling = match target.parent() {
+		Ok(parent) => parent
+		Err(NoParent) => crash "copy_and_apply!: the out dir is a root"
+	}
+	patch_root = dir.absolute!()?
+	for name in names {
+		patch = patch_root.join(name).to_os_str()
+		for flags in [["--check"], []] {
+			output = Cmd.new("git")
+				.args(List.join([["apply"], flags, [patch]]))
+				.cwd(target)
+				.env("GIT_CEILING_DIRECTORIES", ceiling.to_os_str())
+				.run!()?
+			if output.status != Exited(0) {
+				return Err(DoesNotApply({ name, detail: output.stderr_utf8_lossy().trim() }))
 			}
-			Stdout.line!("applied ${name}")?
 		}
-		Ok({})
+		Stdout.line!("applied ${name}")?
 	}
+	Ok({})
+}
 
-	## The unpatched Roc tree at ROC_COMMIT, downloaded into build/roc-src/ once.
-	pinned_roc_source! : () => Try(Path.Path, _)
-	pinned_roc_source! = || {
-		commit = check_commit(pin!("ROC_COMMIT")?)?
-		src = source_cache.join(commit)
-		if src.join("build.zig").is_file!()? {
-			return Ok(src)
-		}
-		source_cache.create_all!()?
-		partial = source_cache.join("${commit}.partial")
-		if partial.exists!()? {
-			partial.delete_all!()?
-		}
-		partial.create_all!()?
-		archive = source_cache.join("${commit}.tar.gz")
-		url = "https://codeload.github.com/roc-lang/roc/tar.gz/${commit}"
-		Stdout.line!("== ${url}")?
-		download!(url, archive)?
-		Cmd.new("tar").args(["-xzf", archive.to_os_str(), "-C", partial.to_os_str()]).call!()?
-		archive.delete!()?
-		match partial.list!()? {
-			[top] => top.rename!(src)?
-			entries => return Err(NotOneTopFolder({ archive: url, entries: entries.len() }))
-		}
-		partial.delete_empty!()?
-		Ok(src)
+## The unpatched Roc tree at ROC_COMMIT, downloaded into build/roc-src/ once.
+pinned_roc_source! : () => Try(Path.Path, _)
+pinned_roc_source! = || {
+	commit = check_commit(pin!("ROC_COMMIT")?)?
+	src = source_cache.join(commit)
+	if src.join("build.zig").is_file!()? {
+		return Ok(src)
 	}
+	source_cache.create_all!()?
+	partial = source_cache.join("${commit}.partial")
+	if partial.exists!()? {
+		partial.delete_all!()?
+	}
+	partial.create_all!()?
+	archive = source_cache.join("${commit}.tar.gz")
+	url = "https://codeload.github.com/roc-lang/roc/tar.gz/${commit}"
+	Stdout.line!("== ${url}")?
+	download!(url, archive)?
+	Cmd.new("tar").args(["-xzf", archive.to_os_str(), "-C", partial.to_os_str()]).call!()?
+	archive.delete!()?
+	match partial.list!()? {
+		[top] => top.rename!(src)?
+		entries => return Err(NotOneTopFolder({ archive: url, entries: entries.len() }))
+	}
+	partial.delete_empty!()?
+	Ok(src)
 }
 
 dockerfile = "scripts/linux/Dockerfile"
@@ -128,14 +128,14 @@ apply_or_check! : RocPatches.Options => Try({}, _)
 apply_or_check! = |options| {
 	roc_src = match options.roc_src {
 		Local(dir) => Path.utf8(dir)
-		Download => RocPatches.pinned_roc_source!()?
+		Download => pinned_roc_source!()?
 	}
 	match options.command {
-		Apply(out) => RocPatches.copy_and_apply!({ roc_src, out: Path.utf8(out), patch_dir: RocPatches.patch_dir })
+		Apply(out) => copy_and_apply!({ roc_src, out: Path.utf8(out), patch_dir: patch_dir })
 		Check => {
-			check_platform_header(Path.utf8(platform_header).read_utf8!()?, RocPatches.pin!("ROC_PIN")?)?
+			check_platform_header(Path.utf8(platform_header).read_utf8!()?, pin!("ROC_PIN")?)?
 			scratch = Env.create_temp_dir!()?
-			applied = RocPatches.copy_and_apply!({ roc_src, out: scratch.join("roc"), patch_dir: RocPatches.patch_dir })
+			applied = copy_and_apply!({ roc_src, out: scratch.join("roc"), patch_dir: patch_dir })
 			removed = scratch.delete_all!()
 			applied?
 			removed?

@@ -240,8 +240,7 @@ quote : Str -> Str
 quote = |text| {
 	var $out = "\""
 	for point in code_points(text.to_utf8()) {
-		$out = Str.concat(
-			$out,
+		$out = $out.concat(
 			match point {
 				0x22 => "\\\""
 				0x5c => "\\\\"

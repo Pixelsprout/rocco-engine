@@ -84,8 +84,8 @@ host_lib_from = |target_text| match target_text.split_on("\n").map(Str.trim).kee
 	Err(_) => Err(NoHostLib)
 }
 
-changes_between : Str, Snapshot, Snapshot -> List(Str)
-changes_between = |lib, before, after| List.join([
+changes_between : Str, { before : Snapshot, after : Snapshot } -> List(Str)
+changes_between = |lib, { before, after }| List.join([
 	if (after.glue == before.glue) [] else ["the glue changed. The platform header is not the one the host was built from."],
 	if (after.key == before.key) [] else ["${key_file} was stale. Commit the file that roc scripts/build.roc keys wrote."],
 	if (after.key_table == before.key_table) [] else ["${key_table_file} was stale. Commit the file that roc scripts/build.roc keys wrote."],
@@ -109,7 +109,7 @@ check! = || {
 		}
 	}
 	after = snapshot!(lib)?
-	Ok({ lib, changes: changes_between(lib, before, after) })
+	Ok({ lib, changes: changes_between(lib, { before, after }) })
 }
 
 snapshot! : Str => Try(Snapshot, [PathErr(_, _)])
@@ -142,13 +142,13 @@ expect host_lib_from("target=arm64mac\n") == Err(NoHostLib)
 ## When nothing changed, there is nothing to report.
 expect {
 	same = { lib: [1, 2], lib_time: 10, glue: [3], key: [4], key_table: [5] }
-	changes_between("libhost.a", same, same) == []
+	changes_between("libhost.a", { before: same, after: same }) == []
 }
 
 ## A host library rewritten with the same bytes still counts as rebuilt.
 expect {
 	before = { lib: [1, 2], lib_time: 10, glue: [3], key: [4], key_table: [5] }
-	changes_between("libhost.a", before, { ..before, lib_time: 11 }) == ["libhost.a changed while the games built."]
+	changes_between("libhost.a", { before, after: { ..before, lib_time: 11 } }) == ["libhost.a changed while the games built."]
 }
 
 ## Each changed file gives its own message, in a fixed order.
@@ -161,5 +161,5 @@ expect {
 		"engine/key_tags.odin was stale. Commit the file that roc scripts/build.roc keys wrote.",
 		"libhost.a changed while the games built.",
 	]
-	changes_between("libhost.a", before, after) == expected
+	changes_between("libhost.a", { before, after }) == expected
 }

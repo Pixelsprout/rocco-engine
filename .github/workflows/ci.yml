@@ -477,6 +477,20 @@ jobs:
       - name: Check the Linux stubs
         run: roc scripts/tools.roc make-linux-stubs --check
 
+      - name: Check the Roc style rules
+        run: roc scripts/tools.roc roc-lint
+
+      # Exit status 1 means findings. 2 means git or a file read failed.
+      - name: Check that roc-lint finds each rule in its fixture
+        run: |
+          status=0
+          roc scripts/tools.roc roc-lint scripts/roc-lint-fixture > "$RUNNER_TEMP/roc-lint-fixture.txt" || status=$?
+          cat "$RUNNER_TEMP/roc-lint-fixture.txt"
+          test "$status" = 1
+          for rule in positional-arguments static-str-call ticket-in-comment unused-member; do
+            grep -q ": $rule: " "$RUNNER_TEMP/roc-lint-fixture.txt"
+          done
+
   roc-patches:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
