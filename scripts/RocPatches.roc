@@ -28,18 +28,38 @@ RocPatches := [].{
 	run! = |options| match apply_or_check!(options) {
 		Ok({}) => Ok({})
 		Err(problem) => {
-			Stderr.line!("roc-patches: ${describe(problem)}") ?? {}
+			Stderr.line!("roc-patches: ${RocPatches.describe(problem)}") ?? {}
 			Err(Exit(1))
 		}
 	}
-}
 
-patch_dir : Path.Path
-patch_dir = Path.utf8("tour/roc-patches")
+	patch_dir : Path.Path
+	patch_dir = Path.utf8("tour/roc-patches")
+
+	find_pin : Str, Str -> Try(Str, [NoPin(Str)])
+	find_pin = |text, name| {
+		prefix = "ARG ${name}="
+		match text.split_on("\n").find_first(|line| line.starts_with(prefix)) {
+			Ok(line) => Ok(line.drop_prefix(prefix).trim())
+			Err(NotFound) => Err(NoPin(prefix))
+		}
+	}
+
+	describe : _ -> Str
+	describe = |problem| match problem {
+		NoUpstreamLine(name) => "${name}: the header before the diff needs an Upstream: line"
+		DoesNotApply({ name, detail }) => "${name} does not apply to the pinned Roc:\n${detail}"
+		NoPatches(dir) => "${dir} holds no .patch file"
+		NoPin(line) => "${dockerfile} has no ${line} line"
+		NotAFullHash(value) => "ROC_COMMIT is ${value}, not a full commit hash"
+		WrongRocPin(entry) => "${platform_header} does not pin ${entry}, the ROC_PIN in ${dockerfile}"
+		other => Str.inspect(other)
+	}
+}
 
 ## The value of an `ARG <name>=` line in scripts/linux/Dockerfile.
 pin! : Str => Try(Str, [NoPin(Str), PathErr(_, Path.Path)])
-pin! = |name| find_pin(Path.utf8(dockerfile).read_utf8!()?, name)
+pin! = |name| RocPatches.find_pin(Path.utf8(dockerfile).read_utf8!()?, name)
 
 ## The names of the .patch files in a folder, in apply order. Fails when a
 ## patch has no Upstream: line in its header.
@@ -131,11 +151,11 @@ apply_or_check! = |options| {
 		Download => pinned_roc_source!()?
 	}
 	match options.command {
-		Apply(out) => copy_and_apply!({ roc_src, out: Path.utf8(out), patch_dir: patch_dir })
+		Apply(out) => copy_and_apply!({ roc_src, out: Path.utf8(out), patch_dir: RocPatches.patch_dir })
 		Check => {
 			check_platform_header(Path.utf8(platform_header).read_utf8!()?, pin!("ROC_PIN")?)?
 			scratch = Env.create_temp_dir!()?
-			applied = copy_and_apply!({ roc_src, out: scratch.join("roc"), patch_dir: patch_dir })
+			applied = copy_and_apply!({ roc_src, out: scratch.join("roc"), patch_dir: RocPatches.patch_dir })
 			removed = scratch.delete_all!()
 			applied?
 			removed?
@@ -160,15 +180,6 @@ parse_from = |args, state| match args {
 	["apply", out, .. as rest] if state.command == Unset and !out.starts_with("--") => parse_from(rest, { ..state, command: Apply(out) })
 	["check", .. as rest] if state.command == Unset => parse_from(rest, { ..state, command: Check })
 	_ => Err(Usage)
-}
-
-find_pin : Str, Str -> Try(Str, [NoPin(Str)])
-find_pin = |text, name| {
-	prefix = "ARG ${name}="
-	match text.split_on("\n").find_first(|line| line.starts_with(prefix)) {
-		Ok(line) => Ok(line.drop_prefix(prefix).trim())
-		Err(NotFound) => Err(NoPin(prefix))
-	}
 }
 
 check_commit : Str -> Try(Str, [NotAFullHash(Str)])
@@ -216,17 +227,6 @@ check_platform_header = |header, roc_pin| {
 	if (header.contains(entry)) Ok({}) else Err(WrongRocPin(entry))
 }
 
-describe : _ -> Str
-describe = |problem| match problem {
-	NoUpstreamLine(name) => "${name}: the header before the diff needs an Upstream: line"
-	DoesNotApply({ name, detail }) => "${name} does not apply to the pinned Roc:\n${detail}"
-	NoPatches(dir) => "${dir} holds no .patch file"
-	NoPin(line) => "${dockerfile} has no ${line} line"
-	NotAFullHash(value) => "ROC_COMMIT is ${value}, not a full commit hash"
-	WrongRocPin(entry) => "${platform_header} does not pin ${entry}, the ROC_PIN in ${dockerfile}"
-	other => Str.inspect(other)
-}
-
 ## apply takes an out dir and check takes none.
 expect {
 	actual =
@@ -271,8 +271,8 @@ sample_dockerfile =
 ## A pin is the value of its ARG line, and a missing pin names the line it looked for.
 expect {
 	actual =
-		\\ROC_PIN: ${Str.inspect(find_pin(sample_dockerfile, "ROC_PIN"))}
-		\\ZIG_VERSION: ${Str.inspect(find_pin(sample_dockerfile, "ZIG_VERSION"))}
+		\\ROC_PIN: ${Str.inspect(RocPatches.find_pin(sample_dockerfile, "ROC_PIN"))}
+		\\ZIG_VERSION: ${Str.inspect(RocPatches.find_pin(sample_dockerfile, "ZIG_VERSION"))}
 	expected =
 		\\ROC_PIN: Ok("0.1.0-RC2")
 		\\ZIG_VERSION: Err(NoPin("ARG ZIG_VERSION="))
@@ -344,7 +344,7 @@ expect {
 		NoPatches("tour/roc-patches"),
 		NoPin("ARG ROC_COMMIT="),
 		NotAFullHash("ee83568"),
-	].map(describe)
+	].map(RocPatches.describe)
 	expected = [
 		"0001-bare.patch: the header before the diff needs an Upstream: line",
 		"0001-stale.patch does not apply to the pinned Roc:\nerror: patch failed: src/a.zig:1",

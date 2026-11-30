@@ -5,7 +5,7 @@
 //
 // Each Roc type is a byte array of its wasm32 size, so clang passes it by
 // pointer and returns it through a result pointer, as Roc's LLVM wrappers do.
-// tour_host.py checks the ROC_TYPE sizes against roc_platform_abi.odin.
+// scripts/TourHost.roc checks the ROC_TYPE sizes against roc_platform_abi.odin.
 #include <emscripten/emscripten.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -44,7 +44,7 @@ EM_JS(void, tour_image_take, (uint8_t *to), {
 	globalThis.tourImage = null;
 });
 
-// tour_host.py links with --wrap for these three, so the shim's calls land
+// scripts/TourHost.roc links with --wrap for these three, so the shim's calls land
 // here first. The engine's own roc_* then print and, for a crash, exit.
 enum { OUT_DBG, OUT_EXPECT, OUT_CRASH };
 
