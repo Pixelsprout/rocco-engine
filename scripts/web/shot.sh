@@ -16,8 +16,8 @@ out=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 seconds=${3:-8}
 chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 node=${NODE:-$(ls -d "$HOME"/tools/emsdk/node/*/bin/node | tail -n 1)}
-http_port=$(python3 "$root/scripts/bridge.py" free-port)
-devtools_port=$(python3 "$root/scripts/bridge.py" free-port)
+http_port=$(cd "$root" && roc scripts/tools.roc bridge free-port)
+devtools_port=$(cd "$root" && roc scripts/tools.roc bridge free-port)
 profile=$(mktemp -d)
 
 python3 -m http.server "$http_port" --bind 127.0.0.1 --directory "$page" > /dev/null 2>&1 &
