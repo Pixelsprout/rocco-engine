@@ -95,7 +95,7 @@ Build the village with `roc scripts/build.roc game village`.
 Run the fixture from the repository root:
 
 ```sh
-python3 examples/village/checks/effects.py /tmp/village-effects --retina-1080
+roc examples/village/checks/effects.roc /tmp/village-effects --retina-1080
 ```
 
 Use `--retina-1080` on the 2x Retina display to produce 1920 by 1080 physical pixels.

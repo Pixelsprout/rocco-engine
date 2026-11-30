@@ -50,7 +50,7 @@ Run the required game build before captures:
 
 ```sh
 roc scripts/build.roc game village
-python3 examples/village/checks/lighting.py /tmp/village-lighting --require-1080
+roc examples/village/checks/lighting.roc /tmp/village-lighting --require-1080
 ```
 
 The fixture starts a new process for each comparison.
@@ -73,7 +73,7 @@ window: Display.window(config, { ..Launch.default.window, title: "Village" }),
 ```
 
 ```sh
-python3 examples/village/checks/lighting.py /tmp/village-lighting --retina-1080 --require-1080
+roc examples/village/checks/lighting.roc /tmp/village-lighting --retina-1080 --require-1080
 ```
 
 ## Source preparation

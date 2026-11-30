@@ -7,7 +7,7 @@ import "../../engine/testdata/png_encode_4x3.png" as png_fixture : List(U8)
 ## guide/bridge.md gives the requests and replies.
 ##
 ## A package cannot import the platform, so the app hands its effects over in
-## an Io. scripts/BridgeIo.roc builds the one that tools.roc uses.
+## an Io. The package scripts/io/ builds the one that the apps use.
 Driver := [].{
 
 	## The effects a Driver needs. connect! makes one try on 127.0.0.1, and

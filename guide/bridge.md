@@ -69,13 +69,15 @@ and the run keeps its place between them.
 
 A Roc tool or check app can use the Driver in `scripts/lib/Driver.roc`
 instead. `Driver.send!` sends one op and returns the reply line and its
-value. A package cannot use the platform, so the app passes in its
-own socket and clock: `scripts/BridgeIo.roc` is the one that
-`scripts/tools.roc` uses, and an app outside `scripts/` keeps a copy.
+value. `scripts/lib/` does not use the platform, so the app passes in
+its own socket and clock. The package `scripts/io/` gives them as
+`BridgeIo.io`. `scripts/tools.roc` and the check apps in
+`examples/<game>/checks/` name it next to `lib` in their header, as
+`io: "../../../scripts/io/main.roc"` from a check app.
 
 ```roc
+import io.BridgeIo
 import lib.Driver
-import BridgeIo
 
 walk! : () => Try({}, _)
 walk! = || {
