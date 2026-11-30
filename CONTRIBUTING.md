@@ -317,7 +317,7 @@ benchmarks: the run modes, the Spans, the build flags, the bench games, the
 protocol, the headline figure, the hardware rules and the reference run.
 
 The bench games live in `bench/`, outside `examples/`. `roc scripts/tools.roc run-games`,
-`roc scripts/tools.roc test` and `screenshot.sh` do not run them. To run a quick sweep and
+`roc scripts/tools.roc test` and `roc scripts/tools.roc screenshot` do not run them. To run a quick sweep and
 draw its curves:
 
 ```sh
@@ -332,7 +332,7 @@ ignores. Only `sh bench/reference-run.sh` writes the committed results in
 
 ### Screenshots
 
-`scripts/screenshot.sh <game> <out.png> [steps]` runs a built game with the
+`roc scripts/tools.roc screenshot <game> <out.png> [steps]` runs a built game with the
 Bridge (see `guide/bridge.md`), runs `steps` fixed steps with no Input
 (default: one second of steps at the game's step rate), saves the frame to
 `out.png` and quits the game. It prints the `screenshot` reply, which has
@@ -344,10 +344,11 @@ permission is needed. `ROCCO_*` variables pass through, so
 `ROCCO_DEBUG_CAMERA=1` and `ROCCO_SEED` work. Build the game first with
 `roc scripts/build.roc game <game>`.
 
-The script works on macOS, Linux and Windows (from Git Bash). It needs roc.
-`--web` also needs Python 3 to serve the page. Set `PYTHON=python` where the
-command is not `python3`. It picks a free port for `ROCCO_BRIDGE` unless you
-set one.
+The tool works on macOS, Linux and Windows. It picks a free port for
+`ROCCO_BRIDGE` unless you set one. `--web` runs the page from
+`roc scripts/build.roc web <game>` in Chrome, and `--web --headless` runs it
+in headless Chrome as the CI web job does. Both write Chrome's log to
+`chrome.log` beside the PNG.
 
 `roc scripts/tools.roc bridge` is the Driver behind it. Use it to drive a
 game by hand. A Roc tool or check app uses `scripts/lib/Driver.roc` and
@@ -657,7 +658,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/windows/build_sokol.cmd` | Builds the sokol D3D11 libraries with no CRT library names. |
 | `scripts/miniaudio/rocco_miniaudio.c` | The one C file of the miniaudio archive: its defines, miniaudio and stb_vorbis. |
 | `scripts/macos/build-miniaudio.sh`, `scripts/linux/build-miniaudio.sh`, `scripts/windows/build_miniaudio.cmd` | Build the debug and release miniaudio archive for each OS into `build/miniaudio/`. |
-| `scripts/screenshot.sh` | Runs a game with the Bridge and saves a frame to a PNG. |
+| `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. `--web` starts `bridge relay` and `serve` as child processes. |
 | `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. `BridgeIo.roc` gives `lib.Driver` the socket and the clock. |
 | `scripts/lib/Driver.roc` | The Bridge Driver library for Roc tools and check apps: one call per op, and the PNG readers `png_size`, `png_rgba` and `png_changed_pixels`. |
 | `scripts/lib/Serve.roc` | The static file server for one folder on 127.0.0.1: GET and HEAD, the content types of a web build, and one `poll!` round at a time, so a tool can poll other sockets between rounds. |
