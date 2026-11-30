@@ -12,15 +12,15 @@ import tempfile
 import unittest
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ROOT / "platform/shader-tools"
+ROOT = Path(__file__).resolve().parents[3]
+TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 from declarations import BuildError, Document, encode_parameter, validate
 from helpers import mesh_materials
 from build import write_changed
 from package import BACKEND_MASK, FORMAT, HEADER, canonical, digest, fingerprint, parse_reflection, validate_reflection
 
-EXAMPLE = ROOT / "scripts/shader_assets/example"
+EXAMPLE = ROOT / "platform/shader-tools/tests/assets/example"
 SHDC = os.environ.get("ROCCO_SHDC") or shutil.which("sokol-shdc")
 ROC = shutil.which("roc")
 ROC_PIN = re.search(r"^ARG ROC_PIN=(\S+)$", (ROOT / "scripts/linux/Dockerfile").read_text(), re.M).group(1)
@@ -164,7 +164,7 @@ class PublishedCompilerTests(unittest.TestCase):
         self.game = self.root / "game"
         self.platform = self.root / "published-platform"
         shutil.copytree(EXAMPLE, self.game)
-        shutil.copytree(TOOLS, self.platform / "shader-tools", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(TOOLS, self.platform / "shader-tools", ignore=shutil.ignore_patterns("__pycache__", "tests"))
         for path in (ROOT / "platform").glob("*.roc"):
             shutil.copy(path, self.platform)
         # Invalid Roc builds must reach type checking without requiring a runtime loader or native archive build.

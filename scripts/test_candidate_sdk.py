@@ -24,14 +24,14 @@ def unbundle(command, cwd):
 
 
 class BundleTests(unittest.TestCase):
-    def test_platform_explicitly_carries_tools_and_targets_without_debug_outputs(self):
+    def test_platform_explicitly_carries_tools_and_targets_without_debug_outputs_or_tests(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             platform = root / 'platform'
             for name in ('main.roc', 'Vocabulary.roc', 'targets/arm64mac/libhost.a',
                          'targets/x64win/host.lib', 'targets/x64win/host.pdb',
                          'shader-tools/build.py', 'shader-tools/contract-v1/compiler.json',
-                         'shader-tools/__pycache__/build.pyc'):
+                         'shader-tools/__pycache__/build.pyc', 'shader-tools/tests/test_shader_assets.py'):
                 path = platform / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'input')
@@ -55,6 +55,7 @@ class BundleTests(unittest.TestCase):
             self.assertIn('shader-tools/contract-v1/compiler.json', inputs)
             self.assertNotIn('targets/x64win/host.pdb', inputs)
             self.assertNotIn('shader-tools/__pycache__/build.pyc', inputs)
+            self.assertNotIn('shader-tools/tests/test_shader_assets.py', inputs)
             self.assertEqual(set(result), set(bundle_sdk.PACKAGES))
             self.assertTrue(all(path.is_file() for path in result.values()))
 

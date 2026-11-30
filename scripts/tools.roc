@@ -4,15 +4,21 @@ import pf.OsStr
 import pf.Stderr
 import AllocCheck
 import CiWait
+import MakeLinuxStubs
+import RocPatches
+import TestAll
 
-Tool : [AllocCheck, CiWait(CiWait.Options)]
+Tool : [AllocCheck, CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), RocPatches(RocPatches.Options), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  alloc-check   Check the allocations per fixed step of four games.
-	\\  ci-wait       Wait for CI and print the output of each failed step.
+	\\  alloc-check        Check the allocations per fixed step of four games.
+	\\  ci-wait            Wait for CI and print the output of each failed step.
+	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
+	\\  roc-patches        Apply the Tour's Roc patches to a copy of the pinned Roc.
+	\\  test               Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
 
@@ -24,6 +30,18 @@ parse = |args| match args {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
 	}
+	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
+		Ok(mode) => Ok(MakeLinuxStubs(mode))
+		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
+	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
+		Ok(options) => Ok(RocPatches(options))
+		Err(Usage) => Err(Usage(RocPatches.usage))
+	}
+	["test", .. as rest] => match TestAll.parse(rest) {
+		Ok(options) => Ok(Test(options))
+		Err(Usage) => Err(Usage(TestAll.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
@@ -31,6 +49,9 @@ main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(AllocCheck) => AllocCheck.run!()
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(RocPatches(options)) => RocPatches.run!(options)
+	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
@@ -42,6 +63,12 @@ expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
 
 ## alloc-check takes no arguments.
 expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
+
+## roc-patches without apply or check gives its usage.
+expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
+
+## test passes its slices on.
+expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))

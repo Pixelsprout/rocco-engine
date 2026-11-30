@@ -115,7 +115,7 @@ fi
 # The Dockerfile holds the Roc pin, and the text corpus test writes
 # packages/ui/TextCorpus.roc.
 if touches '^(packages/|scripts/linux/Dockerfile$|engine/text_corpus_test\.odin$)'; then
-	sh scripts/test-packages.sh
+	roc scripts/tools.roc test --packages
 fi
 
 echo "pre-push: checks passed"
