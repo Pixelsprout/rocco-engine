@@ -1026,7 +1026,7 @@ The implementation must preserve the existing startup contract of ADR 0007.
 ## 10. Verified and not verified
 
 Milestone 2 verified these items on `arm64mac` and `x64glibc`, with
-`nightly-2026-09-12-220fd47`. `scripts/alloc-check.sh` runs each game for 240
+`nightly-2026-09-12-220fd47`. `roc scripts/tools.roc alloc-check` runs each game for 240
 frames with no input, under `--opt=dev` and `--opt=speed`. It checks every
 fixed step after the first 10. On `x64glibc`, the Docker image runs the check
 under `xvfb-run` with software GL.

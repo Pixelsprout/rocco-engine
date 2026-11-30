@@ -6,44 +6,55 @@ app [main!] {
 
 import pf.OsStr
 import pf.Stderr
+import AllocCheck
 import CiWait
 import GpuTimingSummary
 import HostCheck
 import MacosSysrootEvidence
 import MakeLinuxStubs
+import PrePush
 import RocPatches
 import RunGames
 import TestAll
+import Worktree
 
 Tool : [
+	AllocCheck,
 	CiWait(CiWait.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
 	MacosSysrootEvidence(MacosSysrootEvidence.Options),
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
+	PrePush(PrePush.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
 	Test(TestAll.Options),
+	Worktree(Worktree.Options),
 ]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
+	\\  alloc-check          Check the allocations per fixed step of four games.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
 	\\  macos-sysroot-evidence
 	\\                       Fetch the evidence for one macOS symbol and add it to the catalog.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
+	\\  pre-push             Run the checks that catch CI failures before a push.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
+	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
 
 parse : List(Str) -> Try(Tool, [Usage(Str)])
 parse = |args| match args {
+	["alloc-check"] => Ok(AllocCheck)
+	["alloc-check", ..] => Err(Usage(AllocCheck.usage))
 	["ci-wait", .. as rest] => match CiWait.parse(rest) {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
@@ -64,6 +75,10 @@ parse = |args| match args {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
 		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
 	}
+	["pre-push", .. as rest] => match PrePush.parse(rest) {
+		Ok(options) => Ok(PrePush(options))
+		Err(Usage) => Err(Usage(PrePush.usage))
+	}
 	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
 		Ok(options) => Ok(RocPatches(options))
 		Err(Usage) => Err(Usage(RocPatches.usage))
@@ -76,19 +91,26 @@ parse = |args| match args {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
 	}
+	["worktree", .. as rest] => match Worktree.parse(rest) {
+		Ok(options) => Ok(Worktree(options))
+		Err(Usage) => Err(Usage(Worktree.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
+	Ok(AllocCheck) => AllocCheck.run!()
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
@@ -103,6 +125,9 @@ expect parse(["host-check"]) == Ok(HostCheck)
 
 ## macos-sysroot-evidence passes its library, symbol and url on.
 expect parse(["macos-sysroot-evidence", "AppKit", "_NSApp", "u"]) == Ok(MacosSysrootEvidence({ library: "AppKit", symbol: "_NSApp", url: "u" }))
+
+## alloc-check takes no arguments.
+expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
 
 ## roc-patches without apply or check gives its usage.
 expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
