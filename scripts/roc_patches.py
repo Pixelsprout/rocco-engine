@@ -1,3 +1,4 @@
+# Stays Python: library for an excepted importer (scripts/README.md).
 """The names that the tour scripts import from the Roc patches code.
 
 `roc scripts/tools.roc roc-patches` is the command line, in
