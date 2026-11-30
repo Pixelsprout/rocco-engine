@@ -106,7 +106,15 @@ evidence_text = |evidence| {
 	"${json.to_pretty_str()}\n"
 }
 
-Row : { frame : I64, scope : Str, status : Str, frequency_hz : Try(I64, [Null]), start_tick : Try(I64, [Null]), end_tick : Try(I64, [Null]), gpu_ms : Try(F64, [Null]) }
+Row : {
+	frame : I64,
+	scope : Str,
+	status : Str,
+	frequency_hz : Try(I64, [Null]),
+	start_tick : Try(I64, [Null]),
+	end_tick : Try(I64, [Null]),
+	gpu_ms : Try(F64, [Null]),
+}
 
 # Checks the fixture's gpu.csv: every frame row once in order, the pass
 # overflow in frame 1, ready pairs with sane ticks, and no numbers on a query

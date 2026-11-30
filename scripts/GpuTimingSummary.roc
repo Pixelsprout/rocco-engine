@@ -154,7 +154,14 @@ to_text = |summary| {
 }
 
 # The header names the fields. Other columns, such as the ticks, are skipped.
-Row : { frame : I64, scope : Str, pass_index : I64, pass : Str, status : Str, gpu_ms : Try(F64, [Null]) }
+Row : {
+	frame : I64,
+	scope : Str,
+	pass_index : I64,
+	pass : Str,
+	status : Str,
+	gpu_ms : Try(F64, [Null]),
+}
 
 summarise_file! : GpuTimingSummary.Options => Try({}, Str)
 summarise_file! = |options| {
@@ -182,11 +189,11 @@ problem_text = |problem| match problem {
 	InvalidPassDuration(frame) => "invalid pass duration: ${frame.to_str()}"
 }
 
-# An empty duration in a valid row is invalid, as is a negative or non-finite one.
-duration : Row -> Try(F64, [Invalid])
+# An empty gpu_ms is an invalid duration.
+duration : Row -> Try(F64, [InvalidDuration])
 duration = |row| match row.gpu_ms {
 	Ok(ms) if ms.is_finite() and ms >= 0 => Ok(ms)
-	_ => Err(Invalid)
+	_ => Err(InvalidDuration)
 }
 
 # Sums each pass kind within one frame in row order. Another order can change
