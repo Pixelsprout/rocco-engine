@@ -13,7 +13,7 @@ Each rule has a test. Apply the test to the script. If no test passes, port the 
 3. **Container entry.** Test: the script calls `docker`, or a Dockerfile or a `docker` command names it. `linux/check.sh`, `linux/in-container.sh` and `linux/web-shot.sh` pass. The rule covers only running the container. If the script has logic of its own, port that logic to `scripts/tools.roc`.
 4. **Git hook stub.** Test: Git runs the file as a hook, and its body is one `exec` line after the PATH setup. The stub sets PATH from `toolchain.sh path` and runs a `scripts/tools.roc` subcommand. The hooks live in `.githooks/`, outside `scripts/`.
 5. **Platform gap.** Test: the script needs a capability that an open subtask of the dex task "Upstream contributions: Roc and basic-cli gaps" (a824w1zm) records, and that subtask names this script. When the gap task closes, the script gets a port task.
-6. **Library for an excepted importer.** Test: grep for `import <module>` or `from <module> import`. A Python module stays while a Python script that stays imports it. The commit that ports its last importer deletes the module. `bridge.py` and `bridge_check.py` are the current cases.
+6. **Library for an excepted importer.** Test: grep for `import <module>` or `from <module> import`. A Python module stays while a Python script that stays imports it. The commit that ports its last importer deletes the module. No module passes this test now.
 
 No other rule exists. A thin wrapper or an orchestration script ports to `scripts/tools.roc`. So does a Node script.
 
