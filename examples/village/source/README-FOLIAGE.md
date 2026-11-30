@@ -290,7 +290,7 @@ Native artifacts remain outside the repository:
 - `/tmp/village-foliage-evidence-replay/` contains its replay.
 - `/tmp/village-foliage-hero.png` contains the earlier final hero push.
 
-The final fixture ran `python3 examples/village/checks/foliage.py /tmp/village-foliage-final --hero-steps 240 --replay`.
+The final fixture ran the foliage check, now `roc examples/village/checks/foliage.roc /tmp/village-foliage-final --hero-steps 240 --replay`.
 The earlier hero push used the screenshot tool, now `roc scripts/tools.roc screenshot village /tmp/village-foliage-hero.png 1776`.
 The earlier capture reached the end of the source easing.
 The final replay reset the hero view after readiness and advanced exactly 240 steps.
