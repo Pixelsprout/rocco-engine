@@ -4,6 +4,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Checks
 
 RunGames := [].{
 	usage =
@@ -45,7 +46,7 @@ run_games! = |{ frames, games }| {
 	target_lines = Cmd.new("roc").args(["scripts/build.roc", "target"]).capture!()?
 	suffix = binary_suffix(target_lines)?
 	prefix = match Env.var_str!("RUN_PREFIX") {
-		Ok(text) => prefix_words(text)
+		Ok(text) => Checks.prefix_words(text)
 		Err(VarNotFound(_)) => []
 		Err(other) => return Err(other)
 	}
@@ -100,13 +101,6 @@ binary_suffix = |target_lines| {
 	}
 	Err(NoSuffix)
 }
-
-prefix_words : Str -> List(Str)
-prefix_words = |prefix|
-	prefix
-		.split_on("\t")
-		.join_map(|part| part.split_on(" "))
-		.keep_if(|word| !word.is_empty())
 
 last_lines : Str, U64 -> Str
 last_lines = |text, count| Str.join_with(text.drop_suffix("\n").split_on("\n").take_last(count), "\n")
@@ -167,12 +161,6 @@ expect binary_suffix("target=x64glibc\nsuffix=_linux.bin\nhost_lib=platform/targ
 
 ## Target lines with no suffix line are an error.
 expect binary_suffix("target=x64glibc\n") == Err(NoSuffix)
-
-## RUN_PREFIX splits into words as the shell splits an unquoted value.
-expect prefix_words("  timeout 600  xvfb-run -a\tenv A=1 ") == ["timeout", "600", "xvfb-run", "-a", "env", "A=1"]
-
-## An empty RUN_PREFIX adds no words.
-expect prefix_words("") == []
 
 ## The tail keeps the last lines and ignores the final newline.
 expect last_lines("a\nb\nc\n", 2) == "b\nc"

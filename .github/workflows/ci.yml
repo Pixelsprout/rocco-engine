@@ -294,7 +294,7 @@ jobs:
         run: git diff --exit-code
 
       - name: Run the Bridge check
-        run: python scripts/bridge_check.py build/bridge-check/bridge-check.png
+        run: roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png
 
       - name: Keep the Bridge check screenshots
         if: always()
