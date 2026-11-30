@@ -1,6 +1,6 @@
 package main
 
-import engine "../../engine"
+import engine "../../../../engine"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"

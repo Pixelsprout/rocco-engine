@@ -212,7 +212,7 @@ Run `roc scripts/build.roc bench lights 256 --windowed` in the candidate checkou
 The standard command measures 2,000 Frames in five processes after 120 warmup Frames.
 Use the same release libraries, window, power state, and idle machine for both runs.
 
-The native Metal check uses `python3 scripts/cluster_check.py build/bridge-check/clustered.png`.
+The native Metal check uses `python3 examples/clustered-lights/checks/cluster_check.py build/bridge-check/clustered.png`.
 It checks 200 lamp contributions on one tiled floor Draw across four views, including camera and light movement.
 It also checks exact paused screenshot reproduction and a clean graphics log.
 The local check passed all 800 floor probes on 2026-11-05.

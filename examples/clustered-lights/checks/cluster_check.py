@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
 import bridge
 from bridge_check import binary_suffix, check, project, run_game
 
