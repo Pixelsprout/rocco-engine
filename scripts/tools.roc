@@ -17,6 +17,7 @@ import MacosSysrootEvidence
 import MakeLinuxStubs
 import MakeMacosSysroot
 import MakeWindowsImportLibs
+import PageShot
 import PrePush
 import Release
 import RocLint
@@ -40,6 +41,7 @@ Tool : [
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
 	MakeMacosSysroot(MakeMacosSysroot.Mode),
 	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
+	PageShot(PageShot.Options),
 	PrePush(PrePush.Options),
 	Release(Release.Options),
 	RocLint(RocLint.Options),
@@ -69,6 +71,7 @@ usage =
 	\\  make-macos-sysroot   Write, check or audit the macOS link stubs.
 	\\  make-windows-import-libs
 	\\                       Write or check the x64win import libraries.
+	\\  page-shot            Open a web build in Chrome, print its console and save a screenshot.
 	\\  pre-push             Run the checks that catch CI failures before a push.
 	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
@@ -119,6 +122,10 @@ parse = |args| match args {
 	["make-windows-import-libs", .. as rest] => match MakeWindowsImportLibs.parse(rest) {
 		Ok(mode) => Ok(MakeWindowsImportLibs(mode))
 		Err(Usage) => Err(Usage(MakeWindowsImportLibs.usage))
+	}
+	["page-shot", .. as rest] => match PageShot.parse(rest) {
+		Ok(options) => Ok(PageShot(options))
+		Err(Usage) => Err(Usage(PageShot.usage))
 	}
 	["pre-push", .. as rest] => match PrePush.parse(rest) {
 		Ok(options) => Ok(PrePush(options))
@@ -182,6 +189,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
 	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
+	Ok(PageShot(options)) => PageShot.run!(options)
 	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(Release(options)) => Release.run!(options)
 	Ok(RocLint(options)) => RocLint.run!(options)
@@ -229,6 +237,9 @@ expect parse(["tour", "check", "tour.tar.gz", "--tag", "v1"]) == Ok(Tour(Check({
 
 ## serve passes its folder and port on.
 expect parse(["serve", "--port", "0", "build/web"]) == Ok(Serve({ dir: "build/web", port: 0 }))
+
+## page-shot passes its page, image and seconds on.
+expect parse(["page-shot", "build/web/08-sound", "out.png", "3"]) == Ok(PageShot({ page: "build/web/08-sound", out: "out.png", seconds: 3 }))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
