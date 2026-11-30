@@ -3,16 +3,18 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 import pf.OsStr
 import pf.Stderr
 import CiWait
+import HostCheck
 import TestAll
 
-Tool : [CiWait(CiWait.Options), Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), HostCheck, Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  ci-wait   Wait for CI and print the output of each failed step.
-	\\  test      Run roc check and roc test on each entry file, and the Odin tests.
+	\\  ci-wait      Wait for CI and print the output of each failed step.
+	\\  host-check   Check that linking the games does not rebuild the host library.
+	\\  test         Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
 
@@ -21,6 +23,10 @@ parse = |args| match args {
 	["ci-wait", .. as rest] => match CiWait.parse(rest) {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
+	}
+	["host-check", .. as rest] => match HostCheck.parse(rest) {
+		Ok({}) => Ok(HostCheck)
+		Err(Usage) => Err(Usage(HostCheck.usage))
 	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
@@ -32,6 +38,7 @@ parse = |args| match args {
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(HostCheck) => HostCheck.run!({})
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -41,6 +48,9 @@ main! = |args| match parse(args.map(OsStr.display)) {
 
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
+
+## host-check takes no arguments.
+expect parse(["host-check"]) == Ok(HostCheck)
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
