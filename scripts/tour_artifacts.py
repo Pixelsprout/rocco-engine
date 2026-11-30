@@ -15,7 +15,7 @@ The release job tars the contents of <dir> with no top-level folder. The
 compile worker and the Preview get one build id, git describe --always --dirty.
 The tag defaults to git describe --tags --always --dirty; the release job passes
 the release tag. Each --url maps a pinned header URL to its bundle folder, the
-same names as release.py docs. Intermediate files go to build/tour-work/.
+same names as the docs tarball. Intermediate files go to build/tour-work/.
 """
 import argparse
 import json
@@ -107,7 +107,7 @@ def check_source_bundle(bundle):
 
 def pack(out, tar_file, tag, urls):
     """Writes tour.tar.gz from a built folder: the source bundle with the release URLs of
-    release.py docs, and the files at the root."""
+    the docs tarball, and the files at the root."""
     missing = [name for name in release.DOCS_BUNDLES if name not in urls]
     if missing:
         raise BuildError(f'pack needs --url for {", ".join(missing)}')

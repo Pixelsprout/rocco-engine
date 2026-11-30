@@ -112,7 +112,7 @@ build do not read it.
 
 The release workflow's `tour` job runs the same build with `--tag <release
 tag>`. The `bundle` job then runs `python3 scripts/tour_artifacts.py pack`,
-which writes the source bundle again with the five `release.py docs` URLs and
+which writes the source bundle again with the docs tarball URLs and
 writes `tour.tar.gz`. `python3 scripts/tour_artifacts.py check <tour.tar.gz>
 --tag <tag>` checks a tarball against the contract with the site.
 
@@ -225,17 +225,20 @@ notes name each bundle URL and the Roc version. Next, a job on each OS
 installs only Roc and runs cards from the bundle URLs. If all three pass, the last job
 marks the release final and latest. If one fails, the release stays a
 prerelease. A tag with a hyphen, such as `v0.2.0-rc.1`, also stays a
-prerelease. `scripts/release.py` points the header of
-`examples/cards/main.roc` at the bundle URLs and writes the notes. `python3 -m
-unittest scripts/test_release.py` runs its tests.
+prerelease. `roc scripts/tools.roc release app` points the header of
+`examples/cards/main.roc` at the bundle URLs, and `release notes` writes the
+notes. The code is in `scripts/Release.roc`, and `roc scripts/tools.roc test
+--roc` runs its expects. The `release-dry-run` job in `ci.yml` runs each
+`release` command on each pull request with placeholder URLs.
 
 The bundle job also runs `roc scripts/build.roc docs --check` and attaches
 `docs.tar.gz` to the release. The tarball holds the API HTML of each bundle
 and `urls.json`. `urls.json` gives the value of each marker in the guide
 pages: `platform_url`, `linalg_url`, `mesh_url`, `ui_url`, `camera_url`,
 `collide_url`, `controller_url` and `roc_nightly`. The `roc_nightly` key keeps its old name because the site
-reads it, but its value is `ROC_PIN`. `scripts/release.py docs` makes the tarball. After the
-publish, `scripts/release.py check-docs` reads the published tarball. It
+reads it, but its value is `ROC_PIN`. `roc scripts/tools.roc release docs` makes the
+tarball with the system tar, which must be GNU tar (`gtar` on macOS). After the
+publish, `roc scripts/tools.roc release check-docs` reads the published tarball. It
 fails if a URL names no asset of the release. When the release workflow
 passes, `.github/workflows/grow-site.yml` asks Vercel to rebuild
 pixelsprout.dev.

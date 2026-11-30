@@ -152,8 +152,10 @@ class PackageListTests(unittest.TestCase):
         workflow = (root / '.github/workflows/release.yml').read_text()
         released = re.search(r'for name in ([a-z ]+); do', workflow).group(1).split()
         api = re.findall(r'\{ name: "([a-z]+)", main: ', (root / 'scripts/build.roc').read_text())
+        docs = re.findall(r'"([a-z]+)"', re.search(r'docs_bundles = \[([^\]]*)\]', (root / 'scripts/Release.roc').read_text()).group(1))
         for listed, where in ((bundle_sdk.PACKAGES, 'bundle_sdk.PACKAGES'), (release.DOCS_BUNDLES, 'release.DOCS_BUNDLES'),
-                              (released, 'the release.yml bundle loop'), (api, 'build.roc api_packages')):
+                              (docs, 'Release.roc docs_bundles'), (released, 'the release.yml bundle loop'),
+                              (api, 'build.roc api_packages')):
             self.assertEqual(sorted(listed), sorted(folders), where)
 
 
