@@ -15,6 +15,7 @@ import MakeLinuxStubs
 import MakeMacosSysroot
 import MakeWindowsImportLibs
 import PrePush
+import Release
 import RocPatches
 import RunGames
 import TestAll
@@ -30,6 +31,7 @@ Tool : [
 	MakeMacosSysroot(MakeMacosSysroot.Mode),
 	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
 	PrePush(PrePush.Options),
+	Release(Release.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
 	Test(TestAll.Options),
@@ -51,6 +53,7 @@ usage =
 	\\  make-windows-import-libs
 	\\                       Write or check the x64win import libraries.
 	\\  pre-push             Run the checks that catch CI failures before a push.
+	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
@@ -94,6 +97,10 @@ parse = |args| match args {
 		Ok(options) => Ok(PrePush(options))
 		Err(Usage) => Err(Usage(PrePush.usage))
 	}
+	["release", .. as rest] => match Release.parse(rest) {
+		Ok(options) => Ok(Release(options))
+		Err(Usage) => Err(Usage(Release.usage))
+	}
 	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
 		Ok(options) => Ok(RocPatches(options))
 		Err(Usage) => Err(Usage(RocPatches.usage))
@@ -124,6 +131,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
 	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(PrePush(options)) => PrePush.run!(options)
+	Ok(Release(options)) => Release.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
@@ -148,6 +156,9 @@ expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
 
 ## roc-patches without apply or check gives its usage.
 expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
+
+## release check-docs without an asset gives its usage.
+expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage(Release.usage))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))

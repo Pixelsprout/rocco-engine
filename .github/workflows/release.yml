@@ -260,10 +260,10 @@ jobs:
         run: |
           roc scripts/build.roc docs --check
           mapfile -t urls < "$RUNNER_TEMP/urls"
-          python3 scripts/release.py docs build/docs "$RUNNER_TEMP/docs.tar.gz" "${ROC_PIN}" "${urls[@]}"
+          roc scripts/tools.roc release docs build/docs "$RUNNER_TEMP/docs.tar.gz" "${ROC_PIN}" "${urls[@]}"
           echo "$RUNNER_TEMP/docs.tar.gz" >> "$RUNNER_TEMP/assets"
 
-      # The source bundle mounts the same URLs as release.py docs, so a
+      # The source bundle mounts the same URLs as the docs tarball, so a
       # Tour step header that names any docs bundle compiles.
       - name: Make the Tour tarball
         run: |
@@ -276,7 +276,7 @@ jobs:
       - name: Prepare cards for the test runners
         run: |
           mapfile -t urls < "$RUNNER_TEMP/urls"
-          python3 scripts/release.py app examples/cards "$RUNNER_TEMP/cards" "${urls[@]}"
+          roc scripts/tools.roc release app examples/cards "$RUNNER_TEMP/cards" "${urls[@]}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -290,7 +290,7 @@ jobs:
         run: |
           mapfile -t urls < "$RUNNER_TEMP/urls"
           mapfile -t assets < "$RUNNER_TEMP/assets"
-          python3 scripts/release.py notes "${{ github.ref_name }}" "${ROC_PIN}" "${urls[@]}" > "$RUNNER_TEMP/notes.md"
+          roc scripts/tools.roc release notes "${{ github.ref_name }}" "${ROC_PIN}" "${urls[@]}" > "$RUNNER_TEMP/notes.md"
           gh release create "${{ github.ref_name }}" --verify-tag --prerelease \
             --title "${{ github.ref_name }}" --notes-file "$RUNNER_TEMP/notes.md" "${assets[@]}"
 
@@ -300,7 +300,7 @@ jobs:
         run: |
           gh release download "${{ github.ref_name }}" --pattern docs.tar.gz --dir "$RUNNER_TEMP/published"
           mapfile -t assets < <(gh release view "${{ github.ref_name }}" --json assets --jq '.assets[].name')
-          python3 scripts/release.py check-docs "$RUNNER_TEMP/published/docs.tar.gz" "$RELEASE_BASE" "${assets[@]}"
+          roc scripts/tools.roc release check-docs "$RUNNER_TEMP/published/docs.tar.gz" "$RELEASE_BASE" "${assets[@]}"
 
       - name: Check the published Tour tarball
         env:
