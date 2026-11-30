@@ -41,10 +41,19 @@ build of the same tag can report another commit and compile differently.
 `sh scripts/toolchain.sh install` downloads the pinned Odin and Roc into
 `~/tools`, and `sh scripts/toolchain.sh check` compares them with `PATH`.
 
+On macOS, `roc scripts/tools.roc worktree setup` fills the submodules and
+builds the sokol and miniaudio archives and the debug inputs. Run it again
+after a pull that moves a submodule pin. `roc scripts/tools.roc worktree new
+<path> <branch>` fetches origin, adds a git worktree on a new branch from
+`origin/main` and sets it up. A third word names another base. `new` stops if
+a local base is behind its upstream. With `--task <id>`, it stops if the base
+does not have that dex task.
+
 Enable the hooks once per clone with `git config core.hooksPath .githooks`.
 The pre-push hook checks every Odin package for each CI target, links a
 game on macOS and runs the package tests when a file under `packages/`
-changes. See `scripts/pre-push.sh`.
+changes. It runs `roc scripts/tools.roc pre-push --hook`. Without the hook,
+run `roc scripts/tools.roc pre-push` to check the changes since origin/main.
 
 The Roc pin lives in `platform/main.roc`, in every app under `examples/` and
 in `scripts/build.roc`. Each header writes `ROC_PIN` from
@@ -137,12 +146,12 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | `host` | When `engine/` changes. | `odin build engine -build-mode:static -debug -define:ROCCO_TRACK_ALLOC=true -vet -strict-style` into `platform/targets/<target>/`. With `--release`, it uses `-o:speed` and drops `-debug` and `ROCCO_TRACK_ALLOC`. `--release --track-alloc` keeps `ROCCO_TRACK_ALLOC`, which turns on the host tracking allocator and its leak report at exit. `--spans` and `--release --spans` add `-define:ROCCO_SPANS=true`, which turns on the Span timers. The step deletes the old library first. |
 | `inputs` | Once, and after a sokol, Clay, miniaudio or SDK update. | Copies the debug sokol archives, Clay's `clay.a` and the debug miniaudio archive into `platform/targets/<target>/`. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
 | `game <name>` | When anything changes. | `roc build` in `examples/<name>/`. The binary takes the name of the last folder, so `game tutorial/01-window` writes `examples/tutorial/01-window/01-window.bin`. |
-| `shaders` | When `engine/shaders/basic.glsl` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin`. Skips if `sokol-shdc` is not on `PATH`. |
+| `shaders` | When a file in `engine/shaders/` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin` and `engine/shader_particles.odin`. Then `scripts/SokolShdc.roc` moves the GL storage buffers of the clustered sources to bindings 0 to 2. It runs the `sokol-shdc` in `ROCCO_SHDC`, or else the one on `PATH`, and skips if there is neither. If a step fails, both files keep their old bytes. CI runs it on each OS and fails if a file changes. |
 | `font` | When the bake tool or the font changes. | `odin run scripts/font_bake`, which writes `engine/font_baked.odin` from `scripts/fonts/AtkinsonHyperlegible-Regular.ttf`. Keeps the committed file if `odin` is not on `PATH` or the tool fails. On Linux, build Odin's stb libraries first with `"$(odin root)/vendor/stb/src/build_stb.sh"`. Then runs `font-table`. |
 | `font-table` | When `engine/font_baked.odin` changes. | Writes `packages/ui/Font.roc`, the advances and the kern pairs that `Ui.measure` reads, from `engine/font_baked.odin`. `all` runs it, so CI fails on a stale file. |
-| `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `scripts/host-check.sh` fails if either file is stale. |
+| `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `roc scripts/tools.roc host-check` fails if either file is stale. |
 | `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide` and `packages/controller`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
-| `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `scripts/alloc-check.sh` and `scripts/host-check.sh` read them. |
+| `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `roc scripts/tools.roc alloc-check` and `roc scripts/tools.roc host-check` read them. |
 | `bench <game>[,<game>...] [n...] [--windowed]` | To measure one or more bench games. | `host --release --spans`, `inputs --release` and `roc build` in each `bench/<game>/`. Then it runs one sweep over N from 64 to 16,384 in powers of two, or only the N given, with all games and N in one shuffled order. See "Benchmarks". A Spans host stops any run without `ROCCO_SPANS_CSV` and `ROCCO_EXIT_AFTER_FRAMES`, so run `all` again before you run the examples. |
 | `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`. With `--release`, it passes `--release` to `host` and `inputs`. |
 
@@ -163,7 +172,7 @@ scripts/DocCheck.roc` runs only the tests of the missing-comment check.
 `roc test packages/ui/TextCorpus.roc` checks `Ui.measure`, `Ui.fit` and
 `Ui.wrap` against the host. The Odin test `test_text_corpus_matches_packages_ui`
 fails when the file is stale; the command in its header writes it again.
-`./scripts/host-check.sh` runs the tests inside `platform/Key.roc`. `odin test
+`roc scripts/tools.roc host-check` runs the tests inside `platform/Key.roc`. `odin test
 engine -debug` runs the engine's tests. `odin test scripts/font_bake` runs
 the tests of the font bake tool. `python3 -m unittest
 scripts/test_make_macos_sysroot.py` runs the tests of the sysroot generator.
@@ -272,7 +281,7 @@ The other variables the engine reads:
 | `ROCCO_HEADLESS=1` | Headless: Lockstep with no window and no GPU. The game still gets Queries answered and `loaded` with the Manifest. It needs `ROCCO_EXIT_AFTER_FRAMES`. Without it, or with a value other than `0` or `1`, the game stops with exit code 1. |
 | `ROCCO_SPANS_CSV=path` | A host built with `host --spans` writes the Spans there at exit: a header row, then one row per Frame with the Frame number, the fixed steps, the Spans in microseconds and `span_cost_us`. The Spans are `input`, `step`, `commands`, `view`, `queries` and `query_results`, summed over the fixed steps of the Frame, then `interpolation`, `ui_layout` (Clay and the quad build), `render_submit` and `commit` (`sg.commit`). Headless rows have zero `render_submit` and `commit`. `span_cost_us` is the time one Span adds, measured once at startup. A Spans host stops with exit code 1 without it or without `ROCCO_EXIT_AFTER_FRAMES`, and exits with code 1 if the CSV does not write. Any other host stops with exit code 1 if it is set. |
 
-`./scripts/alloc-check.sh` builds each game under `--opt=dev` and
+`roc scripts/tools.roc alloc-check` builds each game under `--opt=dev` and
 `--opt=speed`, runs it with no input, and checks every step after the first
 10: the game's expected allocs and as many deallocs, the game's expected
 reallocs and a constant live block count. cards expects 2 allocs and 1
@@ -289,14 +298,14 @@ Tutorial chapter 10 expects 10 allocs and 4 reallocs: its `view` builds the
 Nodes, the pickup Draws and Colliders, the HUD with its count text and the
 Speakers, and each concat grows a list. It is the one skinned game in the
 check. Each count records what the game makes today. None is a target. The games
-stay in plain Roc, so a change that moves a count updates the script, and
-its commit says why. The script rebuilds the host with
+stay in plain Roc, so a change that moves a count updates the table in
+`scripts/AllocCheck.roc`, and its commit says why. The check rebuilds the host with
 `host --release --track-alloc` and fails on a `LEAK` or `BAD Free` line. It
 leaves that host in place, so run `host` again after it. Run `inputs`
 first. Each game opens a window. Do not type into it during the check,
 because a key press allocates the `Input` lists.
 
-`./scripts/host-check.sh` regenerates the glue and links cards, entity-game
+`roc scripts/tools.roc host-check` regenerates the glue and links cards, entity-game
 and pong, then checks that the host library and the glue did not change.
 
 ### Benchmarks
@@ -305,7 +314,7 @@ and pong, then checks that the host library and the glue did not change.
 benchmarks: the run modes, the Spans, the build flags, the bench games, the
 protocol, the headline figure, the hardware rules and the reference run.
 
-The bench games live in `bench/`, outside `examples/`. `run-games.sh`,
+The bench games live in `bench/`, outside `examples/`. `roc scripts/tools.roc run-games`,
 `roc scripts/tools.roc test` and `screenshot.sh` do not run them. To run a quick sweep and
 draw its curves:
 
@@ -622,14 +631,14 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
 | `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
-| `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `roc-patches` applies the Tour's Roc patches. `make-linux-stubs` writes the Linux stubs. `sdk` bundles the platform and the packages. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `make-linux-stubs` writes the Linux stubs. `pre-push` runs the checks of the pre-push hook. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/Sdk.roc` | `roc scripts/tools.roc sdk bundle <dir> [--base <url>]` bundles the platform and each package into `<dir>`; the release job runs it. `sdk candidate <dir>` also adds the external authoring fixture, `candidate.json` and `SHA256SUMS`; CI runs it on each PR. |
-| `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
-| `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols, its `PROVENANCE.md`, and `evidence.py`, which adds a symbol with its evidence. |
 | `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/GpuTimingSummary.roc` | `roc scripts/tools.roc gpu-timing-summary <csv> --first-frame N --last-frame N [--out <json>]` prints the GPU timing summary of a frame range as JSON. |
+| `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` writes JSON as Python's `json.dumps(indent=2)` does. |
 | `scripts/LinkStubs.roc` | The code that the stub generators share: the Zig version check, the catalog key check and the audit filter. |
 | `scripts/linux-stubs/` | The CRT assembly sources, the catalog `stubs.json`, and a `README.md` that says how to change a stub. |
 | `scripts/make_windows_import_libs.py` | Writes the import libraries in `platform/targets/x64win/` from the `.def` files with Zig. `--check` fails if a committed library differs. |

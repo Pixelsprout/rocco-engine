@@ -151,12 +151,12 @@ Cross-compilation does not establish native screenshot agreement.
 Run these commands from the repository root:
 
 ```sh
-python3 scripts/build_shader.py --shdc build/shader-tools/sokol-shdc
+ROCCO_SHDC=build/shader-tools/sokol-shdc roc scripts/build.roc shaders
 roc scripts/build.roc host --release
 roc scripts/build.roc game environment-lighting
 python3 examples/environment-lighting/checks/environment_check.py
 python3 platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc
 ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
-python3 -m unittest scripts/test_build_shader.py
+roc test scripts/build.roc
 odin test engine -debug
 ```
