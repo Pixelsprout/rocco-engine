@@ -301,7 +301,7 @@ and pong, then checks that the host library and the glue did not change.
 benchmarks: the run modes, the Spans, the build flags, the bench games, the
 protocol, the headline figure, the hardware rules and the reference run.
 
-The bench games live in `bench/`, outside `examples/`. `run-games.sh`,
+The bench games live in `bench/`, outside `examples/`. `roc scripts/tools.roc run-games`,
 `roc scripts/tools.roc test` and `screenshot.sh` do not run them. To run a quick sweep and
 draw its curves:
 
@@ -617,8 +617,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/tour_artifacts.py` | Builds the compile worker and the Preview into `build/tour/` with one build id, and writes `manifest.json`. The release job calls it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/roc_patches.py` | Downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply. |
-| `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
