@@ -10,6 +10,7 @@ import AllocCheck
 import CiWait
 import GpuTimingSummary
 import HostCheck
+import MacosSysrootEvidence
 import MakeLinuxStubs
 import MakeMacosSysroot
 import MakeWindowsImportLibs
@@ -24,6 +25,7 @@ Tool : [
 	CiWait(CiWait.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
+	MacosSysrootEvidence(MacosSysrootEvidence.Options),
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
 	MakeMacosSysroot(MakeMacosSysroot.Mode),
 	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
@@ -42,6 +44,8 @@ usage =
 	\\  ci-wait              Wait for CI and print the output of each failed step.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
+	\\  macos-sysroot-evidence
+	\\                       Fetch the evidence for one macOS symbol and add it to the catalog.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
 	\\  make-macos-sysroot   Write, check or audit the macOS link stubs.
 	\\  make-windows-import-libs
@@ -69,6 +73,10 @@ parse = |args| match args {
 	["host-check", .. as rest] => match HostCheck.parse(rest) {
 		Ok({}) => Ok(HostCheck)
 		Err(Usage) => Err(Usage(HostCheck.usage))
+	}
+	["macos-sysroot-evidence", .. as rest] => match MacosSysrootEvidence.parse(rest) {
+		Ok(options) => Ok(MacosSysrootEvidence(options))
+		Err(Usage) => Err(Usage(MacosSysrootEvidence.usage))
 	}
 	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
@@ -111,6 +119,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
+	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
 	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
@@ -130,6 +139,9 @@ expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
 
 ## host-check takes no arguments.
 expect parse(["host-check"]) == Ok(HostCheck)
+
+## macos-sysroot-evidence passes its library, symbol and url on.
+expect parse(["macos-sysroot-evidence", "AppKit", "_NSApp", "u"]) == Ok(MacosSysrootEvidence({ library: "AppKit", symbol: "_NSApp", url: "u" }))
 
 ## alloc-check takes no arguments.
 expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
