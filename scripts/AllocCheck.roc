@@ -161,9 +161,8 @@ parse_target = |text| {
 	}
 }
 
-# RUN_PREFIX splits on spaces, as the shell split it.
 prefixed : { run_prefix : Str, binary : Str } -> { program : Str, args : List(Str) }
-prefixed = |{ run_prefix, binary }| match run_prefix.split_on(" ").keep_if(|word| !word.is_empty()) {
+prefixed = |{ run_prefix, binary }| match Checks.prefix_words(run_prefix) {
 	[program, .. as args] => { program, args: args.append(binary) }
 	[] => { program: binary, args: [] }
 }
