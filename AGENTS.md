@@ -18,7 +18,7 @@ We use matt-pocock skills to work through tasks:
 - `new` fetches origin and starts from origin/main unless you give a base. It stops if a local base is behind its upstream. With `--task <id>`, it stops if the base does not have the dex task.
 - After a rebase or pull that moves a submodule pin, run `sh scripts/worktree.sh setup` again. A link error such as `undefined symbol: _sg_...` means the archives are stale.
 - If `sh scripts/toolchain.sh check` reports a mismatch, prefix each `odin` and `roc` command with `sh scripts/toolchain.sh run`. CI uses the pinned compilers.
-- The pre-push hook runs `scripts/pre-push.sh`. Run it yourself before a push from a clone without the hook.
+- The pre-push hook runs `roc scripts/tools.roc pre-push`. Run it yourself before a push from a clone without the hook.
 - After a push, run `roc scripts/tools.roc ci-wait`. It waits for CI and prints the output of each failed step.
 
 # Seeing a frame

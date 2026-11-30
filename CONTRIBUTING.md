@@ -44,7 +44,8 @@ build of the same tag can report another commit and compile differently.
 Enable the hooks once per clone with `git config core.hooksPath .githooks`.
 The pre-push hook checks every Odin package for each CI target, links a
 game on macOS and runs the package tests when a file under `packages/`
-changes. See `scripts/pre-push.sh`.
+changes. It runs `roc scripts/tools.roc pre-push --hook`. Without the hook,
+run `roc scripts/tools.roc pre-push` to check the changes since origin/main.
 
 The Roc pin lives in `platform/main.roc`, in every app under `examples/` and
 in `scripts/build.roc`. Each header writes `ROC_PIN` from

@@ -3,15 +3,17 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 import pf.OsStr
 import pf.Stderr
 import CiWait
+import PrePush
 import TestAll
 
-Tool : [CiWait(CiWait.Options), Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), PrePush(PrePush.Options), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
 	\\  ci-wait   Wait for CI and print the output of each failed step.
+	\\  pre-push  Run the checks that catch CI failures before a push.
 	\\  test      Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
@@ -21,6 +23,10 @@ parse = |args| match args {
 	["ci-wait", .. as rest] => match CiWait.parse(rest) {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
+	}
+	["pre-push", .. as rest] => match PrePush.parse(rest) {
+		Ok(options) => Ok(PrePush(options))
+		Err(Usage) => Err(Usage(PrePush.usage))
 	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
@@ -32,6 +38,7 @@ parse = |args| match args {
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(PrePush(options)) => PrePush.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
