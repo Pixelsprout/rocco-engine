@@ -3,10 +3,10 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
-import BridgeIo
 
 BridgeCheck := [].{
 	usage =

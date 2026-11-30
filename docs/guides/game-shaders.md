@@ -88,13 +88,13 @@ Run the native reload checks after building `examples/post`:
 
 ```sh
 python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_reload.py
-python3 examples/post/checks/shader_reload_check.py build/bridge-check/reload
+roc examples/post/checks/shader_reload_check.roc build/bridge-check/reload
 ```
 
 The native check tests compiler failures, source correction, interface rejection, declaration correction, changed hook paths, and first-load recovery.
 It also forces native program failure and pipeline pool exhaustion for Surface and Post candidates.
 It checks GPU resource counts and CPU allocations after repeated swaps and retirement.
-Desktop CI runs these checks on Metal, GL, and D3D11.
+CI does not run the native check.
 
 A shader's `name` is its Roc module name.
 Its asset key is `shader/NAME`.
