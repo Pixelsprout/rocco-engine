@@ -119,7 +119,7 @@ Ui := [].{
 	measure : Str, F32 -> { width : F32, height : F32 }
 	measure = |text, size| {
 		scale = size / Font.bake_size
-		{ width: pen_width(Str.to_utf8(text)) * scale, height: Font.line_height * scale }
+		{ width: pen_width(text.to_utf8()) * scale, height: Font.line_height * scale }
 	}
 
 	## Cuts one line of `text` to `width` at `size` and ends it with `...`. A
@@ -133,7 +133,7 @@ Ui := [].{
 	fit : Str, { size : F32, width : F32 } -> Str
 	fit = |text, { size, width }| {
 		scale = size / Font.bake_size
-		bytes = Str.to_utf8(text)
+		bytes = text.to_utf8()
 		if pen_width(bytes) * scale <= width {
 			return text
 		}
@@ -173,13 +173,13 @@ Ui := [].{
 	## draws it.
 	wrap : Str, { size : F32, width : F32 } -> List(Str)
 	wrap = |text, { size, width }| {
-		bytes = Str.to_utf8(text)
+		bytes = text.to_utf8()
 		{ pieces, min_width, preferred } = split_pieces(bytes, size / Font.bake_size)
 		# Clay shrinks a Text in a narrow parent, but not below its widest word,
 		# and not at all when the overflow is within its epsilon of 0.01.
 		overflow = width - preferred
 		box = if (overflow < -0.01) F32.max(min_width, preferred + overflow) else preferred
-		if preferred <= box and !Str.contains(text, "\n") {
+		if preferred <= box and !text.contains("\n") {
 			return [text]
 		}
 		var $lines = []
@@ -384,7 +384,7 @@ expect Ui.fit("héllo wörld", { size: 18.0, width: Ui.measure("h?llo...", 18.0)
 expect {
 	summary = "04:41 owner.report owner-P2 if the reviewer finds a problem in the diff, fix it on branch phase3-hud-cut in a new commit"
 	cut = Ui.fit(summary, { size: 18.0, width: 420.0 })
-	Str.ends_with(cut, "...") and Ui.measure(cut, 18.0).width <= 420.0
+	cut.ends_with("...") and Ui.measure(cut, 18.0).width <= 420.0
 }
 
 ## build rebuilds every Panel and Text of the tree, in order.

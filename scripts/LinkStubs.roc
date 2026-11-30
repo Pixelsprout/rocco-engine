@@ -5,9 +5,6 @@ import pf.Path
 # make-macos-sysroot and make-windows-import-libs.
 LinkStubs := [].{
 
-	## Another Zig can write other bytes, and --check fails on any diff.
-	zig_version = "0.16.0"
-
 	check_zig! : () => Try({}, [Failed(Str)])
 	check_zig! = || match Cmd.new("zig").args(["version"]).capture!() {
 		Ok(found) =>
@@ -110,6 +107,9 @@ LinkStubs := [].{
 	}
 }
 
+## Another Zig can write other bytes, and --check fails on any diff.
+zig_version = "0.16.0"
+
 # One JSON object: at names it with indices, such as "libraries[1]", and
 # shape names it without them, such as "libraries[]".
 JsonObject : { at : Str, shape : Str, keys : List(Str) }
@@ -123,14 +123,14 @@ Walked : { next : U64, objects : List(JsonObject) }
 object_keys : Str -> Try(List(JsonObject), [InvalidJson])
 object_keys = |json| {
 	bytes = json.to_utf8()
-	walked = walk_value(bytes, skip_space(bytes, 0), { at: "", shape: "" })?
+	walked = walk_value(bytes, { start: skip_space(bytes, 0), place: { at: "", shape: "" } })?
 	Ok(walked.objects)
 }
 
-walk_value : List(U8), U64, Place -> Try(Walked, [InvalidJson])
-walk_value = |bytes, start, place| match bytes.get(start) {
-	Ok('{') => walk_object(bytes, start + 1, place)
-	Ok('[') => walk_array(bytes, start + 1, place)
+walk_value : List(U8), { start : U64, place : Place } -> Try(Walked, [InvalidJson])
+walk_value = |bytes, { start, place }| match bytes.get(start) {
+	Ok('{') => walk_object(bytes, { start: start + 1, place })
+	Ok('[') => walk_array(bytes, { start: start + 1, place })
 	Ok('"') => Ok({ next: string_end(bytes, start + 1)?, objects: [] })
 	Ok(_) => {
 		length = bytes.drop_first(start).find_first_index(|byte| byte == ',' or byte == ']' or byte == '}' or is_space(byte)) ?? (bytes.len() - start)
@@ -139,8 +139,8 @@ walk_value = |bytes, start, place| match bytes.get(start) {
 	Err(_) => Err(InvalidJson)
 }
 
-walk_object : List(U8), U64, Place -> Try(Walked, [InvalidJson])
-walk_object = |bytes, start, place| {
+walk_object : List(U8), { start : U64, place : Place } -> Try(Walked, [InvalidJson])
+walk_object = |bytes, { start, place }| {
 	var $index = skip_space(bytes, start)
 	var $keys = []
 	var $objects = []
@@ -159,7 +159,7 @@ walk_object = |bytes, start, place| {
 			return Err(InvalidJson)
 		}
 		child = if (place.at == "") { at: key, shape: key } else { at: "${place.at}.${key}", shape: "${place.shape}.${key}" }
-		value = walk_value(bytes, skip_space(bytes, colon + 1), child)?
+		value = walk_value(bytes, { start: skip_space(bytes, colon + 1), place: child })?
 		$objects = $objects.concat(value.objects)
 		after = skip_space(bytes, value.next)
 		match bytes.get(after) {
@@ -173,8 +173,8 @@ walk_object = |bytes, start, place| {
 	Err(InvalidJson)
 }
 
-walk_array : List(U8), U64, Place -> Try(Walked, [InvalidJson])
-walk_array = |bytes, start, place| {
+walk_array : List(U8), { start : U64, place : Place } -> Try(Walked, [InvalidJson])
+walk_array = |bytes, { start, place }| {
 	var $index = skip_space(bytes, start)
 	var $objects = []
 	var $count = 0
@@ -183,7 +183,7 @@ walk_array = |bytes, start, place| {
 	}
 	while $index < bytes.len() {
 		item = { at: "${place.at}[${U64.to_str($count)}]", shape: "${place.shape}[]" }
-		value = walk_value(bytes, $index, item)?
+		value = walk_value(bytes, { start: $index, place: item })?
 		$objects = $objects.concat(value.objects)
 		$count = $count + 1
 		after = skip_space(bytes, value.next)

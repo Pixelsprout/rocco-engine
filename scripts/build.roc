@@ -67,7 +67,7 @@ parse = |args| match args {
 bench_parse : Str, List(Str) -> Try(List(Step), [Usage])
 bench_parse = |names, rest| {
 	(mode, n_words) = if (rest.last() == Ok("--windowed")) (Windowed, rest.drop_last(1)) else (Headless, rest)
-	games = Str.split_on(names, ",")
+	games = names.split_on(",")
 	if games.any(|game| game == "") or !all_unique(games) {
 		return Err(Usage)
 	}
@@ -214,7 +214,7 @@ host_fixups = |target| match target.extra_inputs {
 
 # The binary takes the name of the last folder, so tutorial/01-window builds 01-window.bin.
 game_binary : Str -> Str
-game_binary = |name| Str.split_on(name, "/").last() ?? name
+game_binary = |name| name.split_on("/").last() ?? name
 
 game_run : Target, Str, Str -> Run
 game_run = |target, dir, name| {
@@ -262,7 +262,7 @@ bench_host = Host(Release, Untracked, Spans)
 # host flags: -no-crt is only for Roc's /nodefaultlib link, and an Odin
 # executable needs the CRT and the default system libraries for sokol.
 is_twin : Str -> Bool
-is_twin = |game| Str.ends_with(game, "-twin")
+is_twin = |game| game.ends_with("-twin")
 
 twin_run : Target, Str -> Run
 twin_run = |target, name| {
@@ -408,7 +408,7 @@ bench_meta = |target, meta| {
 		"  \"odin_debug\": ${odin_debug},",
 		"  \"roc_heap\": \"${roc_heap_version}\",",
 		"  \"build_flags\": { \"host\": ${json_list(host_flags)}, \"game\": ${json_list(game_flags)} },",
-		"  \"machine\": ${Str.trim(meta.machine)}",
+		"  \"machine\": ${meta.machine.trim()}",
 		"}",
 		"",
 	]
@@ -725,7 +725,7 @@ docs! = |mode| {
 	for page in markdown_files!(guide_dir)? {
 		text = Path.utf8(page).read_utf8!()?
 		sources = read_sources!(Regions.refs(text))
-		filled = Regions.fill(page, text, sources) ? |err| Failed(Regions.message(err))
+		filled = Regions.fill(text, { page, sources }) ? |err| Failed(Regions.message(err))
 		match mode {
 			Write =>
 				if filled.text != text {
@@ -794,7 +794,7 @@ markdown_files! = |dir| {
 		name = entry.display()
 		if entry.is_dir!()? {
 			$found = $found.concat(markdown_files!(name)?)
-		} else if Str.ends_with(name, ".md") {
+		} else if name.ends_with(".md") {
 			$found = $found.append(name)
 		}
 	}
@@ -1073,17 +1073,17 @@ expect {
 	meta = target_for(mac).map_ok(|target| bench_meta(target, { game: "model-size", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{\"slug\": \"apple-m5\"}\n" }))
 	match meta {
 		Ok(text) =>
-			Str.contains(text, "\"n\": 64,")
-				and Str.contains(text, "\"git_hash\": \"abc123\",")
-				and Str.contains(text, "\"odin_debug\": false,")
-				and Str.contains(text, "\"roc_heap\": \"header\",")
-				and Str.contains(text, "\"processes\": 5,")
-				and Str.contains(text, "\"csvs\": [\"model-size-64-p1.csv\", \"model-size-64-p2.csv\", \"model-size-64-p3.csv\", \"model-size-64-p4.csv\", \"model-size-64-p5.csv\"],")
-				and Str.contains(text, "\"heap_log\": \"model-size-64.heap.log\",")
-				and Str.contains(text, "\"shuffle_seed\": 7,")
-				and Str.contains(text, "\"machine\": {\"slug\": \"apple-m5\"}\n}")
-				and Str.contains(text, "\"mode\": \"headless\",")
-				and Str.contains(text, "\"-define:ROCCO_SPANS=true\"")
+			text.contains("\"n\": 64,")
+				and text.contains("\"git_hash\": \"abc123\",")
+				and text.contains("\"odin_debug\": false,")
+				and text.contains("\"roc_heap\": \"header\",")
+				and text.contains("\"processes\": 5,")
+				and text.contains("\"csvs\": [\"model-size-64-p1.csv\", \"model-size-64-p2.csv\", \"model-size-64-p3.csv\", \"model-size-64-p4.csv\", \"model-size-64-p5.csv\"],")
+				and text.contains("\"heap_log\": \"model-size-64.heap.log\",")
+				and text.contains("\"shuffle_seed\": 7,")
+				and text.contains("\"machine\": {\"slug\": \"apple-m5\"}\n}")
+				and text.contains("\"mode\": \"headless\",")
+				and text.contains("\"-define:ROCCO_SPANS=true\"")
 		Err(_) => Bool.False
 	}
 }
@@ -1092,9 +1092,9 @@ expect {
 	meta = target_for(mac).map_ok(|target| bench_meta(target, { game: "model-size-twin", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{}" }))
 	match meta {
 		Ok(text) =>
-			Str.contains(text, "\"host\": [\"build\", \"bench/model-size-twin\"")
-				and Str.contains(text, "\"game\": []")
-				and Str.contains(text, "\"odin_debug\": false,")
+			text.contains("\"host\": [\"build\", \"bench/model-size-twin\"")
+				and text.contains("\"game\": []")
+				and text.contains("\"odin_debug\": false,")
 		Err(_) => Bool.False
 	}
 }
@@ -1126,7 +1126,7 @@ expect {
 
 expect {
 	meta = target_for(mac).map_ok(|target| bench_meta(target, { game: "draws", mode: Windowed, n: 8192, git_hash: "abc123", shuffle_seed: 7, machine: "{}" }))
-	meta.map_ok(|text| Str.contains(text, "\"mode\": \"lockstep\",")) == Ok(Bool.True)
+	meta.map_ok(|text| text.contains("\"mode\": \"lockstep\",")) == Ok(Bool.True)
 }
 
 expect parse(["bench", "ui", "--windowed"]) == Ok([Host(Release, Untracked, Spans), Inputs(Release), BenchGame("ui"), BenchRun({ games: ["ui"], ns: sweep_ns, mode: Windowed })])
@@ -1140,7 +1140,7 @@ expect {
 		|target| {
 			env = bench_run(target, "model-size", Headless, 64, "model-size-64-p1.csv", "/repo").env
 			meta = bench_meta(target, { game: "model-size", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{}" })
-			env.contains(("ROCCO_SEED", bench_seed.to_str())) and Str.contains(meta, "\"seed\": ${bench_seed.to_str()},")
+			env.contains(("ROCCO_SEED", bench_seed.to_str())) and meta.contains("\"seed\": ${bench_seed.to_str()},")
 		},
 	)
 	checked == Ok(Bool.True)

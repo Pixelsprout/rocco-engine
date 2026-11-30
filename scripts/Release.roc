@@ -65,152 +65,152 @@ Release := [].{
 
 	## The bundles whose API HTML docs.tar.gz holds.
 	docs_bundles = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller"]
+}
 
-	## Release assets that the guide links but that have no API pages.
-	docs_tools = ["rocco_web"]
+## Release assets that the guide links but that have no API pages.
+docs_tools = ["rocco_web"]
 
-	docs_markers : { roc_pin : Str, urls : List(BundleUrl) } -> Try(List(Marker), [NoUrl(List(Str))])
-	docs_markers = |{ roc_pin, urls }| {
-		var $markers = []
-		var $missing = []
-		for name in List.join([Release.docs_bundles, Release.docs_tools]) {
-			match urls.find_first(|bundle| bundle.name == name) {
-				Ok(bundle) => {
-					$markers = $markers.append({ key: "${name}_url", value: bundle.url })
-				}
-				Err(NotFound) => {
-					$missing = $missing.append(name)
-				}
+docs_markers : { roc_pin : Str, urls : List(BundleUrl) } -> Try(List(Marker), [NoUrl(List(Str))])
+docs_markers = |{ roc_pin, urls }| {
+	var $markers = []
+	var $missing = []
+	for name in List.join([Release.docs_bundles, docs_tools]) {
+		match urls.find_first(|bundle| bundle.name == name) {
+			Ok(bundle) => {
+				$markers = $markers.append({ key: "${name}_url", value: bundle.url })
+			}
+			Err(NotFound) => {
+				$missing = $missing.append(name)
 			}
 		}
-		# The site reads roc_nightly, so the key keeps its nightly-era name.
-		if ($missing.is_empty()) Ok($markers.append({ key: "roc_nightly", value: roc_pin })) else Err(NoUrl($missing))
 	}
+	# The site reads roc_nightly, so the key keeps its nightly-era name.
+	if ($missing.is_empty()) Ok($markers.append({ key: "roc_nightly", value: roc_pin })) else Err(NoUrl($missing))
+}
 
-	## Points each local import path in an app's source at its bundle URL. A
-	## package with no URL points at a copy beside the app instead, and
-	## `copied` names it.
-	point_header : Str, List(BundleUrl) -> Try({ source : Str, copied : List(Str) }, [NoPlatformUrl, NoLocalPlatform])
-	point_header = |source, urls| {
-		parts = source.split_on("\"")
-		last = parts.len() - 1
-		var $pointed = []
-		var $copied = []
-		var $found_platform = False
-		# A path ends at a quote, so the part after a path cannot start one.
-		var $after_path = True
-		var $index = 0
-		for part in parts {
-			candidate = if ($after_path or $index == last) Err(NotLocal) else Release.local_package(part)
-			$after_path = False
-			match candidate {
-				Ok(name) => {
-					$after_path = True
-					match urls.find_first(|bundle| bundle.name == name) {
-						Ok(bundle) => {
-							$found_platform = $found_platform or name == "platform"
-							$pointed = $pointed.append(bundle.url)
-						}
-						Err(NotFound) if name == "platform" => return Err(NoPlatformUrl)
-						Err(NotFound) => {
-							$copied = $copied.append(name)
-							$pointed = $pointed.append("${name}/main.roc")
-						}
+## Points each local import path in an app's source at its bundle URL. A
+## package with no URL points at a copy beside the app instead, and
+## `copied` names it.
+point_header : Str, List(BundleUrl) -> Try({ source : Str, copied : List(Str) }, [NoPlatformUrl, NoLocalPlatform])
+point_header = |source, urls| {
+	parts = source.split_on("\"")
+	last = parts.len() - 1
+	var $pointed = []
+	var $copied = []
+	var $found_platform = False
+	# A path ends at a quote, so the part after a path cannot start one.
+	var $after_path = True
+	var $index = 0
+	for part in parts {
+		candidate = if ($after_path or $index == last) Err(NotLocal) else local_package(part)
+		$after_path = False
+		match candidate {
+			Ok(name) => {
+				$after_path = True
+				match urls.find_first(|bundle| bundle.name == name) {
+					Ok(bundle) => {
+						$found_platform = $found_platform or name == "platform"
+						$pointed = $pointed.append(bundle.url)
+					}
+					Err(NotFound) if name == "platform" => return Err(NoPlatformUrl)
+					Err(NotFound) => {
+						$copied = $copied.append(name)
+						$pointed = $pointed.append("${name}/main.roc")
 					}
 				}
-				Err(NotLocal) => {
-					$pointed = $pointed.append(part)
-				}
 			}
-			$index = $index + 1
-		}
-		if ($found_platform) Ok({ source: Str.join_with($pointed, "\""), copied: $copied }) else Err(NoLocalPlatform)
-	}
-
-	## Reads --url values of the form name=url.
-	parse_urls : List(Str) -> Try(List(BundleUrl), [BadUrl(Str)])
-	parse_urls = |pairs| {
-		var $urls = []
-		for pair in pairs {
-			bundle = match pair.split_first("=") {
-				Ok({ before, after }) if !before.is_empty() and !after.is_empty() => { name: before, url: after }
-				_ => return Err(BadUrl(pair))
-			}
-			$urls = if $urls.any(|known| known.name == bundle.name) {
-				$urls.map(|known| if (known.name == bundle.name) bundle else known)
-			} else {
-				$urls.append(bundle)
+			Err(NotLocal) => {
+				$pointed = $pointed.append(part)
 			}
 		}
-		Ok($urls)
+		$index = $index + 1
 	}
+	if ($found_platform) Ok({ source: Str.join_with($pointed, "\""), copied: $copied }) else Err(NoLocalPlatform)
+}
 
-	notes : { tag : Str, roc_pin : Str, urls : List(BundleUrl) } -> Str
-	notes = |{ tag, roc_pin, urls }| {
-		lines = List.join([
-			[
-				"rocco ${tag}",
-				"",
-				"Built with Roc `${roc_pin}`. Use the same Roc to run an app on these bundles.",
-				"",
-				"| Bundle | URL |",
-				"| --- | --- |",
-			],
-			urls.map(|{ name, url }| "| ${name} | ${url} |"),
-		])
-		"${Str.join_with(lines, "\n")}\n"
-	}
-
-	## The bundle name of a local import path such as ../../packages/mesh/main.roc,
-	## or "platform" for ../../platform/main.roc.
-	local_package : Str -> Try(Str, [NotLocal])
-	local_package = |path| {
-		if !path.starts_with("../") {
-			return Err(NotLocal)
+## Reads --url values of the form name=url.
+parse_urls : List(Str) -> Try(List(BundleUrl), [BadUrl(Str)])
+parse_urls = |pairs| {
+	var $urls = []
+	for pair in pairs {
+		bundle = match pair.split_first("=") {
+			Ok({ before, after }) if !before.is_empty() and !after.is_empty() => { name: before, url: after }
+			_ => return Err(BadUrl(pair))
 		}
-		var $rest = path
-		while $rest.starts_with("../") {
-			$rest = $rest.drop_prefix("../")
-		}
-		name = $rest.drop_prefix("packages/").drop_suffix("/main.roc")
-		if $rest == "platform/main.roc" {
-			Ok("platform")
-		} else if $rest.starts_with("packages/") and $rest.ends_with("/main.roc") and is_package_name(name) {
-			Ok(name)
+		$urls = if $urls.any(|known| known.name == bundle.name) {
+			$urls.map(|known| if (known.name == bundle.name) bundle else known)
 		} else {
-			Err(NotLocal)
+			$urls.append(bundle)
 		}
 	}
+	Ok($urls)
+}
 
-	## Writes a .tar.gz of the named entries of each folder, in that order.
-	## The entries have a fixed mtime and owner, so the same files give the same
-	## archive. The system tar must be GNU tar until Roc has a tar writer.
-	write_tar_gz! : { out_file : Path.Path, folders : List({ dir : Path.Path, names : List(Str) }) } => Try({}, _)
-	write_tar_gz! = |{ out_file, folders }| {
-		var $members = []
-		for folder in folders {
-			# Each -C after the first is relative to the one before, so pass an absolute folder.
-			dir = folder.dir.absolute!()?
-			$members = List.join([$members, [OsStr.from_str("-C"), dir.to_os_str()], folder.names.map(OsStr.from_str)])
-		}
-		tar = if (Cmd.check_available!("gtar")) "gtar" else "tar"
-		flags = ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-czf"].map(OsStr.from_str)
-		Ok(Cmd.new(OsStr.from_str(tar)).args(List.join([flags, [out_file.to_os_str()], $members])).call!() ? |_| TarFailed(tar))
+notes : { tag : Str, roc_pin : Str, urls : List(BundleUrl) } -> Str
+notes = |{ tag, roc_pin, urls }| {
+	lines = List.join([
+		[
+			"rocco ${tag}",
+			"",
+			"Built with Roc `${roc_pin}`. Use the same Roc to run an app on these bundles.",
+			"",
+			"| Bundle | URL |",
+			"| --- | --- |",
+		],
+		urls.map(|{ name, url }| "| ${name} | ${url} |"),
+	])
+	"${Str.join_with(lines, "\n")}\n"
+}
+
+## The bundle name of a local import path such as ../../packages/mesh/main.roc,
+## or "platform" for ../../platform/main.roc.
+local_package : Str -> Try(Str, [NotLocal])
+local_package = |path| {
+	if !path.starts_with("../") {
+		return Err(NotLocal)
 	}
+	var $rest = path
+	while $rest.starts_with("../") {
+		$rest = $rest.drop_prefix("../")
+	}
+	name = $rest.drop_prefix("packages/").drop_suffix("/main.roc")
+	if $rest == "platform/main.roc" {
+		Ok("platform")
+	} else if $rest.starts_with("packages/") and $rest.ends_with("/main.roc") and is_package_name(name) {
+		Ok(name)
+	} else {
+		Err(NotLocal)
+	}
+}
+
+## Writes a .tar.gz of the named entries of each folder, in that order.
+## The entries have a fixed mtime and owner, so the same files give the same
+## archive. The system tar must be GNU tar until Roc has a tar writer.
+write_tar_gz! : { out_file : Path.Path, folders : List({ dir : Path.Path, names : List(Str) }) } => Try({}, _)
+write_tar_gz! = |{ out_file, folders }| {
+	var $members = []
+	for folder in folders {
+		# Each -C after the first is relative to the one before, so pass an absolute folder.
+		dir = folder.dir.absolute!()?
+		$members = List.join([$members, [OsStr.from_str("-C"), dir.to_os_str()], folder.names.map(OsStr.from_str)])
+	}
+	tar = if (Cmd.check_available!("gtar")) "gtar" else "tar"
+	flags = ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-czf"].map(OsStr.from_str)
+	Ok(Cmd.new(OsStr.from_str(tar)).args(List.join([flags, [out_file.to_os_str()], $members])).call!() ? |_| TarFailed(tar))
 }
 
 run_command! : Release.Options => Try([Passed, Problems(List(Str))], _)
 run_command! = |options| match options {
 	App({ app_dir, out_dir, urls }) => {
-		prepare_app!({ app_dir: Path.utf8(app_dir), out_dir: Path.utf8(out_dir), urls: Release.parse_urls(urls)? })?
+		prepare_app!({ app_dir: Path.utf8(app_dir), out_dir: Path.utf8(out_dir), urls: parse_urls(urls)? })?
 		Ok(Passed)
 	}
 	Notes({ tag, roc_pin, urls }) => {
-		Stdout.write!(Release.notes({ tag, roc_pin, urls: Release.parse_urls(urls)? }))?
+		Stdout.write!(notes({ tag, roc_pin, urls: parse_urls(urls)? }))?
 		Ok(Passed)
 	}
 	Docs({ api_dir, out_file, roc_pin, urls }) => {
-		pack_docs!({ api_dir: Path.utf8(api_dir), out_file: Path.utf8(out_file), roc_pin, urls: Release.parse_urls(urls)? })?
+		pack_docs!({ api_dir: Path.utf8(api_dir), out_file: Path.utf8(out_file), roc_pin, urls: parse_urls(urls)? })?
 		Ok(Passed)
 	}
 	CheckDocs({ docs_file, release_base, assets: release_assets }) => {
@@ -229,7 +229,7 @@ prepare_app! = |{ app_dir, out_dir, urls }| {
 		if name.ends_with(".roc") and path.is_file!()? {
 			text = path.read_utf8!()?
 			pointed = if name == "main.roc" {
-				{ source, copied } = Release.point_header(text, urls)?
+				{ source, copied } = point_header(text, urls)?
 				for copied_name in copied {
 					packages_dir.join(copied_name).copy_dir_with!(out_dir.join(copied_name), { symlinks: Follow, destination: Merge })?
 				}
@@ -248,7 +248,7 @@ packages_dir = Path.utf8("packages")
 
 pack_docs! : { api_dir : Path.Path, out_file : Path.Path, roc_pin : Str, urls : List(Release.BundleUrl) } => Try({}, _)
 pack_docs! = |{ api_dir, out_file, roc_pin, urls }| {
-	markers = Release.docs_markers({ roc_pin, urls })?
+	markers = docs_markers({ roc_pin, urls })?
 	var $missing = []
 	for name in Release.docs_bundles {
 		if !api_dir.join(name).join("index.html").is_file!()? {
@@ -260,7 +260,7 @@ pack_docs! = |{ api_dir, out_file, roc_pin, urls }| {
 	}
 	scratch = Env.create_temp_dir!()?
 	packed = match scratch.join("urls.json").write_utf8!(urls_json(markers)) {
-		Ok({}) => Release.write_tar_gz!({ out_file, folders: [{ dir: api_dir, names: Release.docs_bundles }, { dir: scratch, names: ["urls.json"] }] })
+		Ok({}) => write_tar_gz!({ out_file, folders: [{ dir: api_dir, names: Release.docs_bundles }, { dir: scratch, names: ["urls.json"] }] })
 		Err(PathErr(err, path)) => Err(PathErr(err, path))
 	}
 	removed = scratch.delete_all!()
@@ -307,7 +307,7 @@ docs_problems = |{ members, urls_file, release_base, assets: release_assets }| {
 		Missing => return ["the tarball has no urls.json"]
 		Read(read) => read
 	}
-	url_keys = List.join([Release.docs_bundles, Release.docs_tools]).map(|name| "${name}_url")
+	url_keys = List.join([Release.docs_bundles, docs_tools]).map(|name| "${name}_url")
 	marker_keys = url_keys.append("roc_nightly")
 	is_release_asset = |url| match url.split_last("/") {
 		Ok({ before, after }) => before == release_base and release_assets.contains(after)
@@ -396,7 +396,7 @@ two_urls = [
 ## The platform and each bundled package point at their URLs, an unbundled
 ## package at a copy beside the app, and the rest of the file stays.
 expect {
-	actual = Release.point_header(header, two_urls)
+	actual = point_header(header, two_urls)
 	expected = Ok({
 		source: \\app [init] { pf: platform "https://example.com/p.tar.zst", roc: "nightly-2026-11-04-2622062", tools: "tools/main.roc", linalg: "https://example.com/l.tar.zst" }
 			\\
@@ -411,8 +411,8 @@ expect {
 ## An app needs a local platform, and the platform needs a URL.
 expect {
 	actual =
-		\\remote platform: ${Str.inspect(Release.point_header("app [init] { pf: platform \"https://example.com/p.tar.zst\" }\n", two_urls))}
-		\\no platform URL: ${Str.inspect(Release.point_header(header, two_urls.drop_first(1)))}
+		\\remote platform: ${Str.inspect(point_header("app [init] { pf: platform \"https://example.com/p.tar.zst\" }\n", two_urls))}
+		\\no platform URL: ${Str.inspect(point_header(header, two_urls.drop_first(1)))}
 	expected =
 		\\remote platform: Err(NoLocalPlatform)
 		\\no platform URL: Err(NoPlatformUrl)
@@ -421,7 +421,7 @@ expect {
 
 ## Only a quoted ../ path to a platform or a package main.roc is local.
 expect {
-	actual = ["../../platform/main.roc", "../packages/ui-kit_2/main.roc", "platform/main.roc", "../../packages/main.roc", "../../packages/a b/main.roc", "../../packages/mesh/Mesh.roc"].map(Release.local_package)
+	actual = ["../../platform/main.roc", "../packages/ui-kit_2/main.roc", "platform/main.roc", "../../packages/main.roc", "../../packages/a b/main.roc", "../../packages/mesh/Mesh.roc"].map(local_package)
 	expected = [Ok("platform"), Ok("ui-kit_2"), Err(NotLocal), Err(NotLocal), Err(NotLocal), Err(NotLocal)]
 	actual == expected
 }
@@ -429,7 +429,7 @@ expect {
 ## A path is found at any quote, but a quote that closes a path opens none.
 expect {
 	source = "a \"x\" \"../platform/main.roc\"../packages/mesh/main.roc\" \"../packages/ui/main.roc\""
-	actual = Release.point_header(source, two_urls)
+	actual = point_header(source, two_urls)
 	actual == Ok({ source: "a \"x\" \"https://example.com/p.tar.zst\"../packages/mesh/main.roc\" \"ui/main.roc\"", copied: ["ui"] })
 }
 
@@ -448,7 +448,7 @@ bundle_urls = [
 
 ## urls.json gives each bundle and tool URL under its marker name, and the Roc pin as roc_nightly.
 expect {
-	actual = Release.docs_markers({ roc_pin: "0.1.0-RC2", urls: bundle_urls }).map_ok(urls_json)
+	actual = docs_markers({ roc_pin: "0.1.0-RC2", urls: bundle_urls }).map_ok(urls_json)
 	expected =
 		\\{
 		\\  "platform_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/platform-AAA.tar.zst",
@@ -468,7 +468,7 @@ expect {
 ## The docs need a URL for every bundle and tool.
 expect {
 	urls = bundle_urls.drop_if(|bundle| bundle.name == "mesh" or bundle.name == "rocco_web")
-	Release.docs_markers({ roc_pin: "0.1.0-RC2", urls }) == Err(NoUrl(["mesh", "rocco_web"]))
+	docs_markers({ roc_pin: "0.1.0-RC2", urls }) == Err(NoUrl(["mesh", "rocco_web"]))
 }
 
 assets = ["platform-AAA.tar.zst", "linalg-BBB.tar.zst", "mesh-CCC.tar.zst", "ui-DDD.tar.zst", "camera-EEE.tar.zst", "collide-FFF.tar.zst", "controller-GGG.tar.zst", "rocco_web.py", "docs.tar.gz"]
@@ -524,7 +524,7 @@ expect {
 
 ## The notes name the Roc pin and each bundle URL in --url order.
 expect {
-	actual = Release.notes({ tag: "v0.1.0", roc_pin: "0.1.0-RC2", urls: two_urls })
+	actual = notes({ tag: "v0.1.0", roc_pin: "0.1.0-RC2", urls: two_urls })
 	expected =
 		\\rocco v0.1.0
 		\\
@@ -541,10 +541,10 @@ expect {
 ## A --url value is name=url. A repeated name keeps its place and takes the last URL.
 expect {
 	actual =
-		\\good: ${Str.inspect(Release.parse_urls(["platform=https://a/p=1", "linalg=l", "platform=p2"]))}
-		\\no sign: ${Str.inspect(Release.parse_urls(["platform"]))}
-		\\no name: ${Str.inspect(Release.parse_urls(["=https://a"]))}
-		\\no url: ${Str.inspect(Release.parse_urls(["platform="]))}
+		\\good: ${Str.inspect(parse_urls(["platform=https://a/p=1", "linalg=l", "platform=p2"]))}
+		\\no sign: ${Str.inspect(parse_urls(["platform"]))}
+		\\no name: ${Str.inspect(parse_urls(["=https://a"]))}
+		\\no url: ${Str.inspect(parse_urls(["platform="]))}
 	expected =
 		\\good: Ok([{ name: "platform", url: "p2" }, { name: "linalg", url: "l" }])
 		\\no sign: Err(BadUrl("platform"))

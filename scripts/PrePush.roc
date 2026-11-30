@@ -22,6 +22,7 @@ PrePush := [].{
 		\\  - On macOS, when the engine, the platform or an archive input changed,
 		\\    the archives build and a game links.
 		\\  - When a package or the Roc pin changed, the package tests pass.
+		\\  - When a .roc file or scripts/roc-lint-allow.txt changed, roc-lint passes.
 		\\
 		\\The checks read the working tree, not the pushed commits. Skip them once
 		\\with git push --no-verify.
@@ -72,7 +73,7 @@ PrePush := [].{
 
 Push : { tip : Str, start : [ForkPoint, OldTip(Str)] }
 
-Check : [CheckOdin, LinkGame([RebuildArchives, KeepArchives]), TestPackages]
+Check : [CheckOdin, LintRoc, LinkGame([RebuildArchives, KeepArchives]), TestPackages]
 
 Command : { program : Str, args : List(Str) }
 
@@ -119,6 +120,7 @@ check! = |options| {
 					Err(other) => return Err(other)
 				}
 			}
+			LintRoc => run_command!({ program: "roc", args: ["scripts/tools.roc", "roc-lint"] })?
 			TestPackages => run_command!({ program: "roc", args: ["scripts/tools.roc", "test", "--packages"] })?
 		}
 	}
@@ -226,6 +228,7 @@ checks_for = |{ changed, os }| {
 	touches = |covers| changed.any(covers)
 	starts_with_any = |prefixes| |file| prefixes.any(|prefix| file.starts_with(prefix))
 	odin = if (touches(|file| file.ends_with(".odin"))) [CheckOdin] else []
+	roc_lint = if (touches(|file| file.ends_with(".roc") or file == "scripts/roc-lint-allow.txt")) [LintRoc] else []
 	# Games link against the committed macOS sysroot, which lacks some libc
 	# symbols, such as snprintf. CI builds every archive fresh. A local archive
 	# built before its sources changed can hide a link error, so rebuild it.
@@ -238,7 +241,7 @@ checks_for = |{ changed, os }| {
 	# The Dockerfile holds the Roc pin, and the text corpus test writes
 	# packages/ui/TextCorpus.roc.
 	package_tests = if (touches(|file| file.starts_with("packages/") or file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")) [TestPackages] else []
-	List.join([odin, link, package_tests])
+	List.join([odin, roc_lint, link, package_tests])
 }
 
 odin_checks : List(Str) -> List(Command)
@@ -371,17 +374,19 @@ expect {
 		\\pins: ${on_mac(["scripts/linux/Dockerfile"])}
 		\\web pins: ${on_mac(["scripts/linux/Dockerfile.web"])}
 		\\docs: ${on_mac(["docs/ROADMAP.md"])}
+		\\allowed findings: ${on_mac(["scripts/roc-lint-allow.txt"])}
 	expected =
 		\\odin: [CheckOdin, LinkGame(KeepArchives)]
-		\\platform roc: [LinkGame(KeepArchives)]
+		\\platform roc: [LintRoc, LinkGame(KeepArchives)]
 		\\submodule: [LinkGame(RebuildArchives)]
-		\\build script: [LinkGame(KeepArchives)]
+		\\build script: [LintRoc, LinkGame(KeepArchives)]
 		\\miniaudio script: [LinkGame(RebuildArchives)]
-		\\package: [TestPackages]
+		\\package: [LintRoc, TestPackages]
 		\\text corpus: [CheckOdin, LinkGame(KeepArchives), TestPackages]
 		\\pins: [TestPackages]
 		\\web pins: []
 		\\docs: []
+		\\allowed findings: [LintRoc]
 	actual == expected
 }
 
