@@ -8,7 +8,7 @@ import pf.System
 import lib.Checks
 import lib.Csv
 import lib.JsonValue
-import BridgeIo
+import io.BridgeIo
 
 GpuTimingCheck := [].{
 	usage =

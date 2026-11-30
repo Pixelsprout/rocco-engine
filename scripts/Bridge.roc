@@ -7,7 +7,7 @@ import pf.Stdout
 import pf.Tcp
 import lib.Driver
 import lib.JsonValue
-import BridgeIo
+import io.BridgeIo
 import Relay
 
 Bridge := [].{
