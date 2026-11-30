@@ -2,20 +2,24 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 
 import pf.OsStr
 import pf.Stderr
+import AllocCheck
 import CiWait
 
-Tool : [CiWait(CiWait.Options)]
+Tool : [AllocCheck, CiWait(CiWait.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  ci-wait   Wait for CI and print the output of each failed step.
+	\\  alloc-check   Check the allocations per fixed step of four games.
+	\\  ci-wait       Wait for CI and print the output of each failed step.
 	\\
 	\\Run from the repository root.
 
 parse : List(Str) -> Try(Tool, [Usage(Str)])
 parse = |args| match args {
+	["alloc-check"] => Ok(AllocCheck)
+	["alloc-check", ..] => Err(Usage(AllocCheck.usage))
 	["ci-wait", .. as rest] => match CiWait.parse(rest) {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
@@ -25,6 +29,7 @@ parse = |args| match args {
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
+	Ok(AllocCheck) => AllocCheck.run!()
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -34,6 +39,9 @@ main! = |args| match parse(args.map(OsStr.display)) {
 
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
+
+## alloc-check takes no arguments.
+expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))
