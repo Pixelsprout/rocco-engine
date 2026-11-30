@@ -4,10 +4,8 @@
 `roc scripts/tools.roc release` is the command line, in scripts/Release.roc.
 Delete this file when the tour scripts port to Roc.
 """
-import re
 
 DOCS_BUNDLES = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller"]
-LOCAL_PATH = re.compile(r'"(?:\.\./)+(platform|packages/([A-Za-z0-9_-]+))/main\.roc"')
 
 
 def parse_urls(pairs):
