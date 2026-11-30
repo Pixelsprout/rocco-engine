@@ -44,8 +44,8 @@ which library owns a symbol. Ownership comes from the evidence only.
    `roc main.roc` links this shim, and `roc build` does not.
 3. For each new symbol, find the public page or pinned source that declares
    it, and the library that owns it.
-4. Run `python3 scripts/macos-sysroot/evidence.py <library> <symbol> <url>`.
-   The script fetches the page, checks that it names the symbol, and adds the
+4. Run `roc scripts/tools.roc macos-sysroot-evidence <library> <symbol> <url>`.
+   The tool fetches the page, checks that it names the symbol, and adds the
    record.
 5. Review the diff of `interfaces.json`.
 6. Run `python3 scripts/make_macos_sysroot.py`. Build and run every
