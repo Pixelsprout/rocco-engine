@@ -4,17 +4,21 @@ import pf.OsStr
 import pf.Stderr
 import CiWait
 import HostCheck
+import MakeLinuxStubs
+import RocPatches
 import TestAll
 
-Tool : [CiWait(CiWait.Options), HostCheck, Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), HostCheck, MakeLinuxStubs(MakeLinuxStubs.Mode), RocPatches(RocPatches.Options), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  ci-wait      Wait for CI and print the output of each failed step.
-	\\  host-check   Check that linking the games does not rebuild the host library.
-	\\  test         Run roc check and roc test on each entry file, and the Odin tests.
+	\\  ci-wait            Wait for CI and print the output of each failed step.
+	\\  host-check         Check that linking the games does not rebuild the host library.
+	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
+	\\  roc-patches        Apply the Tour's Roc patches to a copy of the pinned Roc.
+	\\  test               Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
 
@@ -28,6 +32,14 @@ parse = |args| match args {
 		Ok({}) => Ok(HostCheck)
 		Err(Usage) => Err(Usage(HostCheck.usage))
 	}
+	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
+		Ok(mode) => Ok(MakeLinuxStubs(mode))
+		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
+	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
+		Ok(options) => Ok(RocPatches(options))
+		Err(Usage) => Err(Usage(RocPatches.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
@@ -39,6 +51,8 @@ main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
+	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -51,6 +65,9 @@ expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
 
 ## host-check takes no arguments.
 expect parse(["host-check"]) == Ok(HostCheck)
+
+## roc-patches without apply or check gives its usage.
+expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
