@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.Text
+import Sdk
 
 Release := [].{
 	usage =
@@ -64,9 +65,6 @@ Release := [].{
 	## guide pages, such as {{platform_url}}.
 	Marker : { key : Str, value : Str }
 
-	## The bundles whose API HTML docs.tar.gz holds.
-	docs_bundles = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller"]
-
 	## The bundle name of a local import path such as ../../packages/mesh/main.roc,
 	## or "platform" for ../../platform/main.roc.
 	local_package : Str -> Try(Str, [NotLocal])
@@ -114,7 +112,7 @@ docs_markers : { roc_pin : Str, urls : List(BundleUrl) } -> Try(List(Marker), [N
 docs_markers = |{ roc_pin, urls }| {
 	var $markers = []
 	var $missing = []
-	for name in List.join([Release.docs_bundles, docs_tools]) {
+	for name in List.join([Sdk.package_names, docs_tools]) {
 		match urls.find_first(|bundle| bundle.name == name) {
 			Ok(bundle) => {
 				$markers = $markers.append({ key: "${name}_url", value: bundle.url })
@@ -251,7 +249,7 @@ pack_docs! : { api_dir : Path.Path, out_file : Path.Path, roc_pin : Str, urls : 
 pack_docs! = |{ api_dir, out_file, roc_pin, urls }| {
 	markers = docs_markers({ roc_pin, urls })?
 	var $missing = []
-	for name in Release.docs_bundles {
+	for name in Sdk.package_names {
 		if !api_dir.join(name).join("index.html").is_file!()? {
 			$missing = $missing.append(name)
 		}
@@ -261,7 +259,7 @@ pack_docs! = |{ api_dir, out_file, roc_pin, urls }| {
 	}
 	scratch = Env.create_temp_dir!()?
 	packed = match scratch.join("urls.json").write_utf8!(urls_json(markers)) {
-		Ok({}) => write_tar_gz!({ out_file, folders: [{ dir: api_dir, names: Release.docs_bundles }, { dir: scratch, names: ["urls.json"] }] })
+		Ok({}) => write_tar_gz!({ out_file, folders: [{ dir: api_dir, names: Sdk.package_names }, { dir: scratch, names: ["urls.json"] }] })
 		Err(PathErr(err, path)) => Err(PathErr(err, path))
 	}
 	removed = scratch.delete_all!()
@@ -308,7 +306,7 @@ docs_problems = |{ members, urls_file, release_base, assets: release_assets }| {
 		Missing => return ["the tarball has no urls.json"]
 		Read(read) => read
 	}
-	url_keys = List.join([Release.docs_bundles, docs_tools]).map(|name| "${name}_url")
+	url_keys = List.join([Sdk.package_names, docs_tools]).map(|name| "${name}_url")
 	marker_keys = url_keys.append("roc_nightly")
 	is_release_asset = |url| match url.split_last("/") {
 		Ok({ before, after }) => before == release_base and release_assets.contains(after)
@@ -317,7 +315,7 @@ docs_problems = |{ members, urls_file, release_base, assets: release_assets }| {
 	List.join([
 		marker_keys.drop_if(|key| markers.any(|marker| marker.key == key)).map(|key| "urls.json has no ${key}"),
 		markers.drop_if(|marker| marker_keys.contains(marker.key)).map(|marker| "urls.json has the unknown key ${marker.key}"),
-		Release.docs_bundles.drop_if(|name| members.contains("${name}/index.html")).map(|name| "the tarball has no ${name}/index.html"),
+		Sdk.package_names.drop_if(|name| members.contains("${name}/index.html")).map(|name| "the tarball has no ${name}/index.html"),
 		url_keys
 			.keep_oks(|key| markers.find_first(|marker| marker.key == key))
 			.drop_if(|marker| is_release_asset(marker.value))
@@ -475,7 +473,7 @@ expect {
 assets = ["platform-AAA.tar.zst", "linalg-BBB.tar.zst", "mesh-CCC.tar.zst", "ui-DDD.tar.zst", "camera-EEE.tar.zst", "collide-FFF.tar.zst", "controller-GGG.tar.zst", "rocco_web.py", "docs.tar.gz"]
 
 packed_members = List.join([
-	Release.docs_bundles.map(|name| [name, "${name}/index.html", "${name}/Module", "${name}/Module/index.html"]).join(),
+	Sdk.package_names.map(|name| [name, "${name}/index.html", "${name}/Module", "${name}/Module/index.html"]).join(),
 	["urls.json"],
 ])
 

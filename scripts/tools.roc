@@ -8,7 +8,6 @@ app [main!] {
 
 import pf.OsStr
 import pf.Stderr
-import lib.Text
 import AllocCheck
 import Bridge
 import BridgeCheck
@@ -253,9 +252,6 @@ expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage
 
 ## sdk passes its command on.
 expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
-
-## The docs bundles in Release.roc are the bundled packages, in any order.
-expect Text.sort(Release.docs_bundles) == Text.sort(Sdk.package_names)
 
 ## tour passes its command on.
 expect parse(["tour", "check", "tour.tar.gz", "--tag", "v1"]) == Ok(Tour(Check({ tar_file: "tour.tar.gz", tag: "v1" })))

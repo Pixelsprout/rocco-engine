@@ -7,6 +7,7 @@ import lib.JsonValue
 import lib.Text
 import Release
 import RocPatches
+import Sdk
 import TourHost
 import TourWorker
 
@@ -200,8 +201,8 @@ pack! = |{ dir, tar_file, tag, urls }| {
 # The URL of each docs bundle, in docs order. Other names, such as rocco_web, drop out.
 release_urls : List(Release.BundleUrl) -> Try(List(Release.BundleUrl), [PackNeedsUrl(List(Str))])
 release_urls = |urls| {
-	found = Release.docs_bundles.keep_oks(|name| urls.find_first(|bundle| bundle.name == name))
-	missing = Release.docs_bundles.drop_if(|name| found.any(|bundle| bundle.name == name))
+	found = Sdk.package_names.keep_oks(|name| urls.find_first(|bundle| bundle.name == name))
+	missing = Sdk.package_names.drop_if(|name| found.any(|bundle| bundle.name == name))
 	if (missing.is_empty()) Ok(found) else Err(PackNeedsUrl(missing))
 }
 
@@ -307,7 +308,7 @@ check_source_bundle = |text| {
 			)
 		_ => []
 	}
-	want = Release.docs_bundles.map(|name| if (name == "platform") "/rocco/platform" else "/rocco/packages/${name}")
+	want = Sdk.package_names.map(|name| if (name == "platform") "/rocco/platform" else "/rocco/packages/${name}")
 	missing = Text.sort(want.drop_if(|folder| mounted.contains(folder)))
 	if (missing.is_empty()) Ok({}) else Err(NoMount(missing))
 }
@@ -442,12 +443,12 @@ expect {
 
 ## pack takes the docs bundle URLs in docs order, and a missing one fails.
 expect {
-	release = Release.docs_bundles.map(|name| { name, url: "https://example.com/${name}.tar.zst" }).append({ name: "rocco_web", url: "https://example.com/rocco_web.py" })
+	release = Sdk.package_names.map(|name| { name, url: "https://example.com/${name}.tar.zst" }).append({ name: "rocco_web", url: "https://example.com/rocco_web.py" })
 	actual = [
 		release_urls(release).map_ok(|found| found.map(|bundle| bundle.name)),
 		release_urls(release.drop_if(|bundle| bundle.name == "ui")).map_ok(|found| found.map(|bundle| bundle.name)),
 	]
-	actual == [Ok(Release.docs_bundles), Err(PackNeedsUrl(["ui"]))]
+	actual == [Ok(Sdk.package_names), Err(PackNeedsUrl(["ui"]))]
 }
 
 ## A manifest tag that is not the release tag fails.

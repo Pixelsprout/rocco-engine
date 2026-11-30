@@ -3,6 +3,7 @@ import pf.Stderr
 import lib.Text
 import LinkStubs
 import Release
+import Sdk
 
 TourContent := [].{
 	usage =
@@ -234,7 +235,7 @@ header_problems = |source, file| {
 	header = source.split_on("\n").find_first(|line| line.starts_with("app ")) ?? ""
 	quoted_paths(header).keep_if(
 		|path| match Release.local_package(path) {
-			Ok(name) => !Release.docs_bundles.contains(name)
+			Ok(name) => !Sdk.package_names.contains(name)
 			Err(NotLocal) => True
 		},
 	).map(|path| "${file}: the header names \"${path}\", which has no release URL marker")

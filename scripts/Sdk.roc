@@ -14,6 +14,7 @@ Sdk := [].{
 	usage =
 		\\usage: roc scripts/tools.roc sdk bundle <out dir> [--base <url>]
 		\\       roc scripts/tools.roc sdk candidate <out dir>
+		\\       roc scripts/tools.roc sdk packages
 		\\
 		\\bundle runs roc bundle for the platform and each package in packages/,
 		\\writes each archive into <out dir> as <name>-<hash>.tar.zst and prints its
@@ -24,13 +25,17 @@ Sdk := [].{
 		\\external authoring fixture, candidate.json and SHA256SUMS. It needs the
 		\\host of every release target in platform/targets/.
 		\\
+		\\packages prints the name of the platform and each package, one a line,
+		\\in bundle order.
+		\\
 		\\  --base   the release download URL that holds the bundles
 
-	Command : [Bundle({ out : Str, base : Base }), Candidate(Str)]
+	Command : [Bundle({ out : Str, base : Base }), Candidate(Str), Packages]
 
 	Base : [SkipImporters, Base(Str)]
 
-	# A package comes after each package that it imports.
+	# The one list of the platform and the packages that a release bundles and
+	# documents. A package comes after each package that it imports.
 	package_names = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller"]
 
 	parse : List(Str) -> Try(Command, [Usage])
@@ -39,6 +44,7 @@ Sdk := [].{
 		["bundle", out, "--base", url] if is_operand(out) and is_operand(url) => Ok(Bundle({ out, base: Base(url) }))
 		["bundle", "--base", url, out] if is_operand(out) and is_operand(url) => Ok(Bundle({ out, base: Base(url) }))
 		["candidate", out] if is_operand(out) => Ok(Candidate(out))
+		["packages"] => Ok(Packages)
 		_ => Err(Usage)
 	}
 
@@ -95,6 +101,12 @@ run_command! = |command| match command {
 		Ok({})
 	}
 	Candidate(out) => candidate!(Path.utf8(out))
+	Packages => {
+		for name in Sdk.package_names {
+			Stdout.line!(name)?
+		}
+		Ok({})
+	}
 }
 
 # roc bundle downloads each URL that a header names, but the release is not
@@ -366,11 +378,13 @@ expect {
 		\\with base: ${Str.inspect(Sdk.parse(["bundle", "build/sdk", "--base", "https://example.com/v1"]))}
 		\\base first: ${Str.inspect(Sdk.parse(["bundle", "--base", "https://example.com/v1", "build/sdk"]))}
 		\\candidate: ${Str.inspect(Sdk.parse(["candidate", "build/candidate"]))}
+		\\packages: ${Str.inspect(Sdk.parse(["packages"]))}
 	expected =
 		\\bundle: Ok(Bundle({ base: SkipImporters, out: "build/sdk" }))
 		\\with base: Ok(Bundle({ base: Base("https://example.com/v1"), out: "build/sdk" }))
 		\\base first: Ok(Bundle({ base: Base("https://example.com/v1"), out: "build/sdk" }))
 		\\candidate: Ok(Candidate("build/candidate"))
+		\\packages: Ok(Packages)
 	actual == expected
 }
 
