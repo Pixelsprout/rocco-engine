@@ -167,8 +167,8 @@ fails when the file is stale; the command in its header writes it again.
 engine -debug` runs the engine's tests. `odin test scripts/font_bake` runs
 the tests of the font bake tool. `python3 -m unittest
 scripts/test_make_macos_sysroot.py` runs the tests of the sysroot generator.
-`python3 -m unittest scripts/test_make_linux_stubs.py` runs the tests of the
-stub generator. `python3 -m unittest scripts/test_make_windows_import_libs.py`
+`roc test scripts/tools.roc` runs the tests of the Roc tools, the Linux stub
+generator among them. `python3 -m unittest scripts/test_make_windows_import_libs.py`
 runs the tests of the Windows import library generator.
 `python3 -m unittest scripts/test_bridge.py` runs the tests of the Bridge
 Driver against a fake host.
@@ -235,9 +235,9 @@ a sokol, Clay or engine change, run `python3 scripts/make_macos_sysroot.py
 `scripts/macos-sysroot/PROVENANCE.md` says.
 
 The Linux CRT objects and stubs in `platform/targets/x64glibc/` are
-committed. After a sokol, Clay or engine change, run `python3
-scripts/make_linux_stubs.py --audit`. If it lists a symbol, add the symbol to
-the catalog as `scripts/linux-stubs/README.md` says.
+committed. After a sokol, Clay or engine change, run `roc scripts/tools.roc
+make-linux-stubs --audit`. If it lists a symbol, add the symbol to the catalog
+as `scripts/linux-stubs/README.md` says.
 
 Roc files follow `roc fmt`. Run `git config core.hooksPath .githooks` once
 per clone. The pre-commit hook then stops a commit that stages a `.roc` file
@@ -555,7 +555,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `platform/Input.roc` | Gives `Input.empty`, the Input a test gives `step`. |
 | `platform/targets/arm64mac/` | `libhost.a`, the sokol Metal archives, `clay.a`, `miniaudio.a` and compiler-rt. Not committed. |
 | `platform/targets/macos-sysroot/` | The stubs the macOS link reads. `scripts/make_macos_sysroot.py` writes them. Committed. Do not edit. |
-| `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `scripts/make_linux_stubs.py` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
+| `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
 | `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib` and `miniaudio.lib` are not committed. `scripts/make_windows_import_libs.py` writes the import libraries. They are committed. Do not edit them. |
 | `examples/cards/` | A game with no entities: SPACE deals a card. |
 | `examples/entity-game/` | A game with entities: WASD moves the player, the camera follows, pickups open a door. Its meshes are in `assets/meshes/` and its sky in `assets/sky/meadow/`. |
@@ -621,7 +621,8 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols, its `PROVENANCE.md`, and `evidence.py`, which adds a symbol with its evidence. |
-| `scripts/make_linux_stubs.py` | Writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/LinkStubs.roc` | The code that the stub generators share: the Zig version check, the catalog key check and the audit filter. |
 | `scripts/linux-stubs/` | The CRT assembly sources, the catalog `stubs.json`, and a `README.md` that says how to change a stub. |
 | `scripts/make_windows_import_libs.py` | Writes the import libraries in `platform/targets/x64win/` from the `.def` files with Zig. `--check` fails if a committed library differs. |
 | `scripts/windows-import-libs/` | The `.def` files, one per DLL, and a `README.md` that says how to change one. |

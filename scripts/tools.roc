@@ -3,14 +3,16 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 import pf.OsStr
 import pf.Stderr
 import CiWait
+import MakeLinuxStubs
 
-Tool : [CiWait(CiWait.Options)]
+Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  ci-wait   Wait for CI and print the output of each failed step.
+	\\  ci-wait            Wait for CI and print the output of each failed step.
+	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
 	\\
 	\\Run from the repository root.
 
@@ -20,12 +22,17 @@ parse = |args| match args {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
 	}
+	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
+		Ok(mode) => Ok(MakeLinuxStubs(mode))
+		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
