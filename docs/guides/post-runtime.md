@@ -105,7 +105,7 @@ Selection retains its separate existing reservation.
 The combined Draw limit is 278653.
 
 Build `examples/post` with `roc scripts/build.roc game post`.
-Run `python3 scripts/post_check.py` from the repository root.
+Run `python3 examples/post/checks/post_check.py` from the repository root.
 Set `ODIN` to the pinned compiler path when necessary.
 The check records supported sample counts from native device queries.
 The native target check tests resize, DPI, optional lifetime, depth sample count, and separate colour images.

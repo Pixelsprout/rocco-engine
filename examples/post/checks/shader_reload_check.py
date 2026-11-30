@@ -10,10 +10,11 @@ import subprocess
 import sys
 import time
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
 import bridge
 from bridge_check import binary_suffix, check, odin_link_flags
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "platform/shader-tools"))
 import build as asset_build
 from package import HEADER, pack
@@ -43,13 +44,13 @@ def wait_for(condition, label, timeout=60):
 
 def native(out, compiler):
     source = out / 'native-inputs'
-    shutil.copytree(ROOT / 'scripts/shader_assets/example', source, dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'platform/shader-tools/tests/assets/example', source, dirs_exist_ok=True)
     assets = out / 'native-assets'
     asset_build.build(source / 'shaders.json', assets, out / 'native-helpers', compiler=compiler)
     corrupt_native_source(assets / 'Foliage.shaderpack', assets / 'Bad.shaderpack')
     corrupt_native_source(assets / 'Outline.shaderpack', assets / 'BadPost.shaderpack')
     binary = out / ('native' + binary_suffix())
-    subprocess.run([os.environ.get('ODIN', 'odin'), 'build', 'scripts/shader-reload-check', '-debug', '-strict-style', '-vet', '-out:' + str(binary)] + odin_link_flags(), check=True)
+    subprocess.run([os.environ.get('ODIN', 'odin'), 'build', 'examples/post/checks/shader-reload-check', '-debug', '-strict-style', '-vet', '-out:' + str(binary)] + odin_link_flags(), check=True)
     result = subprocess.run(shlex.split(os.environ.get('RUN_PREFIX', '')) + [str(binary), str(assets)], capture_output=True, text=True, timeout=120)
     (out / 'native.log').write_text(result.stdout + result.stderr)
     result.check_returncode()

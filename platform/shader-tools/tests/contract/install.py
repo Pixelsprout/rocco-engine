@@ -7,8 +7,8 @@ import platform
 import sys
 import urllib.request
 
-ROOT = Path(__file__).resolve().parents[2]
-pins = json.loads((Path(__file__).parent / "compiler.json").read_text())
+ROOT = Path(__file__).resolve().parents[4]
+pins = json.loads((ROOT / "platform/shader-tools/contract-v1/compiler.json").read_text())
 if sys.platform == "darwin":
     target = "osx_arm64" if platform.machine() == "arm64" else "osx"
 elif sys.platform == "win32":
