@@ -95,7 +95,7 @@ jobs:
           if-no-files-found: error
 
       - name: Probe full-density village canopy on Metal
-        run: ROCCO_RENDER_DIAGNOSTICS=1 python3 examples/village/fixtures/scene_effects.py build/bridge-check/village-canopy --hosted-compat --canopy-only
+        run: ROCCO_RENDER_DIAGNOSTICS=1 python3 examples/village/checks/scene_effects.py build/bridge-check/village-canopy --hosted-compat --canopy-only
 
       - name: Check for changes to committed files
         run: git diff --exit-code
@@ -230,6 +230,9 @@ jobs:
         run: |
           odin test engine -debug -vet -strict-style -linker:msvc -define:ROCCO_D3D_GPU_TIMING=true
           python scripts/gpu_timing_check.py
+
+      - name: Summarise the D3D11 GPU timestamps
+        run: roc scripts/tools.roc gpu-timing-summary build/gpu-timing-check/gpu.csv --first-frame 1 --last-frame 120 --out build/gpu-timing-check/summary.json
 
       - name: Keep the D3D11 GPU timestamp proof
         if: always()
@@ -445,8 +448,8 @@ jobs:
           python3 -m unittest discover -s platform/shader-tools/tests -p 'test_*.py'
           python3 -m unittest discover -s bench -p 'test_*.py'
 
-      - name: Test the village fixture
-        run: python3 -m unittest discover -s examples/village/fixtures -p test_scene_effects.py
+      - name: Test the village checks
+        run: python3 -m unittest discover -s examples/village/checks -p test_scene_effects.py
 
       - name: Install Roc
         run: |

@@ -88,7 +88,7 @@ Run the native reload checks after building `examples/post`:
 
 ```sh
 python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_reload.py
-python3 scripts/shader_reload_check.py build/bridge-check/reload
+python3 examples/post/checks/shader_reload_check.py build/bridge-check/reload
 ```
 
 The native check tests compiler failures, source correction, interface rejection, declaration correction, changed hook paths, and first-load recovery.
