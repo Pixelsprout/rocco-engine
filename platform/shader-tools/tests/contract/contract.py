@@ -12,7 +12,7 @@ import struct
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[4]
 PIN = "11d0cf678105d614d675e6d9bd2aaf3eeff12f8c"
 HEADER = struct.Struct("<8sHHIIIII32s32s")
 MAGIC = b"RCSHADER"
@@ -346,17 +346,17 @@ def emit_c(manifest, payload, path):
 
 
 def build(compiler, out):
-    pins = json.loads((ROOT / "scripts/shader_contract/compiler.json").read_text())
+    pins = json.loads((ROOT / "platform/shader-tools/contract-v1/compiler.json").read_text())
     compiler_sha = hashlib.sha256(Path(compiler).read_bytes()).hexdigest()
     if compiler_sha not in pins["sha256"].values():
         raise ValueError("compiler does not match the pinned tool binaries")
     out.mkdir(parents=True, exist_ok=True)
     relative = out.relative_to(ROOT).as_posix()
-    command = [str(compiler), "-i", "scripts/shader_contract/proof.glsl", "-o", relative + "/proof",
+    command = [str(compiler), "-i", "platform/shader-tools/tests/contract/proof.glsl", "-o", relative + "/proof",
                "-l", "metal_macos:glsl430:hlsl5", "-f", "bare_yaml", "--no-log-cmdline"]
     subprocess.run(command, cwd=ROOT, check=True)
     invalid = out / "invalid.glsl"
-    source = (ROOT / "scripts/shader_contract/proof.glsl").read_text()
+    source = (ROOT / "platform/shader-tools/tests/contract/proof.glsl").read_text()
     source = source.replace("sin(render_time.x + p.y)", "undefined_wind(render_time.x + p.y)")
     invalid.write_text(source)
     bad_command = command.copy()
@@ -367,7 +367,7 @@ def build(compiler, out):
     if bad.returncode == 0 or f"invalid.glsl:{line}:" not in bad.stdout or "undefined_wind" not in bad.stdout:
         raise ValueError("compiler did not preserve the invalid source diagnostic")
     reflection = parse_reflection((out / "proof_reflection.yaml").read_text())
-    interface = json.loads((ROOT / "scripts/shader_contract/interface.json").read_text())
+    interface = json.loads((ROOT / "platform/shader-tools/tests/contract/interface.json").read_text())
     validate_parameters(interface)
     payload = bytearray()
     for shader in reflection["shaders"]:
@@ -405,7 +405,7 @@ def build(compiler, out):
 def native_compile_command(out, sokol, platform):
     binary = out / ("native.exe" if platform == "win32" else "native.bin")
     command = [os.environ.get("CC", "clang"), "-std=c11", "-O0", "-g", "-I" + str(sokol / "sokol/c"),
-               "-I" + str(out), str(ROOT / "scripts/shader_contract/native.c"), "-o", str(binary)]
+               "-I" + str(out), str(ROOT / "platform/shader-tools/tests/contract/native.c"), "-o", str(binary)]
     if platform == "linux":
         command[1:1] = ["-D_POSIX_C_SOURCE=200809L"]
     if platform == "darwin":
@@ -452,7 +452,7 @@ def main():
     out = (ROOT / args.out).resolve()
     evidence = build(Path(args.shdc).resolve(), out)
     if args.check:
-        golden = json.loads((ROOT / "scripts/shader_contract/expected.json").read_text())
+        golden = json.loads((ROOT / "platform/shader-tools/tests/contract/expected.json").read_text())
         if golden != {key: evidence[key] for key in ("budgets", "sha256")}:
             raise ValueError("compiler outputs differ from the recorded proof")
     print(json.dumps({"cross_compilation": evidence["cross_compilation"], "budgets": evidence["budgets"]}, indent=2))

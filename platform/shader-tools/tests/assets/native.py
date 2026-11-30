@@ -9,11 +9,11 @@ import shutil
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "platform/shader-tools"))
 import build as asset_build
 from package import BACKEND_MASK, FORMAT, HEADER, canonical, digest, fingerprint
-sys.path.insert(0, str(ROOT / "scripts/shader_contract"))
+sys.path.insert(0, str(ROOT / "platform/shader-tools/tests/contract"))
 import contract as proof
 
 
@@ -37,7 +37,7 @@ def main():
     out = args.out.resolve()
     assets = out / "assets"
     source = out / "inputs"
-    shutil.copytree(ROOT / "scripts/shader_assets/example", source, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "platform/shader-tools/tests/assets/example", source, dirs_exist_ok=True)
     wind = (source / "wind.glsl").read_text()
     wind = wind.replace("{", "{\n    vec3 undeformed = vertex.position;", 1)
     check = '''
@@ -80,7 +80,7 @@ def main():
         payload.extend(code)
     proof.emit_c(combined, payload, out / "proof_bindings.h")
     command = proof.native_compile_command(out, args.sokol.resolve(), sys.platform)
-    command[command.index(str(ROOT / "scripts/shader_contract/native.c"))] = str(ROOT / "scripts/shader_assets/native.c")
+    command[command.index(str(ROOT / "platform/shader-tools/tests/contract/native.c"))] = str(ROOT / "platform/shader-tools/tests/assets/native.c")
     subprocess.run(command, check=True)
     try:
         result = subprocess.run([str(out / ("native.exe" if sys.platform == "win32" else "native.bin"))], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
