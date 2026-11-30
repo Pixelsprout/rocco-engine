@@ -24,6 +24,7 @@ import RocLint
 import RocPatches
 import RunGames
 import Sdk
+import ServeFolder
 import TestAll
 import TourContent
 import Worktree
@@ -44,6 +45,7 @@ Tool : [
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
 	Sdk(Sdk.Command),
+	Serve(ServeFolder.Options),
 	Test(TestAll.Options),
 	TourContent,
 	Worktree(Worktree.Options),
@@ -70,6 +72,7 @@ usage =
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
+	\\  serve                Serve a folder, such as a web build, on 127.0.0.1.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
 	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
 	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
@@ -136,6 +139,10 @@ parse = |args| match args {
 		Ok(command) => Ok(Sdk(command))
 		Err(Usage) => Err(Usage(Sdk.usage))
 	}
+	["serve", .. as rest] => match ServeFolder.parse(rest) {
+		Ok(options) => Ok(Serve(options))
+		Err(Usage) => Err(Usage(ServeFolder.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
@@ -168,6 +175,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
+	Ok(Serve(options)) => ServeFolder.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
 	Ok(TourContent) => TourContent.run!({})
 	Ok(Worktree(options)) => Worktree.run!(options)
@@ -207,6 +215,9 @@ expect {
 	bundled = LinkStubs.sort_strs(Sdk.package_names)
 	LinkStubs.sort_strs(Release.docs_bundles) == bundled and LinkStubs.sort_strs(python_bundles) == bundled
 }
+
+## serve passes its folder and port on.
+expect parse(["serve", "--port", "0", "build/web"]) == Ok(Serve({ dir: "build/web", port: 0 }))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))

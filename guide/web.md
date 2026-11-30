@@ -253,7 +253,7 @@ Relay, and the Driver connects to the same Relay:
 
 ```sh
 roc scripts/tools.roc bridge relay --port 7878 &
-python3 -m http.server 8000 --bind 127.0.0.1 --directory build/web/pong &
+roc scripts/tools.roc serve --port 8000 build/web/pong &
 ```
 
 Then open http://127.0.0.1:8000/index.html?bridge=7878 in Chrome, and
