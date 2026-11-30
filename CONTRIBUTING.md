@@ -57,10 +57,10 @@ The Tour builds from a copy of the pinned Roc with rocco's patches applied.
 `tour/roc-patches/` holds one `.patch` file per change, applied in name order.
 The header of each patch states its upstream status. `ARG ROC_COMMIT` in
 `scripts/linux/Dockerfile` names the Roc commit of `ROC_RELEASE`. When you move
-the Roc pin, change both. Then run `python3 scripts/roc_patches.py check`. If a
-patch does not apply, update the patch before you move the pin. CI runs the
-same check on every push. `python3 scripts/roc_patches.py apply <dir>` writes
-the patched copy into `<dir>`.
+the Roc pin, change both. Then run `roc scripts/tools.roc roc-patches check`.
+If a patch does not apply, update the patch before you move the pin. CI runs
+the same check on every push. `roc scripts/tools.roc roc-patches apply <dir>`
+writes the patched copy into `<dir>`. Both download the pinned Roc with `curl`.
 
 The compile worker (`tour/compile-worker/`) takes the pinned Roc as a Zig
 package. Its `build.zig.zon` names the Roc commit in the package URL, and
@@ -616,9 +616,10 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/tour_host.py` | Builds the Tour host and writes the Preview folder into `build/tour/preview/`. |
 | `scripts/tour_artifacts.py` | Builds the compile worker and the Preview into `build/tour/` with one build id, and writes `manifest.json`. The release job calls it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
-| `scripts/roc_patches.py` | Downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply. |
+| `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
+| `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
 | `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `roc-patches` applies the Tour's Roc patches. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
