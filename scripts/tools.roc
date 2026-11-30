@@ -11,6 +11,7 @@ import AllocCheck
 import Bridge
 import BridgeCheck
 import CiWait
+import GpuTimingCheck
 import GpuTimingSummary
 import HostCheck
 import LinkStubs
@@ -37,6 +38,7 @@ Tool : [
 	Bridge(Bridge.Options),
 	BridgeCheck(BridgeCheck.Options),
 	CiWait(CiWait.Options),
+	GpuTimingCheck(GpuTimingCheck.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
 	MacosSysrootEvidence(MacosSysrootEvidence.Options),
@@ -66,6 +68,7 @@ usage =
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
 	\\  bridge-check         Drive eleven games over the Bridge and check the replies and screenshots.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
+	\\  gpu-timing-check     Run the D3D11 GPU timestamp fixture on Windows and check its CSV.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
 	\\  macos-sysroot-evidence
@@ -105,6 +108,10 @@ parse = |args| match args {
 	["ci-wait", .. as rest] => match CiWait.parse(rest) {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
+	}
+	["gpu-timing-check", .. as rest] => match GpuTimingCheck.parse(rest) {
+		Ok(options) => Ok(GpuTimingCheck(options))
+		Err(Usage) => Err(Usage(GpuTimingCheck.usage))
 	}
 	["gpu-timing-summary", .. as rest] => match GpuTimingSummary.parse(rest) {
 		Ok(options) => Ok(GpuTimingSummary(options))
@@ -191,6 +198,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(Bridge(options)) => Bridge.run!(options)
 	Ok(BridgeCheck(options)) => BridgeCheck.run!(options)
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(GpuTimingCheck(options)) => GpuTimingCheck.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
@@ -266,6 +274,9 @@ expect {
 	actual = [parse(["web-pixel-check", "n.png", "w.png"]), parse(["web-pixel-check", "n.png"])]
 	actual == [Ok(WebPixelCheck({ native: "n.png", web: "w.png", tolerance: 16, limit: 600 })), Err(Usage(WebPixelCheck.usage))]
 }
+
+## gpu-timing-check passes its out folder on.
+expect parse(["gpu-timing-check", "--out", "o"]) == Ok(GpuTimingCheck({ out: "o" }))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))
