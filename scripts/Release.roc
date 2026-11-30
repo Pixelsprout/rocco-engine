@@ -86,6 +86,24 @@ Release := [].{
 			Err(NotLocal)
 		}
 	}
+
+	## Reads --url values of the form name=url.
+	parse_urls : List(Str) -> Try(List(BundleUrl), [BadUrl(Str)])
+	parse_urls = |pairs| {
+		var $urls = []
+		for pair in pairs {
+			bundle = match pair.split_first("=") {
+				Ok({ before, after }) if !before.is_empty() and !after.is_empty() => { name: before, url: after }
+				_ => return Err(BadUrl(pair))
+			}
+			$urls = if $urls.any(|known| known.name == bundle.name) {
+				$urls.map(|known| if (known.name == bundle.name) bundle else known)
+			} else {
+				$urls.append(bundle)
+			}
+		}
+		Ok($urls)
+	}
 }
 
 ## Release assets that the guide links but that have no API pages.
@@ -149,24 +167,6 @@ point_header = |source, urls| {
 	if ($found_platform) Ok({ source: Str.join_with($pointed, "\""), copied: $copied }) else Err(NoLocalPlatform)
 }
 
-## Reads --url values of the form name=url.
-parse_urls : List(Str) -> Try(List(BundleUrl), [BadUrl(Str)])
-parse_urls = |pairs| {
-	var $urls = []
-	for pair in pairs {
-		bundle = match pair.split_first("=") {
-			Ok({ before, after }) if !before.is_empty() and !after.is_empty() => { name: before, url: after }
-			_ => return Err(BadUrl(pair))
-		}
-		$urls = if $urls.any(|known| known.name == bundle.name) {
-			$urls.map(|known| if (known.name == bundle.name) bundle else known)
-		} else {
-			$urls.append(bundle)
-		}
-	}
-	Ok($urls)
-}
-
 notes : { tag : Str, roc_pin : Str, urls : List(BundleUrl) } -> Str
 notes = |{ tag, roc_pin, urls }| {
 	lines = List.join([
@@ -202,15 +202,15 @@ write_tar_gz! = |{ out_file, folders }| {
 run_command! : Release.Options => Try([Passed, Problems(List(Str))], _)
 run_command! = |options| match options {
 	App({ app_dir, out_dir, urls }) => {
-		prepare_app!({ app_dir: Path.utf8(app_dir), out_dir: Path.utf8(out_dir), urls: parse_urls(urls)? })?
+		prepare_app!({ app_dir: Path.utf8(app_dir), out_dir: Path.utf8(out_dir), urls: Release.parse_urls(urls)? })?
 		Ok(Passed)
 	}
 	Notes({ tag, roc_pin, urls }) => {
-		Stdout.write!(notes({ tag, roc_pin, urls: parse_urls(urls)? }))?
+		Stdout.write!(notes({ tag, roc_pin, urls: Release.parse_urls(urls)? }))?
 		Ok(Passed)
 	}
 	Docs({ api_dir, out_file, roc_pin, urls }) => {
-		pack_docs!({ api_dir: Path.utf8(api_dir), out_file: Path.utf8(out_file), roc_pin, urls: parse_urls(urls)? })?
+		pack_docs!({ api_dir: Path.utf8(api_dir), out_file: Path.utf8(out_file), roc_pin, urls: Release.parse_urls(urls)? })?
 		Ok(Passed)
 	}
 	CheckDocs({ docs_file, release_base, assets: release_assets }) => {
@@ -541,10 +541,10 @@ expect {
 ## A --url value is name=url. A repeated name keeps its place and takes the last URL.
 expect {
 	actual =
-		\\good: ${Str.inspect(parse_urls(["platform=https://a/p=1", "linalg=l", "platform=p2"]))}
-		\\no sign: ${Str.inspect(parse_urls(["platform"]))}
-		\\no name: ${Str.inspect(parse_urls(["=https://a"]))}
-		\\no url: ${Str.inspect(parse_urls(["platform="]))}
+		\\good: ${Str.inspect(Release.parse_urls(["platform=https://a/p=1", "linalg=l", "platform=p2"]))}
+		\\no sign: ${Str.inspect(Release.parse_urls(["platform"]))}
+		\\no name: ${Str.inspect(Release.parse_urls(["=https://a"]))}
+		\\no url: ${Str.inspect(Release.parse_urls(["platform="]))}
 	expected =
 		\\good: Ok([{ name: "platform", url: "p2" }, { name: "linalg", url: "l" }])
 		\\no sign: Err(BadUrl("platform"))

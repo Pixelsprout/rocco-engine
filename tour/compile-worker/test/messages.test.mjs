@@ -1,6 +1,6 @@
 // The Web Worker messages of the built compile worker, driven through
 // compileWorkerMessages with a fake postMessage. Build the worker first:
-//   python3 scripts/tour_worker.py build
+//   roc scripts/tools.roc tour build --only worker
 //   node --test 'tour/compile-worker/test/*.test.mjs'
 // TOUR_WORKER_DIR names another build folder.
 import { test } from "node:test";
