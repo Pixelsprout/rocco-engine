@@ -101,7 +101,7 @@ jobs:
           if-no-files-found: error
 
       - name: Probe full-density village canopy on Metal
-        run: ROCCO_RENDER_DIAGNOSTICS=1 python3 examples/village/checks/scene_effects.py build/bridge-check/village-canopy --hosted-compat --canopy-only
+        run: ROCCO_RENDER_DIAGNOSTICS=1 roc examples/village/checks/scene_effects.roc build/bridge-check/village-canopy --hosted-compat --canopy-only
 
       - name: Screenshot pong on Metal
         run: roc scripts/tools.roc screenshot pong build/bridge-check/pong-metal.png 60
@@ -474,9 +474,6 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_*.py'
           python3 -m unittest discover -s platform/shader-tools/tests -p 'test_*.py'
           python3 -m unittest discover -s bench -p 'test_*.py'
-
-      - name: Test the village checks
-        run: python3 -m unittest discover -s examples/village/checks -p test_scene_effects.py
 
       - name: Test the authoring proof
         run: python3 -m unittest discover -s examples/authoring -p test_proof.py
