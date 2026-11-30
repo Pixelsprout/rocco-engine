@@ -234,6 +234,9 @@ jobs:
           odin test engine -debug -vet -strict-style -linker:msvc -define:ROCCO_D3D_GPU_TIMING=true
           python scripts/gpu_timing_check.py
 
+      - name: Summarise the D3D11 GPU timestamps
+        run: roc scripts/tools.roc gpu-timing-summary build/gpu-timing-check/gpu.csv --first-frame 1 --last-frame 120 --out build/gpu-timing-check/summary.json
+
       - name: Keep the D3D11 GPU timestamp proof
         if: always()
         uses: actions/upload-artifact@v4
