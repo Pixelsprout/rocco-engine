@@ -20,9 +20,9 @@ sh scripts/linux/build-miniaudio.sh
 
 # The timeout turns a hang into a failure instead of a stuck container.
 RUN="timeout 600 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1"
-python3 scripts/shader_contract/install.py
-$RUN python3 scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
-$RUN python3 scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc
+python3 platform/shader-tools/tests/contract/install.py
+$RUN python3 platform/shader-tools/tests/contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
+$RUN python3 platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc
 ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 
 roc scripts/build.roc all "$@"
@@ -32,7 +32,7 @@ roc scripts/build.roc docs --check
 
 roc scripts/tools.roc test --packages --roc
 
-RUN_PREFIX="$RUN" sh scripts/run-games.sh "$FRAMES" cards entity-game pong bridge-echo glow mask widgets clustered-lights particles tutorial/00-start tutorial/01-window tutorial/02-character tutorial/03-moving tutorial/04-lights tutorial/05-pickups tutorial/06-door tutorial/07-hud tutorial/08-sound tutorial/09-gamepad tutorial/10-animation
+RUN_PREFIX="$RUN" roc scripts/tools.roc run-games "$FRAMES" cards entity-game pong bridge-echo glow mask widgets clustered-lights particles tutorial/00-start tutorial/01-window tutorial/02-character tutorial/03-moving tutorial/04-lights tutorial/05-pickups tutorial/06-door tutorial/07-hud tutorial/08-sound tutorial/09-gamepad tutorial/10-animation
 
 # CI uploads the screenshots from build/bridge-check.
 RUN_PREFIX="$RUN" python3 scripts/bridge_check.py build/bridge-check/bridge-check.png
@@ -41,7 +41,7 @@ RUN_PREFIX="$RUN" python3 scripts/bridge_check.py build/bridge-check/bridge-chec
 $RUN sh scripts/screenshot.sh pong build/bridge-check/pong-native.png 60
 
 echo "== host check"
-sh scripts/host-check.sh
+roc scripts/tools.roc host-check
 
 echo "== bench games"
 sh bench/check.sh
