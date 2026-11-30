@@ -631,10 +631,9 @@ drive_animation! = |bridge, out| {
 	walk_out = beside(out, "-walk")
 	shot = send!(bridge, Screenshot(walk_out))?
 	physical = Checks.field(shot, ["physical"])?
-	walk_bytes = Path.read_bytes!(path_of(walk_out))?
-	size = Driver.png_size(walk_bytes)?
-	check!(ints([size.width.to_i64_wrap(), size.height.to_i64_wrap()]).same_as(physical), "PNG of Pip mid-walk is the physical size ${physical.to_compact_str()}")?
-	changed = Driver.png_changed_pixels(Path.read_bytes!(path_of(still_out))?, walk_bytes)?
+	walk = read_image!(walk_out)?
+	check!(ints([walk.width.to_i64_wrap(), walk.height.to_i64_wrap()]).same_as(physical), "PNG of Pip mid-walk is the physical size ${physical.to_compact_str()}")?
+	changed = Driver.changed_pixels(read_image!(still_out)?, walk)?
 	check!(changed > min_changed_pixels, "${changed.to_str()} pixels differ between the still and the walk screenshots")?
 
 	_ = send!(bridge, Quit)?
@@ -657,9 +656,15 @@ drive_attach! = |bridge, out| {
 	Ok({})
 }
 
-# Pip's white body has as much blue as red, and the lantern's yellow has far less.
 lantern_centre! = |path| {
-	image = read_image!(path)?
+	lantern = lantern_pixels(read_image!(path)?)
+	check!(lantern.count >= min_lantern_pixels, "${path} shows ${lantern.count.to_str()} lantern pixels")?
+	Ok({ x: lantern.sum_x.to_f64() / lantern.count.to_f64(), y: lantern.sum_y.to_f64() / lantern.count.to_f64() })
+}
+
+# Pip's white body has as much blue as red, and the lantern's yellow has far less.
+lantern_pixels : Driver.Image -> { count : U64, sum_x : U64, sum_y : U64 }
+lantern_pixels = |image| {
 	var $count = 0.U64
 	var $sum_x = 0.U64
 	var $sum_y = 0.U64
@@ -676,8 +681,7 @@ lantern_centre! = |path| {
 		}
 		$index = $index + 4
 	}
-	check!($count >= min_lantern_pixels, "${path} shows ${$count.to_str()} lantern pixels")?
-	Ok({ x: $sum_x.to_f64() / $count.to_f64(), y: $sum_y.to_f64() / $count.to_f64() })
+	{ count: $count, sum_x: $sum_x, sum_y: $sum_y }
 }
 
 drive_primitives! = |bridge, out| {
@@ -763,6 +767,14 @@ shoe_row! = |bridge, { reply, path }| {
 	image = read_image!(path)?
 	camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
 	top = Checks.project(camera, { point: shoe_top, width: image.width, height: image.height }).y.max(0).to_u64_wrap()
+	shoes = orange_below(image, top)
+	check!(shoes.count >= min_shoe_pixels, "${shoes.count.to_str()} orange shoe pixels show below row ${top.to_str()} in ${path}, want ${min_shoe_pixels.to_str()}")?
+	Ok(shoes.lowest.to_i64_wrap())
+}
+
+# The count of orange pixels from row top down, and the lowest row with one.
+orange_below : Driver.Image, U64 -> { count : U64, lowest : U64 }
+orange_below = |image, top| {
 	var $count = 0.U64
 	var $lowest = 0.U64
 	var $index = top * image.width * 4
@@ -773,8 +785,7 @@ shoe_row! = |bridge, { reply, path }| {
 		}
 		$index = $index + 4
 	}
-	check!($count >= min_shoe_pixels, "${$count.to_str()} orange shoe pixels show below row ${top.to_str()} in ${path}, want ${min_shoe_pixels.to_str()}")?
-	Ok($lowest.to_i64_wrap())
+	{ count: $count, lowest: $lowest }
 }
 
 drive_ui! = |bridge| {
@@ -994,8 +1005,9 @@ drive_glow! = |bridge, out| {
 	check!(spark_right.x > centre.x + 0.4, "the spark is right of the panel: ${vec3_text(spark_right)}")?
 	right_out = beside(out, "-glow-right")
 	_ = send!(bridge, Screenshot(right_out))?
-	check_ribs!(read_image!(right_out)?, { camera, centre, lit: Right })?
-	check_tone_maps!(bridge, { out, last: right_out })?
+	right = read_image!(right_out)?
+	check_ribs!(right, { camera, centre, lit: Right })?
+	check_tone_maps!(bridge, { out, last: right })?
 	check_bloom!(bridge, { out, camera, window: draw_with_id(reply, window_id)? })?
 
 	_ = send!(bridge, Quit)?
@@ -1070,22 +1082,23 @@ check_glass! = |bridge, { reply, on, out, scale }| {
 
 check_tone_maps! = |bridge, { out, last }| {
 	_ = send!(bridge, Step({}))?
-	aces = beside(out, "-glow-aces")
-	_ = send!(bridge, Screenshot(aces))?
-	step_changed = Driver.png_changed_pixels(Path.read_bytes!(path_of(last))?, Path.read_bytes!(path_of(aces))?)?
-	var $shots = [{ tone_map: "Aces", path: aces }]
+	aces_out = beside(out, "-glow-aces")
+	_ = send!(bridge, Screenshot(aces_out))?
+	aces = read_image!(aces_out)?
+	step_changed = Driver.changed_pixels(last, aces)?
+	var $shots = [{ tone_map: "Aces", image: aces }]
 	for tone_map in tone_maps.drop_first(1) {
 		_ = send!(bridge, Step({ tap: ["T"] }))?
 		got = text_at(send!(bridge, Scene)?, ["scene", "environment", "tone_map"])?
 		check!(got == tone_map, "a tap of T sets the tone map to ${tone_map}: ${got}")?
 		path = beside(out, "-glow-${tone_map.with_ascii_lowercased()}")
 		_ = send!(bridge, Screenshot(path))?
-		$shots = $shots.append({ tone_map, path })
+		$shots = $shots.append({ tone_map, image: read_image!(path)? })
 	}
 	least = min_changed_pixels.max(min_tone_map_ratio * step_changed)
-	pairs = $shots.join_map(|first| $shots.drop_first(1 + ($shots.find_first_index(|shot| shot.path == first.path) ?? 0)).map(|second| (first, second)))
+	pairs = $shots.join_map(|first| $shots.drop_first(1 + ($shots.find_first_index(|shot| shot.tone_map == first.tone_map) ?? 0)).map(|second| (first, second)))
 	for (first, second) in pairs {
-		changed = Driver.png_changed_pixels(Path.read_bytes!(path_of(first.path))?, Path.read_bytes!(path_of(second.path))?)?
+		changed = Driver.changed_pixels(first.image, second.image)?
 		check!(changed > least, "${first.tone_map} and ${second.tone_map} differ in ${changed.to_str()} pixels, and one step changes ${step_changed.to_str()}")?
 	}
 	Ok({})
@@ -1157,42 +1170,44 @@ no_hole = { left: 0, top: 0, right: 0, bottom: 0 }
 whole : Driver.Image -> PixelBox
 whole = |image| { left: 0, top: 0, right: image.width.to_i64_wrap(), bottom: image.height.to_i64_wrap() }
 
-# Each pixel position of the box that lies in the image.
-box_points : Driver.Image, PixelBox -> List(Point)
-box_points = |image, { left, top, right, bottom }| {
-	var $points = []
-	var $y = top.max(0)
-	while $y < bottom.min(image.height.to_i64_wrap()) {
-		var $x = left.max(0)
-		while $x < right.min(image.width.to_i64_wrap()) {
-			$points = $points.append({ x: $x, y: $y })
+# step folds each pixel position of the box that lies in the image into the
+# total, row by row. It builds no list of the positions, since a box can be
+# the whole image.
+box_fold : Driver.Image, { box : PixelBox, start : total, step : total, Point -> total } -> total
+box_fold = |image, { box, start, step }| {
+	var $total = start
+	var $y = box.top.max(0)
+	while $y < box.bottom.min(image.height.to_i64_wrap()) {
+		var $x = box.left.max(0)
+		while $x < box.right.min(image.width.to_i64_wrap()) {
+			$total = step($total, { x: $x, y: $y })
 			$x = $x + 1
 		}
 		$y = $y + 1
 	}
-	$points
+	$total
 }
 
 count_pixels : Driver.Image, { box : PixelBox, keep : Rgb -> Bool } -> U64
-count_pixels = |image, { box, keep }| box_points(image, box).keep_if(|point| keep(Checks.pixel_at(image, point))).len()
+count_pixels = |image, { box, keep }| box_fold(image, { box, start: 0, step: |count, point| if (keep(Checks.pixel_at(image, point))) count + 1 else count })
 
 changed_pixels_in_box : Driver.Image, { other : Driver.Image, box : PixelBox, threshold : F64 } -> U64
-changed_pixels_in_box = |image, { other, box, threshold }|
-	box_points(image, box)
-		.keep_if(
-			|point| {
-				a = Checks.pixel_at(image, point)
-				b = Checks.pixel_at(other, point)
-				(a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) > threshold
-			},
-		)
-		.len()
+changed_pixels_in_box = |image, { other, box, threshold }| {
+	is_changed = |point| {
+		a = Checks.pixel_at(image, point)
+		b = Checks.pixel_at(other, point)
+		(a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) > threshold
+	}
+	box_fold(image, { box, start: 0, step: |count, point| if (is_changed(point)) count + 1 else count })
+}
 
 # The mean brightness of the pixels in box and outside hole.
 mean_brightness : Driver.Image, { box : PixelBox, hole : PixelBox } -> F64
 mean_brightness = |image, { box, hole }| {
-	inside = box_points(image, box).keep_if(|{ x, y }| !(x >= hole.left and x < hole.right and y >= hole.top and y < hole.bottom))
-	inside.map(|point| luminance(Checks.pixel_at(image, point))).sum() / inside.len().to_f64()
+	in_hole = |{ x, y }| x >= hole.left and x < hole.right and y >= hole.top and y < hole.bottom
+	add = |{ sum, count }, point| if (in_hole(point)) { sum, count } else { sum: sum + luminance(Checks.pixel_at(image, point)), count: count + 1 }
+	inside = box_fold(image, { box, start: { sum: 0.F64, count: 0.U64 }, step: add })
+	inside.sum / inside.count.to_f64()
 }
 
 luminance : Rgb -> F64

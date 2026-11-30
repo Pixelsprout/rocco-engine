@@ -192,18 +192,19 @@ Driver := [].{
 	## image data's Adler-32, and reads every filter type, so it does not
 	## lean on the host's choice of filter 0.
 	png_rgba : List(U8) -> Try(Image, Png.Error)
-	png_rgba = |bytes| Png.decode(bytes)
+	png_rgba = |bytes| match stored_rgba(bytes) {
+		Ok(image) => Ok(image)
+		Err(NotStored) => Png.decode(bytes)
+	}
 
-	## The count of pixels that differ between two PNGs of one size.
-	png_changed_pixels : List(U8), List(U8) -> Try(U64, _)
-	png_changed_pixels = |first_bytes, second_bytes| {
-		first = Png.decode(first_bytes)?
-		second = Png.decode(second_bytes)?
+	## The count of pixels that differ between two images of one size.
+	changed_pixels : Image, Image -> Try(U64, [SizesDiffer({ first : { width : U64, height : U64 }, second : { width : U64, height : U64 } })])
+	changed_pixels = |first, second| {
 		if first.width != second.width or first.height != second.height {
 			return Err(SizesDiffer({ first: { width: first.width, height: first.height }, second: { width: second.width, height: second.height } }))
 		}
 		var $changed = 0.U64
-		var $index = 0
+		var $index = 0.U64
 		while $index < first.pixels.len() {
 			if first.pixels.sublist({ start: $index, len: 4 }) != second.pixels.sublist({ start: $index, len: 4 }) {
 				$changed = $changed + 1
@@ -212,6 +213,10 @@ Driver := [].{
 		}
 		Ok($changed)
 	}
+
+	## The count of pixels that differ between two PNGs of one size.
+	png_changed_pixels : List(U8), List(U8) -> Try(U64, _)
+	png_changed_pixels = |first_bytes, second_bytes| Driver.changed_pixels(Driver.png_rgba(first_bytes)?, Driver.png_rgba(second_bytes)?)
 
 	## True for a path that does not depend on the current folder. A Windows
 	## path starts with a drive letter or with two backslashes.
@@ -229,6 +234,106 @@ png_signature = [0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n']
 
 u32_be : List(U8), U64 -> U64
 u32_be = |bytes, start| bytes.sublist({ start, len: 4 }).fold(0, |total, byte| total * 256 + byte.to_u64())
+
+# The layout that engine/png_encode.odin writes: 8-bit RGBA, no interlace,
+# stored deflate blocks and filter 0 on each row. It copies whole rows where
+# roc-png reads each pixel, so it takes about a third of the time, and it
+# checks the same CRCs and Adler-32. Any other PNG, or one that fails a
+# check, gives NotStored, and png_rgba hands it to roc-png.
+stored_rgba : List(U8) -> Try(Driver.Image, [NotStored])
+stored_rgba = |bytes| {
+	if bytes.take_first(8) != png_signature {
+		return Err(NotStored)
+	}
+	var $at = 8
+	var $size = { width: 0, height: 0 }
+	var $data = []
+	var $ended = Bool.False
+	while !$ended {
+		if $at + 12 > bytes.len() {
+			return Err(NotStored)
+		}
+		length = u32_be(bytes, $at)
+		if $at + 12 + length > bytes.len() {
+			return Err(NotStored)
+		}
+		typed = bytes.sublist({ start: $at + 4, len: 4 + length })
+		if Crc32.checksum(typed).to_u64() != u32_be(bytes, $at + 8 + length) {
+			return Err(NotStored)
+		}
+		kind = typed.take_first(4)
+		body = typed.drop_first(4)
+		if kind == "IHDR".to_utf8() {
+			if body.drop_first(8) != [8, 6, 0, 0, 0] {
+				return Err(NotStored)
+			}
+			$size = { width: u32_be(body, 0), height: u32_be(body, 4) }
+		} else if kind == "IDAT".to_utf8() {
+			$data = $data.concat(body)
+		} else if kind == "IEND".to_utf8() {
+			$ended = Bool.True
+		} else if kind.first().map_ok(|letter| letter < 'a') == Ok(Bool.True) {
+			# A critical chunk, such as PLTE.
+			return Err(NotStored)
+		}
+		$at = $at + 12 + length
+	}
+	raw = stored_blocks($data)?
+	stride = $size.width * 4
+	if $size.width == 0 or raw.len() != (stride + 1) * $size.height {
+		return Err(NotStored)
+	}
+	var $pixels = List.with_capacity(stride * $size.height)
+	var $row = 0.U64
+	while $row < $size.height {
+		start = $row * (stride + 1)
+		if raw.get(start) != Ok(0) {
+			return Err(NotStored)
+		}
+		$pixels = $pixels.concat(raw.sublist({ start: start + 1, len: stride }))
+		$row = $row + 1
+	}
+	Ok({ width: $size.width, height: $size.height, pixels: $pixels })
+}
+
+# The bytes of a zlib stream made only of stored deflate blocks, checked
+# against its Adler-32.
+stored_blocks : List(U8) -> Try(List(U8), [NotStored])
+stored_blocks = |zlib| {
+	method = (zlib.get(0) ?? 0).to_u64()
+	flags = (zlib.get(1) ?? 0).to_u64()
+	if method.bitwise_and(0x0F) != 8 or (method * 256 + flags) % 31 != 0 or flags.bitwise_and(0x20) != 0 {
+		return Err(NotStored)
+	}
+	var $raw = []
+	var $at = 2
+	var $last = Bool.False
+	while !$last {
+		# A stored block's header is BFINAL in bit 0, then zero bits to the
+		# byte's end, then LEN and its complement NLEN.
+		header = zlib.get($at) ?? 0xFF
+		length = u16_le(zlib, $at + 1)
+		if header > 1 or length + u16_le(zlib, $at + 3) != 0xFFFF or $at + 5 + length > zlib.len() {
+			return Err(NotStored)
+		}
+		$raw = $raw.concat(zlib.sublist({ start: $at + 5, len: length }))
+		$at = $at + 5 + length
+		$last = header == 1
+	}
+	if $at + 4 != zlib.len() or adler32($raw) != u32_be(zlib, $at) {
+		return Err(NotStored)
+	}
+	Ok($raw)
+}
+
+u16_le : List(U8), U64 -> U64
+u16_le = |bytes, start| (bytes.get(start) ?? 0).to_u64() + (bytes.get(start + 1) ?? 0).to_u64() * 256
+
+adler32 : List(U8) -> U64
+adler32 = |bytes| {
+	(low, high) = bytes.fold((1.U64, 0.U64), |(a, b), byte| ((a + byte.to_u64()) % 65521, (b + (a + byte.to_u64()) % 65521) % 65521))
+	high * 65536 + low
+}
 
 # The children of a Group or an Attach node, or none for another kind.
 children_of : JsonValue, Str -> List(JsonValue)
@@ -319,30 +424,42 @@ expect [Driver.png_size(png_fixture), Driver.png_size("not a png at all, not at 
 
 ## png_changed_pixels counts the pixels that differ and refuses two sizes.
 expect {
-	first = png_of({ width: 4, height: 3, lit: [(0, 0)] })
-	second = png_of({ width: 4, height: 3, lit: [(1, 2), (3, 1)] })
+	first = png_of({ width: 4, height: 3, lit: [(0, 0)], filter: 0 })
+	second = png_of({ width: 4, height: 3, lit: [(1, 2), (3, 1)], filter: 0 })
 	actual = [
 		Driver.png_changed_pixels(first, first),
 		Driver.png_changed_pixels(first, second),
-		Driver.png_changed_pixels(first, png_of({ width: 3, height: 4, lit: [] })),
+		Driver.png_changed_pixels(first, png_of({ width: 3, height: 4, lit: [], filter: 0 })),
 	]
 	actual == [Ok(0), Ok(3), Err(SizesDiffer({ first: { width: 4, height: 3 }, second: { width: 3, height: 4 } }))]
 }
 
+## The host's layout takes the row copy. A row with another filter type goes
+## to roc-png, and gives the same pixels.
+expect {
+	white_right = [0, 0, 0, 0, 255, 255, 255, 255]
+	plain = png_of({ width: 2, height: 2, lit: [(1, 0), (0, 1)], filter: 0 })
+	# Up adds the row above, and the first row has none.
+	upward = png_of({ width: 2, height: 1, lit: [(1, 0)], filter: 2 })
+	paths = [stored_rgba(png_fixture).is_ok(), stored_rgba(plain).is_ok(), stored_rgba(upward).is_ok()]
+	pixels = [Driver.png_rgba(plain), Driver.png_rgba(upward)].map(|decoded| decoded.map_ok(|image| image.pixels) ?? [])
+	paths == [Bool.True, Bool.True, Bool.False] and pixels == [List.join([white_right, [255, 255, 255, 255, 0, 0, 0, 0]]), white_right]
+}
+
 # An 8-bit RGBA PNG for the tests, with each pixel in lit white and the rest
 # zero. The image data is one stored deflate block, so it needs no compressor.
-png_of : { width : U64, height : U64, lit : List((U64, U64)) } -> List(U8)
-png_of = |{ width, height, lit }| {
+# filter is the filter type byte at the start of each row.
+png_of : { width : U64, height : U64, lit : List((U64, U64)), filter : U8 } -> List(U8)
+png_of = |{ width, height, lit, filter }| {
 	be32 = |value| [value // 0x1000000, (value // 0x10000) % 256, (value // 0x100) % 256, value % 256].map(|byte| byte.to_u8_wrap())
 	chunk = |kind, body| {
 		typed = List.join([kind.to_utf8(), body])
 		List.join([be32(body.len()), typed, be32(Crc32.checksum(typed).to_u64())])
 	}
 	pixel = |x, y| if (lit.contains((x, y))) [255, 255, 255, 255] else [0, 0, 0, 0]
-	rows = List.join((0.U64).until(height).map(|y| List.join([[0], List.join((0.U64).until(width).map(|x| pixel(x, y)).collect())])).collect())
+	rows = List.join((0.U64).until(height).map(|y| List.join([[filter], List.join((0.U64).until(width).map(|x| pixel(x, y)).collect())])).collect())
 	size = rows.len()
-	(low, high) = rows.fold((1.U64, 0.U64), |(a, b), byte| ((a + byte.to_u64()) % 65521, (b + (a + byte.to_u64()) % 65521) % 65521))
-	stored = List.join([[0x78, 0x01, 0x01, (size % 256).to_u8_wrap(), (size // 256).to_u8_wrap(), (255 - size % 256).to_u8_wrap(), (255 - size // 256).to_u8_wrap()], rows, be32(high * 65536 + low)])
+	stored = List.join([[0x78, 0x01, 0x01, (size % 256).to_u8_wrap(), (size // 256).to_u8_wrap(), (255 - size % 256).to_u8_wrap(), (255 - size // 256).to_u8_wrap()], rows, be32(adler32(rows))])
 	header = List.join([be32(width), be32(height), [8, 6, 0, 0, 0]])
 	List.join([png_signature, chunk("IHDR", header), chunk("IDAT", stored), chunk("IEND", [])])
 }
