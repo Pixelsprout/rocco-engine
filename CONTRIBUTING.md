@@ -41,6 +41,14 @@ build of the same tag can report another commit and compile differently.
 `sh scripts/toolchain.sh install` downloads the pinned Odin and Roc into
 `~/tools`, and `sh scripts/toolchain.sh check` compares them with `PATH`.
 
+On macOS, `roc scripts/tools.roc worktree setup` fills the submodules and
+builds the sokol and miniaudio archives and the debug inputs. Run it again
+after a pull that moves a submodule pin. `roc scripts/tools.roc worktree new
+<path> <branch>` fetches origin, adds a git worktree on a new branch from
+`origin/main` and sets it up. A third word names another base. `new` stops if
+a local base is behind its upstream. With `--task <id>`, it stops if the base
+does not have that dex task.
+
 Enable the hooks once per clone with `git config core.hooksPath .githooks`.
 The pre-push hook checks every Odin package for each CI target, links a
 game on macOS and runs the package tests when a file under `packages/`
@@ -619,7 +627,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
 | `scripts/roc_patches.py` | The Python copy of the patch code that the tour scripts import until they port to Roc. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `make-linux-stubs` writes the Linux stubs. `pre-push` runs the checks of the pre-push hook. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `make-linux-stubs` writes the Linux stubs. `pre-push` runs the checks of the pre-push hook. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols, its `PROVENANCE.md`, and `evidence.py`, which adds a symbol with its evidence. |

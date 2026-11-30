@@ -17,7 +17,7 @@ TestAll := [].{
 		\\  --odin       the Odin tests that run the same on every OS
 		\\
 		\\The engine tests link the debug sokol archives for this machine, so
-		\\run sh scripts/worktree.sh setup first.
+		\\run roc scripts/tools.roc worktree setup first.
 		\\
 		\\Exit status: 0 when every test passed, 1 when a command failed, 2 when
 		\\a command could not start or a slice found no entry file.

@@ -15,6 +15,7 @@ import PrePush
 import RocPatches
 import RunGames
 import TestAll
+import Worktree
 
 Tool : [
 	AllocCheck,
@@ -26,6 +27,7 @@ Tool : [
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
 	Test(TestAll.Options),
+	Worktree(Worktree.Options),
 ]
 
 usage =
@@ -41,6 +43,7 @@ usage =
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
+	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
 
@@ -80,6 +83,10 @@ parse = |args| match args {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
 	}
+	["worktree", .. as rest] => match Worktree.parse(rest) {
+		Ok(options) => Ok(Worktree(options))
+		Err(Usage) => Err(Usage(Worktree.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
@@ -94,6 +101,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
