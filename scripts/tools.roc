@@ -18,6 +18,7 @@ import PrePush
 import Release
 import RocPatches
 import RunGames
+import Sdk
 import TestAll
 import Worktree
 
@@ -34,6 +35,7 @@ Tool : [
 	Release(Release.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
+	Sdk(Sdk.Command),
 	Test(TestAll.Options),
 	Worktree(Worktree.Options),
 ]
@@ -56,6 +58,7 @@ usage =
 	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
+	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
 	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
@@ -109,6 +112,10 @@ parse = |args| match args {
 		Ok(options) => Ok(RunGames(options))
 		Err(Usage) => Err(Usage(RunGames.usage))
 	}
+	["sdk", .. as rest] => match Sdk.parse(rest) {
+		Ok(command) => Ok(Sdk(command))
+		Err(Usage) => Err(Usage(Sdk.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
@@ -134,6 +141,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(Release(options)) => Release.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
+	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
 	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
@@ -159,6 +167,9 @@ expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
 ## release check-docs without an asset gives its usage.
 expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage(Release.usage))
+
+## sdk passes its command on.
+expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
