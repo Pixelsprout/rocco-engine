@@ -1,4 +1,5 @@
 @echo off
+rem Stays cmd: native build glue (scripts/README.md).
 rem Builds the miniaudio library, debug and release, from
 rem scripts\miniaudio\rocco_miniaudio.c into build\miniaudio\, with the same
 rem flags as scripts\windows\build_sokol.cmd plus /std:c11. /Zl leaves out the CRT

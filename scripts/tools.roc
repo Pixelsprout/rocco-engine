@@ -4,8 +4,9 @@ import pf.OsStr
 import pf.Stderr
 import CiWait
 import MakeLinuxStubs
+import TestAll
 
-Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode)]
+Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
@@ -13,6 +14,7 @@ usage =
 	\\Tools:
 	\\  ci-wait            Wait for CI and print the output of each failed step.
 	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
+	\\  test               Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
 
@@ -26,6 +28,10 @@ parse = |args| match args {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
 		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
 	}
+	["test", .. as rest] => match TestAll.parse(rest) {
+		Ok(options) => Ok(Test(options))
+		Err(Usage) => Err(Usage(TestAll.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
@@ -33,6 +39,7 @@ main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
@@ -41,6 +48,9 @@ main! = |args| match parse(args.map(OsStr.display)) {
 
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
+
+## test passes its slices on.
+expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))

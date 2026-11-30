@@ -1,4 +1,5 @@
 #!/bin/sh
+# Stays shell: container entry (scripts/README.md).
 # Build the Linux image, then build every game for x64glibc inside it, run
 # each one, and run the alloc check and the host check.
 # Needs Docker. Pass --release to check the release build.

@@ -58,12 +58,14 @@ jobs:
       - name: Build the sokol Metal archives
         run: sh scripts/macos/build-sokol.sh
 
+      # unittest cannot load a test by its path under platform/, because the
+      # standard library module platform hides the folder. Use discover.
       - name: Validate the shader contract on Metal
         run: |
           python3 scripts/shader_contract/install.py
           python3 scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
           python3 scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc
-          ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest scripts/test_shader_assets.py
+          ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 
       - name: Keep the Metal shader proof
         if: always()
@@ -107,11 +109,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Test
-        run: |
-          sh scripts/test-packages.sh
-          roc test examples/village/main.roc
-          roc test scripts/tools.roc
-          odin test engine -debug
+        run: roc scripts/tools.roc test
 
       - name: Regenerate the macOS sysroot
         run: |
@@ -248,7 +246,8 @@ jobs:
           python scripts/shader_contract/install.py
           python scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc.exe --check --run
           python scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc.exe
-          ROCCO_SHDC=build/shader-tools/sokol-shdc.exe python -m unittest scripts/test_shader_assets.py scripts/test_shader_reload.py
+          ROCCO_SHDC=build/shader-tools/sokol-shdc.exe python -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
+          ROCCO_SHDC=build/shader-tools/sokol-shdc.exe python -m unittest discover -s platform/shader-tools/tests -p test_shader_reload.py
 
       - name: Keep the D3D11 shader proof
         if: always()
@@ -265,8 +264,9 @@ jobs:
           ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc.exe
         run: roc scripts/build.roc all --release
 
-      - name: Test the tools
-        run: roc test scripts/tools.roc
+      # The Odin tests need -linker:msvc here, so the steps above run them.
+      - name: Test the Roc code
+        run: roc scripts/tools.roc test --packages --roc
 
       # Capture the ordinary release host before benchmarks enable Spans.
       - uses: actions/upload-artifact@v4
@@ -444,6 +444,7 @@ jobs:
       - name: Test the generators
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 -m unittest discover -s platform/shader-tools/tests -p 'test_*.py'
           python3 -m unittest discover -s bench -p 'test_*.py'
 
       - name: Test the village fixture

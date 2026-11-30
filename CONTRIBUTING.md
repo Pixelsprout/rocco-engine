@@ -172,8 +172,10 @@ generator among them. `python3 -m unittest scripts/test_make_windows_import_libs
 runs the tests of the Windows import library generator.
 `python3 -m unittest scripts/test_bridge.py` runs the tests of the Bridge
 Driver against a fake host.
-`./scripts/test-all.sh` runs `roc check` and `roc test` on every app, every
-package and the build scripts, then the engine tests.
+`roc scripts/tools.roc test` runs `roc check` and `roc test` on every
+package, the tools, the build script, every example and every check app, then
+the Odin tests that run the same on every OS. `--packages`, `--roc` and
+`--odin` run one slice each. `scripts/TestFiles.roc` lists the entry files.
 `sh bench/check.sh` runs `roc check` and `roc test` on every bench game, and
 `odin test` on every Odin twin.
 `python3 -m unittest bench/test_analyse.py bench/test_chart.py bench/test_compare_chart.py bench/test_headline.py bench/test_machine.py bench/test_realclock.py`
@@ -182,15 +184,16 @@ runs the tests of the bench scripts.
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
 pong, bridge-echo, glow, mask, widgets and each tutorial chapter for one
-frame, runs the Bridge check, `scripts/test-packages.sh`, `roc test` on the
-village and `odin test engine`. It regenerates the macOS sysroot, fails on a
+frame, runs the Bridge check and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
 diff and runs the audit. The Linux job runs
 `scripts/linux/in-container.sh --release` in the Docker image and runs the
-stub audit. The container script also runs `docs --check` and the Bridge
-check under xvfb. The Windows job
+stub audit. The container script also runs `docs --check`,
+`roc scripts/tools.roc test --packages --roc` and the Bridge check under xvfb.
+The Windows job
 builds sokol with `scripts\windows\build_sokol.cmd` and miniaudio with
 `scripts\windows\build_miniaudio.cmd`, then builds with
 `--release`, runs the same games and the Bridge check, and runs
+`roc scripts/tools.roc test --packages --roc` and
 `make_windows_import_libs.py --check`. Only
 the sokol and miniaudio step runs `vcvars64.bat`, so the Roc link runs with `LIB` unset. A
 fourth job runs the generator tests, regenerates the Linux stubs
@@ -299,7 +302,7 @@ benchmarks: the run modes, the Spans, the build flags, the bench games, the
 protocol, the headline figure, the hardware rules and the reference run.
 
 The bench games live in `bench/`, outside `examples/`. `run-games.sh`,
-`test-all.sh` and `screenshot.sh` do not run them. To run a quick sweep and
+`roc scripts/tools.roc test` and `screenshot.sh` do not run them. To run a quick sweep and
 draw its curves:
 
 ```sh
@@ -615,8 +618,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/roc_patches.py` | Downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply. |
 | `scripts/run-games.sh` | Runs each named game for FRAMES frames and checks its exit code and its `Frame Count` line. |
-| `scripts/test-all.sh` | Runs `roc check` and `roc test` on every app, every package and the build scripts, then `odin test engine -debug`. |
-| `scripts/test-packages.sh` | Runs `roc check` and `roc test` on every package. CI's macOS job and pre-push run it. |
+| `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
 | `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
