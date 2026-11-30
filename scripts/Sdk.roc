@@ -5,6 +5,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.JsonValue
 import LinkStubs
 import RocPatches
 import TestFiles
@@ -325,62 +326,29 @@ check_package_list = |folders| {
 candidate_json : { commit : Str, roc_release : Str, run_id : [Unset, Set(Str)], run_attempt : [Unset, Set(Str)], repository : [Unset, Set(Str)], bundles : List({ name : Str, file : Str }) } -> Str
 candidate_json = |facts| {
 	run_url = match (facts.repository, facts.run_id) {
-		(Set(repository), Set(run_id)) => json_string("https://github.com/${repository}/actions/runs/${run_id}")
-		_ => "null"
+		(Set(repository), Set(run_id)) => JsonValue.String("https://github.com/${repository}/actions/runs/${run_id}")
+		_ => JsonValue.Null
 	}
-	bundles = facts.bundles.map(|bundle| "    ${json_string(bundle.name)}: ${json_string(bundle.file)}")
-	lines = List.join([
-		[
-			"{",
-			"  \"kind\": \"draft-PR candidate; not a stable release\",",
-			"  \"commit\": ${json_string(facts.commit)},",
-			"  \"roc_release\": ${json_string(facts.roc_release)},",
-			"  \"run_id\": ${json_value(facts.run_id)},",
-			"  \"run_attempt\": ${json_value(facts.run_attempt)},",
-			"  \"repository\": ${json_value(facts.repository)},",
-			"  \"run_url\": ${run_url},",
-			"  \"bundles\": {",
-		],
-		[Str.join_with(bundles, ",\n")],
-		[
-			"  },",
-			"  \"fixture\": ${json_string(fixture_archive)},",
-			"  \"targets\": \"ordinary release host; no Spans\"",
-			"}",
-			"",
-		],
+	document = JsonValue.Object([
+		{ key: "kind", value: JsonValue.String("draft-PR candidate; not a stable release") },
+		{ key: "commit", value: JsonValue.String(facts.commit) },
+		{ key: "roc_release", value: JsonValue.String(facts.roc_release) },
+		{ key: "run_id", value: env_json(facts.run_id) },
+		{ key: "run_attempt", value: env_json(facts.run_attempt) },
+		{ key: "repository", value: env_json(facts.repository) },
+		{ key: "run_url", value: run_url },
+		{ key: "bundles", value: JsonValue.Object(facts.bundles.map(|bundle| { key: bundle.name, value: JsonValue.String(bundle.file) })) },
+		{ key: "fixture", value: JsonValue.String(fixture_archive) },
+		{ key: "targets", value: JsonValue.String("ordinary release host; no Spans") },
 	])
-	Str.join_with(lines, "\n")
+	"${document.to_pretty_str()}\n"
 }
 
-json_value : [Unset, Set(Str)] -> Str
-json_value = |value| match value {
-	Set(text) => json_string(text)
-	Unset => "null"
+env_json : [Unset, Set(Str)] -> JsonValue
+env_json = |value| match value {
+	Set(text) => JsonValue.String(text)
+	Unset => JsonValue.Null
 }
-
-json_string : Str -> Str
-json_string = |text| {
-	var $bytes = ['"']
-	for byte in text.to_utf8() {
-		$bytes = match byte {
-			'"' => $bytes.concat(['\\', '"'])
-			'\\' => $bytes.concat(['\\', '\\'])
-			'\n' => $bytes.concat(['\\', 'n'])
-			'\r' => $bytes.concat(['\\', 'r'])
-			'\t' => $bytes.concat(['\\', 't'])
-			_ if byte < 0x20 => $bytes.concat(['\\', 'u', '0', '0', hex_digit(byte // 16), hex_digit(byte % 16)])
-			_ => $bytes.append(byte)
-		}
-	}
-	match Str.from_utf8($bytes.append('"')) {
-		Ok(quoted) => quoted
-		Err(_) => crash "Sdk.json_string: escaping valid UTF-8 gave invalid UTF-8"
-	}
-}
-
-hex_digit : U8 -> U8
-hex_digit = |digit| if (digit < 10) '0' + digit else 'a' + digit - 10
 
 describe : _ -> Str
 describe = |problem| match problem {
@@ -534,9 +502,6 @@ expect {
 	text = candidate_json({ commit: "abcdef", roc_release: "0.1.0-RC2", run_id: Unset, run_attempt: Unset, repository: Unset, bundles: [] })
 	text.contains("\"run_url\": null,") and text.contains("\"run_id\": null,")
 }
-
-## JSON strings escape quotes, backslashes and control characters.
-expect json_string("a \"b\" \\ c\nd\u(1)") == "\"a \\\"b\\\" \\\\ c\\nd\\u0001\""
 
 ## A missing target names the host file.
 expect describe(MissingTarget("platform/targets/x64win/host.lib")) == "candidate requires ordinary release target: platform/targets/x64win/host.lib"
