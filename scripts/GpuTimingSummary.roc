@@ -2,9 +2,10 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
-import lib.Csv
+import lib.CsvProblem
 import lib.JsonValue
 import lib.Text
+import parser.CSV
 
 GpuTimingSummary := [].{
 	usage =
@@ -51,17 +52,19 @@ GpuTimingSummary := [].{
 	}
 }
 
-## Summarises the frames in the range. A bad row in the range gives an
-## error, not a summary. Rows outside the range need only a frame number.
+## Summarises the frames in the range. A row that does not decode, or a bad
+## row in the range, gives an error, not a summary.
 summarise : Str, FrameRange -> Try(Summary, _)
 summarise = |text, range| {
+	decoded : Try(List(Row), [InvalidCsv(CSV.Error)])
+	decoded = CSV.decode_str(text, {})
 	var $frames = []
 	var $seen = Dict.empty()
 	var $passes = Dict.empty()
-	for row in Csv.parse_records(text) {
-		frame = integer(row, "frame")?
+	for row in decoded? {
+		frame = row.frame
 		if frame >= range.first and frame <= range.last {
-			match column(row, "scope")? {
+			match row.scope {
 				"frame" => {
 					if $seen.contains(frame) {
 						return Err(DuplicateFrame(frame))
@@ -80,27 +83,19 @@ summarise = |text, range| {
 	var $values = []
 	var $groups = Dict.empty()
 	for { frame, row } in $frames {
-		status = column(row, "status")?
-		$counts = $counts.insert(status, ($counts.get(status) ?? 0) + 1)
-		if status == "Valid" {
-			frame_ms = duration(row)?
-			if !(frame_ms.is_finite()) or frame_ms < 0 {
-				return Err(InvalidFrameDuration(frame))
-			}
+		$counts = $counts.insert(row.status, ($counts.get(row.status) ?? 0) + 1)
+		if row.status == "Valid" {
+			frame_ms = duration(row) ? |_| InvalidFrameDuration(frame)
 			$values = $values.append(frame_ms)
 			var $totals = []
 			var $indices = []
 			for sample in $passes.get(frame) ?? [] {
-				index = integer(sample, "pass_index")?
-				if column(sample, "status")? != "Valid" or $indices.contains(index) {
+				if sample.status != "Valid" or $indices.contains(sample.pass_index) {
 					return Err(InvalidPass(frame))
 				}
-				$indices = $indices.append(index)
-				pass_ms = duration(sample)?
-				if !(pass_ms.is_finite()) or pass_ms < 0 {
-					return Err(InvalidPassDuration(frame))
-				}
-				$totals = add_to_total($totals, { pass: column(sample, "pass")?, ms: pass_ms })
+				$indices = $indices.append(sample.pass_index)
+				pass_ms = duration(sample) ? |_| InvalidPassDuration(frame)
+				$totals = add_to_total($totals, { pass: sample.pass, ms: pass_ms })
 			}
 			for total in $totals {
 				$groups = $groups.insert(total.pass, ($groups.get(total.pass) ?? []).append(total.ms))
@@ -158,7 +153,15 @@ to_text = |summary| {
 	"${json.to_pretty_str()}\n"
 }
 
-Row : Dict(Str, Str)
+# The header names the fields. Other columns, such as the ticks, are skipped.
+Row : {
+	frame : I64,
+	scope : Str,
+	pass_index : I64,
+	pass : Str,
+	status : Str,
+	gpu_ms : Try(F64, [Null]),
+}
 
 summarise_file! : GpuTimingSummary.Options => Try({}, Str)
 summarise_file! = |options| {
@@ -178,9 +181,7 @@ path_of = |text| Path.from_os_str(OsStr.from_str(text))
 
 problem_text : _ -> Str
 problem_text = |problem| match problem {
-	MissingColumn(name) => "a row has no ${name} column"
-	NotAnInteger({ name, text }) => "${name} is not an integer: ${text}"
-	NotANumber(text) => "gpu_ms is not a number: ${text}"
+	InvalidCsv(error) => CsvProblem.to_text(error)
 	DuplicateFrame(frame) => "duplicate frame row: ${frame.to_str()}"
 	UnknownScope(scope) => "unknown row scope: ${scope}"
 	InvalidFrameDuration(frame) => "invalid frame duration: ${frame.to_str()}"
@@ -188,19 +189,11 @@ problem_text = |problem| match problem {
 	InvalidPassDuration(frame) => "invalid pass duration: ${frame.to_str()}"
 }
 
-column : Row, Str -> Try(Str, [MissingColumn(Str)])
-column = |row, name| row.get(name).map_err(|_| MissingColumn(name))
-
-integer : Row, Str -> Try(I64, [MissingColumn(Str), NotAnInteger({ name : Str, text : Str })])
-integer = |row, name| {
-	text = column(row, name)?
-	I64.from_str(text).map_err(|_| NotAnInteger({ name, text }))
-}
-
-duration : Row -> Try(F64, [MissingColumn(Str), NotANumber(Str)])
-duration = |row| {
-	text = column(row, "gpu_ms")?
-	F64.from_str(text).map_err(|_| NotANumber(text))
+# An empty gpu_ms is an invalid duration.
+duration : Row -> Try(F64, [InvalidDuration])
+duration = |row| match row.gpu_ms {
+	Ok(ms) if ms.is_finite() and ms >= 0 => Ok(ms)
+	_ => Err(InvalidDuration)
 }
 
 # Sums each pass kind within one frame in row order. Another order can change
@@ -283,7 +276,7 @@ expect {
 }
 
 ## A pass row that is not Valid, or repeats a pass index, in a valid frame gives
-## no summary. Rows outside the range need only a frame number.
+## no summary. The scope of a row outside the range is not checked.
 expect {
 	header = "frame,scope,pass_index,pass,status,gpu_ms\n"
 	frame = "1,frame,-1,,Valid,1\n"
@@ -292,13 +285,36 @@ expect {
 		\\pass index: ${Str.inspect(summarise("${header}${frame}1,pass,0,Main,Valid,1\n1,pass,0,Post,Valid,1\n", { first: 1, last: 1 }))}
 		\\pass duration: ${Str.inspect(summarise("${header}${frame}1,pass,0,Main,Valid,-1\n", { first: 1, last: 1 }))}
 		\\scope: ${Str.inspect(summarise("${header}1,draw,-1,,Valid,1\n", { first: 1, last: 1 }))}
-		\\outside: ${Str.inspect(summarise("${header}${frame}2,draw\n", { first: 1, last: 1 }).is_ok())}
+		\\outside: ${Str.inspect(summarise("${header}${frame}2,draw,-1,,Valid,1\n", { first: 1, last: 1 }).is_ok())}
+		\\empty duration: ${Str.inspect(summarise("${header}1,frame,-1,,Valid,\n", { first: 1, last: 1 }))}
 	expected =
 		\\pass status: Err(InvalidPass(1))
 		\\pass index: Err(InvalidPass(1))
 		\\pass duration: Err(InvalidPassDuration(1))
 		\\scope: Err(UnknownScope("draw"))
 		\\outside: True
+		\\empty duration: Err(InvalidFrameDuration(1))
+	actual == expected
+}
+
+## A row that the CSV cannot decode gives no summary, and the problem names its
+## line. Blank lines are skipped.
+expect {
+	header = "frame,scope,pass_index,pass,status,gpu_ms\n"
+	problem = |text| match summarise(text, { first: 1, last: 1 }) {
+		Ok(_) => "summary"
+		Err(error) => problem_text(error)
+	}
+	actual =
+		\\short row: ${problem("${header}1,frame,-1,,Valid,1\n2,draw\n")}
+		\\bad frame: ${problem("${header}one,frame,-1,,Valid,1\n")}
+		\\no status: ${problem("frame,scope,pass_index,pass,gpu_ms\n1,frame,-1,,1\n")}
+		\\blank line: ${problem("${header}\n1,frame,-1,,Valid,1\n\n")}
+	expected =
+		\\short row: line 3 has 2 fields, not 6
+		\\bad frame: line 2 has "one" where I64 was expected
+		\\no status: the CSV has no status column
+		\\blank line: summary
 	actual == expected
 }
 
