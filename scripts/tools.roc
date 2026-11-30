@@ -10,6 +10,7 @@ import CiWait
 import GpuTimingSummary
 import MakeLinuxStubs
 import RocPatches
+import RunGames
 import TestAll
 
 Tool : [
@@ -17,6 +18,7 @@ Tool : [
 	GpuTimingSummary(GpuTimingSummary.Options),
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
 	RocPatches(RocPatches.Options),
+	RunGames(RunGames.Options),
 	Test(TestAll.Options),
 ]
 
@@ -28,6 +30,7 @@ usage =
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
+	\\  run-games            Run each game for some frames and check its frame count.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
 	\\
 	\\Run from the repository root.
@@ -50,6 +53,10 @@ parse = |args| match args {
 		Ok(options) => Ok(RocPatches(options))
 		Err(Usage) => Err(Usage(RocPatches.usage))
 	}
+	["run-games", .. as rest] => match RunGames.parse(rest) {
+		Ok(options) => Ok(RunGames(options))
+		Err(Usage) => Err(Usage(RunGames.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
@@ -63,6 +70,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
+	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -78,6 +86,9 @@ expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
+
+## run-games passes its frame count and games on.
+expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))
