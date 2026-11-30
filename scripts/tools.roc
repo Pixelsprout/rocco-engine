@@ -23,6 +23,7 @@ import RocPatches
 import RunGames
 import Sdk
 import TestAll
+import TourContent
 import Worktree
 
 Tool : [
@@ -41,6 +42,7 @@ Tool : [
 	RunGames(RunGames.Options),
 	Sdk(Sdk.Command),
 	Test(TestAll.Options),
+	TourContent,
 	Worktree(Worktree.Options),
 ]
 
@@ -65,6 +67,7 @@ usage =
 	\\  run-games            Run each game for some frames and check its frame count.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
+	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
 	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
@@ -129,6 +132,10 @@ parse = |args| match args {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
 	}
+	["tour-content", .. as rest] => match TourContent.parse(rest) {
+		Ok({}) => Ok(TourContent)
+		Err(Usage) => Err(Usage(TourContent.usage))
+	}
 	["worktree", .. as rest] => match Worktree.parse(rest) {
 		Ok(options) => Ok(Worktree(options))
 		Err(Usage) => Err(Usage(Worktree.usage))
@@ -153,6 +160,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RunGames(options)) => RunGames.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(TourContent) => TourContent.run!({})
 	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
@@ -196,6 +204,9 @@ expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 
 ## run-games passes its frame count and games on.
 expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
+
+## tour-content takes only check.
+expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))

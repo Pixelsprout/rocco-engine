@@ -51,7 +51,7 @@ runs:
 
     - name: Check the Tour markers and step sources
       shell: bash
-      run: python3 scripts/tour_content.py check
+      run: sh scripts/toolchain.sh run roc scripts/tools.roc tour-content check
 
     - name: Test the image prefix
       shell: bash

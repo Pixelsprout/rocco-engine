@@ -420,9 +420,9 @@ its paragraphs. A Tour step starts from the app of the chapter before it, and
 step 1 starts from `examples/tutorial/00-start/`, an empty window. The site
 points each header path at the release URL of its bundle, so a header names
 the platform and the bundled packages only by their repository path.
-`python3 scripts/tour_content.py check` fails on a bad marker, a desktop-only
-part outside a skip block, a missing step source, another header path or a
-`shaders.json` in a step. The `tour` CI job runs it, builds the Tour
+`roc scripts/tools.roc tour-content check` fails on a bad marker, a
+desktop-only part outside a skip block, a missing step source, another header
+path or a `shaders.json` in a step. The `tour` CI job runs it, builds the Tour
 artifacts, lowers every step source with the compile worker, runs the
 warm-against-cold stale check and drives the Preview in headless Chrome.
 
@@ -629,7 +629,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `guide/` | The docs for game authors. `guide/install.md` is the first page. `guide/tutorial/` holds the tutorial chapters and `guide/images/` their screenshots. See "Docs". |
 | `tour/roc-patches/` | The Roc patches that the Tour carries, one `.patch` file per change, each with a header that states its upstream status. |
 | `tour/compile-worker/` | The Tour compile worker: `build.zig` embeds the pinned Roc in a wasm32 module, `js/compile-worker.mjs` is its JS API and `test/` lowers Tutorial games with it. |
-| `scripts/tour_content.py` | Checks the Tour markers in the Tutorial pages and the Tour step sources. |
+| `scripts/TourContent.roc` | `roc scripts/tools.roc tour-content check`: checks the Tour markers in the Tutorial pages and the Tour step sources. The `tour` CI job runs it. |
 | `scripts/tour_worker.py` | Builds the compile worker and writes the source bundle into `build/tour/compile-worker/`. |
 | `scripts/tour_host.py` | Builds the Tour host and writes the Preview folder into `build/tour/preview/`. |
 | `scripts/tour_artifacts.py` | Builds the compile worker and the Preview into `build/tour/` with one build id, and writes `manifest.json`. The release job calls it. |
