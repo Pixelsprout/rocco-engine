@@ -40,7 +40,7 @@ usage =
 	\\
 	\\ROCCO_RENDER_DIAGNOSTICS=1 makes the game write renderer.jsonl. RUN_PREFIX
 	\\wraps each game run, and VILLAGE_SEED_RUN_PREFIX wraps the seed run.
-	\\The provenance and scene files need sha256sum and gzip.
+	\\The scene files need gzip.
 
 Size : { width : U64, height : U64 }
 
@@ -539,9 +539,10 @@ capture! = |session, { report, dir, name }| {
 		}
 	path = dir.join("${name}.png")
 	reply = Driver.send!(session.bridge, Screenshot(path.display()))?.value
-	png = Driver.png_size(path.read_bytes!()?)?
+	bytes = path.read_bytes!()?
+	png = Driver.png_size(bytes)?
 	sizes = check_capture({ reply, png, physical: session.physical, logical: session.logical })?
-	digest = sha256!(path)?
+	digest = Crypto.SHA256.hash(bytes).to_hex()
 	sizes_json = [("physical", size_json(sizes.physical)), ("logical", size_json(sizes.logical))]
 	captured = put_in(with_camera, { group: "captures", key: name, value: object(sizes_json) })
 	Ok({ report: put_all(captured, sizes_json), digest })
@@ -736,7 +737,6 @@ preserve! = |log, { root, game }| {
 	binary.copy!(destination.join(binary_name(target)))?
 	shader_dir = game.join("assets").join("shaders")
 	shader_names = relative_files!(shader_dir)?
-	shader_digests = sha256_all!(shader_dir, shader_names)?
 	for name in shader_names {
 		copy = destination.join("shaders").join(name)
 		match copy.parent() {
@@ -745,9 +745,9 @@ preserve! = |log, { root, game }| {
 		}
 		shader_dir.join(name).copy!(copy)?
 	}
-	generated = file_records!(shader_dir, { names: shader_names, digests: shader_digests })?
+	generated = file_records!(shader_dir, shader_names)?
 	asset_names = relative_files!(game.join("assets"))?.drop_if(|name| name.starts_with("shaders/")).map(|name| "assets/${name}")
-	assets = file_records!(game, { names: asset_names, digests: sha256_all!(game, asset_names)? })?
+	assets = file_records!(game, asset_names)?
 	library_dir = root.join("platform").join("targets").join(target_dir(target))
 	var $library_names = []
 	for entry in library_dir.list!()? {
@@ -755,11 +755,15 @@ preserve! = |log, { root, game }| {
 			$library_names = $library_names.append(entry.filename()?.display())
 		}
 	}
-	libraries = file_records!(library_dir, { names: $library_names, digests: sha256_all!(library_dir, $library_names)? })?
+	libraries = file_records!(library_dir, $library_names)?
 	source_names = relative_files!(game)?
 		.drop_if(|name| name.split_on("/").contains("assets"))
 		.keep_if(|name| [".roc", ".glsl", ".json", ".py"].any(|suffix| name.ends_with(suffix)))
-	sources = JsonValue.Object(source_names.map2(sha256_all!(game, source_names)?, |key, digest| { key, value: JsonValue.String(digest) }))
+	var $sources = []
+	for name in source_names {
+		$sources = $sources.append({ key: name, value: JsonValue.String(sha256!(game.join(name))?) })
+	}
+	sources = JsonValue.Object($sources)
 	environment_keys = ["ROCCO_SHDC", "LIBGL_ALWAYS_SOFTWARE", "GITHUB_SHA", "GITHUB_RUN_ID", "RUNNER_OS", "RUNNER_ARCH"]
 	var $environment = []
 	for key in environment_keys {
@@ -890,12 +894,13 @@ first_key = |node| match node {
 }
 
 # A record of bytes and sha256 for each file, keyed by its name.
-file_records! : Path, { names : List(Str), digests : List(Str) } => Try(JsonValue, _)
-file_records! = |dir, { names, digests }| {
+file_records! : Path, List(Str) => Try(JsonValue, _)
+file_records! = |dir, names| {
 	var $records = []
-	for (name, digest) in names.map2(digests, |left, right| (left, right)) {
-		bytes = dir.join(name).size_in_bytes!()?
-		$records = $records.append({ key: name, value: object([("bytes", int(bytes)), ("sha256", JsonValue.String(digest))]) })
+	for name in names {
+		bytes = dir.join(name).read_bytes!()?
+		record = object([("bytes", int(bytes.len())), ("sha256", JsonValue.String(Crypto.SHA256.hash(bytes).to_hex()))])
+		$records = $records.append({ key: name, value: record })
 	}
 	Ok(JsonValue.Object($records))
 }
@@ -916,26 +921,7 @@ relative_files! = |dir| {
 }
 
 sha256! : Path => Try(Str, _)
-sha256! = |file| {
-	dir = file.parent() ? |_| CheckFailed("sha256!: ${file.display()} has no folder")
-	digests = sha256_all!(dir, [file.filename()?.display()])?
-	digests.first().map_err(|_| CheckFailed("sha256sum printed nothing for ${file.display()}"))
-}
-
-# basic-cli has no SHA-256, so this runs sha256sum once for many files.
-sha256_all! : Path, List(Str) => Try(List(Str), _)
-sha256_all! = |dir, names| {
-	if names.is_empty() {
-		return Ok([])
-	}
-	text = Cmd.new("sha256sum").args(names.map(OsStr.from_str)).cwd(dir).output_limit(NoLimit).capture!()?
-	digests = text.split_on("\n").keep_if(|line| !line.is_empty()).map(|line| Str.from_utf8_lossy(line.to_utf8().take_first(64)))
-	if digests.len() == names.len() {
-		Ok(digests)
-	} else {
-		Err(CheckFailed("sha256sum printed ${digests.len().to_str()} digests for ${names.len().to_str()} files"))
-	}
-}
+sha256! = |file| Ok(Crypto.SHA256.hash(file.read_bytes!()?).to_hex())
 
 progress! : Log, { event : Str, values : List((Str, JsonValue)) } => Try({}, _)
 progress! = |log, { event, values }| {
