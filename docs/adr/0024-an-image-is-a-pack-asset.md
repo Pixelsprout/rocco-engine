@@ -22,7 +22,7 @@ value.
   a region that changes. The Panel adds its own fit.
 - The filter is a field of each Image value, not a Launch default. Every
   Image shares one Linear and one Nearest sampler.
-- An Image has no mipmaps.
+- An Image has no mipmaps. Superseded by ADR 0050.
 - Each Manifest entry carries a size, which an Image fills. A game can
   count a region without the file.
 - Id 0, or a stale id, draws a magenta and black checker and logs once for

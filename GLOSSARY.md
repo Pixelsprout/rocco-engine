@@ -443,8 +443,9 @@ Primitive's fixed Mesh id. It is not Vocabulary.
 _Avoid_: mesh enum, mesh name, primitive id
 
 **Image**:
-A picture with an Image id, shown through an `Image` value. See ADR 0024.
-_Avoid_: texture (the engine's GPU word), sprite, icon, picture
+A PNG Pack asset with an Image id. It holds a picture that an `Image` value
+shows, or data, such as heights, that a Surface shader samples. See ADR 0024.
+_Avoid_: texture (the engine's GPU word), sprite, icon, picture, data map
 
 **Render**:
 An Image that the host draws from a Scene, rather than one a Pack loads.
