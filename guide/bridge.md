@@ -125,8 +125,9 @@ Against a fresh run of chapter 3, this prints
 `BridgeError`, and its `reply` holds the whole reply. `wait=30` keeps
 trying to connect for 30 seconds while the game starts.
 
-`scripts/bridge_check.py` is the same session with checks. It starts the
-game itself on a free port, and CI runs it on Linux, macOS and Windows.
+`roc scripts/tools.roc bridge-check` is the same session with checks, in
+Roc. It starts each game itself on a free port, and CI runs it on Linux
+and Windows.
 It first sends messages to `examples/bridge-echo` and checks that each
 one comes back. It also walks Pip into a pickup in chapter 8 and checks that the `step`
 reply holds the `Play` of the blip. In chapter 9, it walks Pip with the

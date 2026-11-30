@@ -24,7 +24,7 @@ We use matt-pocock skills to work through tasks:
 # Seeing a frame
 To check a visual change yourself, build the game with `roc scripts/build.roc game <game>`, run `roc scripts/tools.roc screenshot <game> <out.png> [steps]` and read the PNG. It drives the game over the Bridge, so it works on macOS, Linux and Windows and needs no Screen Recording permission. See "Screenshots" in `CONTRIBUTING.md`.
 
-For a web build, run `roc scripts/tools.roc screenshot --web <game> <out.png> [steps]` after `roc scripts/build.roc web <game>`. It drives the page over the Bridge through a Relay and needs a windowed Chrome on macOS. Chrome's log goes to `chrome.log` beside the PNG. `scripts/web/shot.sh <page dir> <out.png>` prints the page's own messages. Before you push a change to the web CI job, run `sh scripts/linux/web-shot.sh <game> <out.png> [steps]`: it runs `screenshot --web --headless`, the CI's headless Chrome, in Docker. See `guide/web.md`.
+For a web build, run `roc scripts/tools.roc screenshot --web <game> <out.png> [steps]` after `roc scripts/build.roc web <game>`. It drives the page over the Bridge through a Relay and needs a windowed Chrome on macOS. Chrome's log goes to `chrome.log` beside the PNG. `roc scripts/tools.roc page-shot <page dir> <out.png> [seconds]` prints the page's own messages and its AudioContext state after a key press. Before you push a change to the web CI job, run `sh scripts/linux/web-shot.sh <game> <out.png> [steps]`: it runs `screenshot --web --headless`, the CI's headless Chrome, in Docker. See `guide/web.md`.
 
 To play a game, drive it with `roc scripts/tools.roc bridge`. See `guide/bridge.md` for the ops and the Input rules.
 1. Get a port with `roc scripts/tools.roc bridge free-port`.

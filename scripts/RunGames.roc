@@ -4,6 +4,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import lib.Checks
 
 RunGames := [].{
 	usage =
@@ -38,26 +39,14 @@ RunGames := [].{
 			Err(Exit(2))
 		}
 	}
-
-	## The binary suffix, such as "_linux.bin", from the lines of
-	## roc scripts/build.roc target.
-	binary_suffix : Str -> Try(Str, [NoSuffix])
-	binary_suffix = |target_lines| {
-		for line in target_lines.split_on("\n") {
-			if line.starts_with("suffix=") {
-				return Ok(line.drop_prefix("suffix=").drop_suffix("\r"))
-			}
-		}
-		Err(NoSuffix)
-	}
 }
 
 run_games! : RunGames.Options => Try({}, _)
 run_games! = |{ frames, games }| {
 	target_lines = Cmd.new("roc").args(["scripts/build.roc", "target"]).capture!()?
-	suffix = RunGames.binary_suffix(target_lines)?
+	suffix = binary_suffix(target_lines)?
 	prefix = match Env.var_str!("RUN_PREFIX") {
-		Ok(text) => prefix_words(text)
+		Ok(text) => Checks.prefix_words(text)
 		Err(VarNotFound(_)) => []
 		Err(other) => return Err(other)
 	}
@@ -103,12 +92,15 @@ run_games! = |{ frames, games }| {
 	Ok({})
 }
 
-prefix_words : Str -> List(Str)
-prefix_words = |prefix|
-	prefix
-		.split_on("\t")
-		.join_map(|part| part.split_on(" "))
-		.keep_if(|word| !word.is_empty())
+binary_suffix : Str -> Try(Str, [NoSuffix])
+binary_suffix = |target_lines| {
+	for line in target_lines.split_on("\n") {
+		if line.starts_with("suffix=") {
+			return Ok(line.drop_prefix("suffix=").drop_suffix("\r"))
+		}
+	}
+	Err(NoSuffix)
+}
 
 last_lines : Str, U64 -> Str
 last_lines = |text, count| Str.join_with(text.drop_suffix("\n").split_on("\n").take_last(count), "\n")
@@ -165,16 +157,10 @@ expect verdict({ frames: 1, status: Exited(0), stdout: "a\r\nFrame Count: 1\r\n"
 expect verdict({ frames: 1, status: Signaled(9), stdout: "" }) == Failed("signal=9, frame count lines=0, expected 'Frame Count: 1'")
 
 ## The suffix comes from the target lines of build.roc.
-expect RunGames.binary_suffix("target=x64glibc\nsuffix=_linux.bin\nhost_lib=platform/targets/x64glibc/libhost.a\nodin_linker=\n") == Ok("_linux.bin")
+expect binary_suffix("target=x64glibc\nsuffix=_linux.bin\nhost_lib=platform/targets/x64glibc/libhost.a\nodin_linker=\n") == Ok("_linux.bin")
 
 ## Target lines with no suffix line are an error.
-expect RunGames.binary_suffix("target=x64glibc\n") == Err(NoSuffix)
-
-## RUN_PREFIX splits into words as the shell splits an unquoted value.
-expect prefix_words("  timeout 600  xvfb-run -a\tenv A=1 ") == ["timeout", "600", "xvfb-run", "-a", "env", "A=1"]
-
-## An empty RUN_PREFIX adds no words.
-expect prefix_words("") == []
+expect binary_suffix("target=x64glibc\n") == Err(NoSuffix)
 
 ## The tail keeps the last lines and ignores the final newline.
 expect last_lines("a\nb\nc\n", 2) == "b\nc"

@@ -7,10 +7,10 @@ import pf.Stderr
 import pf.Stdout
 import pf.System
 import pf.Tcp
+import lib.Checks
 import lib.Driver
 import lib.JsonValue
 import BridgeIo
-import RunGames
 
 Screenshot := [].{
 	usage =
@@ -104,8 +104,7 @@ shoot! = |options| {
 
 native! : Str, Shot => Try(Str, [NotBuilt(Str), Failed(Str)])
 native! = |game, shot| {
-	target_lines = Cmd.new("roc").args(["scripts/build.roc", "target"]).capture!() ? |_| Failed("roc scripts/build.roc target failed")
-	suffix = RunGames.binary_suffix(target_lines) ? |_| Failed("roc scripts/build.roc target gave no suffix")
+	suffix = Checks.binary_suffix!(BridgeIo.checks) ? |TargetFailed(why)| Failed(why)
 	# Cmd resolves a relative program against a cwd that differs by OS.
 	root = Env.cwd!() ? |_| Failed("cannot read the working directory")
 	segments = game.split_on("/")
@@ -276,15 +275,7 @@ tool! = |args| Cmd.new("roc").args(List.join([["scripts/tools.roc"], args]).map(
 bridge_port! : () => Try(U16, [Failed(Str)])
 bridge_port! = || match Env.var_str!("ROCCO_BRIDGE") {
 	Ok(text) => U16.from_str(text).map_err(|_| Failed("ROCCO_BRIDGE=${text} is not a port"))
-	Err(_) => free_port!()
-}
-
-# Another process can take the port before the game opens it. That is rare
-# enough for scripts and CI.
-free_port! : () => Try(U16, [Failed(Str)])
-free_port! = || {
-	listener = Tcp.listen!("127.0.0.1", 0, Duration.seconds(5)) ? |problem| Failed("cannot find a free port: ${Str.inspect(problem)}")
-	listener.local_port!().map_err(|problem| Failed("cannot read the free port: ${Str.inspect(problem)}"))
+	Err(_) => (BridgeIo.checks.free_port!)().map_err(|NoFreePort(why)| Failed("cannot find a free port: ${why}"))
 }
 
 chrome_program! : () => Str
@@ -376,12 +367,9 @@ chrome_args = |{ profile, headless, window, extra, url }|
 		["--enable-logging=stderr", "--v=0"],
 		# Ubuntu 24.04 blocks the user namespaces that Chrome's sandbox needs.
 		if (headless) ["--headless=new", "--no-sandbox", "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=vulkan", "--disable-vulkan-surface"] else [],
-		words(extra),
+		Checks.prefix_words(extra),
 		[url],
 	])
-
-words : Str -> List(Str)
-words = |text| text.split_on("\t").join_map(|part| part.split_on(" ")).keep_if(|word| !word.is_empty())
 
 console_lines : Str, U64 -> List(Str)
 console_lines = |log, count|
