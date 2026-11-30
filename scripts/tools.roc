@@ -8,6 +8,7 @@ import pf.OsStr
 import pf.Stderr
 import CiWait
 import GpuTimingSummary
+import HostCheck
 import MakeLinuxStubs
 import RocPatches
 import RunGames
@@ -16,6 +17,7 @@ import TestAll
 Tool : [
 	CiWait(CiWait.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
+	HostCheck,
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
@@ -28,6 +30,7 @@ usage =
 	\\Tools:
 	\\  ci-wait              Wait for CI and print the output of each failed step.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
+	\\  host-check           Check that linking the games does not rebuild the host library.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
@@ -44,6 +47,10 @@ parse = |args| match args {
 	["gpu-timing-summary", .. as rest] => match GpuTimingSummary.parse(rest) {
 		Ok(options) => Ok(GpuTimingSummary(options))
 		Err(Usage) => Err(Usage(GpuTimingSummary.usage))
+	}
+	["host-check", .. as rest] => match HostCheck.parse(rest) {
+		Ok({}) => Ok(HostCheck)
+		Err(Usage) => Err(Usage(HostCheck.usage))
 	}
 	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
@@ -68,6 +75,7 @@ main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
+	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
@@ -80,6 +88,9 @@ main! = |args| match parse(args.map(OsStr.display)) {
 
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
+
+## host-check takes no arguments.
+expect parse(["host-check"]) == Ok(HostCheck)
 
 ## roc-patches without apply or check gives its usage.
 expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))

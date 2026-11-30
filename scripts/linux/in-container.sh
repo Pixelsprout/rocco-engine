@@ -41,7 +41,7 @@ RUN_PREFIX="$RUN" python3 scripts/bridge_check.py build/bridge-check/bridge-chec
 $RUN sh scripts/screenshot.sh pong build/bridge-check/pong-native.png 60
 
 echo "== host check"
-sh scripts/host-check.sh
+roc scripts/tools.roc host-check
 
 echo "== bench games"
 sh bench/check.sh
