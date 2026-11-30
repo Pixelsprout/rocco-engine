@@ -62,9 +62,9 @@ jobs:
       # standard library module platform hides the folder. Use discover.
       - name: Validate the shader contract on Metal
         run: |
-          python3 scripts/shader_contract/install.py
-          python3 scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
-          python3 scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc
+          python3 platform/shader-tools/tests/contract/install.py
+          python3 platform/shader-tools/tests/contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
+          python3 platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc
           ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 
       - name: Keep the Metal shader proof
@@ -242,9 +242,9 @@ jobs:
 
       - name: Validate the shader contract on D3D11
         run: |
-          python scripts/shader_contract/install.py
-          python scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc.exe --check --run
-          python scripts/shader_assets/native.py --shdc build/shader-tools/sokol-shdc.exe
+          python platform/shader-tools/tests/contract/install.py
+          python platform/shader-tools/tests/contract/contract.py --shdc build/shader-tools/sokol-shdc.exe --check --run
+          python platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc.exe
           ROCCO_SHDC=build/shader-tools/sokol-shdc.exe python -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
           ROCCO_SHDC=build/shader-tools/sokol-shdc.exe python -m unittest discover -s platform/shader-tools/tests -p test_shader_reload.py
 
@@ -339,7 +339,7 @@ jobs:
         env:
           ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc
         run: |
-          python3 scripts/shader_contract/install.py
+          python3 platform/shader-tools/tests/contract/install.py
           sh scripts/toolchain.sh run roc scripts/build.roc web tutorial/08-sound
           sh scripts/toolchain.sh run roc scripts/build.roc web surface
           sh scripts/toolchain.sh run roc scripts/build.roc web pong

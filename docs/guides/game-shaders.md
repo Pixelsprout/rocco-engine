@@ -7,7 +7,7 @@ It needs no Odin compiler, engine source, or running game.
 The Python code uses only the standard library.
 
 Put `shaders.json` beside the game's `main.roc`.
-Use [the authoring example](../../scripts/shader_assets/example/shaders.json) as a starting point.
+Use [the authoring example](../../platform/shader-tools/tests/assets/example/shaders.json) as a starting point.
 Source paths refer to the declaration folder.
 Run the tool from the game folder:
 
@@ -271,7 +271,7 @@ Run independent compiler checks:
 
 ```sh
 ROCCO_SHDC=/path/to/pinned/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
-python3 scripts/shader_assets/native.py --shdc /path/to/pinned/sokol-shdc
+python3 platform/shader-tools/tests/assets/native.py --shdc /path/to/pinned/sokol-shdc
 ```
 
 The first command copies published tools into a clean external game.

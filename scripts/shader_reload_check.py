@@ -43,7 +43,7 @@ def wait_for(condition, label, timeout=60):
 
 def native(out, compiler):
     source = out / 'native-inputs'
-    shutil.copytree(ROOT / 'scripts/shader_assets/example', source, dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'platform/shader-tools/tests/assets/example', source, dirs_exist_ok=True)
     assets = out / 'native-assets'
     asset_build.build(source / 'shaders.json', assets, out / 'native-helpers', compiler=compiler)
     corrupt_native_source(assets / 'Foliage.shaderpack', assets / 'Bad.shaderpack')
