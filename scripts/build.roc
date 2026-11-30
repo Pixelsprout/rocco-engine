@@ -878,7 +878,7 @@ inputs! = |target, mode| {
 			out = Cmd.new("xcrun").args(["clang", "-print-resource-dir"]).capture!()?
 			copy!(compiler_rt_copy(out.trim(), target))
 		}
-		# scripts/make_windows_import_libs.py writes these inputs, and they are committed.
+		# roc scripts/tools.roc make-windows-import-libs writes these inputs, and they are committed.
 		WindowsImportLibs => Ok({})
 		# roc scripts/tools.roc make-linux-stubs writes these inputs, and they are committed.
 		LinuxStubs => Ok({})

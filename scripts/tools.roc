@@ -4,10 +4,11 @@ import pf.OsStr
 import pf.Stderr
 import CiWait
 import MakeLinuxStubs
+import MakeWindowsImportLibs
 import RocPatches
 import TestAll
 
-Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), RocPatches(RocPatches.Options), Test(TestAll.Options)]
+Tool : [CiWait(CiWait.Options), MakeLinuxStubs(MakeLinuxStubs.Mode), MakeWindowsImportLibs(MakeWindowsImportLibs.Mode), RocPatches(RocPatches.Options), Test(TestAll.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
@@ -15,6 +16,8 @@ usage =
 	\\Tools:
 	\\  ci-wait            Wait for CI and print the output of each failed step.
 	\\  make-linux-stubs   Write or check the x64glibc CRT objects and link stubs.
+	\\  make-windows-import-libs
+	\\                     Write or check the x64win import libraries.
 	\\  roc-patches        Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  test               Run roc check and roc test on each entry file, and the Odin tests.
 	\\
@@ -29,6 +32,10 @@ parse = |args| match args {
 	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
 		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
+	["make-windows-import-libs", .. as rest] => match MakeWindowsImportLibs.parse(rest) {
+		Ok(mode) => Ok(MakeWindowsImportLibs(mode))
+		Err(Usage) => Err(Usage(MakeWindowsImportLibs.usage))
 	}
 	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
 		Ok(options) => Ok(RocPatches(options))
@@ -45,6 +52,7 @@ main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(Test(options)) => TestAll.run!(options)
 	Err(Usage(text)) => {
