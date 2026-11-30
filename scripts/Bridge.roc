@@ -166,7 +166,7 @@ parse_step = |flags| {
 				$rest = more
 			}
 			["--mouse", value, .. as more] => {
-				(dx, dy) = pair(value, Dec.from_str)?
+				(dx, dy) = pair(value, F64.from_str)?
 				$mouse = Moved({ dx, dy })
 				$rest = more
 			}
@@ -176,11 +176,11 @@ parse_step = |flags| {
 				$rest = more
 			}
 			["--held-button", button, .. as more] => {
-				$pad = add_to_list($pad, "held", button)
+				$pad = add_to_list($pad, { key: "held", item: button })
 				$rest = more
 			}
 			["--tap-button", button, .. as more] => {
-				$pad = add_to_list($pad, "tap", button)
+				$pad = add_to_list($pad, { key: "tap", item: button })
 				$rest = more
 			}
 			["--left-stick", value, .. as more] => {
@@ -214,11 +214,11 @@ parse_step = |flags| {
 				$rest = more
 			}
 			["--held-mouse", button, .. as more] => {
-				$pointer_extra = add_to_list($pointer_extra, "held", button)
+				$pointer_extra = add_to_list($pointer_extra, { key: "held", item: button })
 				$rest = more
 			}
 			["--tap-mouse", button, .. as more] => {
-				$pointer_extra = add_to_list($pointer_extra, "tap", button)
+				$pointer_extra = add_to_list($pointer_extra, { key: "tap", item: button })
 				$rest = more
 			}
 			["--wheel", value, .. as more] => {
@@ -251,8 +251,8 @@ parse_step = |flags| {
 Member : { key : Str, value : JsonValue }
 
 # A repeated button flag adds to one list member.
-add_to_list : List(Member), Str, Str -> List(Member)
-add_to_list = |members, key, item| match members.find_first_index(|member| member.key == key) {
+add_to_list : List(Member), { key : Str, item : Str } -> List(Member)
+add_to_list = |members, { key, item }| match members.find_first_index(|member| member.key == key) {
 	Ok(index) => members.update(index, |member| { key, value: JsonValue.Array((member.value.items() ?? []).append(JsonValue.String(item))) }) ?? members
 	Err(NotFound) => members.append({ key, value: JsonValue.Array([JsonValue.String(item)]) })
 }

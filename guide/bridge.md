@@ -68,8 +68,8 @@ and the run keeps its place between them.
 ### From a Roc program
 
 A Roc tool or check app can use the Driver in `scripts/lib/Driver.roc`
-instead. It has one call for each op, and each one returns the reply line
-and its value. A package cannot use the platform, so the app passes in its
+instead. `Driver.send!` sends one op and returns the reply line and its
+value. A package cannot use the platform, so the app passes in its
 own socket and clock: `scripts/BridgeIo.roc` is the one that
 `scripts/tools.roc` uses, and an app outside `scripts/` keeps a copy.
 
@@ -80,13 +80,13 @@ import BridgeIo
 walk! : () => Try({}, _)
 walk! = || {
 	bridge = Driver.connect!(BridgeIo.io, { port: 7878, wait_millis: 30_000 })?
-	_ = Driver.hello!(bridge, {})?
-	_ = Driver.step!(bridge, { count: 30, held: ["W"] })?
-	reply = Driver.scene!(bridge)?
+	_ = Driver.send!(bridge, Hello({}))?
+	_ = Driver.send!(bridge, Step({ count: 30, held: ["W"] }))?
+	reply = Driver.send!(bridge, Scene)?
 	nodes = reply.value.get("scene")?.get("nodes")?.items()?
 	Stdout.line!("${nodes.len().to_str()} nodes")?
-	_ = Driver.screenshot!(bridge, "/tmp/pip.png")?
-	_ = Driver.quit!(bridge)?
+	_ = Driver.send!(bridge, Screenshot("/tmp/pip.png"))?
+	_ = Driver.send!(bridge, Quit)?
 	Ok({})
 }
 ```
@@ -922,8 +922,8 @@ The tool reads the port from `--port P` or from `ROCCO_BRIDGE`.
 `--wait S` keeps trying to connect for S seconds. `--devices` sends
 `hello` with devices on before the command, on the same connection, so the
 real devices reach the game during it. With `--devices hello`, it sends
-that one `hello`. The CLI has no `inject` command; use `Driver.inject!`
-from Roc. It prints the reply as
+that one `hello`. The CLI has no `inject` command; send an `Inject` op
+with `Driver.send!` from Roc. It prints the reply as
 the host sent it. It exits with 0 on `"ok": true`, with 1 on
 `"ok": false`, and with 2 when it cannot talk to the host. So a shell
 script with `set -e` stops at the first failed request. It needs roc and

@@ -451,7 +451,7 @@ Each bench game reads N from its first Arg and stops if N is missing or not a
 positive integer. The Roc bench games share this code, the random generator
 and their test helpers in the package `bench/shared/`. Each bench game uses the Seed for its randomness, so a run
 is repeatable. Each bench game changes one axis. The bench games live in
-`bench/`, outside `examples/`, so `run-games.sh`, `roc scripts/tools.roc test`
+`bench/`, outside `examples/`, so `roc scripts/tools.roc run-games`, `roc scripts/tools.roc test`
 and `screenshot.sh` do not run them. `sh bench/check.sh` runs `roc check` and
 `roc test` on each bench game and `odin test` on each Odin twin.
 

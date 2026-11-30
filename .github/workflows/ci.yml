@@ -80,6 +80,12 @@ jobs:
       - name: Build the miniaudio archive
         run: sh scripts/macos/build-miniaudio.sh
 
+      # The diff check after Build fails if the output differs from the committed files.
+      - name: Regenerate the engine shaders
+        env:
+          ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc
+        run: roc scripts/build.roc shaders
+
       - name: Build
         env:
           ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc
@@ -111,13 +117,11 @@ jobs:
       - name: Test
         run: roc scripts/tools.roc test
 
-      - name: Regenerate the macOS sysroot
-        run: |
-          python3 scripts/make_macos_sysroot.py
-          git diff --exit-code
+      - name: Check the macOS sysroot
+        run: roc scripts/tools.roc make-macos-sysroot --check
 
       - name: Audit the macOS sysroot
-        run: python3 scripts/make_macos_sysroot.py --audit
+        run: roc scripts/tools.roc make-macos-sysroot --audit
 
   linux:
     runs-on: ubuntu-24.04
@@ -262,6 +266,12 @@ jobs:
             build/shader-assets-native/
           if-no-files-found: warn
 
+      # The diff check after Build fails if the output differs from the committed files.
+      - name: Regenerate the engine shaders
+        env:
+          ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc.exe
+        run: roc scripts/build.roc shaders
+
       - name: Build
         env:
           ROCCO_SHDC: ${{ github.workspace }}/build/shader-tools/sokol-shdc.exe
@@ -294,8 +304,8 @@ jobs:
           path: build/bridge-check/
           if-no-files-found: warn
 
-      - name: Regenerate the Windows import libraries
-        run: python scripts/make_windows_import_libs.py --check
+      - name: Check the Windows import libraries
+        run: roc scripts/tools.roc make-windows-import-libs --check
 
       - name: Check bounded capture storage
         run: odin test engine -debug -vet -strict-style -linker:msvc -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_NAMES=test_capture_requires_explicit_bounded_real_clock_options,test_capture_without_a_path_allocates_nothing,test_capture_copies_commands_before_builder_reuse_and_bounds_storage,test_capture_builder_detects_failed_growth_without_allocating,test_capture_records_zero_multiple_steps_and_skips_after_the_frame_limit,test_capture_frame_overflow_preserves_existing_rows,test_capture_counts_source_field_and_supplement_ranges_separately
@@ -454,6 +464,9 @@ jobs:
       - name: Test the village checks
         run: python3 -m unittest discover -s examples/village/checks -p test_scene_effects.py
 
+      - name: Test the authoring proof
+        run: python3 -m unittest discover -s examples/authoring -p test_proof.py
+
       - name: Install Roc
         run: |
           release=$(sed -n 's/^ARG ROC_RELEASE=//p' scripts/linux/Dockerfile)
@@ -464,6 +477,20 @@ jobs:
 
       - name: Check the Linux stubs
         run: roc scripts/tools.roc make-linux-stubs --check
+
+      - name: Check the Roc style rules
+        run: roc scripts/tools.roc roc-lint
+
+      # Exit status 1 means findings. 2 means git or a file read failed.
+      - name: Check that roc-lint finds each rule in its fixture
+        run: |
+          status=0
+          roc scripts/tools.roc roc-lint scripts/roc-lint-fixture > "$RUNNER_TEMP/roc-lint-fixture.txt" || status=$?
+          cat "$RUNNER_TEMP/roc-lint-fixture.txt"
+          test "$status" = 1
+          for rule in positional-arguments static-str-call ticket-in-comment unused-member; do
+            grep -q ": $rule: " "$RUNNER_TEMP/roc-lint-fixture.txt"
+          done
 
       # The screenshot steps drive real runs through the bridge tool. This
       # checks the exits that they do not reach: a free port and no host.
@@ -499,6 +526,59 @@ jobs:
           roc scripts/tools.roc roc-patches apply "$RUNNER_TEMP/roc-patched"
           roc scripts/tools.roc roc-patches apply "$RUNNER_TEMP/roc-patched"
 
+  # release.yml runs these commands only on a tag, so a pull request runs
+  # them here with placeholder URLs.
+  release-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BASE: https://github.com/Pixelsprout/rocco-engine/releases/download/v0.0.0
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install pinned Roc
+        run: |
+          ROC_RELEASE=$(sed -n 's/^ARG ROC_RELEASE=//p' scripts/linux/Dockerfile)
+          mkdir -p "$RUNNER_TEMP/roc"
+          curl -fsSL "https://github.com/roc-lang/roc/releases/download/${ROC_RELEASE}/roc-linux_x86_64-${ROC_RELEASE}.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/roc" --strip-components=1
+          echo "$RUNNER_TEMP/roc" >> "$GITHUB_PATH"
+
+      # cards imports mesh, which has no URL here, so app copies it beside
+      # the app. A built binary stays behind.
+      - name: Point cards at the bundle URLs
+        run: |
+          touch examples/cards/cards.bin
+          roc scripts/tools.roc release app examples/cards "$RUNNER_TEMP/cards" --url "platform=$BASE/platform-A.tar.zst" --url "camera=$BASE/camera-B.tar.zst"
+          grep -F "pf: platform \"$BASE/platform-A.tar.zst\"" "$RUNNER_TEMP/cards/main.roc"
+          grep -F 'mesh: "mesh/main.roc"' "$RUNNER_TEMP/cards/main.roc"
+          test -f "$RUNNER_TEMP/cards/mesh/main.roc"
+          test ! -e "$RUNNER_TEMP/cards/cards.bin"
+
+      # Fake API pages are enough: docs packs folders, it does not read them.
+      - name: Pack and check the docs tarball
+        run: |
+          urls=() assets=(docs.tar.gz)
+          for name in platform linalg mesh ui camera collide controller; do
+            mkdir -p "$RUNNER_TEMP/api/$name/Module"
+            echo "<h1>$name</h1>" > "$RUNNER_TEMP/api/$name/index.html"
+            echo "<h1>Module</h1>" > "$RUNNER_TEMP/api/$name/Module/index.html"
+            urls+=("--url=$name=$BASE/$name-HASH.tar.zst")
+            assets+=("$name-HASH.tar.zst")
+          done
+          urls+=("--url=rocco_web=$BASE/rocco_web.py")
+          assets+=(rocco_web.py)
+          roc scripts/tools.roc release docs "$RUNNER_TEMP/api" "$RUNNER_TEMP/docs.tar.gz" 0.1.0-RC2 "${urls[@]}"
+          tar -tzf "$RUNNER_TEMP/docs.tar.gz" | grep -x 'controller/Module/index.html'
+          roc scripts/tools.roc release check-docs "$RUNNER_TEMP/docs.tar.gz" "$BASE" "${assets[@]}"
+          if roc scripts/tools.roc release check-docs "$RUNNER_TEMP/docs.tar.gz" "$BASE" docs.tar.gz; then
+            echo "check-docs passed with no bundle asset"; exit 1
+          fi
+          rm -r "$RUNNER_TEMP/api/controller"
+          if roc scripts/tools.roc release docs "$RUNNER_TEMP/api" "$RUNNER_TEMP/bad.tar.gz" 0.1.0-RC2 "${urls[@]}"; then
+            echo "docs passed with no controller API HTML"; exit 1
+          fi
+
   # A pull request runs the tour job only when it changes a file the Tour build
   # reads. A push to main always runs it, and release.yml runs it on each tag.
   changes:
@@ -528,6 +608,8 @@ jobs:
               - scripts/web/**
               - scripts/miniaudio/**
               - scripts/tour_*.py
+              - scripts/TourContent.roc
+              - scripts/Release.roc
               - scripts/roc_patches.py
               - scripts/rocco_web.py
               - scripts/toolchain.sh
@@ -594,7 +676,7 @@ jobs:
           path: platform/targets/wasm32
 
       - name: Bundle the draft-PR candidate and external fixture
-        run: python3 scripts/candidate_sdk.py "$RUNNER_TEMP/candidate-sdk"
+        run: roc scripts/tools.roc sdk candidate "$RUNNER_TEMP/candidate-sdk"
 
       - uses: actions/upload-artifact@v4
         id: artifact

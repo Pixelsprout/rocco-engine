@@ -835,7 +835,7 @@ so they stay publishable. The aliases are structural, so a package's
 
 Evidence: three unrelated games link and run against one host library on
 `nightly-2026-10-11-7d256b9`. See `examples/cards`, `examples/entity-game`
-and `examples/pong`. `scripts/host-check.sh` links all three and checks that
+and `examples/pong`. `roc scripts/tools.roc host-check` links all three and checks that
 the host library and the glue do not change. The Zig glue output for that
 platform contains no game word.
 
@@ -1026,7 +1026,7 @@ The implementation must preserve the existing startup contract of ADR 0007.
 ## 10. Verified and not verified
 
 Milestone 2 verified these items on `arm64mac` and `x64glibc`, with
-`nightly-2026-09-12-220fd47`. `scripts/alloc-check.sh` runs each game for 240
+`nightly-2026-09-12-220fd47`. `roc scripts/tools.roc alloc-check` runs each game for 240
 frames with no input, under `--opt=dev` and `--opt=speed`. It checks every
 fixed step after the first 10. On `x64glibc`, the Docker image runs the check
 under `xvfb-run` with software GL.

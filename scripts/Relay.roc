@@ -292,8 +292,8 @@ page_reply = |state, message| match state.owed {
 	NothingOwed => { state, actions: [] }
 	Owed({ request, to }) => {
 		cleared = { ..state, owed: NothingOwed }
-		parsed = Str.from_utf8(message).map_ok(JsonValue.parse) ?? Err(BadJson(0))
-		png = parsed.map_ok(|reply| reply.get("png").map_ok(|text| text.text() ?? "")) ?? Err(KeyMissing("png"))
+		parsed = Str.from_utf8(message).map_ok(JsonValue.parse) ?? Err(InvalidJson(0))
+		png = parsed.map_ok(|reply| reply.get("png").map_ok(|text| text.text() ?? "")) ?? Err(Missing)
 		# A Driver that left before the reply gets nothing, but its quit still
 		# ends the run.
 		reply_actions = match (parsed, png) {

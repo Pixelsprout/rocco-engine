@@ -14,11 +14,11 @@ We use matt-pocock skills to work through tasks:
 - `/wait-what` - The human uses when confused by the AI.
 
 # Worktrees, toolchain and CI
-- Prepare a new worktree with `sh scripts/worktree.sh new <path> <branch> [<base>] [--task <id>]`, or run `sh scripts/worktree.sh setup` inside one. Both fill the submodules and build the archives that the host links.
+- Prepare a new worktree with `roc scripts/tools.roc worktree new <path> <branch> [<base>] [--task <id>]`, or run `roc scripts/tools.roc worktree setup` inside one. Both fill the submodules and build the archives that the host links.
 - `new` fetches origin and starts from origin/main unless you give a base. It stops if a local base is behind its upstream. With `--task <id>`, it stops if the base does not have the dex task.
-- After a rebase or pull that moves a submodule pin, run `sh scripts/worktree.sh setup` again. A link error such as `undefined symbol: _sg_...` means the archives are stale.
+- After a rebase or pull that moves a submodule pin, run `roc scripts/tools.roc worktree setup` again. A link error such as `undefined symbol: _sg_...` means the archives are stale.
 - If `sh scripts/toolchain.sh check` reports a mismatch, prefix each `odin` and `roc` command with `sh scripts/toolchain.sh run`. CI uses the pinned compilers.
-- The pre-push hook runs `scripts/pre-push.sh`. Run it yourself before a push from a clone without the hook.
+- The pre-push hook runs `roc scripts/tools.roc pre-push`. Run it yourself before a push from a clone without the hook.
 - After a push, run `roc scripts/tools.roc ci-wait`. It waits for CI and prints the output of each failed step.
 
 # Seeing a frame
@@ -56,6 +56,7 @@ Move a declaration's comment and attributes with it. The generated files `engine
 - Follow `docs/guides/roc-style.md`, a copy of Luke Boswell's Roc Style Guide (https://gist.github.com/lukewilliamboswell/241a4e8adb7c89c7e0e02f1d303a8fa1).
 - Call a method on its receiver: write `messages.last()`, not `List.last(messages)`.
 - Build a list from parts with one `List.join([...])`, one sub-list per part in order. Do not chain `.concat` calls.
+- Run `roc scripts/tools.roc roc-lint` after a Roc change. It checks four of these rules by machine, and pre-push and CI run it. Fix a finding in new code. Do not add a line to `scripts/roc-lint-allow.txt` for it.
 
 # Writing commits
 - Use conventional commits, eg: `feat(scripting): Updated dealloc logic...(Add list of changes, max 5 lines)`

@@ -52,7 +52,7 @@ Driver := [].{
 		count : U64 ?? 1,
 		held : List(Str) ?? [],
 		tap : List(Str) ?? [],
-		mouse : [Still, Moved({ dx : Dec, dy : Dec })] ?? Still,
+		mouse : [Still, Moved({ dx : F64, dy : F64 })] ?? Still,
 		gamepads : List(JsonValue) ?? [],
 		pointer : [OutsideWindow, Pointer(JsonValue)] ?? OutsideWindow,
 	}.{
@@ -139,7 +139,7 @@ Driver := [].{
 						if (step.held.is_empty()) [] else [member("held", strings(step.held))],
 						if (step.tap.is_empty()) [] else [member("tap", strings(step.tap))],
 						match step.mouse {
-							Moved({ dx, dy }) => [member("mouse", JsonValue.Array([JsonValue.Float(dx.to_f64()), JsonValue.Float(dy.to_f64())]))]
+							Moved({ dx, dy }) => [member("mouse", JsonValue.Array([JsonValue.Float(dx), JsonValue.Float(dy)]))]
 							Still => []
 						},
 						if (step.gamepads.is_empty()) [] else [member("gamepads", JsonValue.Array(step.gamepads))],
@@ -157,27 +157,6 @@ Driver := [].{
 			},
 		)
 	}
-
-	hello! : Bridge(conn), Hello => Try(Reply, _)
-	hello! = |bridge, hello| send!(bridge, Hello(hello))
-
-	step! : Bridge(conn), Step => Try(Reply, _)
-	step! = |bridge, step| send!(bridge, Step(step))
-
-	scene! : Bridge(conn) => Try(Reply, _)
-	scene! = |bridge| send!(bridge, Scene)
-
-	tell! : Bridge(conn), { port : Str, message : Str } => Try(Reply, _)
-	tell! = |bridge, tell| send!(bridge, Tell(tell))
-
-	screenshot! : Bridge(conn), Str => Try(Reply, _)
-	screenshot! = |bridge, path| send!(bridge, Screenshot(path))
-
-	quit! : Bridge(conn) => Try(Reply, _)
-	quit! = |bridge| send!(bridge, Quit)
-
-	inject! : Bridge(conn), List(JsonValue) => Try(Reply, _)
-	inject! = |bridge, events| send!(bridge, Inject(events))
 
 	## The Emitters of a scene reply's Node tree, depth first.
 	scene_emitters : List(JsonValue) -> List(JsonValue)

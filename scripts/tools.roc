@@ -5,39 +5,81 @@ app [main!] {
 	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
 }
 
+import "release.py" as release_py : Str
 import pf.OsStr
 import pf.Stderr
+import AllocCheck
 import Bridge
 import CiWait
 import GpuTimingSummary
+import HostCheck
+import LinkStubs
+import MacosSysrootEvidence
 import MakeLinuxStubs
+import MakeMacosSysroot
+import MakeWindowsImportLibs
+import PrePush
+import Release
+import RocLint
 import RocPatches
+import RunGames
+import Sdk
 import TestAll
+import TourContent
+import Worktree
 
 Tool : [
+	AllocCheck,
 	Bridge(Bridge.Options),
 	CiWait(CiWait.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
+	HostCheck,
+	MacosSysrootEvidence(MacosSysrootEvidence.Options),
 	MakeLinuxStubs(MakeLinuxStubs.Mode),
+	MakeMacosSysroot(MakeMacosSysroot.Mode),
+	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
+	PrePush(PrePush.Options),
+	Release(Release.Options),
+	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
+	RunGames(RunGames.Options),
+	Sdk(Sdk.Command),
 	Test(TestAll.Options),
+	TourContent,
+	Worktree(Worktree.Options),
 ]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
+	\\  alloc-check          Check the allocations per fixed step of four games.
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
+	\\  host-check           Check that linking the games does not rebuild the host library.
+	\\  macos-sysroot-evidence
+	\\                       Fetch the evidence for one macOS symbol and add it to the catalog.
 	\\  make-linux-stubs     Write or check the x64glibc CRT objects and link stubs.
+	\\  make-macos-sysroot   Write, check or audit the macOS link stubs.
+	\\  make-windows-import-libs
+	\\                       Write or check the x64win import libraries.
+	\\  pre-push             Run the checks that catch CI failures before a push.
+	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
+	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
+	\\  run-games            Run each game for some frames and check its frame count.
+	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  test                 Run roc check and roc test on each entry file, and the Odin tests.
+	\\  tour-content         Check the Tour markers in the Tutorial pages and the Tour step sources.
+	\\  worktree             Add a git worktree, or set one up to build and test, on macOS.
 	\\
 	\\Run from the repository root.
 
 parse : List(Str) -> Try(Tool, [Usage(Str)])
 parse = |args| match args {
+	["alloc-check"] => Ok(AllocCheck)
+	["alloc-check", ..] => Err(Usage(AllocCheck.usage))
 	["bridge", .. as rest] => match Bridge.parse(rest) {
 		Ok(options) => Ok(Bridge(options))
 		Err(Usage) => Err(Usage(Bridge.usage))
@@ -50,29 +92,85 @@ parse = |args| match args {
 		Ok(options) => Ok(GpuTimingSummary(options))
 		Err(Usage) => Err(Usage(GpuTimingSummary.usage))
 	}
+	["host-check", .. as rest] => match HostCheck.parse(rest) {
+		Ok({}) => Ok(HostCheck)
+		Err(Usage) => Err(Usage(HostCheck.usage))
+	}
+	["macos-sysroot-evidence", .. as rest] => match MacosSysrootEvidence.parse(rest) {
+		Ok(options) => Ok(MacosSysrootEvidence(options))
+		Err(Usage) => Err(Usage(MacosSysrootEvidence.usage))
+	}
 	["make-linux-stubs", .. as rest] => match MakeLinuxStubs.parse(rest) {
 		Ok(mode) => Ok(MakeLinuxStubs(mode))
 		Err(Usage) => Err(Usage(MakeLinuxStubs.usage))
+	}
+	["make-macos-sysroot", .. as rest] => match MakeMacosSysroot.parse(rest) {
+		Ok(mode) => Ok(MakeMacosSysroot(mode))
+		Err(Usage) => Err(Usage(MakeMacosSysroot.usage))
+	}
+	["make-windows-import-libs", .. as rest] => match MakeWindowsImportLibs.parse(rest) {
+		Ok(mode) => Ok(MakeWindowsImportLibs(mode))
+		Err(Usage) => Err(Usage(MakeWindowsImportLibs.usage))
+	}
+	["pre-push", .. as rest] => match PrePush.parse(rest) {
+		Ok(options) => Ok(PrePush(options))
+		Err(Usage) => Err(Usage(PrePush.usage))
+	}
+	["release", .. as rest] => match Release.parse(rest) {
+		Ok(options) => Ok(Release(options))
+		Err(Usage) => Err(Usage(Release.usage))
+	}
+	["roc-lint", .. as rest] => match RocLint.parse(rest) {
+		Ok(options) => Ok(RocLint(options))
+		Err(Usage) => Err(Usage(RocLint.usage))
 	}
 	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
 		Ok(options) => Ok(RocPatches(options))
 		Err(Usage) => Err(Usage(RocPatches.usage))
 	}
+	["run-games", .. as rest] => match RunGames.parse(rest) {
+		Ok(options) => Ok(RunGames(options))
+		Err(Usage) => Err(Usage(RunGames.usage))
+	}
+	["sdk", .. as rest] => match Sdk.parse(rest) {
+		Ok(command) => Ok(Sdk(command))
+		Err(Usage) => Err(Usage(Sdk.usage))
+	}
 	["test", .. as rest] => match TestAll.parse(rest) {
 		Ok(options) => Ok(Test(options))
 		Err(Usage) => Err(Usage(TestAll.usage))
+	}
+	["tour-content", .. as rest] => match TourContent.parse(rest) {
+		Ok({}) => Ok(TourContent)
+		Err(Usage) => Err(Usage(TourContent.usage))
+	}
+	["worktree", .. as rest] => match Worktree.parse(rest) {
+		Ok(options) => Ok(Worktree(options))
+		Err(Usage) => Err(Usage(Worktree.usage))
 	}
 	_ => Err(Usage(usage))
 }
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
+	Ok(AllocCheck) => AllocCheck.run!()
 	Ok(Bridge(options)) => Bridge.run!(options)
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
+	Ok(HostCheck) => HostCheck.run!({})
+	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
+	Ok(MakeMacosSysroot(mode)) => MakeMacosSysroot.run!(mode)
+	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
+	Ok(PrePush(options)) => PrePush.run!(options)
+	Ok(Release(options)) => Release.run!(options)
+	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
+	Ok(RunGames(options)) => RunGames.run!(options)
+	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Test(options)) => TestAll.run!(options)
+	Ok(TourContent) => TourContent.run!({})
+	Ok(Worktree(options)) => Worktree.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
@@ -82,11 +180,42 @@ main! = |args| match parse(args.map(OsStr.display)) {
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
 
+## host-check takes no arguments.
+expect parse(["host-check"]) == Ok(HostCheck)
+
+## macos-sysroot-evidence passes its library, symbol and url on.
+expect parse(["macos-sysroot-evidence", "AppKit", "_NSApp", "u"]) == Ok(MacosSysrootEvidence({ library: "AppKit", symbol: "_NSApp", url: "u" }))
+
+## alloc-check takes no arguments.
+expect parse(["alloc-check", "cards"]) == Err(Usage(AllocCheck.usage))
+
 ## roc-patches without apply or check gives its usage.
 expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
+## release check-docs without an asset gives its usage.
+expect parse(["release", "check-docs", "docs.tar.gz", "https://r"]) == Err(Usage(Release.usage))
+
+## sdk passes its command on.
+expect parse(["sdk", "candidate", "out"]) == Ok(Sdk(Candidate("out")))
+
+## The docs bundles in Release.roc and release.py are the bundled packages, in any order.
+expect {
+	prefix = "DOCS_BUNDLES = ["
+	python_bundles = release_py.split_on("\n").keep_if(|line| line.starts_with(prefix)).map(
+		|line| line.drop_prefix(prefix).drop_suffix("]").split_on(", ").map(|name| name.drop_prefix("\"").drop_suffix("\"")),
+	).join()
+	bundled = LinkStubs.sort_strs(Sdk.package_names)
+	LinkStubs.sort_strs(Release.docs_bundles) == bundled and LinkStubs.sort_strs(python_bundles) == bundled
+}
+
 ## test passes its slices on.
 expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
+
+## run-games passes its frame count and games on.
+expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
+
+## tour-content takes only check.
+expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))
