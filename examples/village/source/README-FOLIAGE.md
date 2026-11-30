@@ -244,7 +244,7 @@ Run the native verification with these commands:
 
 ```sh
 roc scripts/build.roc game village
-python3 examples/village/checks/foliage.py /tmp/village-foliage --hero-steps 1680 --replay
+roc examples/village/checks/foliage.roc /tmp/village-foliage --hero-steps 1680 --replay
 ```
 
 The fixture checks complete loading, four Groups, six colliders, source casting, field casting, camera poses, motion, and replay.

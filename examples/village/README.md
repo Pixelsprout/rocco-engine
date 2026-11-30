@@ -45,7 +45,7 @@ Window settings require a restart.
 Capture the four foliage and lighting review views with effects disabled:
 
 ```sh
-python3 examples/village/checks/foliage.py /tmp/village-foliage --hero-steps 240 --replay --retina-1080
+roc examples/village/checks/foliage.roc /tmp/village-foliage --hero-steps 240 --replay --retina-1080
 ```
 
 Capture a bounded route preview with the combined effects checks:
@@ -62,7 +62,7 @@ The movie requires `ffmpeg`.
 The longer interaction and route fixture remains available:
 
 ```sh
-python3 examples/village/checks/capture.py /tmp/village-route --retina-1080 --movie
+roc examples/village/checks/capture.roc /tmp/village-route --retina-1080 --movie
 ```
 
 That fixture checks source Draw loading, both initial house collisions, Group selection, mouse look, and the free camera.
