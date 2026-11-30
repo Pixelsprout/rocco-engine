@@ -105,11 +105,11 @@ Selection retains its separate existing reservation.
 The combined Draw limit is 278653.
 
 Build `examples/post` with `roc scripts/build.roc game post`.
-Run `python3 examples/post/checks/post_check.py` from the repository root.
+Run `roc examples/post/checks/post_check.roc` from the repository root.
 Set `ODIN` to the pinned compiler path when necessary.
 The check records supported sample counts from native device queries.
 The native target check tests resize, DPI, optional lifetime, depth sample count, and separate colour images.
 Bridge checks test depth, occlusion, multi-Draw unions, nested Groups, Mask holes, alpha-zero glass, and both outline policies.
 They also test deterministic foliage and skin poses, live deselection, Pack unload, bloom, failures, and UI parity.
-CI runs these checks on Metal, GL, and D3D11.
-A configured backend check remains pending until its native job passes.
+CI does not run these checks.
+A configured backend check remains pending until a local run on that backend passes.

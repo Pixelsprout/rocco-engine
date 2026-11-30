@@ -47,7 +47,7 @@ The renderer also owns one black fallback cube.
 
 ## Shader contract
 
-The built-in material and published Surface wrapper use identical environment inputs and equations.
+The built-in material and the Prelude use identical environment inputs and equations.
 The fragment `fs_params` block contains 96 bytes within its 128-byte ceiling.
 Its final vector is `environment_params = (enabled, specular_max_lod, 0, 0)`.
 The clustered `fs_lights` block remains 512 bytes.
@@ -154,7 +154,7 @@ Run these commands from the repository root:
 ROCCO_SHDC=build/shader-tools/sokol-shdc roc scripts/build.roc shaders
 roc scripts/build.roc host --release
 roc scripts/build.roc game environment-lighting
-python3 examples/environment-lighting/checks/environment_check.py
+roc examples/environment-lighting/checks/environment_check.roc
 python3 platform/shader-tools/tests/assets/native.py --shdc build/shader-tools/sokol-shdc
 ROCCO_SHDC=build/shader-tools/sokol-shdc python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_assets.py
 roc test scripts/build.roc

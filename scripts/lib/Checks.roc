@@ -20,21 +20,31 @@ Checks := [].{
 		target! : () => Try(Str, [TargetFailed(Str)]),
 	}
 
-	## A game to start. binary and dir are relative to the repository root,
-	## with "/" between their parts. The game runs in dir with ROCCO_BRIDGE
-	## set to port, after the words of prefix, and its stdout and stderr go
-	## to the file log.
-	Launch : { prefix : List(Str), binary : Str, dir : Str, port : U16, log : Str }
+	## A game to start. binary and dir are absolute, or relative to the
+	## repository root with "/" between their parts. The game runs in dir with
+	## ROCCO_BRIDGE set to port, after the words of prefix and with args after
+	## the binary, and its stdout and stderr go to the file log.
+	Launch : { prefix : List(Str), binary : Str, args : List(Str), dir : Str, port : U16, log : Str }
 
 	## A started game. stop! kills it if it still runs, and waits for it.
 	Game : { poll! : () => [Running, Exited(I32), Lost(Str)], stop! : () => {} }
 
-	## One run of a game in examples/, such as tutorial/03-moving. The game's
-	## log goes to <log_dir>/<name>.log. drive! gets the Bridge once it
-	## connects, and must end the run, such as with Quit.
-	Run(conn, err) : { game : Str, suffix : Str, log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
+	## One run of a game in examples/, such as tutorial/03-moving. The game
+	## gets args on its command line. Its log goes to <log_dir>/<name>.log.
+	## drive! gets the Bridge once it connects, and must end the run, such as
+	## with Quit.
+	Run(conn, err) := { game : Str, suffix : Str, args : List(Str) ?? [], log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
+
+	## One run of any game binary, as Launch gives binary, dir and args. The
+	## run prints label first, and gives what drive! gives.
+	Start(conn, a, err) : { label : Str, binary : Str, dir : Str, args : List(Str), log : Str, drive! : Driver.Bridge(conn) => Try(a, [..err]) }
 
 	Vec3 : { x : F64, y : F64, z : F64 }
+
+	## A pixel of a screenshot. y counts down from the top.
+	Point : { x : I64, y : I64 }
+
+	Rgb : { r : F64, g : F64, b : F64 }
 
 	## The camera of a scene reply.
 	Camera : { eye : Vec3, target : Vec3, up : Vec3, fov_y : F64 }
@@ -49,6 +59,15 @@ Checks := [].{
 		} else {
 			Err(CheckFailed(message))
 		}
+
+	## The words of a failed check's error, for its FAIL line.
+	failure_text : [CheckFailed(Str), Refused(Driver.Reply), NoField(Str), GaveUp(Str), GameLost(Str), NoExit(Str), StartFailed(Str), ConnectFailed(Str), TargetFailed(Str), NoFreePort(Str), ..others] -> Str
+	failure_text = |problem| match problem {
+		CheckFailed(message) => message
+		Refused(reply) => "the host refused a request: ${reply.line}"
+		NoField(why) | GaveUp(why) | GameLost(why) | NoExit(why) | StartFailed(why) | ConnectFailed(why) | TargetFailed(why) | NoFreePort(why) => why
+		_ => Str.inspect(problem)
+	}
 
 	## The file name ending of a linked game on this machine, such as ".bin".
 	binary_suffix! : Io(conn) => Try(Str, [TargetFailed(Str)])
@@ -66,15 +85,22 @@ Checks := [].{
 	## Linux image. When a step fails, it stops the game and prints the end
 	## of its log on stderr.
 	run_game! : Io(conn), Run(conn, err) => Try({}, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
-	run_game! = |io, { game, suffix, log_dir, drive! }| {
+	run_game! = |io, run| {
+		game = run.game
 		name = game.split_on("/").last() ?? game
 		dir = "examples/${game}"
+		Checks.run!(io, { label: game, binary: "${dir}/${name}${run.suffix}", dir, args: run.args, log: "${run.log_dir}/${name}.log", drive!: run.drive! })
+	}
+
+	## Starts a game binary with its arguments on a free port, drives it, and
+	## checks that it exits with 0, as run_game! does.
+	run! : Io(conn), Start(conn, a, err) => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
+	run! = |io, { label, binary, dir, args, log, drive! }| {
 		port = (io.free_port!)()?
-		log = "${log_dir}/${name}.log"
-		(io.line!)("== ${game} on Bridge port ${port.to_str()}")
-		started = (io.start!)({ prefix: Checks.prefix_words((io.env_var!)("RUN_PREFIX")), binary: "${dir}/${name}${suffix}", dir, port, log })?
+		(io.line!)("== ${label} on Bridge port ${port.to_str()}")
+		started = (io.start!)({ prefix: Checks.prefix_words((io.env_var!)("RUN_PREFIX")), binary, dir, args, port, log })?
 		match drive_game!(io, { started, port, drive! }) {
-			Ok({}) => Ok({})
+			Ok(value) => Ok(value)
 			Err(problem) => {
 				(started.stop!)()
 				tail = match (io.read_text!)(log) {
@@ -104,6 +130,56 @@ Checks := [].{
 		upward = dot(relative, up) / (depth * tan_half)
 		{ x: ((across + 1) / 2 * wide).to_i64_wrap(), y: ((1 - upward) / 2 * high).to_i64_wrap() }
 	}
+
+	## The colour of a pixel. A pixel outside the image reads as black.
+	pixel_at : Driver.Image, Point -> Rgb
+	pixel_at = |image, { x, y }|
+		if x < 0 or y < 0 or x >= image.width.to_i64_wrap() or y >= image.height.to_i64_wrap() {
+			{ r: 0, g: 0, b: 0 }
+		} else {
+			index = (y.to_u64_wrap() * image.width + x.to_u64_wrap()) * 4
+			channel = |offset| (image.pixels.get(index + offset) ?? 0).to_f64()
+			{ r: channel(0), g: channel(1), b: channel(2) }
+		}
+
+	## The mean colour of the square of pixels within radius of centre on
+	## each axis, such as the 3 by 3 pixels for radius 1.
+	patch_mean : Driver.Image, { centre : Point, radius : I64 } -> Rgb
+	patch_mean = |image, { centre, radius }| {
+		var $sum = { r: 0, g: 0, b: 0 }
+		var $dy = -radius
+		while $dy <= radius {
+			var $dx = -radius
+			while $dx <= radius {
+				rgb = Checks.pixel_at(image, { x: centre.x + $dx, y: centre.y + $dy })
+				$sum = { r: $sum.r + rgb.r, g: $sum.g + rgb.g, b: $sum.b + rgb.b }
+				$dx = $dx + 1
+			}
+			$dy = $dy + 1
+		}
+		count = ((2 * radius + 1) * (2 * radius + 1)).to_f64()
+		{ r: $sum.r / count, g: $sum.g / count, b: $sum.b / count }
+	}
+
+	## Whether a game's log shows a sokol graphics error or panic.
+	has_graphics_errors : Str -> Bool
+	has_graphics_errors = |log| log.contains("[sg][error]") or log.contains("[sg][panic]")
+
+	## The value at a path of keys in a reply. The error names the path.
+	field : JsonValue, List(Str) -> Try(JsonValue, [NoField(Str)])
+	field = |value, keys| {
+		var $current = value
+		for key in keys {
+			$current = $current.get(key) ? |_| NoField("no ${Str.join_with(keys, ".")} in ${short_text(value)}")
+		}
+		Ok($current)
+	}
+
+	number_at : JsonValue, List(Str) -> Try(F64, [NoField(Str)])
+	number_at = |value, keys| Ok(Checks.field(value, keys)?.number() ? |_| NoField("${Str.join_with(keys, ".")} is not a number in ${short_text(value)}"))
+
+	items_at : JsonValue, List(Str) -> Try(List(JsonValue), [NoField(Str)])
+	items_at = |value, keys| Ok(Checks.field(value, keys)?.items() ? |_| NoField("${Str.join_with(keys, ".")} is not a list in ${short_text(value)}"))
 
 	## The x, y and z of a pos in a reply.
 	vec3_of : JsonValue -> Try(Vec3, [NotVec3(Str)])
@@ -138,15 +214,16 @@ Checks := [].{
 
 # Connects, drives and waits for the exit. The Bridge goes out of scope before
 # the wait, so its socket is closed while the game exits.
-drive_game! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try({}, [..err]) } => Try({}, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
+drive_game! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try(a, [..err]) } => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
 drive_game! = |io, { started, port, drive! }| {
-	connect_and_drive!(io, { started, port, drive! })?
+	value = connect_and_drive!(io, { started, port, drive! })?
 	deadline = (io.driver.now_millis!)() + 60_000
 	code = wait_for_exit!(io, { started, deadline })?
-	Checks.checker(io.line!)(code == 0, "the game exited with code ${code.to_str()}")
+	Checks.checker(io.line!)(code == 0, "the game exited with code ${code.to_str()}")?
+	Ok(value)
 }
 
-connect_and_drive! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try({}, [..err]) } => Try({}, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
+connect_and_drive! : Checks.Io(conn), { started : Checks.Game, port : U16, drive! : Driver.Bridge(conn) => Try(a, [..err]) } => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
 connect_and_drive! = |io, { started, port, drive! }| {
 	keep_trying! = || match (started.poll!)() {
 		Running => KeepTrying
@@ -187,6 +264,13 @@ target_value = |lines, key| {
 		}
 	}
 	Err(TargetFailed("roc scripts/build.roc target printed no ${key}"))
+}
+
+# The start of a value's text, short enough for an error line.
+short_text : JsonValue -> Str
+short_text = |value| {
+	bytes = value.to_compact_str().to_utf8()
+	if (bytes.len() > 400) "${Str.from_utf8_lossy(bytes.take_first(400))}..." else Str.from_utf8_lossy(bytes)
 }
 
 minus : Checks.Vec3, Checks.Vec3 -> Checks.Vec3
@@ -232,6 +316,37 @@ expect {
 
 ## An empty odin_linker gives an empty value.
 expect target_value("suffix=.bin\nodin_linker=\n", "odin_linker") == Ok("")
+
+## failure_text gives a check's message, the refused reply, or the inspected error.
+expect {
+	problems = [CheckFailed("lamp lost"), GaveUp("the game exited"), Refused({ line: "{\"ok\":false}", value: JsonValue.Null }), BadReply("x")]
+	problems.map(Checks.failure_text) == ["lamp lost", "the game exited", "the host refused a request: {\"ok\":false}", "BadReply(\"x\")"]
+}
+
+## pixel_at reads the RGB of a pixel and black outside the image.
+expect {
+	image = { width: 2, height: 1, pixels: [10, 20, 30, 255, 40, 50, 60, 255] }
+	[Checks.pixel_at(image, { x: 1, y: 0 }), Checks.pixel_at(image, { x: 2, y: 0 }), Checks.pixel_at(image, { x: 0, y: -1 })] == [{ r: 40, g: 50, b: 60 }, { r: 0, g: 0, b: 0 }, { r: 0, g: 0, b: 0 }]
+}
+
+## patch_mean averages the 3 by 3 pixels around the centre, with black outside the image.
+expect {
+	white = [255, 255, 255, 255]
+	black = [0, 0, 0, 255]
+	image = { width: 3, height: 3, pixels: List.join([white, black, black, black, white, black, black, black, white]) }
+	[Checks.patch_mean(image, { centre: { x: 1, y: 1 }, radius: 1 }), Checks.patch_mean(image, { centre: { x: 0, y: 0 }, radius: 1 }), Checks.patch_mean(image, { centre: { x: 2, y: 2 }, radius: 0 })] == [{ r: 85, g: 85, b: 85 }, { r: 510 / 9, g: 510 / 9, b: 510 / 9 }, { r: 255, g: 255, b: 255 }]
+}
+
+## A log with a sokol error or panic line has graphics errors.
+expect ["[sg][error] pipeline", "x\n[sg][panic] y", "[sg][warning] slow", ""].map(Checks.has_graphics_errors) == [Bool.True, Bool.True, Bool.False, Bool.False]
+
+## field names the path it could not find, and number_at a value that is not a number.
+expect {
+	value = JsonValue.parse("{\"a\":{\"b\":1,\"c\":\"x\",\"d\":[2]}}") ?? JsonValue.Null
+	actual = [Checks.number_at(value, ["a", "b"]), Checks.number_at(value, ["a", "c"]), Checks.number_at(value, ["a", "e"])]
+	expected = [Ok(1), Err(NoField("a.c is not a number in {\"a\":{\"b\":1,\"c\":\"x\",\"d\":[2]}}")), Err(NoField("no a.e in {\"a\":{\"b\":1,\"c\":\"x\",\"d\":[2]}}"))]
+	actual == expected and Checks.items_at(value, ["a", "d"]).map_ok(|items| items.len()) == Ok(1)
+}
 
 ## RUN_PREFIX splits into words as the shell splits an unquoted value.
 expect Checks.prefix_words("  timeout 600  xvfb-run -a\tenv A=1 ") == ["timeout", "600", "xvfb-run", "-a", "env", "A=1"]
