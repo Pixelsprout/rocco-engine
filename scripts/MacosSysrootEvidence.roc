@@ -405,17 +405,17 @@ digit_value = |byte, base|
 # Like Python, a code point that is not a scalar value becomes U+FFFD.
 utf8_of : U32 -> List(U8)
 utf8_of = |code| {
-	continuation = |shift| (0x80 + ((code // shift) % 64)).to_u8_wrap()
+	continuation = |shift| (0x80 + code.shr_zf_wrap(shift).bitwise_and(0x3f)).to_u8_wrap()
 	if code == 0 or code > 0x10FFFF or (code >= 0xD800 and code <= 0xDFFF) {
 		utf8_of(0xFFFD)
 	} else if code < 0x80 {
 		[code.to_u8_wrap()]
 	} else if code < 0x800 {
-		[(0xC0 + code // 64).to_u8_wrap(), continuation(1)]
+		[(0xC0 + code.shr_zf_wrap(6)).to_u8_wrap(), continuation(0)]
 	} else if code < 0x10000 {
-		[(0xE0 + code // 4096).to_u8_wrap(), continuation(64), continuation(1)]
+		[(0xE0 + code.shr_zf_wrap(12)).to_u8_wrap(), continuation(6), continuation(0)]
 	} else {
-		[(0xF0 + code // 262144).to_u8_wrap(), continuation(4096), continuation(64), continuation(1)]
+		[(0xF0 + code.shr_zf_wrap(18)).to_u8_wrap(), continuation(12), continuation(6), continuation(0)]
 	}
 }
 
@@ -635,3 +635,6 @@ expect {
 	catalog = JsonValue.parse(small_catalog)?
 	add_source(catalog, { library: "AppKit", symbol: "_b", source: JsonValue.Null }) == Err(UnknownLibrary("AppKit"))
 }
+
+## utf8_of writes each width of UTF-8, and a surrogate becomes U+FFFD.
+expect [utf8_of(0x41), utf8_of(0xe9), utf8_of(0x20ac), utf8_of(0x1f600), utf8_of(0xd800)] == ["A", "\u(e9)", "\u(20ac)", "\u(1f600)", "\u(fffd)"].map(Str.to_utf8)

@@ -324,7 +324,7 @@ quote = |text| {
 				_ if point >= 0x20 and point < 0x7f => Str.from_utf8([point.to_u8_wrap()]) ?? crash "JsonValue.quote: ASCII is UTF-8"
 				_ if point >= 0x10000 => {
 					offset = point - 0x10000
-					"${hex4(0xd800 + offset // 0x400)}${hex4(0xdc00 + offset.bitwise_and(0x3ff))}"
+					"${hex4(0xd800 + offset.shr_zf_wrap(10))}${hex4(0xdc00 + offset.bitwise_and(0x3ff))}"
 				}
 				_ => hex4(point)
 			},
@@ -336,7 +336,7 @@ quote = |text| {
 hex4 : U32 -> Str
 hex4 = |unit| {
 	digits = "0123456789abcdef".to_utf8()
-	nibbles = [0x1000, 0x100, 0x10, 1].map(|place| digits.get((unit // place).bitwise_and(0xf).to_u64()) ?? crash "JsonValue.hex4: a nibble is under 16")
+	nibbles = [12, 8, 4, 0].map(|shift| digits.get(unit.shr_zf_wrap(shift).bitwise_and(0xf).to_u64()) ?? crash "JsonValue.hex4: a nibble is under 16")
 	"\\u${Str.from_utf8(nibbles) ?? crash "JsonValue.hex4: hex digits are UTF-8"}"
 }
 
@@ -352,7 +352,7 @@ code_points = |bytes| {
 		var $point = start
 		var $next = 1
 		while $next < width {
-			$point = $point * 64 + ((bytes.get($index + $next) ?? 0).to_u32().bitwise_and(0x3f))
+			$point = $point.shl_wrap(6).bitwise_or((bytes.get($index + $next) ?? 0).to_u32().bitwise_and(0x3f))
 			$next = $next + 1
 		}
 		$points = $points.append($point)
