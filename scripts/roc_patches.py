@@ -1,19 +1,11 @@
-"""Applies rocco's carried Roc patches to a copy of the pinned Roc.
+"""The names that the tour scripts import from the Roc patches code.
 
-    python3 scripts/roc_patches.py apply <out dir> [--roc-src <dir>]
-    python3 scripts/roc_patches.py check [--roc-src <dir>]
-
-apply copies the pinned Roc source into <out dir> and applies every patch in
-tour/roc-patches/ in name order. check does the same in a temporary folder.
-Both fail on the first patch that does not apply. Without --roc-src, the
-pinned commit (ROC_COMMIT in scripts/linux/Dockerfile) is downloaded once
-into build/roc-src/.
+`roc scripts/tools.roc roc-patches` is the command line, in
+scripts/RocPatches.roc. Delete this file when the tour scripts port to Roc.
 """
-import argparse
 import os
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -95,28 +87,3 @@ def pinned_roc_source():
     os.rename(os.path.join(partial, top), src)
     os.rmdir(partial)
     return src
-
-
-def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['apply', 'check'])
-    parser.add_argument('out', nargs='?')
-    parser.add_argument('--roc-src', help='an unpatched Roc tree at the pin, instead of the download')
-    args = parser.parse_args(argv)
-    if args.command == 'apply' and not args.out:
-        parser.error('apply needs an <out dir>')
-    try:
-        src = args.roc_src or pinned_roc_source()
-        if args.command == 'apply':
-            copy_and_apply(src, args.out)
-        else:
-            with tempfile.TemporaryDirectory() as tmp:
-                copy_and_apply(src, os.path.join(tmp, 'roc'))
-    except PatchError as e:
-        print(f'roc_patches.py: {e}', file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))

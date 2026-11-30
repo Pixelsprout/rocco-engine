@@ -3,14 +3,16 @@ app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/downl
 import pf.OsStr
 import pf.Stderr
 import CiWait
+import RocPatches
 
-Tool : [CiWait(CiWait.Options)]
+Tool : [CiWait(CiWait.Options), RocPatches(RocPatches.Options)]
 
 usage =
 	\\usage: roc scripts/tools.roc <tool> [<args>]
 	\\
 	\\Tools:
-	\\  ci-wait   Wait for CI and print the output of each failed step.
+	\\  ci-wait       Wait for CI and print the output of each failed step.
+	\\  roc-patches   Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\
 	\\Run from the repository root.
 
@@ -20,12 +22,17 @@ parse = |args| match args {
 		Ok(options) => Ok(CiWait(options))
 		Err(Usage) => Err(Usage(CiWait.usage))
 	}
+	["roc-patches", .. as rest] => match RocPatches.parse(rest) {
+		Ok(options) => Ok(RocPatches(options))
+		Err(Usage) => Err(Usage(RocPatches.usage))
+	}
 	_ => Err(Usage(usage))
 }
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
+	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Err(Usage(text)) => {
 		Stderr.line!(text) ?? {}
 		Err(Exit(2))
@@ -34,6 +41,9 @@ main! = |args| match parse(args.map(OsStr.display)) {
 
 ## A tool name with bad arguments gives that tool's usage.
 expect parse(["ci-wait", "--verbose"]) == Err(Usage(CiWait.usage))
+
+## roc-patches without apply or check gives its usage.
+expect parse(["roc-patches"]) == Err(Usage(RocPatches.usage))
 
 ## An unknown tool gives the list of tools.
 expect parse(["deploy"]) == Err(Usage(usage))
