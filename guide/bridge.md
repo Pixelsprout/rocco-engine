@@ -127,8 +127,9 @@ Against a fresh run of chapter 3, this prints
 `BridgeError`, and its `reply` holds the whole reply. `wait=30` keeps
 trying to connect for 30 seconds while the game starts.
 
-`scripts/bridge_check.py` is the same session with checks. It starts the
-game itself on a free port, and CI runs it on Linux, macOS and Windows.
+`roc scripts/tools.roc bridge-check` is the same session with checks, in
+Roc. It starts each game itself on a free port, and CI runs it on Linux
+and Windows.
 It first sends messages to `examples/bridge-echo` and checks that each
 one comes back. It also walks Pip into a pickup in chapter 8 and checks that the `step`
 reply holds the `Play` of the blip. In chapter 9, it walks Pip with the
@@ -136,7 +137,7 @@ stick of a pad and quits with Start.
 
 ### Screenshots of any example
 
-`scripts/screenshot.sh <game> <out.png> [steps]` saves one frame of an
+`roc scripts/tools.roc screenshot <game> <out.png> [steps]` saves one frame of an
 example in `examples/`, such as `tutorial/04-lights`. It starts the built
 game with the Bridge on a free port, runs the steps with no Input, saves the
 screenshot and quits. With no step count, it runs one second of steps. It
@@ -744,13 +745,14 @@ dispatches a `rocco:quit` event on `window`. What the player sees next is
 up to the page. The default page shows that the game has ended, with a
 button that loads the page again.
 
-`scripts/screenshot.sh --web <game> <out.png> [steps]` does all of this
+`roc scripts/tools.roc screenshot --web <game> <out.png> [steps]` does all of this
 for you. It needs the page from `roc scripts/build.roc web <game>`. It
 starts a Relay, a static server and Chrome on the page with `?bridge`,
 then makes the same Bridge calls as a native screenshot. Chrome opens a
-window at 960 by 540, and `CHROME_WINDOW` changes that size. On macOS,
+window at 960 by 540, and `CHROME_WINDOW` changes that size. Chrome's log,
+with the page's console, goes to `chrome.log` beside the PNG. On macOS,
 headless Chrome stops drawing after the first frame, so the window must
-stay open. CI runs it headless on Linux, as [Web builds](web.md#the-bridge)
+stay open. CI adds `--headless` on Linux, as [Web builds](web.md#the-bridge)
 shows.
 
 Two things differ from a native run:

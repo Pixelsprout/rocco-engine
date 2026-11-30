@@ -317,7 +317,7 @@ benchmarks: the run modes, the Spans, the build flags, the bench games, the
 protocol, the headline figure, the hardware rules and the reference run.
 
 The bench games live in `bench/`, outside `examples/`. `roc scripts/tools.roc run-games`,
-`roc scripts/tools.roc test` and `screenshot.sh` do not run them. To run a quick sweep and
+`roc scripts/tools.roc test` and `roc scripts/tools.roc screenshot` do not run them. To run a quick sweep and
 draw its curves:
 
 ```sh
@@ -332,7 +332,7 @@ ignores. Only `sh bench/reference-run.sh` writes the committed results in
 
 ### Screenshots
 
-`scripts/screenshot.sh <game> <out.png> [steps]` runs a built game with the
+`roc scripts/tools.roc screenshot <game> <out.png> [steps]` runs a built game with the
 Bridge (see `guide/bridge.md`), runs `steps` fixed steps with no Input
 (default: one second of steps at the game's step rate), saves the frame to
 `out.png` and quits the game. It prints the `screenshot` reply, which has
@@ -344,15 +344,17 @@ permission is needed. `ROCCO_*` variables pass through, so
 `ROCCO_DEBUG_CAMERA=1` and `ROCCO_SEED` work. Build the game first with
 `roc scripts/build.roc game <game>`.
 
-The script works on macOS, Linux and Windows (from Git Bash). It needs roc.
-`--web` also needs Python 3 to serve the page. Set `PYTHON=python` where the
-command is not `python3`. It picks a free port for `ROCCO_BRIDGE` unless you
-set one.
+The tool works on macOS, Linux and Windows. It picks a free port for
+`ROCCO_BRIDGE` unless you set one. `--web` runs the page from
+`roc scripts/build.roc web <game>` in Chrome, and `--web --headless` runs it
+in headless Chrome as the CI web job does. Both write Chrome's log to
+`chrome.log` beside the PNG.
 
 `roc scripts/tools.roc bridge` is the Driver behind it. Use it to drive a
-game by hand. A Roc tool or check app uses `scripts/lib/Driver.roc`, and the
-Python checks that have not moved to Roc yet import `scripts/bridge.py`.
-`python3 scripts/bridge_check.py` is the Bridge check that CI runs. It
+game by hand. A Roc tool or check app uses `scripts/lib/Driver.roc` and
+`scripts/lib/Checks.roc`, and the Python checks that have not moved to Roc
+yet import `scripts/bridge.py` and `scripts/bridge_check.py`.
+`roc scripts/tools.roc bridge-check` is the Bridge check that CI runs. It
 first sends `tell` messages to bridge-echo and checks that each one comes
 back as a `Tell` in the `step` reply. Then it
 drives tutorial chapter 3 and checks that Pip moves and that the screenshot
@@ -638,7 +640,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/WebData.roc` | Writes a Web page's `index.data.js` and lists the assets for `index.data`, as `scripts/rocco_web.py` does. The Tour host uses it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `pre-push` runs the checks of the pre-push hook. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/WebPixelCheck.roc` | `roc scripts/tools.roc web-pixel-check <native png> <web png> [--tolerance N] [--limit N]` counts the pixels with a colour channel that differs by more than the tolerance, and fails above the limit. The `web-pixels` CI job runs it on the native and web pong frames. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
@@ -646,6 +648,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/MacosSysrootEvidence.roc` | `roc scripts/tools.roc macos-sysroot-evidence <library> <symbol> <url>` fetches the evidence for one symbol and adds it to the catalog. |
 | `scripts/Sdk.roc` | `roc scripts/tools.roc sdk bundle <dir> [--base <url>]` bundles the platform and each package into `<dir>`; the release job runs it. `sdk candidate <dir>` also adds the external authoring fixture, `candidate.json` and `SHA256SUMS`; CI runs it on each PR. |
 | `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/GpuTimingCheck.roc`, `scripts/gpu-timing-check/` | `roc scripts/tools.roc gpu-timing-check [--out <dir>]` builds the fixture with the production D3D11 timestamp hooks, runs it for 120 frames and checks its `gpu.csv`. It writes `gpu.csv`, `native.log` and `evidence.json` to `build/gpu-timing-check/`. Native Windows only. |
 | `scripts/GpuTimingSummary.roc` | `roc scripts/tools.roc gpu-timing-summary <csv> --first-frame N --last-frame N [--out <json>]` prints the GPU timing summary of a frame range as JSON. |
 | `scripts/lib/` | The package that the tools import as `lib`: `Csv` reads CSV with the rules of Python's `csv.DictReader`, and `JsonValue` reads JSON as Python's `json.loads` does and writes it as `json.dumps(indent=2)` does. |
 | `scripts/io/` | The package that tools.roc and the check apps import as `io`. It names the platform, so it holds the effects that the pure `scripts/lib/` leaves out: `BridgeIo.io` for `lib.Driver`. |
@@ -657,13 +660,15 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/windows/build_sokol.cmd` | Builds the sokol D3D11 libraries with no CRT library names. |
 | `scripts/miniaudio/rocco_miniaudio.c` | The one C file of the miniaudio archive: its defines, miniaudio and stb_vorbis. |
 | `scripts/macos/build-miniaudio.sh`, `scripts/linux/build-miniaudio.sh`, `scripts/windows/build_miniaudio.cmd` | Build the debug and release miniaudio archive for each OS into `build/miniaudio/`. |
-| `scripts/screenshot.sh` | Runs a game with the Bridge and saves a frame to a PNG. |
+| `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. `--web` starts `bridge relay` and `serve` as child processes. |
 | `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/io/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. The package `scripts/io/` gives `lib.Driver` the socket and the clock, for tools.roc and the check apps. |
 | `scripts/lib/Driver.roc` | The Bridge Driver library for Roc tools and check apps: one call per op, and the PNG readers `png_size`, `png_rgba` and `png_changed_pixels`. |
 | `scripts/lib/Serve.roc` | The static file server for one folder on 127.0.0.1: GET and HEAD, the content types of a web build, and one `poll!` round at a time, so a tool can poll other sockets between rounds. |
 | `scripts/ServeFolder.roc`, `scripts/ServeIo.roc` | `roc scripts/tools.roc serve [--port <port>] <dir>` serves a folder with `lib.Serve` until it is stopped. `ServeIo` gives `lib.Serve` its effects on basic-cli. |
 | `scripts/bridge.py` | The Python Bridge Driver library that the Python checks import until they move to Roc. |
-| `scripts/bridge_check.py` | The Bridge check: drives tutorial chapter 3, checks Pip's movement and the screenshot size, then drives chapter 8 to a pickup and checks the `Play` in the `step` reply, then walks Pip in chapter 9 with a Bridge pad's stick, then walks Pip in chapter 10 and checks its Pose and that its screenshot differs from the still one, then screenshots attach half a Walk Clip apart and checks that the lantern on Pip's hand moved, then screenshots primitives and checks each cylinder's tint on its axis and the post's height, then screenshots animation mid-fade with Grounding on and checks its `ground.feet` and Pip's shoes, then checks pong's nested Panels in the `scene` reply. It drives bridge-echo first: two tells come back as Tell Commands in the step reply, and a tell on a port nobody listens to is dropped. It then points at bridge-echo's tagged Panels and reads ui.over, ui.scroll and a click Tell. With devices on, it injects a real click on bridge-echo's button and reads the Tell. Last it drives widgets with pointer requests: the thumb drag, the wheel, stick to bottom, Tab focus, the accordion, a dropdown item over another button and a press outside the menu. Then it screenshots glow twice, with the circling light left and then right of the ribbed panel. The neon must show teal, and the flank of each rib that faces the light must be brighter than the other. Then it taps T twice and checks that each pair of tone map screenshots changes at least ten times as many pixels as one step of the light does. Last it taps B off and on, and checks that a ring of pixels around the window is brighter with bloom, by at least ten times what one step of the light changes. A lit patch of floor far from every bright surface must not get brighter. Pass a path such as `build/bridge-check/bridge-check.png` to keep the screenshots; CI does, and keeps them as artifacts. |
+| `scripts/lib/Checks.roc` | The shared steps of a Bridge check for Roc tools and check apps: `run_game!` starts a game on a free port and drives it, `checker` prints each PASS line, `project` finds a world point's pixel, and `binary_suffix!` and `odin_link_flags!` read `roc scripts/build.roc target`. |
+| `scripts/bridge_check.py` | The Python helpers (`check`, `run_game`, `project`, `binary_suffix`, `odin_link_flags`) that the Python checks import until they move to Roc. |
+| `scripts/BridgeCheck.roc` | `roc scripts/tools.roc bridge-check`, the Bridge check: drives tutorial chapter 3, checks Pip's movement and the screenshot size, then drives chapter 8 to a pickup and checks the `Play` in the `step` reply, then walks Pip in chapter 9 with a Bridge pad's stick, then walks Pip in chapter 10 and checks its Pose and that its screenshot differs from the still one, then screenshots attach half a Walk Clip apart and checks that the lantern on Pip's hand moved, then screenshots primitives and checks each cylinder's tint on its axis and the post's height, then screenshots animation mid-fade with Grounding on and checks its `ground.feet` and Pip's shoes, then checks pong's nested Panels in the `scene` reply. It drives bridge-echo first: two tells come back as Tell Commands in the step reply, and a tell on a port nobody listens to is dropped. It then points at bridge-echo's tagged Panels and reads ui.over, ui.scroll and a click Tell. With devices on, it injects a real click on bridge-echo's button and reads the Tell. Last it drives widgets with pointer requests: the thumb drag, the wheel, stick to bottom, Tab focus, the accordion, a dropdown item over another button and a press outside the menu. Then it screenshots glow twice, with the circling light left and then right of the ribbed panel. The neon must show teal, and the flank of each rib that faces the light must be brighter than the other. Then it taps T twice and checks that each pair of tone map screenshots changes at least ten times as many pixels as one step of the light does. Last it taps B off and on, and checks that a ring of pixels around the window is brighter with bloom, by at least ten times what one step of the light changes. A lit patch of floor far from every bright surface must not get brighter. Pass a path such as `build/bridge-check/bridge-check.png` to keep the screenshots; CI does, and keeps them as artifacts. |
 | `scripts/linux/` | The Linux Docker image, the script that runs in it, and `check.sh`, the wrapper that runs the check from any machine with Docker. |
 | `sokol-odin/` | Submodule: floooh/sokol-odin. The engine imports its `sokol/` folder. |
 | `glue/` | Submodule: the roc-odin-glue spec. |

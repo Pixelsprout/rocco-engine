@@ -103,6 +103,9 @@ jobs:
       - name: Probe full-density village canopy on Metal
         run: ROCCO_RENDER_DIAGNOSTICS=1 roc examples/village/checks/scene_effects.roc build/bridge-check/village-canopy --hosted-compat --canopy-only
 
+      - name: Screenshot pong on Metal
+        run: roc scripts/tools.roc screenshot pong build/bridge-check/pong-metal.png 60
+
       - name: Check for changes to committed files
         run: git diff --exit-code
 
@@ -235,7 +238,7 @@ jobs:
       - name: Validate D3D11 GPU timestamp ownership and native queries
         run: |
           odin test engine -debug -vet -strict-style -linker:msvc -define:ROCCO_D3D_GPU_TIMING=true
-          python scripts/gpu_timing_check.py
+          roc scripts/tools.roc gpu-timing-check
 
       - name: Summarise the D3D11 GPU timestamps
         run: roc scripts/tools.roc gpu-timing-summary build/gpu-timing-check/gpu.csv --first-frame 1 --last-frame 120 --out build/gpu-timing-check/summary.json
@@ -294,7 +297,10 @@ jobs:
         run: git diff --exit-code
 
       - name: Run the Bridge check
-        run: python scripts/bridge_check.py build/bridge-check/bridge-check.png
+        run: roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png
+
+      - name: Screenshot pong on D3D11
+        run: roc scripts/tools.roc screenshot pong build/bridge-check/pong-d3d11.png 60
 
       - name: Keep the Bridge check screenshots
         if: always()
@@ -371,11 +377,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
 
-      # headless-shot.sh holds the Chrome flags. scripts/linux/web-shot.sh
-      # runs the same step locally in the Linux image. screenshot.sh makes
-      # its Bridge calls and runs the Relay with roc scripts/tools.roc bridge.
+      # screenshot --headless holds the Chrome flags and writes chrome.log
+      # beside the PNG. scripts/linux/web-shot.sh runs the same step locally
+      # in the Linux image.
       - name: Screenshot pong on the web
-        run: sh scripts/toolchain.sh run sh scripts/web/headless-shot.sh pong build/web-check/pong-web.png 60
+        run: sh scripts/toolchain.sh run roc scripts/tools.roc screenshot --web --headless pong build/web-check/pong-web.png 60
 
       # The Default page logs this line when the host sends rocco:ready. Without
       # the event, every Page keeps its loading screen.
@@ -391,7 +397,7 @@ jobs:
       # rocco.js starts the game without the click, and the Page hides the
       # start screen on rocco:ready.
       - name: Screenshot 08-sound on the web
-        run: sh scripts/toolchain.sh run sh scripts/web/headless-shot.sh tutorial/08-sound build/web-check/08-sound/08-sound-web.png 60
+        run: sh scripts/toolchain.sh run roc scripts/tools.roc screenshot --web --headless tutorial/08-sound build/web-check/08-sound/08-sound-web.png 60
 
       # The Default page logs the same line, so the first check makes sure
       # the build used the game's own Page.

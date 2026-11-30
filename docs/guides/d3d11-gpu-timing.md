@@ -160,7 +160,7 @@ Run the focused native fixture on Windows:
 
 ```powershell
 odin test engine -debug -vet -strict-style -define:ROCCO_D3D_GPU_TIMING=true
-python scripts/gpu_timing_check.py
+roc scripts/tools.roc gpu-timing-check
 ```
 
 The tests inject readiness, disjoint, and query-error results at the COM boundary.

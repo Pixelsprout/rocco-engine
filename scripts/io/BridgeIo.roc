@@ -1,10 +1,17 @@
+import pf.Cmd
 import pf.Duration
+import pf.Env
+import pf.OsStr
+import pf.Path
 import pf.Sleep
+import pf.Stderr
+import pf.Stdout
 import pf.Tcp
 import pf.Utc
+import lib.Checks
 import lib.Driver
 
-## The effects of lib.Driver on basic-cli, for each Driver in tools.roc and
+## The effects of lib.Driver and lib.Checks on basic-cli, for tools.roc and
 ## the check apps.
 BridgeIo := [].{
 	io : Driver.Io(Tcp.Connection)
@@ -23,4 +30,62 @@ BridgeIo := [].{
 		sleep_millis!: |millis| Sleep.millis!(millis) ?? {},
 		now_millis!: || (Utc.now!().to_millis_since_epoch()).to_u64_wrap(),
 	}
+
+	checks : Checks.Io(Tcp.Connection)
+	checks = {
+		driver: BridgeIo.io,
+		line!: |text| Stdout.line!(text) ?? {},
+		error_line!: |text| Stderr.line!(text) ?? {},
+		env_var!: |name| Env.var_str!(OsStr.from_str(name)) ?? "",
+		free_port!: || {
+			listener = Tcp.listen!("127.0.0.1", 0, Duration.seconds(5)).map_err(|problem| NoFreePort(Str.inspect(problem)))?
+			listener.local_port!().map_err(|problem| NoFreePort(Str.inspect(problem)))
+		},
+		start!: start_game!,
+		read_text!: |path| match Path.read_bytes!(path_of(path)) {
+			Ok(bytes) => Ok(Str.from_utf8_lossy(bytes))
+			Err(problem) => Err(ReadFailed(Str.inspect(problem)))
+		},
+		target!: ||
+			Cmd.new("roc")
+				.args(["scripts/build.roc", "target"])
+				.capture!()
+				.map_err(|problem| TargetFailed("roc scripts/build.roc target: ${Str.inspect(problem)}")),
+	}
 }
+
+# Cmd resolves a relative program against a cwd that differs by OS, so the
+# game's path is absolute.
+start_game! : Checks.Launch => Try(Checks.Game, [StartFailed(Str)])
+start_game! = |{ prefix, binary, dir, port, log }| {
+	root = Env.cwd!() ? |_| StartFailed("cannot read the current folder")
+	under_root = |relative| relative.split_on("/").fold(root, |path, part| path.join(part))
+	game = under_root(binary).to_os_str()
+	command = match prefix {
+		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game]]))
+		[] => Cmd.new(game)
+	}
+	child = command
+		.cwd(under_root(dir))
+		.env("ROCCO_BRIDGE", "${port.to_str()}")
+		.stdout(File(path_of(log), Truncate, {}))
+		.stderr(MergeWithStdout)
+		.spawn!()
+		.map_err(|problem| StartFailed("cannot start ${binary}: ${Str.inspect(problem)}"))?
+	Ok({
+		poll!: || match child.poll!() {
+			Ok(Running) => Running
+			Ok(Finished(output)) =>
+				match output.status {
+					Exited(code) => Exited(code)
+					Signaled(signal) => Lost("the game ended on signal ${signal.to_str()}")
+				}
+
+			Err(problem) => Lost(Str.inspect(problem))
+		},
+		stop!: || child.close!() ?? {},
+	})
+}
+
+path_of : Str -> Path
+path_of = |text| Path.from_os_str(OsStr.from_str(text))

@@ -1,0 +1,1414 @@
+import pf.Env
+import pf.OsStr
+import pf.Path
+import pf.Stderr
+import pf.Stdout
+import lib.Checks
+import lib.Driver
+import lib.JsonValue
+import io.BridgeIo
+
+BridgeCheck := [].{
+	usage =
+		\\usage: roc scripts/tools.roc bridge-check [<out.png>]
+		\\
+		\\The Bridge check that CI runs. It starts each game below with the
+		\\Bridge on a free port, drives it and checks the replies and the
+		\\screenshots. Each game must already be linked for this machine.
+		\\
+		\\  bridge-echo           tells, ui.over, ui.scroll, picks, and a real click
+		\\                        injected with devices on
+		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
+		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
+		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
+		\\  tutorial/10-animation D fades Pip's Pose to Walk
+		\\  attach                the lantern on Pip's hand moves with the Walk
+		\\  primitives            each cylinder shows its tint on its axis
+		\\  animation             Grounding keeps the shoes level in a fade
+		\\  pong                  the scoreboard is a Panel tree; South pauses
+		\\  widgets               drag, wheel, focus, accordion, dropdown, icon
+		\\  glow                  neon, the panel's normal map, the glass tube,
+		\\                        tone maps and bloom
+		\\
+		\\It saves the first screenshot to <out.png>, by default in a temporary
+		\\folder, and each later one next to it with a suffix such as -walk. It
+		\\makes the folder of <out.png> if it is missing.
+		\\
+		\\RUN_PREFIX wraps each game, as in run-games, for example the xvfb-run
+		\\line in the Linux image. Keep your mouse off the windows during a local
+		\\run, because the real pointer moves the widgets.
+		\\
+		\\Exit status: 0 when every check passed, 1 when one failed.
+
+	Options : { out : [OutFile(Str), OutTemp] }
+
+	parse : List(Str) -> Try(Options, [Usage])
+	parse = |args| match args {
+		[] => Ok({ out: OutTemp })
+		[path] if !path.starts_with("-") => Ok({ out: OutFile(path) })
+		_ => Err(Usage)
+	}
+
+	run! : Options => Try({}, [Exit(I32)])
+	run! = |{ out }| match check_games!(out) {
+		Ok({}) => {
+			Stdout.line!("PASS: bridge check") ?? {}
+			Ok({})
+		}
+
+		Err(problem) => {
+			text = match problem {
+				CheckFailed(message) => message
+				Refused(reply) => "the host refused a request: ${reply.line}"
+				NoField(why) | GaveUp(why) | GameLost(why) | NoExit(why) | StartFailed(why) | ConnectFailed(why) | TargetFailed(why) => why
+				_ => Str.inspect(problem)
+			}
+			Stderr.line!("FAIL: ${text}") ?? {}
+			Err(Exit(1))
+		}
+	}
+}
+
+check! = Checks.checker(|text| Stdout.line!(text) ?? {})
+
+check_games! = |out| {
+	suffix = Checks.binary_suffix!(BridgeIo.checks)?
+	tmp = Env.create_temp_dir!()?
+	result = drive_games!({ out, suffix, tmp })
+	Path.delete_all!(tmp) ?? {}
+	result
+}
+
+drive_games! = |{ out, suffix, tmp }| {
+	first = match out {
+		OutFile(path) => Path.absolute!(path_of(path))?
+		OutTemp => tmp.join("bridge-check.png")
+	}
+	match first.parent() {
+		Ok(folder) => Path.create_all!(folder)?
+		Err(NoParent) => {}
+	}
+	shot = first.display()
+	log_dir = tmp.display()
+	io = BridgeIo.checks
+	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
+	Checks.run_game!(io, { game: "tutorial/03-moving", suffix, log_dir, drive!: |bridge| drive_moving!(bridge, shot) })?
+	Checks.run_game!(io, { game: "tutorial/08-sound", suffix, log_dir, drive!: drive_sound! })?
+	Checks.run_game!(io, { game: "tutorial/09-gamepad", suffix, log_dir, drive!: drive_gamepad! })?
+	Checks.run_game!(io, { game: "tutorial/10-animation", suffix, log_dir, drive!: |bridge| drive_animation!(bridge, shot) })?
+	Checks.run_game!(io, { game: "attach", suffix, log_dir, drive!: |bridge| drive_attach!(bridge, shot) })?
+	Checks.run_game!(io, { game: "primitives", suffix, log_dir, drive!: |bridge| drive_primitives!(bridge, shot) })?
+	Checks.run_game!(io, { game: "animation", suffix, log_dir, drive!: |bridge| drive_grounding!(bridge, shot) })?
+	Checks.run_game!(io, { game: "pong", suffix, log_dir, drive!: drive_ui! })?
+	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
+	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
+	Ok({})
+}
+
+# The protocol of engine/bridge_ops.odin.
+protocol : I64
+protocol = 11
+
+# examples/bridge-echo/main.roc
+echo_button_id : I64
+echo_button_id = 7
+
+echo_menu_id : I64
+echo_menu_id = 8
+
+echo_log_id : I64
+echo_log_id = 9
+
+echo_button : Point
+echo_button = { x: 884, y: 36 }
+
+pip_id : I64
+pip_id = 2
+
+held_steps : U64
+held_steps = 30
+
+# examples/tutorial/03-moving/main.roc: speed 2.5 units a second, 120 steps a
+# second, W walks along -z.
+expected_dz : F64
+expected_dz = -2.5 * 30 / 120
+
+tolerance : F64
+tolerance = 0.0001
+
+window_width : U64
+window_width = 960
+
+window_height : U64
+window_height = 540
+
+# examples/tutorial/08-sound/main.roc: the Speaker ids, the door's Group id,
+# and the place of the door's Speakers in the Group. With W held, Pip touches
+# pickup 12 in step 27 (guide/bridge.md), so the game collects it in step 28.
+music_speaker_id : I64
+music_speaker_id = 1
+
+hum_speaker_id : I64
+hum_speaker_id = 2
+
+creak_speaker_id : I64
+creak_speaker_id = 3
+
+door_group_id : I64
+door_group_id = 1
+
+door_speaker_at : JsonValue
+door_speaker_at = json("{\"At\":{\"pos\":{\"x\":0,\"y\":0,\"z\":0},\"range\":10}}")
+
+# Pip walks 2.5 / 120 units a step. After the first 30 steps of W, these legs
+# take pickups 10, 13 and 14, and stop just short of pickup 11.
+pickup_route : List({ key : Str, count : U64 })
+pickup_route = [{ key: "W", count: 54 }, { key: "A", count: 96 }, { key: "S", count: 168 }, { key: "D", count: 190 }, { key: "W", count: 144 }]
+
+# W then takes pickup 11, and the door starts to rise. A walks Pip to the middle
+# of the doorway, and W pushes Pip into the door until it opens.
+last_pickup_steps : U64
+last_pickup_steps = 12
+
+to_doorway_steps : U64
+to_doorway_steps = 94
+
+through_steps : U64
+through_steps = 80
+
+# examples/tutorial/source/make_sounds.py: the creak lasts 4 seconds.
+creak_steps : F64
+creak_steps = 4 * 120
+
+# examples/tutorial/10-animation/main.roc: the walk time moves by dt x speed
+# over the walk speed, and both speeds are 2.5, so it moves 1 s each second. D
+# for 70 steps puts Pip mid-stride in the 1 s Walk Clip.
+walk_steps : U64
+walk_steps = 70
+
+expected_walk_time : F64
+expected_walk_time = 70 / 120
+
+walk_tolerance : F64
+walk_tolerance = 0.001
+
+# Pip and the camera move between the still and the walk screenshots, so far
+# more pixels than this change.
+min_changed_pixels : U64
+min_changed_pixels = 1000
+
+# examples/attach/main.roc: the sphere lantern on Pip's right forearm is
+# furthest back at step 30 of the 1 s Walk Clip and furthest forward half a
+# Clip later.
+attach_first_steps : U64
+attach_first_steps = 30
+
+attach_half_clip_steps : U64
+attach_half_clip_steps = 60
+
+min_lantern_pixels : U64
+min_lantern_pixels = 20
+
+min_lantern_move : F64
+min_lantern_move = 15
+
+# examples/primitives/main.roc: the Draw ids of the unit cylinder, the post and
+# the disc, and the world points on each axis that the camera sees through its
+# side or cap. The post is 3 tall, so the point above it shows the ground or
+# the sky.
+cylinder_mesh : I64
+cylinder_mesh = 4
+
+primitive_ids : List(I64)
+primitive_ids = [4, 5, 6]
+
+primitive_points : List({ name : Str, points : List(Checks.Vec3), is_tint : Rgb -> Bool })
+primitive_points = [
+	{ name: "unit cylinder", points: [{ x: 0.8, y: 0.3, z: 0 }, { x: 0.8, y: 0.7, z: 0 }], is_tint: is_yellow },
+	{ name: "post", points: [{ x: 2.2, y: 0.5, z: 0 }, { x: 2.2, y: 1.5, z: 0 }, { x: 2.2, y: 2.8, z: 0 }], is_tint: is_green },
+	{ name: "disc", points: [{ x: 0, y: 0.1, z: 1.6 }, { x: 0.5, y: 0.1, z: 1.6 }], is_tint: is_pale },
+]
+
+above_post : Checks.Vec3
+above_post = { x: 2.2, y: 3.3, z: 0 }
+
+# examples/animation/main.roc: Pip's Draw id and foot Joints. Walk is 1 s and
+# the fade from Walk to Run takes 60 steps. The shoes show below the point 0.1
+# above Pip's origin.
+animation_pip_id : I64
+animation_pip_id = 1
+
+animation_feet : List(Str)
+animation_feet = ["lower_leg.L", "lower_leg.R"]
+
+stride_steps : U64
+stride_steps = 120
+
+half_fade_steps : U64
+half_fade_steps = 30
+
+shoe_top : Checks.Vec3
+shoe_top = { x: 0, y: 0.1, z: 0 }
+
+min_shoe_pixels : U64
+min_shoe_pixels = 100
+
+shoe_row_tolerance : I64
+shoe_row_tolerance = 1
+
+# examples/pong/main.roc: the scoreboard is the first root, a cell, a colon and
+# a cell. Each cell is a Panel that holds the score as one Text.
+scoreboard_texts : List(Str)
+scoreboard_texts = ["0", ":", "0"]
+
+# examples/widgets/main.roc: the ids, the accordion body and the points, in
+# logical pixels of the 960 by 540 window. A button is 32 pixels high. The log
+# is 108 high and shows six rows of 18. The thumb point is in the thumb while
+# the log is at the bottom of 12 rows.
+widgets_filter_id : I64
+widgets_filter_id = 2
+
+widgets_menu_id : I64
+widgets_menu_id = 3
+
+widgets_log_id : I64
+widgets_log_id = 5
+
+widgets_icon_id : I64
+widgets_icon_id = 7
+
+body_text : Str
+body_text = "Tab moves the focus. Enter clicks."
+
+add_point : Point
+add_point = { x: 96, y: 32 }
+
+filter_point : Point
+filter_point = { x: 264, y: 32 }
+
+# The menu's second item, Ready, at y 80 to 112, floats over the header at y 56
+# to 88.
+item_point : Point
+item_point = { x: 264, y: 84 }
+
+log_point : Point
+log_point = { x: 200, y: 150 }
+
+thumb_point : Point
+thumb_point = { x: 432, y: 177 }
+
+empty_point : Point
+empty_point = { x: 700, y: 300 }
+
+# The icon Button is 48 pixels square, first in the Images row at the top right.
+icon_point : Point
+icon_point = { x: 744, y: 48 }
+
+# examples/glow/main.roc: the salvage block's Draw id. Its neon tubes are the
+# only teal in the Scene, about 640 pixels at 960 by 540.
+salvage_id : I64
+salvage_id = 4
+
+min_neon_pixels : U64
+min_neon_pixels = 200
+
+tube_id : I64
+tube_id = 7
+
+tube_orb_id : I64
+tube_orb_id = 11
+
+tube_half_length : F64
+tube_half_length = 0.8
+
+tube_radius : F64
+tube_radius = 0.42
+
+min_tube_blue_pixels : U64
+min_tube_blue_pixels = 50
+
+min_tube_wall_pixels : U64
+min_tube_wall_pixels = 300
+
+glass_floor_box : PixelBox
+glass_floor_box = { left: 570, top: 355, right: 700, bottom: 390 }
+
+max_glass_floor_loss : F64
+max_glass_floor_loss = 5
+
+# examples/glow/main.roc: the spark circles the panel once every 4 seconds. It
+# is on the left of the panel at 2 seconds and on the right at 4.
+panel_id : I64
+panel_id = 5
+
+spark_id : I64
+spark_id = 6
+
+half_turn_steps : U64
+half_turn_steps = 2 * 120
+
+# examples/glow/main.roc: T cycles the tone map in this order from Aces. The
+# spark's light moves every step, so a step alone changes pixels; a tone map
+# change must change this many times as many as one step does.
+tone_maps : List(Str)
+tone_maps = ["Aces", "AgX", "Neutral"]
+
+min_tone_map_ratio : U64
+min_tone_map_ratio = 10
+
+# examples/glow/main.roc: the window's Draw id. B turns the bloom on and off.
+# The ring runs from ring_inner to ring_outer logical pixels outside the
+# window's face, clear of the panel on its left. Its mean brightness, from 0
+# to 255, rises by about 47 with the bloom at 960 by 540, at 1x or 2x.
+window_id : I64
+window_id = 3
+
+ring_inner : I64
+ring_inner = 3
+
+ring_outer : I64
+ring_outer = 12
+
+min_ring_gain : F64
+min_ring_gain = 5
+
+min_bloom_ratio : F64
+min_bloom_ratio = 10
+
+# A patch of floor in the left orb's pool of light, in logical pixels. It is
+# lit, with a mean brightness of about 34, but is far from the orbs, the window
+# and the neon. Its mean rises by about 0.6 with the bloom, from the faint edge
+# of the left orb's halo, and by about 30 with a threshold of 0.
+quiet_box : PixelBox
+quiet_box = { left: 180, top: 370, right: 230, bottom: 410 }
+
+min_quiet_brightness : F64
+min_quiet_brightness = 15
+
+max_quiet_gain : F64
+max_quiet_gain = 2
+
+# examples/glow/source/make_panel.py: the panel's face is 0.02 in front of its
+# Draw pos. Each rib has a cosine profile, so its steepest lines are a quarter
+# of its width each side of its crest. The samples stay near those lines and
+# away from the rounded ends at y 0.3.
+panel_face : F64
+panel_face = 0.02
+
+rib_centres : List(F64)
+rib_centres = [-0.255, -0.085, 0.085, 0.255]
+
+flank_offsets : List(F64)
+flank_offsets = [0.2 * 0.13, 0.25 * 0.13, 0.3 * 0.13]
+
+flank_ys : List(F64)
+flank_ys = [-0.2, -0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15, 0.2]
+
+# On a flat panel the two flanks of a rib differ by about 15 percent, from their
+# distances to the spark.
+min_flank_ratio : F64
+min_flank_ratio = 1.5
+
+# A logical or physical pixel.
+Point : { x : I64, y : I64 }
+
+# A pixel box: left and top are in it, right and bottom are not.
+PixelBox : { left : I64, top : I64, right : I64, bottom : I64 }
+
+Rgb : { r : F64, g : F64, b : F64 }
+
+Side : [Left, Right]
+
+drive_echo! = |bridge| {
+	hello = send!(bridge, Hello({}))?
+	check!(field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)), "hello: ${hello.to_compact_str()}")?
+
+	tricky = "a \"q\"\n\tü"
+	_ = send!(bridge, Tell({ port: "echo", message: "" }))?
+	_ = send!(bridge, Tell({ port: "echo", message: tricky }))?
+	echoed = field(send!(bridge, Step({}))?, ["commands"])?
+	check!(echoed.same_as(JsonValue.Array([tell_command("echo", ""), tell_command("echo", tricky)])), "bridge-echo Tells both messages back in order: ${echoed.to_compact_str()}")?
+
+	_ = send!(bridge, Tell({ port: "nobody", message: "lost" }))?
+	dropped = field(send!(bridge, Step({}))?, ["commands"])?
+	check!(dropped.same_as(JsonValue.Array([])), "a tell on a port that nobody Listens to is dropped: ${dropped.to_compact_str()}")?
+
+	idle = field(send!(bridge, Step({}))?, ["commands"])?
+	check!(idle.same_as(JsonValue.Array([])), "with nothing queued, nothing comes back: ${idle.to_compact_str()}")?
+
+	_ = send!(bridge, hover(echo_button))?
+	ui = field(send!(bridge, Scene)?, ["results", "ui"])?
+	check!(field(ui, ["over"])?.same_as(ints([echo_button_id])), "the pointer is over the button: ${ui.to_compact_str()}")?
+	want_scroll = json("[{\"id\":9,\"view\":{\"width\":200,\"height\":100},\"content\":{\"width\":200,\"height\":200}}]")
+	check!(field(ui, ["scroll"])?.same_as(want_scroll), "the log lists its view and content sizes: ${ui.to_compact_str()}")?
+
+	clicked = field(send!(bridge, point_step(echo_button, tap_left))?, ["commands"])?
+	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a click on the button Tells click: ${clicked.to_compact_str()}")?
+
+	_ = send!(bridge, hover({ x: 884, y: 75 }))?
+	over_menu = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	check!(over_menu.same_as(ints([echo_menu_id])), "the menu floats under the button: ${over_menu.to_compact_str()}")?
+
+	_ = send!(bridge, hover({ x: 100, y: 500 }))?
+	over_log = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	check!(over_log.same_as(ints([echo_log_id])), "the pointer is over the log: ${over_log.to_compact_str()}")?
+
+	_ = send!(bridge, Step({}))?
+	over_nothing = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	check!(over_nothing.same_as(JsonValue.Array([])), "with no pointer, nothing is under it: ${over_nothing.to_compact_str()}")?
+
+	check!(pick_at!(bridge, { x: 480, y: 270 })? == "1", "a click on the cube in the middle of the window picks it")?
+	check!(pick_at!(bridge, { x: 900, y: 300 })? == "none", "a click on empty sky picks nothing")?
+
+	drive_echo_devices!(bridge)?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# bridge-echo casts its Raycast in the Scene of the click step, so the pick
+# Tell arrives one step later.
+pick_at! = |bridge, point| {
+	_ = send!(bridge, hover(point))?
+	clicked = commands_of(send!(bridge, point_step(point, tap_left))?)?
+	check!(clicked.is_empty(), "the click step Tells nothing yet: ${list_text(clicked)}")?
+	commands = commands_of(send!(bridge, Step({}))?)?
+	picks = tell_messages(commands, "pick")
+	check!(picks.len() == 1, "one pick Tell after the click: ${Str.inspect(picks)}")?
+	pick = picks.first() ?? ""
+	log = JsonValue.Object([member("Log", JsonValue.String("picked ${pick}"))])
+	check!(commands.any(|command| command.same_as(log)), "the step reply carries the pick Log: ${list_text(commands)}")?
+	Ok(pick)
+}
+
+# inject feeds the real devices, as the window does, so the click goes through
+# the merge with no OS input.
+drive_echo_devices! = |bridge| {
+	hello = send!(bridge, Hello({ devices: DevicesOn }))?
+	devices_on = field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)) and field(hello, ["devices"])? == JsonValue.Bool(Bool.True)
+	check!(devices_on, "hello with devices: ${hello.to_compact_str()}")?
+
+	_ = send!(bridge, Inject([json("{\"type\":\"mouse_move\",\"x\":884,\"y\":36}")]))?
+	_ = send!(bridge, Step({}))?
+	over = field(send!(bridge, Scene)?, ["results", "ui", "over"])?
+	check!(over.same_as(ints([echo_button_id])), "the real pointer passes through to the button: ${over.to_compact_str()}")?
+
+	click = [json("{\"type\":\"mouse_down\",\"button\":\"Left\"}"), json("{\"type\":\"mouse_up\",\"button\":\"Left\"}")]
+	_ = send!(bridge, Inject(click))?
+	clicked = field(send!(bridge, Step({}))?, ["commands"])?
+	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a real click on the button Tells click: ${clicked.to_compact_str()}")?
+
+	_ = send!(bridge, Inject(click))?
+	plain = send!(bridge, Hello({}))?
+	check!(field(plain, ["devices"])? == JsonValue.Bool(Bool.False), "hello without devices turns them off: ${plain.to_compact_str()}")?
+	lost = field(send!(bridge, Step({}))?, ["commands"])?
+	check!(lost.same_as(JsonValue.Array([])), "with devices off, the real click does not reach the game: ${lost.to_compact_str()}")?
+
+	match Driver.send!(bridge, Inject(click.take_first(1))) {
+		Err(Refused(reply)) => {
+			error = text_at(reply.value, ["error"]) ?? ""
+			check!(error == "inject needs devices on in hello", "inject with devices off: ${error}")
+		}
+
+		Ok(_) => check!(Bool.False, "inject with devices off must fail")
+		Err(other) => Err(other)
+	}
+}
+
+drive_moving! = |bridge, out| {
+	hello = send!(bridge, Hello({}))?
+	check!(number_at(hello, ["step_hz"])? == 120 and field(hello, ["headless"])? == JsonValue.Bool(Bool.False), "hello: ${hello.to_compact_str()}")?
+
+	before = pip_pos(send!(bridge, Scene)?)?
+	stepped = send!(bridge, Step({ count: held_steps, held: ["W"] }))?
+	steps = number_at(stepped, ["steps"])?
+	check!(steps == number_at(hello, ["steps"])? + held_steps.to_f64(), "step ran ${held_steps.to_str()} steps, steps is now ${steps.to_str()}")?
+	after_reply = send!(bridge, Scene)?
+	scene_steps = number_at(after_reply, ["steps"])?
+	check!(scene_steps == steps, "scene is from step ${scene_steps.to_str()}")?
+	after = pip_pos(after_reply)?
+	dz = after.z - before.z
+	check!((dz - expected_dz).abs() < tolerance, "Pip moved ${dz.to_str()} along z, expected ${expected_dz.to_str()}")?
+	check!(after.x == before.x and after.y == before.y, "Pip stayed at x ${after.x.to_str()}, y ${after.y.to_str()}")?
+
+	shot = send!(bridge, Screenshot(out))?
+	_ = check_screenshot!({ shot, path: out, label: "PNG" })?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# physical is logical times the display scale: 1 under xvfb, 1 or 2 on a Mac.
+check_screenshot! = |{ shot, path, label }| {
+	logical = field(shot, ["logical"])?
+	check!(logical.same_as(ints([window_width.to_i64_wrap(), window_height.to_i64_wrap()])), "screenshot logical size ${logical.to_compact_str()}")?
+	size = Driver.png_size(Path.read_bytes!(path_of(path))?)?
+	physical = field(shot, ["physical"])?
+	check!(ints([size.width.to_i64_wrap(), size.height.to_i64_wrap()]).same_as(physical), "${label} size ${size.width.to_str()}x${size.height.to_str()} is the physical size ${physical.to_compact_str()}")?
+	Ok(size)
+}
+
+drive_sound! = |bridge| {
+	_ = send!(bridge, Hello({}))?
+
+	scene = field(send!(bridge, Scene)?, ["scene"])?
+	root = speakers_in(items_at(scene, ["nodes"])?)
+	check!(root.map(id_of) == [music_speaker_id], "the root Speaker is the music: ${list_text(root)}")?
+	music = root.first() ?? JsonValue.Null
+	music_sound = number_at(music, ["sound"])?
+	check!(music_sound != 0 and field(music, ["at"])? == JsonValue.String("Here"), "the music plays Here: ${music.to_compact_str()}")?
+	door = door_speakers(scene)?
+	check!(door.map(id_of) == [hum_speaker_id], "the door's Group holds the hum and no creak: ${list_text(door)}")?
+	hum = door.first() ?? JsonValue.Null
+	hum_sound = number_at(hum, ["sound"])?
+	check!(hum_sound != 0 and field(hum, ["at"])?.same_as(door_speaker_at), "the hum plays at the centre of the door's Group: ${hum.to_compact_str()}")?
+
+	stepped = send!(bridge, Step({ count: held_steps, held: ["W"] }))?
+	commands = commands_of(stepped)?
+	plays = commands.keep_oks(|command| command.get("Play"))
+	check!(plays.len() == 1, "one Play in ${held_steps.to_str()} steps, commands ${list_text(commands)}")?
+	play = plays.first() ?? JsonValue.Null
+	play_sound = number_at(play, ["sound"])?
+	check!(![0, music_sound, hum_sound].contains(play_sound), "the Play has the blip's Sound id ${play_sound.to_str()}")?
+	is_plain_play = number_at(play, ["gain"])? == 1 and number_at(play, ["pitch"])? == 1 and field(play, ["at"])? == JsonValue.String("Here")
+	check!(is_plain_play, "the Play is Sound.play: ${play.to_compact_str()}")?
+
+	for leg in pickup_route {
+		_ = send!(bridge, Step({ count: leg.count, held: [leg.key] }))?
+	}
+	shut = send!(bridge, Scene)?
+	check!(ui_strings(items_at(shut, ["scene", "ui"])?).contains("Pickups: 4 / 5"), "Pip took four pickups")?
+	check!(door_speakers(field(shut, ["scene"])?)?.map(id_of) == [hum_speaker_id], "the door is shut, so there is no creak")?
+
+	_ = send!(bridge, Step({ count: last_pickup_steps, held: ["W"] }))?
+	rising = door_speakers(field(send!(bridge, Scene)?, ["scene"])?)?
+	check!(rising.map(id_of) == [hum_speaker_id, creak_speaker_id], "the door rises with the hum and the creak in its Group: ${list_text(rising)}")?
+	creak = rising.get(1) ?? JsonValue.Null
+	creak_sound = number_at(creak, ["sound"])?
+	check!(![0, music_sound, hum_sound, play_sound].contains(creak_sound), "the creak has its own Sound id ${creak_sound.to_str()}")?
+	check!(field(creak, ["repeat"])? == JsonValue.String("Once") and field(creak, ["at"])?.same_as(door_speaker_at), "the creak plays once at the door: ${creak.to_compact_str()}")?
+
+	_ = send!(bridge, Step({ count: to_doorway_steps, held: ["A"] }))?
+	_ = send!(bridge, Step({ count: through_steps, held: ["W"] }))?
+	won = send!(bridge, Scene)?
+	check!(ui_strings(items_at(won, ["scene", "ui"])?).contains("You win! Press Escape to quit."), "Pip walked through the open door")?
+	check!(door_speakers(field(won, ["scene"])?)?.is_empty(), "the creak left the door's Group, after the hum")?
+	elapsed = number_at(won, ["steps"])? - number_at(shut, ["steps"])?
+	check!(elapsed < creak_steps, "Pip walked through less than ${elapsed.to_str()} steps after the creak started, before it ended")?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+drive_gamepad! = |bridge| {
+	_ = send!(bridge, Hello({}))?
+
+	before = pip_pos(send!(bridge, Scene)?)?
+	_ = send!(bridge, Step({ count: held_steps, gamepads: [json("{\"slot\":0,\"left_stick\":[0.0,0.5]}")] }))?
+	after_reply = send!(bridge, Scene)?
+	after = pip_pos(after_reply)?
+	dz = after.z - before.z
+	half_stick_dz = expected_dz / 2
+	check!((dz - half_stick_dz).abs() < tolerance, "the stick halfway up moved Pip ${dz.to_str()} along z, expected ${half_stick_dz.to_str()}")?
+	check!(after.x == before.x, "Pip stayed at x ${after.x.to_str()}")?
+
+	stepped = send!(bridge, Step({ count: 10, gamepads: [json("{\"slot\":0,\"tap\":[\"Start\"]}")] }))?
+	commands = field(stepped, ["commands"])?
+	check!(commands.same_as(JsonValue.Array([JsonValue.String("Quit")])), "a tap of Start returns Quit: ${commands.to_compact_str()}")?
+	steps = number_at(stepped, ["steps"])?
+	check!(steps == number_at(after_reply, ["steps"])? + 1, "the run stopped at the step that quit, step ${steps.to_str()}")
+}
+
+drive_animation! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+
+	still = field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
+	clip = number_at(still, ["clip"])?
+	fade_clip = number_at(still, ["fade_clip"])?
+	check!(clip != 0 and ![0, clip].contains(fade_clip), "Pip's Pose names Idle and Walk: ${still.to_compact_str()}")?
+	check!(number_at(still, ["fade"])? == 0, "Pip stands in Idle: ${still.to_compact_str()}")?
+	still_out = beside(out, "-still")
+	_ = send!(bridge, Screenshot(still_out))?
+
+	_ = send!(bridge, Step({ count: walk_steps, held: ["D"] }))?
+	walking = field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
+	check!(number_at(walking, ["fade"])? == 1, "D held faded all the way to Walk: ${walking.to_compact_str()}")?
+	walk_time = number_at(walking, ["fade_time"])?
+	check!((walk_time - expected_walk_time).abs() < walk_tolerance, "the walk time is ${walk_time.to_str()}, expected ${expected_walk_time.to_str()}")?
+
+	walk_out = beside(out, "-walk")
+	shot = send!(bridge, Screenshot(walk_out))?
+	physical = field(shot, ["physical"])?
+	walk_bytes = Path.read_bytes!(path_of(walk_out))?
+	size = Driver.png_size(walk_bytes)?
+	check!(ints([size.width.to_i64_wrap(), size.height.to_i64_wrap()]).same_as(physical), "PNG of Pip mid-walk is the physical size ${physical.to_compact_str()}")?
+	changed = Driver.png_changed_pixels(Path.read_bytes!(path_of(still_out))?, walk_bytes)?
+	check!(changed > min_changed_pixels, "${changed.to_str()} pixels differ between the still and the walk screenshots")?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+drive_attach! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: attach_first_steps }))?
+	first_out = beside(out, "-attach-a")
+	_ = send!(bridge, Screenshot(first_out))?
+	_ = send!(bridge, Step({ count: attach_half_clip_steps }))?
+	second_out = beside(out, "-attach-b")
+	_ = send!(bridge, Screenshot(second_out))?
+	first = lantern_centre!(first_out)?
+	second = lantern_centre!(second_out)?
+	moved = ((second.x - first.x) * (second.x - first.x) + (second.y - first.y) * (second.y - first.y)).sqrt()
+	check!(moved > min_lantern_move, "the lantern moved ${fixed(moved, 1)} pixels with Pip's hand over half a Walk Clip")?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# Pip's white body has as much blue as red, and the lantern's yellow has far less.
+lantern_centre! = |path| {
+	image = read_image!(path)?
+	var $count = 0.U64
+	var $sum_x = 0.U64
+	var $sum_y = 0.U64
+	var $index = 0.U64
+	while $index < image.pixels.len() {
+		red = byte_at(image.pixels, $index)
+		green = byte_at(image.pixels, $index + 1)
+		blue = byte_at(image.pixels, $index + 2)
+		if red > 200 and green > 200 and blue.to_i64() < red.to_i64() - 60 {
+			pixel = $index // 4
+			$count = $count + 1
+			$sum_x = $sum_x + pixel % image.width
+			$sum_y = $sum_y + pixel // image.width
+		}
+		$index = $index + 4
+	}
+	check!($count >= min_lantern_pixels, "${path} shows ${$count.to_str()} lantern pixels")?
+	Ok({ x: $sum_x.to_f64() / $count.to_f64(), y: $sum_y.to_f64() / $count.to_f64() })
+}
+
+drive_primitives! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: 2 }))?
+	reply = send!(bridge, Scene)?
+	for draw_id in primitive_ids {
+		draw = draw_with_id(reply, draw_id)?
+		check!(number_at(draw, ["mesh"])? == cylinder_mesh.to_f64(), "Draw ${draw_id.to_str()} carries the cylinder mesh id: ${draw.to_compact_str()}")?
+	}
+
+	shot = beside(out, "-primitives")
+	_ = send!(bridge, Screenshot(shot))?
+	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	image = read_image!(shot)?
+	for primitive in primitive_points {
+		for point in primitive.points {
+			rgb = colour_at(image, { camera, point })
+			check!((primitive.is_tint)(rgb), "the ${primitive.name} shows its tint at ${vec3_text(point)}: ${rgb_text(rgb)}")?
+		}
+	}
+	above = colour_at(image, { camera, point: above_post })
+	check!(!is_green(above), "the post ends at 3 units: ${rgb_text(above)} above it")?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# The mean colour of the 3 by 3 pixels around a world point.
+colour_at : Driver.Image, { camera : Checks.Camera, point : Checks.Vec3 } -> Rgb
+colour_at = |image, { camera, point }| {
+	centre = Checks.project(camera, { point, width: image.width, height: image.height })
+	near = [-1, 0, 1].join_map(|dy| [-1, 0, 1].map(|dx| pixel_at(image, { x: centre.x + dx, y: centre.y + dy })))
+	{ r: near.map(|rgb| rgb.r).sum() / 9, g: near.map(|rgb| rgb.g).sum() / 9, b: near.map(|rgb| rgb.b).sum() / 9 }
+}
+
+# The Fallback mesh is magenta, so under these tints it shows purple, with
+# almost no green.
+is_yellow : Rgb -> Bool
+is_yellow = |{ r, g, b }| r > 150 and g > 0.75 * r and b < 0.7 * r
+
+is_green : Rgb -> Bool
+is_green = |{ r, g, b }| g > 80 and g > r + 30 and g > b + 20
+
+is_pale : Rgb -> Bool
+is_pale = |{ r, g, b }| r > 120 and g > 120 and b > 120 and (r - g).abs() < 30
+
+is_orange : Rgb -> Bool
+is_orange = |{ r, g, b }| r > 150 and g < 0.6 * r and b < 0.4 * r
+
+drive_grounding! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: 2 }))?
+	first = draw_with_id(send!(bridge, Scene)?, animation_pip_id)?
+	ground = field(first, ["ground"])?
+	check!(field(ground, ["feet"])?.same_as(strings(animation_feet)), "Pip's Draw names its foot Joints: ${ground.to_compact_str()}")?
+
+	time = number_at(first, ["pose", "time"])?
+	to_stride = (round_int((1 - time) * stride_steps.to_f64()) % stride_steps.to_i64_wrap()).to_u64_wrap()
+	_ = send!(bridge, Step({ count: if (to_stride == 0) stride_steps else to_stride }))?
+	walk_reply = send!(bridge, Scene)?
+	walk_pose = field(draw_with_id(walk_reply, animation_pip_id)?, ["pose"])?
+	check!(number_at(walk_pose, ["fade"])? == 0 and is_stride_start(number_at(walk_pose, ["time"])?), "Pip walks at the start of a stride: ${walk_pose.to_compact_str()}")?
+	walk_row = shoe_row!(bridge, { reply: walk_reply, path: beside(out, "-animation-walk") })?
+
+	_ = send!(bridge, Step({ count: stride_steps - half_fade_steps }))?
+	_ = send!(bridge, Step({ count: half_fade_steps, tap: ["Space"] }))?
+	fade_reply = send!(bridge, Scene)?
+	fade_pose = field(draw_with_id(fade_reply, animation_pip_id)?, ["pose"])?
+	fade = number_at(fade_pose, ["fade"])?
+	check!(fade > 0 and fade < 1 and is_stride_start(number_at(fade_pose, ["time"])?), "Pip is in the Walk-to-Run fade at the start of a stride: ${fade_pose.to_compact_str()}")?
+	fade_row = shoe_row!(bridge, { reply: fade_reply, path: beside(out, "-animation") })?
+	check!((fade_row - walk_row).abs() <= shoe_row_tolerance, "the lowest shoe row is ${fade_row.to_str()} in the fade and ${walk_row.to_str()} in Walk, want at most ${shoe_row_tolerance.to_str()} apart")?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+is_stride_start : F64 -> Bool
+is_stride_start = |time| (time - round_int(time).to_f64()).abs() < 0.01
+
+# The lowest row of the orange shoes, below the shoe top.
+shoe_row! = |bridge, { reply, path }| {
+	_ = send!(bridge, Screenshot(path))?
+	image = read_image!(path)?
+	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	top = Checks.project(camera, { point: shoe_top, width: image.width, height: image.height }).y.max(0).to_u64_wrap()
+	var $count = 0.U64
+	var $lowest = 0.U64
+	var $index = top * image.width * 4
+	while $index < image.pixels.len() {
+		if is_orange(rgb_at(image.pixels, $index)) {
+			$count = $count + 1
+			$lowest = $lowest.max($index // 4 // image.width)
+		}
+		$index = $index + 4
+	}
+	check!($count >= min_shoe_pixels, "${$count.to_str()} orange shoe pixels show below row ${top.to_str()} in ${path}, want ${min_shoe_pixels.to_str()}")?
+	Ok($lowest.to_i64_wrap())
+}
+
+drive_ui! = |bridge| {
+	_ = send!(bridge, Hello({}))?
+
+	ui = items_at(send!(bridge, Scene)?, ["scene", "ui"])?
+	scoreboard = match ui {
+		[first, ..] => first.get("Panel")
+		[] => Err(Missing)
+	}
+	check!(scoreboard.is_ok(), "the first of ${ui.len().to_str()} UI roots is a Panel")?
+	children = items_at(scoreboard ?? JsonValue.Null, ["children"])?
+	cells = children.keep_oks(|child| child.get("Panel"))
+	check!(cells.len() == 2, "the scoreboard Panel holds ${cells.len().to_str()} nested Panels, expected 2")?
+	texts = children.map(cell_text)
+	check!(texts == scoreboard_texts, "the scoreboard shows ${Str.inspect(texts)}")?
+
+	south = [json("{\"slot\":0,\"held\":[\"South\"]}")]
+	_ = send!(bridge, Step({ gamepads: south }))?
+	paused = field(send!(bridge, Scene)?, ["scene"])?
+	check!(ui_strings(items_at(paused, ["ui"])?).contains("Paused"), "South on a pad pauses pong")?
+	_ = send!(bridge, Step({ count: 10, gamepads: south }))?
+	held = send!(bridge, Scene)?
+	check!(ball_pos(field(held, ["scene"])?)?.same_as(ball_pos(paused)?), "South held for 10 steps does not press again, so the ball stays")?
+
+	match Driver.send!(bridge, Step({ gamepads: [json("{\"held\":[\"Jump\"]}")] })) {
+		Err(Refused(reply)) => {
+			error = text_at(reply.value, ["error"]) ?? ""
+			check!(error == "unknown GamepadButton \"Jump\" in \"held\"", "an unknown GamepadButton fails the step: ${error}")?
+		}
+
+		Ok(_) => check!(Bool.False, "an unknown GamepadButton fails the step")?
+		Err(other) => return Err(other)
+	}
+	check!(number_at(send!(bridge, Scene)?, ["steps"])? == number_at(held, ["steps"])?, "the failed step ran no step")?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# A scoreboard child: a Text, or a Panel that holds one Text.
+cell_text : JsonValue -> Str
+cell_text = |child| {
+	text = match child.get("Text") {
+		Ok(found) => found
+		Err(_) => field(child, ["Panel", "children"]).map_ok(|cell| cell.items() ?? []).map_ok(|cell| cell.first() ?? JsonValue.Null).map_ok(|first| first.get("Text") ?? JsonValue.Null) ?? JsonValue.Null
+	}
+	text_at(text, ["str"]) ?? ""
+}
+
+# The ball's draw id changes with each serve, and it is the last root Draw.
+ball_pos = |scene| {
+	draws = items_at(scene, ["nodes"])?.keep_oks(|node| node.get("Draw"))
+	field(draws.last() ?? JsonValue.Null, ["pos"])
+}
+
+drive_widgets! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	for _step in [1, 2, 3] {
+		_ = send!(bridge, Step({}))?
+	}
+	reply = send!(bridge, Scene)?
+	rows = items_at(reply, ["results", "ui", "scroll"])?.keep_if(|row| has_id(row, widgets_log_id))
+	sizes = rows.map(|row| (number_at(row, ["view", "height"]) ?? 0, number_at(row, ["content", "height"]) ?? 0))
+	check!(sizes == [(108, 216)], "the log is 108 high and its 12 rows are 216: ${list_text(rows)}")?
+	check!(log_y(items_at(reply, ["scene", "ui"])?)? == -108, "the log starts stuck to the bottom")?
+
+	_ = send!(bridge, hover(thumb_point))?
+	_ = send!(bridge, point_step(thumb_point, held_left))?
+	_ = send!(bridge, point_step({ x: thumb_point.x, y: 150 }, held_left))?
+	_ = send!(bridge, hover({ x: thumb_point.x, y: 150 }))?
+	dragged = log_y(widgets_ui!(bridge)?)?
+	check!(dragged == -54, "a drag of the thumb up by 27 pixels scrolls the log up by 54: ${dragged.to_str()}")?
+
+	_ = send!(bridge, hover(log_point))?
+	_ = send!(bridge, point_step(log_point, [member("wheel", ints([0, -3]))]))?
+	wheeled = log_y(widgets_ui!(bridge)?)?
+	check!(wheeled == -108, "the wheel down by 3 lines scrolls the log to the bottom: ${wheeled.to_str()}")?
+
+	added = tells(tap_at!(bridge, add_point)?)
+	check!(added == ["clicked 1"], "a click on Add Tells it: ${Str.inspect(added)}")?
+	_ = send!(bridge, Step({}))?
+	followed = log_y(widgets_ui!(bridge)?)?
+	check!(followed == -126, "the stuck log follows the new line one step later: ${followed.to_str()}")?
+
+	_ = send!(bridge, hover(log_point))?
+	_ = send!(bridge, point_step(log_point, [member("wheel", ints([0, 1]))]))?
+	scrolled_up = log_y(widgets_ui!(bridge)?)?
+	check!(scrolled_up == -108, "the wheel up by one line scrolls the log up by 18: ${scrolled_up.to_str()}")?
+	added_again = tells(tap_at!(bridge, add_point)?)
+	check!(added_again == ["clicked 1"], "a second click on Add Tells it: ${Str.inspect(added_again)}")?
+	_ = send!(bridge, Step({}))?
+	kept = log_y(widgets_ui!(bridge)?)?
+	check!(kept == -108, "a log that the person scrolled up keeps its offset as a line arrives: ${kept.to_str()}")?
+
+	for _tab in [1, 2, 3, 4] {
+		_ = send!(bridge, Step({ tap: ["Tab"] }))?
+	}
+	_ = send!(bridge, Step({ tap: ["End"] }))?
+	ended = log_y(widgets_ui!(bridge)?)?
+	check!(ended == -144, "four Tabs focus the log, and End scrolls it to the bottom of 14 rows: ${ended.to_str()}")?
+	_ = send!(bridge, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+	entered = tells(send!(bridge, Step({ tap: ["Enter"] }))?)
+	check!(entered == ["clicked 4"], "Shift-Tab focuses the header, and Enter clicks it: ${Str.inspect(entered)}")?
+	check!(ui_strings(widgets_ui!(bridge)?).contains(body_text), "the accordion body shows")?
+
+	filtered = tells(tap_at!(bridge, filter_point)?)
+	check!(filtered == ["clicked 2"], "a click on the filter Tells it: ${Str.inspect(filtered)}")?
+	check!(find_panel(widgets_ui!(bridge)?, widgets_menu_id).is_ok(), "the click opens the menu")?
+	_ = send!(bridge, Screenshot(beside(out, "-widgets")))?
+	picked = tells(tap_at!(bridge, item_point)?)
+	check!(picked == ["clicked 11", "selected 1"], "a click on Ready, over the header, reaches the item only: ${Str.inspect(picked)}")?
+	ui = widgets_ui!(bridge)?
+	check!(find_panel(ui, widgets_menu_id).is_err(), "the pick closes the menu")?
+	check!(ui_strings(ui).contains(body_text), "the header got no click, so the body still shows")?
+	label = match find_element(ui, widgets_filter_id) {
+		Ok(filter) => ui_strings([filter])
+		Err(_) => []
+	}
+	check!(label == ["Ready"], "the filter shows the picked item: ${Str.inspect(label)}")?
+
+	reopened = tells(tap_at!(bridge, filter_point)?)
+	check!(reopened == ["clicked 2"], "a click on the filter opens the menu again: ${Str.inspect(reopened)}")?
+	outside = tells(tap_at!(bridge, empty_point)?)
+	check!(outside.is_empty(), "a press outside the menu Tells nothing: ${Str.inspect(outside)}")?
+	check!(find_panel(widgets_ui!(bridge)?, widgets_menu_id).is_err(), "a press outside the menu closes it")?
+
+	slid = List.join([
+		tells(send!(bridge, hover(add_point))?),
+		tells(send!(bridge, point_step(add_point, held_left))?),
+		tells(send!(bridge, point_step(filter_point, held_left))?),
+		tells(send!(bridge, hover(filter_point))?),
+	])
+	check!(slid.is_empty(), "a press on Add and a release on the filter click nothing: ${Str.inspect(slid)}")?
+
+	iconed = tells(tap_at!(bridge, icon_point)?)
+	check!(iconed == ["clicked 7"], "a click on the icon Button Tells it: ${Str.inspect(iconed)}")?
+	show = field(find_panel(widgets_ui!(bridge)?, widgets_icon_id)?, ["image", "Show"])?
+	frame = json("{\"Px\":{\"x\":0,\"y\":0,\"w\":16,\"h\":16}}")
+	shows_frame = field(show, ["fit"])? == JsonValue.String("Fit") and field(show, ["image", "region"])?.same_as(frame) and number_at(show, ["image", "id"])? != 0
+	check!(shows_frame, "the icon Button shows the first frame of the loaded sheet: ${show.to_compact_str()}")?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+widgets_ui! = |bridge| items_at(send!(bridge, Scene)?, ["scene", "ui"])
+
+log_y = |ui| number_at(find_panel(ui, widgets_log_id)?, ["overflow", "Scroll", "y"])
+
+tells : JsonValue -> List(Str)
+tells = |reply| tell_messages(commands_of(reply) ?? [], "widgets")
+
+# Each pointer action is a hover step, then an action step, because the game
+# sees the Panels under the pointer one step after the pointer moves there.
+tap_at! = |bridge, point| {
+	_ = send!(bridge, hover(point))?
+	send!(bridge, point_step(point, tap_left))
+}
+
+# The Panel Element with the id in a scene UI tree.
+find_element : List(JsonValue), I64 -> Try(JsonValue, [NoPanel(I64)])
+find_element = |elements, id| {
+	for element in elements {
+		match element.get("Panel") {
+			Ok(panel) => {
+				if panel.get("config").map_ok(|config| has_id(config, id)) == Ok(Bool.True) {
+					return Ok(element)
+				}
+				match find_element(items_at(panel, ["children"]) ?? [], id) {
+					Ok(found) => {
+						return Ok(found)
+					}
+					Err(_) => {}
+				}
+			}
+
+			Err(_) => {}
+		}
+	}
+	Err(NoPanel(id))
+}
+
+# The config of the Panel with the id.
+find_panel : List(JsonValue), I64 -> Try(JsonValue, [NoPanel(I64)])
+find_panel = |elements, id| {
+	element = find_element(elements, id)?
+	Ok(field(element, ["Panel", "config"]) ? |_| NoPanel(id))
+}
+
+drive_glow! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: half_turn_steps }))?
+	reply = send!(bridge, Scene)?
+	for { id, name } in [{ id: salvage_id, name: "salvage block" }, { id: panel_id, name: "panel" }, { id: tube_id, name: "tube" }] {
+		draw = draw_with_id(reply, id)?
+		check!(number_at(draw, ["mesh"])? != 0, "the ${name} has its loaded mesh: ${draw.to_compact_str()}")?
+	}
+	centre = Checks.vec3_of(field(draw_with_id(reply, panel_id)?, ["pos"])?)?
+	spark_left = Checks.vec3_of(field(draw_with_id(reply, spark_id)?, ["pos"])?)?
+	check!(spark_left.x < centre.x - 0.4, "the spark is left of the panel: ${vec3_text(spark_left)}")?
+
+	glow_out = beside(out, "-glow")
+	shot = send!(bridge, Screenshot(glow_out))?
+	size = check_screenshot!({ shot, path: glow_out, label: "PNG of the glow Scene" })?
+	# physical is 1 or 2 times logical, so scale the minimum by the area.
+	scale = size.width // window_width
+	glow = read_image!(glow_out)?
+	teal = count_pixels(glow, { box: whole(glow), keep: is_teal })
+	check!(teal >= min_neon_pixels * scale * (size.height // window_height), "${teal.to_str()} teal pixels show the neon material")?
+	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	check_ribs!(glow, { camera, centre, lit: Left })?
+	check_glass!(bridge, { reply, on: glow, out, scale: scale.to_i64_wrap() })?
+
+	_ = send!(bridge, Step({ count: half_turn_steps }))?
+	spark_right = Checks.vec3_of(field(draw_with_id(send!(bridge, Scene)?, spark_id)?, ["pos"])?)?
+	check!(spark_right.x > centre.x + 0.4, "the spark is right of the panel: ${vec3_text(spark_right)}")?
+	right_out = beside(out, "-glow-right")
+	_ = send!(bridge, Screenshot(right_out))?
+	check_ribs!(read_image!(right_out)?, { camera, centre, lit: Right })?
+	check_tone_maps!(bridge, { out, last: right_out })?
+	check_bloom!(bridge, { out, camera, window: draw_with_id(reply, window_id)? })?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# A teal pixel has far more green than red, and no less green than blue. The
+# blue orb and its light have more blue than green.
+is_teal : Rgb -> Bool
+is_teal = |{ r, g, b }| g > 150 and g - r >= 20 and g >= b
+
+check_ribs! = |image, { camera, centre, lit }| {
+	brightness = |x, y| luminance(pixel_at(image, Checks.project(camera, { point: { x: centre.x + x, y: centre.y + y, z: centre.z + panel_face }, width: image.width, height: image.height })))
+	flank = |x_of| {
+		values = flank_offsets.join_map(|offset| flank_ys.map(|y| brightness(x_of(offset), y)))
+		values.sum() / values.len().to_f64()
+	}
+	side = match lit {
+		Left => "left"
+		Right => "right"
+	}
+	var $rib = 0.U64
+	for rib in rib_centres {
+		$rib = $rib + 1
+		left = flank(|offset| rib - offset)
+		right = flank(|offset| rib + offset)
+		(bright, dim) = match lit {
+			Left => (left, right)
+			Right => (right, left)
+		}
+		check!(bright > min_flank_ratio * dim, "rib ${$rib.to_str()}: the ${side} flank is ${fixed(bright, 1)} and the other is ${fixed(dim, 1)}, with the spark on the ${side}")?
+	}
+	Ok({})
+}
+
+check_glass! = |bridge, { reply, on, out, scale }| {
+	camera = Checks.camera_of(field(reply, ["scene", "camera"])?)?
+	project = |point| Checks.project(camera, { point, width: on.width, height: on.height })
+	centre = Checks.vec3_of(field(draw_with_id(reply, tube_id)?, ["pos"])?)?
+	orb = project(Checks.vec3_of(field(draw_with_id(reply, tube_orb_id)?, ["pos"])?)?)
+	left = project({ ..centre, x: centre.x - tube_half_length }).x
+	right = project({ ..centre, x: centre.x + tube_half_length }).x
+	top = project({ ..centre, y: centre.y + tube_radius }).y
+	bottom = project({ ..centre, y: centre.y - tube_radius }).y
+	check!(left < orb.x and orb.x < right and top < orb.y and orb.y < bottom, "the blue orb is inside the tube outline at (${orb.x.to_str()}, ${orb.y.to_str()})")?
+
+	is_orb_blue = |{ r, g, b }| r > 125 and g > 160 and b > 185 and b - r > 25
+	blue = count_pixels(on, { box: { left: orb.x - 10 * scale, top: orb.y - 10 * scale, right: orb.x + 11 * scale, bottom: orb.y + 11 * scale }, keep: is_orb_blue })
+	area = (scale * scale).to_u64_wrap()
+	check!(blue >= min_tube_blue_pixels * area, "${blue.to_str()} blue orb pixels show through the tube")?
+
+	_ = send!(bridge, Step({ tap: ["G"] }))?
+	hidden = items_at(send!(bridge, Scene)?, ["scene", "nodes"])?
+	check!(hidden.keep_oks(|node| node.get("Draw")).all(|draw| !has_id(draw, tube_id)), "G hides the tube")?
+	off_out = beside(out, "-glow-no-tube")
+	_ = send!(bridge, Screenshot(off_out))?
+	off = read_image!(off_out)?
+	check!(off.width == on.width and off.height == on.height, "glass screenshots have the same size")?
+	wall_top_left = project({ ..centre, x: centre.x - 0.7, y: centre.y + 0.25 })
+	wall_bottom_right = project({ ..centre, x: centre.x - 0.1, y: centre.y - 0.25 })
+	wall = { left: wall_top_left.x, top: wall_top_left.y, right: wall_bottom_right.x, bottom: wall_bottom_right.y }
+	changed = changed_pixels_in_box(on, { other: off, box: wall, threshold: 8 })
+	check!(changed >= min_tube_wall_pixels * area, "${changed.to_str()} tube wall pixels show beside the orb")?
+
+	floor = scaled(glass_floor_box, scale)
+	on_floor = mean_brightness(on, { box: floor, hole: no_hole })
+	off_floor = mean_brightness(off, { box: floor, hole: no_hole })
+	check!(on_floor > off_floor - max_glass_floor_loss, "the tube casts no floor shadow: ${fixed(on_floor, 2)} with glass, ${fixed(off_floor, 2)} without")?
+	_ = send!(bridge, Step({ tap: ["G"] }))?
+	Ok({})
+}
+
+check_tone_maps! = |bridge, { out, last }| {
+	_ = send!(bridge, Step({}))?
+	aces = beside(out, "-glow-aces")
+	_ = send!(bridge, Screenshot(aces))?
+	step_changed = Driver.png_changed_pixels(Path.read_bytes!(path_of(last))?, Path.read_bytes!(path_of(aces))?)?
+	var $shots = [{ tone_map: "Aces", path: aces }]
+	for tone_map in tone_maps.drop_first(1) {
+		_ = send!(bridge, Step({ tap: ["T"] }))?
+		got = text_at(send!(bridge, Scene)?, ["scene", "environment", "tone_map"])?
+		check!(got == tone_map, "a tap of T sets the tone map to ${tone_map}: ${got}")?
+		path = beside(out, "-glow-${tone_map.with_ascii_lowercased()}")
+		_ = send!(bridge, Screenshot(path))?
+		$shots = $shots.append({ tone_map, path })
+	}
+	least = min_changed_pixels.max(min_tone_map_ratio * step_changed)
+	pairs = $shots.join_map(|first| $shots.drop_first(1 + ($shots.find_first_index(|shot| shot.path == first.path) ?? 0)).map(|second| (first, second)))
+	for (first, second) in pairs {
+		changed = Driver.png_changed_pixels(Path.read_bytes!(path_of(first.path))?, Path.read_bytes!(path_of(second.path))?)?
+		check!(changed > least, "${first.tone_map} and ${second.tone_map} differ in ${changed.to_str()} pixels, and one step changes ${step_changed.to_str()}")?
+	}
+	Ok({})
+}
+
+check_bloom! = |bridge, { out, camera, window }| {
+	_ = send!(bridge, Step({ tap: ["T"] }))?
+	environment = field(send!(bridge, Scene)?, ["scene", "environment"])?
+	tone_map = text_at(environment, ["tone_map"])?
+	check!(tone_map == "Aces", "a third tap of T sets the tone map back to Aces: ${tone_map}")?
+	check!(number_at(environment, ["bloom", "strength"])? > 0, "glow starts with bloom: ${(field(environment, ["bloom"]) ?? JsonValue.Null).to_compact_str()}")?
+	bloom_out = beside(out, "-glow-bloom")
+	_ = send!(bridge, Screenshot(bloom_out))?
+	paths = [bloom_out, beside(out, "-glow-no-bloom"), beside(out, "-glow-bloom-again")]
+	var $tap = 0.U64
+	for path in paths.drop_first(1) {
+		$tap = $tap + 1
+		_ = send!(bridge, Step({ tap: ["B"] }))?
+		strength = number_at(send!(bridge, Scene)?, ["scene", "environment", "bloom", "strength"])?
+		check!((strength > 0) == ($tap == 2), "tap ${$tap.to_str()} of B sets the bloom strength to ${strength.to_str()}")?
+		_ = send!(bridge, Screenshot(path))?
+	}
+	var $images = []
+	for path in paths {
+		$images = $images.append(read_image!(path)?)
+	}
+	first = $images.first() ?? { width: 0, height: 0, pixels: [] }
+	scale = (first.width // window_width).to_i64_wrap()
+	face = face_box(camera, { draw: window, width: first.width, height: first.height })?
+	ring = $images.map(|image| mean_brightness(image, { box: grown(face, ring_outer * scale), hole: grown(face, ring_inner * scale) }))
+	ring_gain = bloom_gain(ring)
+	least = min_ring_gain.max(min_bloom_ratio * ring_gain.step_change)
+	check!(ring_gain.gain > least, "the ring around the window is ${fixed(ring_gain.gain, 2)} brighter with bloom, and one step changes it by ${fixed(ring_gain.step_change, 2)}")?
+
+	quiet = $images.map(|image| mean_brightness(image, { box: scaled(quiet_box, scale), hole: no_hole }))
+	none = quiet.get(1) ?? 0
+	check!(none > min_quiet_brightness, "the quiet floor patch is lit, with a mean brightness of ${fixed(none, 2)}")?
+	quiet_gain = bloom_gain(quiet)
+	check!(quiet_gain.gain < max_quiet_gain + quiet_gain.step_change, "the quiet floor patch is ${fixed(quiet_gain.gain, 2)} brighter with bloom, and one step changes it by ${fixed(quiet_gain.step_change, 2)}")
+}
+
+# The spark moves at each step, so the mean of the two bloom shots stands for
+# the bloom at the step of the shot without it.
+bloom_gain : List(F64) -> { gain : F64, step_change : F64 }
+bloom_gain = |means| match means {
+	[bloom, none, again] => { gain: (bloom + again) / 2 - none, step_change: (again - bloom).abs() / 2 }
+	_ => { gain: 0, step_change: 0 }
+}
+
+# The pixel box of the front face of a box Draw with no rotation.
+face_box = |camera, { draw, width, height }| {
+	pos = Checks.vec3_of(field(draw, ["pos"])?)?
+	size = Checks.vec3_of(field(draw, ["scale"])?)?
+	corners = [-1, 1].join_map(|sx| [-1, 1].map(|sy| Checks.project(camera, { point: { x: pos.x + sx * size.x / 2, y: pos.y + sy * size.y / 2, z: pos.z + size.z / 2 }, width, height })))
+	xs = corners.map(|corner| corner.x)
+	ys = corners.map(|corner| corner.y)
+	Ok({ left: xs.min() ?? 0, top: ys.min() ?? 0, right: xs.max() ?? 0, bottom: ys.max() ?? 0 })
+}
+
+grown : PixelBox, I64 -> PixelBox
+grown = |{ left, top, right, bottom }, by| { left: left - by, top: top - by, right: right + by, bottom: bottom + by }
+
+scaled : PixelBox, I64 -> PixelBox
+scaled = |{ left, top, right, bottom }, scale| { left: left * scale, top: top * scale, right: right * scale, bottom: bottom * scale }
+
+no_hole : PixelBox
+no_hole = { left: 0, top: 0, right: 0, bottom: 0 }
+
+whole : Driver.Image -> PixelBox
+whole = |image| { left: 0, top: 0, right: image.width.to_i64_wrap(), bottom: image.height.to_i64_wrap() }
+
+# Each pixel position of the box that lies in the image.
+box_points : Driver.Image, PixelBox -> List(Point)
+box_points = |image, { left, top, right, bottom }| {
+	var $points = []
+	var $y = top.max(0)
+	while $y < bottom.min(image.height.to_i64_wrap()) {
+		var $x = left.max(0)
+		while $x < right.min(image.width.to_i64_wrap()) {
+			$points = $points.append({ x: $x, y: $y })
+			$x = $x + 1
+		}
+		$y = $y + 1
+	}
+	$points
+}
+
+count_pixels : Driver.Image, { box : PixelBox, keep : Rgb -> Bool } -> U64
+count_pixels = |image, { box, keep }| box_points(image, box).keep_if(|point| keep(pixel_at(image, point))).len()
+
+changed_pixels_in_box : Driver.Image, { other : Driver.Image, box : PixelBox, threshold : F64 } -> U64
+changed_pixels_in_box = |image, { other, box, threshold }|
+	box_points(image, box)
+		.keep_if(
+			|point| {
+				a = pixel_at(image, point)
+				b = pixel_at(other, point)
+				(a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) > threshold
+			},
+		)
+		.len()
+
+# The mean brightness of the pixels in box and outside hole.
+mean_brightness : Driver.Image, { box : PixelBox, hole : PixelBox } -> F64
+mean_brightness = |image, { box, hole }| {
+	inside = box_points(image, box).keep_if(|{ x, y }| !(x >= hole.left and x < hole.right and y >= hole.top and y < hole.bottom))
+	inside.map(|point| luminance(pixel_at(image, point))).sum() / inside.len().to_f64()
+}
+
+luminance : Rgb -> F64
+luminance = |{ r, g, b }| 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+# A pixel outside the image reads as black.
+pixel_at : Driver.Image, Point -> Rgb
+pixel_at = |image, { x, y }|
+	if x < 0 or y < 0 or x >= image.width.to_i64_wrap() or y >= image.height.to_i64_wrap() {
+		{ r: 0, g: 0, b: 0 }
+	} else {
+		rgb_at(image.pixels, (y.to_u64_wrap() * image.width + x.to_u64_wrap()) * 4)
+	}
+
+rgb_at : List(U8), U64 -> Rgb
+rgb_at = |pixels, index| { r: byte_at(pixels, index).to_f64(), g: byte_at(pixels, index + 1).to_f64(), b: byte_at(pixels, index + 2).to_f64() }
+
+byte_at : List(U8), U64 -> U8
+byte_at = |pixels, index| pixels.get(index) ?? 0
+
+read_image! = |path| Driver.png_rgba(Path.read_bytes!(path_of(path))?)
+
+send! : Driver.Bridge(conn), Driver.Op => Try(JsonValue, _)
+send! = |bridge, op| Driver.send!(bridge, op).map_ok(|reply| reply.value)
+
+hover : Point -> Driver.Op
+hover = |point| point_step(point, [])
+
+# A one-step Op with the pointer at a logical pixel, plus the pointer fields in rest.
+point_step : Point, List({ key : Str, value : JsonValue }) -> Driver.Op
+point_step = |{ x, y }, rest| Step({ pointer: Pointer(JsonValue.Object(List.join([[member("x", JsonValue.Int(x)), member("y", JsonValue.Int(y))], rest]))) })
+
+tap_left : List({ key : Str, value : JsonValue })
+tap_left = [member("tap", strings(["Left"]))]
+
+held_left : List({ key : Str, value : JsonValue })
+held_left = [member("held", strings(["Left"]))]
+
+# The value at a path of keys.
+field : JsonValue, List(Str) -> Try(JsonValue, [NoField(Str)])
+field = |value, keys| {
+	var $current = value
+	for key in keys {
+		$current = $current.get(key) ? |_| NoField("no ${Str.join_with(keys, ".")} in ${short_text(value)}")
+	}
+	Ok($current)
+}
+
+number_at : JsonValue, List(Str) -> Try(F64, [NoField(Str)])
+number_at = |value, keys| Ok(field(value, keys)?.number() ? |_| NoField("${Str.join_with(keys, ".")} is not a number in ${short_text(value)}"))
+
+items_at : JsonValue, List(Str) -> Try(List(JsonValue), [NoField(Str)])
+items_at = |value, keys| Ok(field(value, keys)?.items() ? |_| NoField("${Str.join_with(keys, ".")} is not a list in ${short_text(value)}"))
+
+text_at : JsonValue, List(Str) -> Try(Str, [NoField(Str)])
+text_at = |value, keys| Ok(field(value, keys)?.text() ? |_| NoField("${Str.join_with(keys, ".")} is not a string in ${short_text(value)}"))
+
+commands_of : JsonValue -> Try(List(JsonValue), [NoField(Str)])
+commands_of = |reply| items_at(reply, ["commands"])
+
+# The id of a Speaker or a Draw, or -1 without one.
+id_of : JsonValue -> I64
+id_of = |value| (number_at(value, ["id"]) ?? -1).to_i64_wrap()
+
+has_id : JsonValue, I64 -> Bool
+has_id = |value, id| value.get("id").map_ok(|found| found.same_as(JsonValue.Int(id))) == Ok(Bool.True)
+
+# The root Draw with the id in a scene reply. Pip is a root Node of the
+# tutorial's Scene, so its pos is in the world.
+draw_with_id : JsonValue, I64 -> Try(JsonValue, [CheckFailed(Str), NoField(Str)])
+draw_with_id = |reply, id| {
+	nodes = items_at(reply, ["scene", "nodes"])?
+	match nodes.keep_oks(|node| node.get("Draw")).keep_if(|draw| has_id(draw, id)) {
+		[draw] => Ok(draw)
+		_ => Err(CheckFailed("expected one root Draw with id ${id.to_str()}, got ${short_text(JsonValue.Array(nodes))}"))
+	}
+}
+
+pip_pos = |reply| Checks.vec3_of(field(draw_with_id(reply, pip_id)?, ["pos"])?)
+
+speakers_in : List(JsonValue) -> List(JsonValue)
+speakers_in = |nodes| nodes.keep_oks(|node| node.get("Speaker"))
+
+door_speakers : JsonValue -> Try(List(JsonValue), [CheckFailed(Str), NoField(Str)])
+door_speakers = |scene| {
+	nodes = items_at(scene, ["nodes"])?
+	match nodes.keep_oks(|node| node.get("Group")).keep_if(|group| has_id(group, door_group_id)) {
+		[group] => Ok(speakers_in(items_at(group, ["children"])?))
+		_ => Err(CheckFailed("expected one Group with id ${door_group_id.to_str()}, got ${short_text(JsonValue.Array(nodes))}"))
+	}
+}
+
+# The strings of the Texts in a UI tree, depth first.
+ui_strings : List(JsonValue) -> List(Str)
+ui_strings = |elements|
+	elements.join_map(
+		|element| match (text_at(element, ["Text", "str"]), items_at(element, ["Panel", "children"])) {
+			(Ok(text), _) => [text]
+			(_, Ok(children)) => ui_strings(children)
+			_ => []
+		},
+	)
+
+tell_command : Str, Str -> JsonValue
+tell_command = |port, message| JsonValue.Object([member("Tell", JsonValue.Object([member("port", JsonValue.String(port)), member("msg", JsonValue.String(message))]))])
+
+# The messages of the Tells on the port. A command such as "Quit" is a string,
+# not an object.
+tell_messages : List(JsonValue), Str -> List(Str)
+tell_messages = |commands, port|
+	commands
+		.keep_oks(|command| command.get("Tell"))
+		.keep_if(|tell| tell.get("port") == Ok(JsonValue.String(port)))
+		.keep_oks(|tell| text_at(tell, ["msg"]))
+
+member : Str, JsonValue -> { key : Str, value : JsonValue }
+member = |key, value| { key, value }
+
+ints : List(I64) -> JsonValue
+ints = |numbers| JsonValue.Array(numbers.map(|number| JsonValue.Int(number)))
+
+strings : List(Str) -> JsonValue
+strings = |texts| JsonValue.Array(texts.map(|text| JsonValue.String(text)))
+
+json : Str -> JsonValue
+json = |text| match JsonValue.parse(text) {
+	Ok(value) => value
+	Err(_) => crash "BridgeCheck.json: a JSON literal in this module does not parse"
+}
+
+list_text : List(JsonValue) -> Str
+list_text = |values| JsonValue.Array(values).to_compact_str()
+
+# A reply in a message, cut short so a whole Scene does not flood the log.
+short_text : JsonValue -> Str
+short_text = |value| {
+	bytes = value.to_compact_str().to_utf8()
+	if (bytes.len() > 400) "${Str.from_utf8_lossy(bytes.take_first(400))}..." else Str.from_utf8_lossy(bytes)
+}
+
+vec3_text : Checks.Vec3 -> Str
+vec3_text = |{ x, y, z }| "{x: ${x.to_str()}, y: ${y.to_str()}, z: ${z.to_str()}}"
+
+rgb_text : Rgb -> Str
+rgb_text = |{ r, g, b }| "[${round_int(r).to_str()}, ${round_int(g).to_str()}, ${round_int(b).to_str()}]"
+
+round_int : F64 -> I64
+round_int = |value| (value + 0.5).floor_to_i64_try() ?? 0
+
+# The value with places digits after the point, as Python's f"{value:.2f}" writes it.
+fixed : F64, U64 -> Str
+fixed = |value, places| {
+	scale = (10.U64).pow(places)
+	rounded = (value.abs() * scale.to_f64() + 0.5).to_u64_wrap()
+	digits = (rounded % scale).to_str()
+	padding = "0".repeat(places - digits.to_utf8().len().min(places))
+	sign = if (value < 0 and rounded != 0) "-" else ""
+	if (places == 0) "${sign}${rounded.to_str()}" else "${sign}${(rounded // scale).to_str()}.${padding}${digits}"
+}
+
+# The path with tag before its extension: "out.png" and "-walk" give "out-walk.png".
+beside : Str, Str -> Str
+beside = |path, tag| {
+	bytes = path.to_utf8()
+	name_start = bytes.find_last_index(|byte| byte == '/' or byte == '\\').map_ok(|index| index + 1) ?? 0
+	match bytes.find_last_index(|byte| byte == '.') {
+		Ok(dot) if dot > name_start => {
+			stem = Str.from_utf8_lossy(bytes.take_first(dot))
+			extension = Str.from_utf8_lossy(bytes.drop_first(dot))
+			"${stem}${tag}${extension}"
+		}
+
+		_ => "${path}${tag}"
+	}
+}
+
+path_of : Str -> Path
+path_of = |text| Path.from_os_str(OsStr.from_str(text))
+
+## bridge-check takes an optional screenshot path.
+expect [BridgeCheck.parse([]), BridgeCheck.parse(["build/out.png"]), BridgeCheck.parse(["--help"]), BridgeCheck.parse(["a", "b"])] == [Ok({ out: OutTemp }), Ok({ out: OutFile("build/out.png") }), Err(Usage), Err(Usage)]
+
+## beside puts the tag before the extension of the file name only.
+expect [beside("/a/out.png", "-walk"), beside("C:\\b.d\\out", "-walk"), beside("/a.b/.png", "-x")] == ["/a/out-walk.png", "C:\\b.d\\out-walk", "/a.b/.png-x"]
+
+## fixed rounds to the places and pads the fraction.
+expect [fixed(15.04, 1), fixed(0.4449, 2), fixed(-2.5, 2), fixed(3.0, 2), fixed(-0.001, 2)] == ["15.0", "0.44", "-2.50", "3.00", "0.00"]
+
+## field names the path it could not find.
+expect field(json("{\"a\":{\"b\":1}}"), ["a", "c"]) == Err(NoField("no a.c in {\"a\":{\"b\":1}}"))
+
+## ui_strings reads the Texts of nested Panels in order.
+expect ui_strings(json("[{\"Panel\":{\"children\":[{\"Text\":{\"str\":\"0\"}},{\"Panel\":{\"children\":[{\"Text\":{\"str\":\"1\"}}]}}]}},{\"Text\":{\"str\":\"2\"}}]").items() ?? []) == ["0", "1", "2"]
+
+## find_panel finds a nested Panel by its config id.
+expect {
+	ui = json("[{\"Panel\":{\"config\":{\"id\":1},\"children\":[{\"Text\":{\"str\":\"a\"}},{\"Panel\":{\"config\":{\"id\":5,\"x\":2},\"children\":[]}}]}}]").items() ?? []
+	[find_panel(ui, 5).map_ok(JsonValue.to_compact_str), find_panel(ui, 4).map_ok(JsonValue.to_compact_str)] == [Ok("{\"id\":5,\"x\":2}"), Err(NoPanel(4))]
+}
+
+## tell_messages keeps the Tells on one port and skips the plain commands.
+expect tell_messages(json("[\"Quit\",{\"Tell\":{\"port\":\"pick\",\"msg\":\"1\"}},{\"Tell\":{\"port\":\"other\",\"msg\":\"2\"}},{\"Log\":\"x\"}]").items() ?? [], "pick") == ["1"]
+
+## A pointer step sends the point and the extra pointer fields.
+expect Driver.request_of(point_step({ x: 3, y: 4 }, tap_left)).to_compact_str() == "{\"op\":\"step\",\"n\":1,\"pointer\":{\"x\":3,\"y\":4,\"tap\":[\"Left\"]}}"
+
+## mean_brightness leaves out the hole and the pixels outside the image.
+expect {
+	image = { width: 2, height: 2, pixels: [255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255] }
+	all = mean_brightness(image, { box: { left: -1, top: -1, right: 5, bottom: 5 }, hole: no_hole })
+	left_column = mean_brightness(image, { box: whole(image), hole: { left: 1, top: 0, right: 2, bottom: 2 } })
+	(all - 255 / 4).abs() < 0.001 and (left_column - 255 / 2).abs() < 0.001
+}

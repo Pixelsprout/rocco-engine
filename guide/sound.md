@@ -353,7 +353,7 @@ tests and CI run on a machine with no sound card.
 The [Bridge](bridge.md) shows each Play in the `commands` of a `step`
 reply, and each Speaker in the `scene` reply, in its place in the tree. So
 a check can find the sound that a step played without a speaker.
-`scripts/bridge_check.py` walks Pip into a pickup in chapter 8, and checks
+`roc scripts/tools.roc bridge-check` walks Pip into a pickup in chapter 8, and checks
 that the `step` reply holds the Play of the blip:
 
 ```

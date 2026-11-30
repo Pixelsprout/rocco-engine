@@ -64,7 +64,7 @@ orb = Attach(
 	],
 )
 
-# scripts/bridge_check.py finds the lantern by its yellow.
+# roc scripts/tools.roc bridge-check finds the lantern by its yellow.
 lantern_glow : Rgb
 lantern_glow = { r: 2.0, g: 1.8, b: 0.0 }
 
