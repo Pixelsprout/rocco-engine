@@ -6,7 +6,7 @@ Status: executable package reference and public compiler; engine integration fol
 [The immersive scope](../../examples/village/SCOPE.md) owns the village requirements.
 
 The compiler, Surface integration, Post integration, and reload work must use this contract.
-The reference code lives in `scripts/shader_contract/`.
+The reference code lives in `platform/shader-tools/tests/contract/`.
 The public compiler lives in `platform/shader-tools/`.
 [The authoring guide](game-shaders.md) defines its supported declarations and hooks.
 [The loader handoff](shader-loader-handoff.md) records its production layouts.
@@ -17,8 +17,8 @@ It does not add a Shader loader to the engine.
 Run these commands from the repository root:
 
 ```sh
-python3 scripts/shader_contract/install.py
-python3 scripts/shader_contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
+python3 platform/shader-tools/tests/contract/install.py
+python3 platform/shader-tools/tests/contract/contract.py --shdc build/shader-tools/sokol-shdc --check --run
 python3 -m unittest discover -s platform/shader-tools/tests -p test_shader_contract.py
 ```
 
@@ -29,7 +29,7 @@ Use `--sokol PATH` to select another checkout of the pinned submodule.
 Use `--shdc PATH` to select an existing compiler.
 
 The installer uses `floooh/sokol-tools-bin` commit `11d0cf678105d614d675e6d9bd2aaf3eeff12f8c`.
-`compiler.json` records each distributed binary's SHA-256 checksum.
+`platform/shader-tools/contract-v1/compiler.json` records each distributed binary's SHA-256 checksum.
 The proof rejects other binaries.
 The command uses `bare_yaml` with `metal_macos:glsl430:hlsl5`.
 It does not request native bytecode.
