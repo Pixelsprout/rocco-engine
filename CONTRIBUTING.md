@@ -165,10 +165,9 @@ scripts/DocCheck.roc` runs only the tests of the missing-comment check.
 fails when the file is stale; the command in its header writes it again.
 `./scripts/host-check.sh` runs the tests inside `platform/Key.roc`. `odin test
 engine -debug` runs the engine's tests. `odin test scripts/font_bake` runs
-the tests of the font bake tool. `python3 -m unittest
-scripts/test_make_macos_sysroot.py` runs the tests of the sysroot generator.
+the tests of the font bake tool.
 `roc test scripts/tools.roc` runs the tests of the Roc tools, the Linux stub
-generator among them. `python3 -m unittest scripts/test_make_windows_import_libs.py`
+and macOS sysroot generators among them. `python3 -m unittest scripts/test_make_windows_import_libs.py`
 runs the tests of the Windows import library generator.
 `python3 -m unittest scripts/test_bridge.py` runs the tests of the Bridge
 Driver against a fake host.
@@ -233,7 +232,7 @@ passes, `.github/workflows/grow-site.yml` asks Vercel to rebuild
 pixelsprout.dev.
 
 The macOS sysroot in `platform/targets/macos-sysroot/` is committed. After
-a sokol, Clay or engine change, run `python3 scripts/make_macos_sysroot.py
+a sokol, Clay or engine change, run `roc scripts/tools.roc make-macos-sysroot
 --audit`. If it lists a symbol, add the symbol to the catalog as
 `scripts/macos-sysroot/PROVENANCE.md` says.
 
@@ -557,7 +556,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `platform/Config.roc` | Gives `Config.empty`, the Config a test gives `launch` and `init`. |
 | `platform/Input.roc` | Gives `Input.empty`, the Input a test gives `step`. |
 | `platform/targets/arm64mac/` | `libhost.a`, the sokol Metal archives, `clay.a`, `miniaudio.a` and compiler-rt. Not committed. |
-| `platform/targets/macos-sysroot/` | The stubs the macOS link reads. `scripts/make_macos_sysroot.py` writes them. Committed. Do not edit. |
+| `platform/targets/macos-sysroot/` | The stubs the macOS link reads. `roc scripts/tools.roc make-macos-sysroot` writes them. Committed. Do not edit. |
 | `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
 | `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib` and `miniaudio.lib` are not committed. `scripts/make_windows_import_libs.py` writes the import libraries. They are committed. Do not edit them. |
 | `examples/cards/` | A game with no entities: SPACE deals a card. |
@@ -622,7 +621,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/tools.roc` | The tools app. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `roc-patches` applies the Tour's Roc patches. `ci-wait` waits for CI. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/alloc-check.sh` | Checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/host-check.sh` | Checks that linking cards, entity-game and pong does not change the host library or the glue. |
-| `scripts/make_macos_sysroot.py` | Writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--audit` lists the archive references that the catalog does not cover. |
+| `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/macos-sysroot/` | The reviewed catalog of macOS system symbols, its `PROVENANCE.md`, and `evidence.py`, which adds a symbol with its evidence. |
 | `scripts/MakeLinuxStubs.roc` | `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and stub shared libraries in `platform/targets/x64glibc/` with Zig. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
 | `scripts/LinkStubs.roc` | The code that the stub generators share: the Zig version check, the catalog key check and the audit filter. |
