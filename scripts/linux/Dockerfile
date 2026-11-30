@@ -9,8 +9,8 @@ ARG ROC_RELEASE=0.1.0-RC2
 # ROC_RELEASE as the `roc` entry of a .roc header spells it. From RC2 the two
 # match. RC1 and earlier tags needed a different header spelling.
 ARG ROC_PIN=0.1.0-RC2
-# The roc-lang/roc commit of ROC_RELEASE. scripts/roc_patches.py applies the
-# carried Roc patches to it.
+# The roc-lang/roc commit of ROC_RELEASE. `roc scripts/tools.roc roc-patches`
+# applies the carried Roc patches to it.
 ARG ROC_COMMIT=ee835686f9eae076bee7422c26e7cf8deb20aa0e
 # The Zig that builds the Tour compile worker (scripts/tour_worker.py). Roc's
 # build.zig.zon asks for it.

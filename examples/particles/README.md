@@ -24,7 +24,7 @@ Unloaded images omit their particles and log once.
 The seed controls velocity spread.
 The host never sends particle state across the game boundary.
 
-Run `python3 scripts/particle_check.py` from the repository root for two native Bridge replays.
+Run `python3 examples/particles/checks/particle_check.py` from the repository root for two native Bridge replays.
 The check saves screenshots and compares their bytes.
 It also checks initial bursts, Emitter removal, image unload, image reload, particle drain and sprite orientation.
 

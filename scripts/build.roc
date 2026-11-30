@@ -13,6 +13,7 @@ import DocCheck
 import FontTable
 import Keys
 import Regions
+import SokolShdc
 
 Mode : [Debug, Release]
 
@@ -220,13 +221,6 @@ game_run = |target, dir, name| {
 	program: "roc",
 	args: ["build", "--target=${target.roc_target}", "--output=./${name}${target.exe}", "main.roc"],
 	cwd: dir,
-}
-
-shaders_run : Target -> Run
-shaders_run = |target| {
-	program: target.python,
-	args: ["scripts/build_shader.py"],
-	cwd: ".",
 }
 
 # The tool binary goes in build/ so it stays out of the checkout.
@@ -482,7 +476,9 @@ usage =
 	\\  web <name>      build examples/<name> for the web into build/web/<name>/:
 	\\                  index.html, index.js, index.wasm, index.data and a zip for
 	\\                  itch.io. It builds a debug web host first if there is none
-	\\  shaders         regenerate engine/shader_basic.odin, if sokol-shdc is on PATH
+	\\  shaders         regenerate engine/shader_basic.odin and engine/shader_particles.odin
+	\\                  with the sokol-shdc in ROCCO_SHDC, or else on PATH. Without one
+	\\                  it keeps the committed files
 	\\  font            regenerate engine/font_baked.odin from scripts/fonts/, if odin is on PATH,
 	\\                  then font-table
 	\\  font-table      regenerate packages/ui/Font.roc from engine/font_baked.odin
@@ -567,10 +563,9 @@ run_step! = |step, target| match step {
 	BenchTwin(name) => exec!(twin_run(target, name))
 	BenchRun(bench) => bench!(target, bench)
 	Shaders =>
-		if Cmd.check_available!("sokol-shdc") {
-			exec!(shaders_run(target))
-		} else {
-			Stdout.line!("== shaders: sokol-shdc is not on PATH, keeping the committed engine/shader_basic.odin")
+		match SokolShdc.find!() {
+			Compiler(shdc) => SokolShdc.build!(shdc)
+			NoCompiler => Stdout.line!("== shaders: ROCCO_SHDC is not set and sokol-shdc is not on PATH, keeping the committed engine shaders")
 		}
 	Font =>
 		if Cmd.check_available!(font_run.program) {
@@ -880,7 +875,7 @@ inputs! = |target, mode| {
 		}
 		# scripts/make_windows_import_libs.py writes these inputs, and they are committed.
 		WindowsImportLibs => Ok({})
-		# scripts/make_linux_stubs.py writes these inputs, and they are committed.
+		# roc scripts/tools.roc make-linux-stubs writes these inputs, and they are committed.
 		LinuxStubs => Ok({})
 	}
 }
@@ -1028,8 +1023,6 @@ expect {
 expect parse(["font"]) == Ok([Font, FontTable])
 expect parse(["font-table"]) == Ok([FontTable])
 expect font_run.args == ["run", "scripts/font_bake", "-out:build/font_bake", "--", "scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "engine/font_baked.odin"]
-
-expect target_for(mac).map_ok(|target| shaders_run(target).args) == Ok(["scripts/build_shader.py"])
 
 expect target_for(mac).map_ok(|target| target.extra_inputs) == Ok(MacSdk)
 expect target_for(linux).map_ok(|target| target.extra_inputs) == Ok(LinuxStubs)
