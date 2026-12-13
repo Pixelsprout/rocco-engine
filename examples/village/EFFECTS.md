@@ -47,7 +47,7 @@ These behaviours follow the existing Emitter contract.
 
 ## Smoke and dust
 
-The smoke Emitter uses `HouseA/Prop_Chimney2` from Layout.
+The smoke Emitter uses the `HouseA/Prop_Chimney2` node of `prefab/house_a`.
 The source mesh root is below its mouth.
 The brick mouth corners lie at local Y 3.0.
 The stone rim reaches local Y 3.177875.
@@ -117,7 +117,7 @@ Ordinary builds require neither the archive nor an image library.
 
 ## Integration
 
-Keep the combined Layout and vegetation modules.
+Keep the village Prefab reader and the vegetation module together.
 Merge the two entries from `effects-shaders.json` into the final shader declaration.
 Request `Effects.assets` in Pack `effects` after the mesh and lighting requests.
 Include every effects asset in readiness checks.

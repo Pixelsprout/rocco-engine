@@ -233,3 +233,38 @@ expect_prefab_file_error :: proc(t: ^testing.T, text: string, mention: string, l
 	testing.expectf(t, strings.contains(err, mention), "error %q does not name %q", err, mention, loc = loc)
 	testing.expect_value(t, len(asset.nodes), 0, loc = loc)
 }
+
+// The village Prefabs from examples/village/source/prefab_from_manifest.py.
+// They hold all 1,436 source placements and the six source boxes.
+@(test)
+test_prefab_file_reads_the_village :: proc(t: ^testing.T) {
+	files := [?]string{
+		#load("../examples/village/assets/prefabs/village.json", string),
+		#load("../examples/village/assets/prefabs/village_static.json", string),
+		#load("../examples/village/assets/prefabs/house_a.json", string),
+		#load("../examples/village/assets/prefabs/house_b.json", string),
+		#load("../examples/village/assets/prefabs/house_c.json", string),
+		#load("../examples/village/assets/prefabs/house_d.json", string),
+	}
+	draws, boxes, groups, placed, mesh_info := 0, 0, 0, 0, 0
+	for text in files {
+		asset, err := prefab_file_parse(text)
+		defer prefab_asset_destroy(asset)
+		if !testing.expect_value(t, err, "") { return }
+		for node in asset.nodes {
+			switch kind in node.kind {
+			case Prefab_File_Draw: draws += 1
+			case Prefab_File_Collider: boxes += 1
+			case Prefab_File_Group: groups += 1
+			case Prefab_File_Instance: placed += 1
+			case Prefab_File_Marker: if len(node.tags) == 1 && node.tags[0] == "mesh_info" { mesh_info += 1 }
+			case Prefab_File_Light, Prefab_File_Speaker:
+			}
+		}
+	}
+	testing.expect_value(t, draws, 1436)
+	testing.expect_value(t, boxes, 6)
+	testing.expect_value(t, groups, 4)
+	testing.expect_value(t, placed, 5)
+	testing.expect_value(t, mesh_info, 93)
+}

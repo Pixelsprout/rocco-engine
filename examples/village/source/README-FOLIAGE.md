@@ -35,6 +35,9 @@ python3 -m venv /tmp/village-converter
 python3 examples/village/source/validate.py --archive /tmp/cq-godot-3d-village-look.zip
 ```
 
+Without the archive, `python3 examples/village/source/prefab_from_manifest.py` writes the same Prefabs from `source/manifest.json`.
+Both keep each node's id by its name from the Prefabs on disk.
+
 The archive checksum remains `2f766abd37bc15c19053eaa99f3eec49790724315f7e486f5e08a1bc5c8eff2d`.
 The archive validator compares every source transform.
 The archive validator also repeats the complete field recipe.
@@ -220,12 +223,14 @@ Its SHA-256 is `42667fd6c362524a1870b65294e360b97831c0fa0da9d22964a558e01e9dcb5e
 The lighting owner supplies that exact image.
 The grass sampler uses linear colour, linear filtering, and repeat wrapping.
 
-Each mesh retains a separate Pack named after its asset.
-`Layout.mesh_info` preserves source slot names and indices.
-`Layout.colliders` contains all six source collision boxes, including rotations.
-Buildings A through D use Groups 10, 20, 30, and 40.
-Their collision boxes use the same IDs.
-The remaining source prop colliders use IDs 50 and 60.
+The layout is the Prefab `prefab/village` in `assets/prefabs/village.json`.
+The game loads it in Pack `village`, which also loads every mesh it names.
+Its own Draws are the canopy, plant and lit window placements, which the game shades.
+Its Prefab nodes place `prefab/village_static` and `prefab/house_a` to `prefab/house_d`, which the host draws.
+Each `mesh_info` Marker keeps one mesh's kind, shader values, and source slot names and indices.
+The Prefabs hold all six source collision boxes, including rotations.
+Buildings A through D are Groups with a `group` property of 10, 20, 30, and 40.
+A ray hit on a building's box selects that building's Group.
 Walking transforms the player into each box's local frame.
 It keeps the previous 0.3-metre margin.
 The free camera ignores those boxes.

@@ -80,12 +80,12 @@ run! = |out, options| {
 	field = placed.keep_if(Village.is_field)
 	source = placed.keep_if(Village.is_source)
 	groups = nodes.keep_oks(|node| node.get("Group")).map(|group| Village.int_at(group, "id") ?? -1)
-	Village.require(source.len() == 1436, "${source.len().to_str()} source Draws, not 1436")?
+	Village.require(source.len() == 1219, "${source.len().to_str()} source Draws, not 1219")?
 	Village.require(placed.all(|draw| Village.int_at(draw, "mesh") ?? 0 != 0), "Every Draw must have a mesh")?
 	Village.require(!field.is_empty() and !field.any(casts_shadow), "Field Draws must not cast shadows")?
 	Village.require(source.all(casts_shadow), "Source Draws must cast shadows")?
 	Village.require(groups == [10, 20, 30, 40, 1, 2], "Groups ${Str.inspect(groups)}, not [10, 20, 30, 40, 1, 2]")?
-	Village.require(nodes.count_if(|node| node.get("Collider").is_ok()) == 6, "The scene must have six Colliders")?
+	Village.require(Village.prefabs(nodes).len() == 5, "The scene must place five Prefabs, which hold the six Colliders")?
 
 	Village.tell!(game, { port: "effects", message: "none" })?
 	Village.tell!(game, { port: "view", message: "hero" })?

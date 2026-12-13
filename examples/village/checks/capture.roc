@@ -43,7 +43,7 @@ check! = |args| {
 	_ = Village.screenshot!(game, out.join("loading.png"))?
 	ready = Village.wait_ready!(game, 128)?
 	placed = Village.draws(Village.nodes(ready.scene))
-	Village.require(placed.count_if(Village.is_source) == 1436 and placed.all(|draw| Village.int_at(draw, "mesh") ?? 0 != 0), "All source assets must load")?
+	Village.require(placed.count_if(Village.is_source) == 1219 and Village.prefabs(Village.nodes(ready.scene)).len() == 5 and placed.all(|draw| Village.int_at(draw, "mesh") ?? 0 != 0), "All source assets must load")?
 	var $views = []
 	for name in ["hero", "square", "walk"] {
 		view!(game, name)?

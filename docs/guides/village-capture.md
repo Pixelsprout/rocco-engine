@@ -154,6 +154,8 @@ The boundary CSV records actual render IDs and actual fixed-step ranges.
 The CSV also records previous scene steps, interpolation alpha, physical size, DPI, camera, and native clocks.
 Final metadata separates source, field, supplement, and other Draws.
 Source IDs range from 100 through 11435.
+The metadata counts the 1,219 source Draws that the game sends.
+Five Prefab Nodes hold the other 217 source records, and the metadata does not count them.
 Field IDs range from 100000 through 121999.
 Supplement IDs range from 200000 through 200159.
 The summary checks the supplement against the frozen source manifest.
