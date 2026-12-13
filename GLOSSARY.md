@@ -408,7 +408,17 @@ _Avoid_: texture id, image handle
 **Pack**:
 A named list of assets that load and unload together. An asset lives from the
 first loaded Pack that names it to the unload of the last. See ADR 0003.
-_Avoid_: level, bundle, asset group, scene, chunk (a game's word for what a pack can hold)
+_Avoid_: level, bundle, asset group, scene, chunk (a square whose assets load as one Pack)
+
+**Chunk**:
+A square of a World's grid, named by its column and row, whose assets load
+as one Pack. See ADR 0052.
+_Avoid_: cell (the heightfield sample spacing), tile, sector
+
+**World**:
+A Prefab whose file gives a chunk size, so the host loads its assets by
+Chunk. See ADR 0052.
+_Avoid_: level, map, terrain
 
 **Asset name**:
 The name of one asset: its kind, a `/`, then its file stem, such as
