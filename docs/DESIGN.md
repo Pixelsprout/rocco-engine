@@ -571,6 +571,12 @@ fails to load, gets id 0 and one log line.
 `Config.assets` lists the names on disk, with no ids, so a game can check
 its names in `init`.
 
+A `Load` runs in the step that sends it, with no time budget. A Prefab
+`Load` loads its whole closure in that step. A game can spread the work by
+loading smaller Packs first, one per step. The Prefab `Load` then finds
+those assets loaded and only reads the Prefab files. The village loads
+each mesh as its own Pack, then the village Prefab.
+
 The game sends `Unload(pack)` when it is done with a pack. Packs are
 independent. Any number can be loaded at once, and each unloads by name in
 any order. An asset named by two loaded packs loads once and keeps one id.

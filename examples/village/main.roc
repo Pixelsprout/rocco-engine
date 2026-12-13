@@ -39,7 +39,7 @@ Placement : { id : U64, prefab : U32, group : U64, pos : Vec3, rot : Vocabulary.
 # selects that box's building.
 Layout : { buildings : List(U64), placements : List(Placement), boxes : List({ pos : Vec3, rot : Vocabulary.Quat, half : Vec3 }), picks : List({ collider : U64, group : U64 }), chimney : Try({ pos : Vec3, rot : Vocabulary.Quat, scale : Vec3 }, [NotFound]) }
 
-Model : { manifest : Manifest, loaded_packs : List(Str), lighting : Lighting.Settings, effects : Effects.Settings, seed : U64, eye : Vec3, yaw : F32, pitch : F32, mode : [Walk, Free, Hero, Tour, Square], time : F32, route_i : U64, selected : U64, captured : Bool, vegetation : Vegetation.Settings, layout : Layout, prepared : Vegetation.Prepared, shadow : Vocabulary.Shadow, parts : [Unbuilt, Built(SceneParts)], capture : Capture.State }
+Model : { manifest : Manifest, loaded_packs : List(Str), meshes : List(Str), lighting : Lighting.Settings, effects : Effects.Settings, seed : U64, eye : Vec3, yaw : F32, pitch : F32, mode : [Walk, Free, Hero, Tour, Square], time : F32, route_i : U64, selected : U64, captured : Bool, vegetation : Vegetation.Settings, layout : Layout, prepared : Vegetation.Prepared, shadow : Vocabulary.Shadow, parts : [Unbuilt, Built(SceneParts)], capture : Capture.State }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| {
@@ -49,7 +49,7 @@ launch = |config| {
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |config| { model: { manifest: [], loaded_packs: [], lighting: Lighting.default, effects: Effects.default, seed: config.seed, eye: { x: 0.0, y: 1.7, z: 17.0 }, yaw: 0.0, pitch: 0.0, mode: Hero, time: 0.0, route_i: 0, selected: 0, captured: Bool.False, vegetation: config.args.fold(Vegetation.default, |settings, arg| Vegetation.configure(settings, arg.drop_prefix("--"))), layout: empty_layout, prepared: Vegetation.empty, shadow: Quality.appearance(config.args), parts: Unbuilt, capture: Capture.start(config.args) }, commands: [] }
+init = |config| { model: { manifest: [], loaded_packs: [], meshes: config.assets.keep_if(|name| name.starts_with("mesh/")), lighting: Lighting.default, effects: Effects.default, seed: config.seed, eye: { x: 0.0, y: 1.7, z: 17.0 }, yaw: 0.0, pitch: 0.0, mode: Hero, time: 0.0, route_i: 0, selected: 0, captured: Bool.False, vegetation: config.args.fold(Vegetation.default, |settings, arg| Vegetation.configure(settings, arg.drop_prefix("--"))), layout: empty_layout, prepared: Vegetation.empty, shadow: Quality.appearance(config.args), parts: Unbuilt, capture: Capture.start(config.args) }, commands: [] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, pack, manifest| {
@@ -143,7 +143,7 @@ set_view = |model, name| match name {
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
 	if !ready(model) {
-		commands = if (Key.pressed(input, Escape)) [Quit] else match requests.keep_if(|request| !model.loaded_packs.contains(request.pack)).first() {
+		commands = if (Key.pressed(input, Escape)) [Quit] else match requests(model).keep_if(|request| !model.loaded_packs.contains(request.pack)).first() {
 			Ok(request) => [Load({ pack: request.pack, assets: request.assets })]
 			Err(_) => []
 		}
@@ -394,10 +394,13 @@ expect {
 }
 
 ready : Model -> Bool
-ready = |model| requests.all(|request| model.loaded_packs.contains(request.pack)) and expected_assets.all(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)) and model.manifest.all(|entry| entry.id != 0)
+ready = |model| requests(model).all(|request| model.loaded_packs.contains(request.pack)) and expected_assets.all(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)) and model.manifest.all(|entry| entry.id != 0)
 
-requests : List({ pack : Str, assets : List(Str) })
-requests = [{ pack: village_pack, assets: [village_name] }, { pack: "lighting", assets: Lighting.assets }, { pack: "village-vegetation", assets: Vegetation.assets }, { pack: "effects", assets: Effects.assets }]
+# A Load runs in the step that sends it, and a Prefab Load loads its whole
+# closure there. One Pack per mesh, one per step, keeps each step short; the
+# village Pack then finds its meshes loaded.
+requests : Model -> List({ pack : Str, assets : List(Str) })
+requests = |model| List.join([model.meshes.map(|asset| { pack: asset, assets: [asset] }), [{ pack: village_pack, assets: [village_name] }, { pack: "lighting", assets: Lighting.assets }, { pack: "village-vegetation", assets: Vegetation.assets }, { pack: "effects", assets: Effects.assets }]])
 
 expected_assets : List(Str)
 expected_assets = List.join([[village_name], Lighting.assets, Vegetation.assets.keep_if(|asset| !Lighting.assets.contains(asset)), Effects.assets])
@@ -406,7 +409,10 @@ loading_view : Model -> Vocabulary.Scene
 loading_view = |model| {
 	failed = model.manifest.any(|entry| entry.id == 0)
 	title = if (failed) "Village could not load" else "Loading village"
-	progress = if (failed) "Read the host log. Press Escape to exit." else "${expected_assets.keep_if(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)).len().to_str()} / ${expected_assets.len().to_str()} assets"
+	progress = if (failed) "Read the host log. Press Escape to exit." else {
+		shown = List.join([model.meshes, expected_assets])
+		"${shown.keep_if(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)).len().to_str()} / ${shown.len().to_str()} assets"
+	}
 	panel = { ..Ui.panel(CenterCenter, { x: 0.0, y: 0.0 }), direction: Col, gap: 16.0, child_align: { x: Center, y: Center } }
 	{ ..Scene.empty, environment: { ..Environment.default, clear: { r: 0.025, g: 0.04, b: 0.055 } }, ui: [Panel(panel, [Text({ ..Ui.label(title), size: 36.0 }), Text(Ui.label(progress))])] }
 }
@@ -416,7 +422,7 @@ expect !ready(init(Config.empty).model)
 expect {
 	start = init(Config.empty).model
 	manifest = expected_assets.map(|asset| { name: asset, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
-	full = { ..start, loaded_packs: requests.map(|request| request.pack), manifest, prepared: read_village(manifest).prepared }
+	full = { ..start, loaded_packs: requests(start).map(|request| request.pack), manifest, prepared: read_village(manifest).prepared }
 	ready(full) and !view(full).nodes.is_empty() and view(full).ui.is_empty()
 }
 expect {
@@ -429,13 +435,13 @@ expect {
 expect {
 	start = init(Config.empty).model
 	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
-	partial = { ..start, loaded_packs: requests.map(|request| request.pack).keep_if(|pack| pack != "village-vegetation"), manifest }
+	partial = { ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village-vegetation"), manifest }
 	!ready(partial)
 }
 expect {
 	start = init(Config.empty).model
 	manifest = expected_assets.map(|name| { name: if (name == "shader/VillageGround") "extra" else name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
-	!ready({ ..start, loaded_packs: requests.map(|request| request.pack), manifest })
+	!ready({ ..start, loaded_packs: requests(start).map(|request| request.pack), manifest })
 }
 
 effects_ui : Effects.Settings -> List(Vocabulary.Element)
@@ -453,7 +459,7 @@ ready_test_model = {
 	start = init(Config.empty).model
 	manifest = List.join([waiting_for_village.manifest, village_manifest])
 	village = read_village(manifest)
-	{ ..start, loaded_packs: requests.map(|request| request.pack), manifest, layout: village.layout, prepared: village.prepared, selected: 10 }
+	{ ..start, loaded_packs: requests(start).map(|request| request.pack), manifest, layout: village.layout, prepared: village.prepared, selected: 10 }
 }
 
 reference_view : Model -> Vocabulary.Scene
@@ -668,12 +674,46 @@ expect {
 	slots == [{ pack: "village", asset: "mesh/Window_Wide_Round1" }, { pack: "village", asset: "mesh/CommonTree_1" }]
 }
 
+## Each mesh in the Config loads as its own Pack, one per step, and the
+## village Pack loads only after every mesh Pack.
+expect {
+	config = { ..Config.empty, assets: ["image/village_dust", "mesh/Barrel", "mesh/Bench", "prefab/village", "sky/village"] }
+	loads_sent(init(config).model, 16) == [
+		{ pack: "mesh/Barrel", assets: ["mesh/Barrel"] },
+		{ pack: "mesh/Bench", assets: ["mesh/Bench"] },
+		{ pack: village_pack, assets: [village_name] },
+		{ pack: "lighting", assets: Lighting.assets },
+		{ pack: "village-vegetation", assets: Vegetation.assets },
+		{ pack: "effects", assets: Effects.assets },
+	]
+}
+
+## A mesh in both its own Pack and the village Pack's closure has two
+## Manifest lines with one id. The village is the same as with one line.
+expect {
+	meshes = village_manifest.keep_if(|entry| entry.name.starts_with("mesh/"))
+	twice = loaded(meshes.fold(waiting_for_village, |model, entry| loaded(model, entry.name, [entry])), village_pack, village_manifest)
+	once = loaded(waiting_for_village, village_pack, village_manifest)
+	ready(twice) and view(twice) == view(once)
+}
+
+# Steps the model up to `steps` times. Each Load gets its assets back with
+# id 4 before the next step.
+loads_sent : Model, U64 -> List({ pack : Str, assets : List(Str) })
+loads_sent = |model, steps| if (steps == 0) [] else {
+	sent = step(model, Input.empty, QueryResults.empty, 1.0 / 120.0)
+	match sent.commands {
+		[Load(load)] => List.join([[load], loads_sent(loaded(sent.model, load.pack, load.assets.map(|name| { ..plain_entry, name, id: 4 })), steps - 1)])
+		_ => []
+	}
+}
+
 # Every Pack but the village's is loaded.
 waiting_for_village : Model
 waiting_for_village = {
 	start = init(Config.empty).model
 	others = expected_assets.keep_if(|name| !village_manifest.any(|entry| entry.name == name))
-	{ ..start, loaded_packs: requests.map(|request| request.pack).keep_if(|pack| pack != "village"), manifest: others.map(|name| { ..plain_entry, name, id: 4 }) }
+	{ ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village"), manifest: others.map(|name| { ..plain_entry, name, id: 4 }) }
 }
 
 plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(Vocabulary.PrefabNode)), Heightfield(Vocabulary.Heightfield)] }

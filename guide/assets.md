@@ -163,6 +163,13 @@ Each name has one id. So `loaded` finds every id in one Manifest, and
 `Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
 holds each asset of the closure, and `Unload` drops them with the Pack.
 
+A `Load` runs in the step that sends it. A Prefab `Load` loads its whole
+closure in that step, so a large closure can stop the window for many
+seconds. Your game can spread the work: load smaller Packs first, one per
+step. The Prefab `Load` then finds those assets loaded, with the same ids,
+and only reads the Prefab files. `examples/village` loads each mesh as its
+own Pack before it loads the village Prefab.
+
 The Manifest entry of a Prefab carries its nodes in `content`, as
 `Prefab(nodes)`. Every other entry has `Plain`. The nodes are in pre-order.
 Each node has its Path, its name, its tags, its properties, its Pose local
