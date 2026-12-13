@@ -1,0 +1,12 @@
+{"rocco_prefab": 1, "nodes": [
+  {"id": "3f9a61c2d04b7e15", "name": "Ground", "properties": [{"name": "terrain", "asset": "heightfield/mound"}], "scale": [10, 1, 8], "draw": {"mesh": "primitive/plane", "tint": [0.35, 0.45, 0.3]}},
+  {"id": "8b27e0f4a19c5d63", "name": "Trees", "pos": [0, 0, -1], "group": {}, "children": [
+    {"id": "c41d9e7a2f6b0835", "name": "Big tree", "pos": [-2.4, 0, 0], "scale": [1.3, 1.3, 1.3], "prefab": "prefab/tree"},
+    {"id": "5e8f03b6c7a21d94", "name": "Young tree", "pos": [0, 0, -1], "scale": [0.7, 0.7, 0.7], "prefab": "prefab/tree"},
+    {"id": "a6c3527d1e09f4b8", "name": "Tall tree", "pos": [2.4, 0, 0], "scale": [0.9, 1.6, 0.9], "prefab": "prefab/tree"}
+  ]},
+  {"id": "17e4b8d05c3a9f62", "name": "Lamp", "pos": [0, 2.2, 1.2], "light": {"point": {"color": [4, 2.8, 1.4], "range": 5}}},
+  {"id": "d2905fa83b6e1c47", "name": "Spawn", "pos": [1.2, 0, 1.8], "tags": ["spawn"], "properties": [{"name": "size", "f32": 0.6}], "marker": {}},
+  {"id": "b9048e3039206f46", "name": "Slope spawn", "pos": [2.6, 0, 2.6], "tags": ["spawn"], "properties": [{"name": "size", "f32": 0.4}], "marker": {}},
+  {"id": "69b1c4e2a7f05d38", "name": "Lantern", "pos": [-1.4, 0.25, 1.8], "scale": [0.5, 0.5, 0.5], "draw": {"mesh": "mesh/lantern"}}
+]}

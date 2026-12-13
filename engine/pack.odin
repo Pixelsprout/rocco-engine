@@ -7,6 +7,10 @@ import "core:strings"
 import "core:time"
 import "system"
 
+// The kind of an asset name is the text before its first "/".
+MESH_PREFIX :: "mesh/"
+PRIMITIVE_PREFIX :: "primitive/"
+
 // One name and id of a Manifest, before it crosses the seam.
 Manifest_Line :: struct {
 	name: string,
@@ -19,6 +23,9 @@ Asset_Kind :: enum {
 	Sound,
 	Image,
 	Shader,
+	Prefab,
+	Heightfield,
+	Unknown,
 }
 
 Held_Asset :: struct {
@@ -26,11 +33,24 @@ Held_Asset :: struct {
 	id:   u32,
 }
 
+// One Load in progress. listed holds each name with a Manifest line, and
+// walked each Prefab whose names are listed.
+Pack_Loader :: struct {
+	p:        ^Packs,
+	pack:     string,
+	held:     [dynamic]Held_Asset,
+	requests: [dynamic]string,
+	lines:    [dynamic]Manifest_Line,
+	listed:   map[string]struct {},
+	walked:   map[string]struct {},
+}
+
 // An asset unloads when the refs of its slot reach 0. Each logged set keeps a
 // nonsense Command or a bad asset to one log line per run.
 // on_disk lists the meshes, then the skies, then the Sounds, then the
-// Images; it is also Config.assets. sound_files maps each Sound name to its
-// file in sound_dir.
+// Images, the Shaders, the Prefabs and the heightfields; it is also
+// Config.assets.
+// sound_files maps each Sound name to its file in sound_dir.
 Packs :: struct {
 	meshes:         ^Mesh_Table,
 	skies:          ^Sky_Table,
@@ -42,6 +62,10 @@ Packs :: struct {
 	image_dir:      string,
 	shader_dir: string,
 	shaders: Shader_Table,
+	prefab_dir:     string,
+	prefabs:        Prefab_Table,
+	heightfield_dir: string,
+	heightfields:   Heightfield_Table,
 	on_disk:        []string,
 	sound_files:    map[string]string,
 	loaded:         map[string][]Held_Asset,
@@ -59,11 +83,14 @@ Packs :: struct {
 	logged_assets:  map[string]struct {},
 	logged_full:    map[string]struct {},
 	logged_stems:   map[string]struct {},
+	// Each Prefab cycle, logged once, by prefab_cycle_key.
+	logged_cycles:  map[string]struct {},
 	allocator:      mem.Allocator,
 	perm:           mem.Allocator,
 }
 
-// Names the meshes, skies, Sounds and Images under assets_dir and loads none of them.
+// Names the meshes, skies, Sounds, Images, Shaders, Prefabs and heightfields
+// under assets_dir and loads none of them.
 // A Load needs packs_attach first. The allocator must free, because packs
 // unload in any order.
 packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
@@ -84,6 +111,12 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	defer delete(sound_names, allocator)
 	image_names := image_names_on_disk(image_dir, allocator)
 	defer delete(image_names, allocator)
+	prefab_dir := fmt.aprintf("%v/prefabs", assets_dir, allocator = allocator)
+	prefab_names := prefab_names_on_disk(prefab_dir, allocator)
+	defer delete(prefab_names, allocator)
+	heightfield_dir := fmt.aprintf("%v/heightfields", assets_dir, allocator = allocator)
+	heightfield_names := heightfield_names_on_disk(heightfield_dir, allocator)
+	defer delete(heightfield_names, allocator)
 	p^ = {
 		mesh_dir       = mesh_dir,
 		sky_dir        = sky_dir,
@@ -91,7 +124,9 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		image_dir      = image_dir,
 		shader_dir = shader_dir,
 		shaders = {allocator = allocator},
-		on_disk        = slice.concatenate([][]string{mesh_names, sky_names, sound_names, image_names, shader_names}, allocator),
+		prefab_dir     = prefab_dir,
+		heightfield_dir = heightfield_dir,
+		on_disk        = slice.concatenate([][]string{mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
 		sound_files    = sound_files,
 		loaded         = make(map[string][]Held_Asset, allocator),
 		shader_requests = make(map[string][]string, allocator),
@@ -100,8 +135,11 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		logged_assets  = make(map[string]struct {}, allocator),
 		logged_full    = make(map[string]struct {}, allocator),
 		logged_stems   = logged_stems,
+		logged_cycles  = make(map[string]struct {}, allocator),
 		allocator      = allocator,
 	}
+	prefab_table_init(&p.prefabs, allocator)
+	heightfield_table_init(&p.heightfields, allocator)
 }
 
 // Runs after launch, because the tables take their size from the Launch.
@@ -127,6 +165,10 @@ packs_destroy :: proc(p: ^Packs) {
 	delete(p.shader_requests)
 	shader_table_destroy(&p.shaders)
 	delete(p.shader_dir, p.allocator)
+	prefab_table_destroy(&p.prefabs)
+	delete(p.prefab_dir, p.allocator)
+	heightfield_table_destroy(&p.heightfields)
+	delete(p.heightfield_dir, p.allocator)
 	for name, ids in p.loaded {
 		delete(name, p.allocator)
 		delete(ids, p.allocator)
@@ -137,7 +179,7 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(file, p.allocator)
 	}
 	delete(p.sound_files)
-	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems}) {
+	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles}) {
 		for name in set {
 			delete(name, p.allocator)
 		}
@@ -157,9 +199,11 @@ packs_destroy :: proc(p: ^Packs) {
 	delete(p.image_refs, p.perm)
 }
 
-// Loads each named asset that is not loaded yet. The Manifest has one line
-// per name, in order; a name that did not load has id 0. A pack that is
-// already loaded gives ok = false.
+// Loads each named asset that is not loaded yet, and every asset a named
+// Prefab reaches. The Manifest has one line per name: the Load's names in
+// order, then each name reached through Prefabs, depth first, once each. A
+// name that did not load has id 0. A pack that is already loaded gives
+// ok = false.
 pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allocator) -> (manifest: []Manifest_Line, ok: bool) {
 	if pack in p.loaded {
 		if pack not_in p.logged_packs {
@@ -169,23 +213,51 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 		return nil, false
 	}
 
-	held := make([dynamic]Held_Asset, 0, len(assets), p.allocator)
-	requests := make([dynamic]string, 0, len(assets), p.allocator)
-	manifest = make([]Manifest_Line, len(assets), allocator)
-	for name, i in assets {
-		if pack_kind(name) == .Shader && !slice.contains(requests[:], name) { append(&requests, strings.clone(name, p.allocator)) }
-		asset := pack_asset_id(p, pack, name)
-		manifest[i] = {name = name, id = asset.id}
-		if pack_refcounted(asset) && !slice.contains(held[:], asset) {
-			append(&held, asset)
-			pack_refs(p, asset)^ += 1
+	l := Pack_Loader {
+		p        = p,
+		pack     = pack,
+		held     = make([dynamic]Held_Asset, 0, len(assets), p.allocator),
+		requests = make([dynamic]string, 0, len(assets), p.allocator),
+		lines    = make([dynamic]Manifest_Line, 0, len(assets), allocator),
+		listed   = make(map[string]struct {}, context.temp_allocator),
+		walked   = make(map[string]struct {}, context.temp_allocator),
+	}
+	who := fmt.tprintf("pack %q", pack)
+	for name in assets {
+		asset := pack_loader_add(&l, who, name)
+		append(&l.lines, Manifest_Line{name = name, id = asset.id})
+		l.listed[name] = {}
+	}
+	// The walk appends to l.lines, which can move it, so index it each time.
+	for i in 0 ..< len(assets) {
+		line := l.lines[i]
+		if pack_kind(line.name) == .Prefab && line.name not_in l.walked {
+			chain := []string{line.name}
+			pack_loader_walk(&l, line.id, chain)
 		}
 	}
-	p.loaded[strings.clone(pack, p.allocator)] = held[:]
+	p.loaded[strings.clone(pack, p.allocator)] = l.held[:]
 	if p.shader_requests == nil { p.shader_requests = make(map[string][]string, p.allocator) }
-	p.shader_requests[strings.clone(pack, p.allocator)] = requests[:]
-	if len(requests) > 0 { p.shader_revision_set = false }
-	return manifest, true
+	p.shader_requests[strings.clone(pack, p.allocator)] = l.requests[:]
+	if len(l.requests) > 0 { p.shader_revision_set = false }
+	return l.lines[:], true
+}
+
+// The Prefab a Manifest line names, if the line names a loaded Prefab.
+pack_line_prefab :: proc(p: ^Packs, line: Manifest_Line) -> (prefab: ^Prefab_Asset, ok: bool) {
+	if pack_kind(line.name) != .Prefab {
+		return nil, false
+	}
+	return prefab_lookup(&p.prefabs, line.id)
+}
+
+// The heightfield a Manifest line names, if the line names a loaded
+// heightfield.
+pack_line_heightfield :: proc(p: ^Packs, line: Manifest_Line) -> (field: ^Heightfield, ok: bool) {
+	if pack_kind(line.name) != .Heightfield {
+		return nil, false
+	}
+	return heightfield_lookup(&p.heightfields, line.id)
 }
 
 // The mesh a Manifest line names, if the line names a loaded mesh.
@@ -205,9 +277,12 @@ pack_line_duration :: proc(p: ^Packs, line: Manifest_Line) -> f32 {
 	return sound_duration(&p.audio.sounds, line.id)
 }
 
-// An Image's width and height in pixels. Every other kind, and a name that
-// did not load, has 0 by 0.
+// The width and height in pixels of an Image or a heightfield's PNG. Every
+// other kind, and a name that did not load, has 0 by 0.
 pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
+	if field, is_field := pack_line_heightfield(p, line); is_field {
+		return u32(field.columns), u32(field.rows)
+	}
 	if pack_kind(line.name) != .Image {
 		return 0, 0
 	}
@@ -246,6 +321,11 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 			image_table_remove(p.images, image_slot(asset.id))
 		case .Shader:
 			shader_table_remove(&p.shaders, mesh_slot(asset.id))
+		case .Prefab:
+			prefab_table_remove(&p.prefabs, prefab_slot(asset.id))
+		case .Heightfield:
+			heightfield_table_remove(&p.heightfields, heightfield_slot(asset.id))
+		case .Unknown:
 		}
 	}
 	for request_pack, names in p.shader_requests {
@@ -259,6 +339,55 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	delete(name, p.allocator)
 	delete(held, p.allocator)
 	return true
+}
+
+// Resolves one name and holds its asset once for the pack.
+@(private = "file")
+pack_loader_add :: proc(l: ^Pack_Loader, who, name: string) -> Held_Asset {
+	if pack_kind(name) == .Shader && !slice.contains(l.requests[:], name) { append(&l.requests, strings.clone(name, l.p.allocator)) }
+	asset := pack_asset_id(l.p, who, name)
+	if pack_refcounted(asset) && !slice.contains(l.held[:], asset) {
+		append(&l.held, asset)
+		pack_refs(l.p, asset)^ += 1
+	}
+	return asset
+}
+
+// Lists each name the Prefab reaches, depth first. chain holds the Prefabs
+// from the Load's name down to this one, so a name on it is a cycle.
+@(private = "file")
+pack_loader_walk :: proc(l: ^Pack_Loader, id: u32, chain: []string) {
+	prefab := chain[len(chain) - 1]
+	l.walked[prefab] = {}
+	asset, loaded := prefab_lookup(&l.p.prefabs, id)
+	if !loaded {
+		return
+	}
+	who := fmt.tprintf("Prefab %q in pack %q", prefab, l.pack)
+	names := prefab_asset_names(asset^, context.temp_allocator)
+	for name in names {
+		if name not_in l.listed {
+			found := pack_loader_add(l, who, name)
+			line := Manifest_Line{name = strings.clone(name, l.lines.allocator), id = found.id}
+			append(&l.lines, line)
+			l.listed[line.name] = {}
+		}
+		if pack_kind(name) != .Prefab {
+			continue
+		}
+		if slice.contains(chain, name) {
+			if key := prefab_cycle_key(chain, name, context.temp_allocator); key not_in l.p.logged_cycles {
+				l.p.logged_cycles[strings.clone(key, l.p.allocator)] = {}
+				system.eprintfln("%v places %q, which places it again; it expands only to the first repeat", who, name)
+			}
+			continue
+		}
+		if name in l.walked {
+			continue
+		}
+		next, _ := prefab_table_find(&l.p.prefabs, name)
+		pack_loader_walk(l, next, slice.concatenate([][]string{chain, {name}}, context.temp_allocator))
+	}
 }
 
 @(private = "file")
@@ -277,8 +406,10 @@ pack_refcounted :: proc(asset: Held_Asset) -> bool {
 	switch asset.kind {
 	case .Mesh:
 		return mesh_slot(asset.id) >= len(Primitive)
-	case .Sky, .Sound, .Image, .Shader:
+	case .Sky, .Sound, .Image, .Shader, .Prefab, .Heightfield:
 		return asset.id != 0
+	case .Unknown:
+		return false
 	}
 	unreachable()
 }
@@ -296,6 +427,11 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 		return &p.image_refs[image_slot(asset.id)]
 	case .Shader:
 		return &p.shaders.refs[mesh_slot(asset.id)]
+	case .Prefab:
+		return &p.prefabs.refs[prefab_slot(asset.id)]
+	case .Heightfield:
+		return &p.heightfields.refs[heightfield_slot(asset.id)]
+	case .Unknown:
 	}
 	unreachable()
 }
@@ -303,15 +439,24 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 // A primitive or an asset another pack loaded keeps its id. A name that
 // failed once is not read again, but a full table can empty, so a name that
 // found it full tries again.
+// who names the asker in a log line, such as `pack "room"`.
 @(private = "file")
-pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
+pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	kind := pack_kind(name)
+	if kind == .Unknown {
+		if name not_in p.logged_assets {
+			pack_log_asset(p, name, fmt.tprintf("%v names %q, which has no known kind prefix", who, name))
+		}
+		return {kind, 0}
+	}
 	found_id: u32
 	found: bool
 	dir: string
 	full: bool
 	full_reason: string
 	switch kind {
+	case .Unknown:
+		unreachable()
 	case .Mesh:
 		found_id, found = mesh_table_find(p.meshes, name)
 		dir, full = p.mesh_dir, mesh_table_full(p.meshes)
@@ -327,6 +472,12 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 	case .Shader:
 		found_id, found = shader_table_find(&p.shaders, name)
 		dir, full = p.shader_dir, shader_table_full(&p.shaders)
+	case .Prefab:
+		found_id, found = prefab_table_find(&p.prefabs, name)
+		dir, full = p.prefab_dir, prefab_table_full(&p.prefabs)
+	case .Heightfield:
+		found_id, found = heightfield_table_find(&p.heightfields, name)
+		dir, full = p.heightfield_dir, heightfield_table_full(&p.heightfields)
 	}
 	if found {
 		return {kind, found_id}
@@ -335,7 +486,7 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 		return {kind, 0}
 	}
 	if !slice.contains(p.on_disk, name) {
-		pack_log_asset(p, name, fmt.tprintf("pack %q names %q, which is not in %v", pack, name, dir))
+		pack_log_asset(p, name, fmt.tprintf("%v names %q, which is not in %v", who, name, dir))
 		return {kind, 0}
 	}
 	if full {
@@ -352,8 +503,14 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 				full_reason = image_table_full_reason(p.images)
 			case .Shader:
 				full_reason = "the Shader asset table is full"
+			case .Prefab:
+				full_reason = fmt.tprintf("the Prefab table is full at %v Prefabs", SLOT_LIMIT - 1)
+			case .Heightfield:
+				full_reason = heightfield_table_full_reason()
+			case .Unknown:
+				unreachable()
 			}
-			system.eprintfln("pack %q names %q, but %v; its id is 0", pack, name, full_reason)
+			system.eprintfln("%v names %q, but %v; its id is 0", who, name, full_reason)
 		}
 		return {kind, 0}
 	}
@@ -371,16 +528,21 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 		id, reason, ok = image_load_file(p.images, p.image_dir, name)
 	case .Shader:
 		id, reason, ok = shader_load_file(&p.shaders, p.shader_dir, name)
+	case .Prefab:
+		id, reason, ok = prefab_load_file(&p.prefabs, p.prefab_dir, name)
+	case .Heightfield:
+		id, reason, ok = heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
+	case .Unknown:
+		unreachable()
 	}
 	if !ok {
-		pack_log_asset(p, name, fmt.tprintf("pack %q names %q, which did not load: %v", pack, name, reason))
+		pack_log_asset(p, name, fmt.tprintf("%v names %q, which did not load: %v", who, name, reason))
 		return {kind, 0}
 	}
 	return {kind, id}
 }
 
-// The prefix chooses the kind. A name with no known prefix is a mesh.
-@(private = "file")
+// Recognises the known kind prefixes. A name with none of them is Unknown.
 pack_kind :: proc(name: string) -> Asset_Kind {
 	switch {
 	case strings.has_prefix(name, SHADER_PREFIX):
@@ -391,8 +553,14 @@ pack_kind :: proc(name: string) -> Asset_Kind {
 		return .Sound
 	case strings.has_prefix(name, IMAGE_PREFIX):
 		return .Image
+	case strings.has_prefix(name, MESH_PREFIX), strings.has_prefix(name, PRIMITIVE_PREFIX):
+		return .Mesh
+	case strings.has_prefix(name, PREFAB_PREFIX):
+		return .Prefab
+	case strings.has_prefix(name, HEIGHTFIELD_PREFIX):
+		return .Heightfield
 	}
-	return .Mesh
+	return .Unknown
 }
 
 @(private = "file")
@@ -414,6 +582,9 @@ pack_asset_lookup :: proc(p: ^Packs, pack, name: string) -> (Held_Asset, bool) {
  case .Image: id, found = image_table_find(p.images, name)
  case .Sound: id, found = sound_table_find(&p.audio.sounds, name)
  case .Shader: id, found = shader_table_find(&p.shaders, name)
+ case .Prefab: id, found = prefab_table_find(&p.prefabs, name)
+ case .Heightfield: id, found = heightfield_table_find(&p.heightfields, name)
+ case .Unknown: return {}, false
  }
  asset := Held_Asset{kind, id}
  return asset, found && slice.contains(held, asset)

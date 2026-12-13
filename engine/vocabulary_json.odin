@@ -242,6 +242,44 @@ json_write_node :: proc(b: ^strings.Builder, node: ^Node) {
 	case .Emitter:
 		json_key(b, "Emitter", first = true)
 		json_write_emitter(b, &node.payload.emitter)
+	case .Prefab:
+		json_key(b, "Prefab", first = true)
+		json_write_prefab(b, &node.payload.prefab)
+	}
+	strings.write_byte(b, '}')
+}
+
+// The placed Prefab as the game sent it, before the Seam expands it.
+json_write_prefab :: proc(b: ^strings.Builder, prefab: ^Prefab_Node) {
+	json_key(b, "id", first = true)
+	strings.write_u64(b, prefab.id)
+	json_key(b, "prefab")
+	strings.write_u64(b, u64(prefab.prefab))
+	json_key(b, "pose")
+	json_key(b, "pos", first = true)
+	json_write_vec3(b, prefab.pos)
+	json_key(b, "rot")
+	json_write_quat(b, prefab.rot)
+	strings.write_byte(b, '}')
+	json_key(b, "scale")
+	json_write_vec3(b, prefab.scale)
+	json_key(b, "changes")
+	json_write_list(b, prefab.changes, json_write_prefab_change)
+	strings.write_byte(b, '}')
+}
+
+json_write_prefab_change :: proc(b: ^strings.Builder, change: ^Prefab_Change) {
+	switch change.tag {
+	case .Hide:
+		json_key(b, "Hide", first = true)
+		json_write_ids(b, change.payload.hide)
+	case .Replace:
+		json_key(b, "Replace", first = true)
+		json_key(b, "path", first = true)
+		json_write_ids(b, change.payload.replace._0)
+		json_key(b, "node")
+		json_write_node(b, &change.payload.replace._1)
+		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, '}')
 }

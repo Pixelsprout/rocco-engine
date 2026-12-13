@@ -1,5 +1,6 @@
 package engine
 
+import "core:slice"
 import "core:strings"
 import "core:time"
 import "system"
@@ -28,6 +29,14 @@ Seam :: struct {
 	prev:     Scene,
 	curr:     Scene,
 	has_prev: bool,
+	// The nodes of prev and curr with each placed Prefab expanded. The
+	// walkers read these; the Bridge reads the game's Scenes. Each lives in
+	// the buffers of its slot until its Scene is dropped.
+	prev_nodes:     Roc_List(Node),
+	curr_nodes:     Roc_List(Node),
+	prefabs:        Prefab_Cache,
+	expand_buffers: [2]Prefab_Buffers,
+	expand_slot:    int,
 	// The next step takes these. They answer curr's queries.
 	results: Query_Results,
 	search:  Query_Search,
@@ -50,12 +59,17 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 	s.packs = packs
 	s.audio = audio
 	query_search_init(&s.search, context.allocator)
+	prefab_cache_init(&s.prefabs, context.allocator)
+	for &buffers in s.expand_buffers {
+		prefab_buffers_init(&buffers, context.allocator)
+	}
 	started := s.calls.init(config)
 	s.model = started.model
 	_, plays := seam_run_commands(s, started.commands)
 	s.curr = seam_view(s)
+	seam_expand(s)
 	seam_sound(s, plays)
-	particles_step(s.particles, s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s), 0)
+	particles_step(s.particles, seam_nodes(s), seam_meshes(s), 0)
 }
 
 // The Spans split the work finer than step_time and view_time, which the
@@ -99,10 +113,16 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		roc_decref(s.prev)
 	}
 	s.prev = s.curr
+	s.prev_nodes = s.curr_nodes
 	s.has_prev = true
 	s.curr = seam_view(s)
+	// The View Span leaves out the expansion, which has its own.
+	expand_span := span_open()
+	seam_expand(s)
+	span_close(spans, .Prefab_Expand, expand_span)
+	span = span_skip(span, expand_span)
 	seam_sound(s, plays)
-	particles_step(s.particles, s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s), dt)
+	particles_step(s.particles, seam_nodes(s), seam_meshes(s), dt)
 	span = span_close(spans, .View, span)
 	viewed := time.tick_now()
 	answers := seam_query_search(s)
@@ -135,9 +155,22 @@ seam_gamepads :: proc(step_pads: []Step_Gamepad) -> Roc_List(Gamepad) {
 	return roc_list_from_slice(pads[:len(step_pads)])
 }
 
-// Before the first step there is one Scene, and it pairs with itself.
+// Before the first step there is one Scene, and it pairs with itself. Each
+// holds its expanded nodes.
 seam_scenes :: proc(s: ^Seam) -> (prev, curr: Scene) {
-	return s.prev if s.has_prev else s.curr, s.curr
+	curr = s.curr
+	curr.nodes = s.curr_nodes
+	if !s.has_prev {
+		return curr, curr
+	}
+	prev = s.prev
+	prev.nodes = s.prev_nodes
+	return prev, curr
+}
+
+// The expanded nodes of curr.
+seam_nodes :: proc(s: ^Seam) -> []Node {
+	return s.curr_nodes.elements[:s.curr_nodes.length]
 }
 
 // The next step takes ports with the other QueryResults.
@@ -166,7 +199,7 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 	if len(queries) == 0 {
 		return {}
 	}
-	colliders := scene_colliders(s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s), context.temp_allocator)
+	colliders := scene_colliders(seam_nodes(s), seam_meshes(s), context.temp_allocator)
 	return queries_answer(&s.search, colliders, queries, context.temp_allocator)
 }
 
@@ -208,7 +241,7 @@ seam_sound :: proc(s: ^Seam, plays: []Play_Command) {
 	for play in plays {
 		audio_play(s.audio, play)
 	}
-	audio_speakers(s.audio, s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s))
+	audio_speakers(s.audio, seam_nodes(s), seam_meshes(s))
 }
 
 // loaded consumes the box, the pack name and the manifest, as step does.
@@ -227,7 +260,13 @@ seam_load :: proc(s: ^Seam, load: ^Load_Command) {
 	entries := make([]Manifest_Entry, len(lines), context.temp_allocator)
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)
-		entries[i] = {name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}}
+		entries[i] = {name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
+		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
+			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
+		}
+		if field, is_field := pack_line_heightfield(s.packs, line); is_field {
+			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(field)}}
+		}
 		mesh := pack_line_mesh(s.packs, line) or_continue
 		clips := make([]Manifest_Clip, len(mesh.skin.clips), context.temp_allocator)
 		for clip, c in mesh.skin.clips {
@@ -236,6 +275,128 @@ seam_load :: proc(s: ^Seam, load: ^Load_Command) {
 		entries[i].clips = roc_list_from_slice(clips)
 	}
 	s.model = s.calls.loaded(s.model, roc_str_from_slice(pack), roc_list_from_slice(entries))
+}
+
+// The Path of each node is its parent's Path and its own id. The parent
+// comes first in pre-order, so its Path is ready.
+@(private = "file")
+seam_prefab_nodes :: proc(asset: ^Prefab_Asset) -> Roc_List(Prefab_Node_Entry) {
+	paths := make([][]u64, len(asset.nodes), context.temp_allocator)
+	entries := make([]Prefab_Node_Entry, len(asset.nodes), context.temp_allocator)
+	for node, i in asset.nodes {
+		parent_path := paths[node.parent] if node.parent >= 0 else nil
+		paths[i] = slice.concatenate([][]u64{parent_path, {node.id}}, context.temp_allocator)
+		tags := make([]Roc_Str, len(node.tags), context.temp_allocator)
+		for tag, t in node.tags {
+			tags[t] = roc_str_from_slice(tag)
+		}
+		properties := make([]Prefab_Property_Entry, len(node.properties), context.temp_allocator)
+		for property, p in node.properties {
+			properties[p] = {name = roc_str_from_slice(property.name), value = seam_prefab_property(property.value)}
+		}
+		entries[i] = {
+			path       = roc_list_from_slice(paths[i]),
+			name       = roc_str_from_slice(node.name),
+			tags       = roc_list_from_slice(tags),
+			properties = roc_list_from_slice(properties),
+			pos        = seam_vec3(node.pos),
+			rot        = {x = node.rot[0], y = node.rot[1], z = node.rot[2], w = node.rot[3]},
+			scale      = seam_vec3(node.scale),
+			kind       = seam_prefab_kind(node.kind),
+		}
+	}
+	return roc_list_from_slice(entries)
+}
+
+// Each loaded gets its own copy of the values, because Roc owns the list.
+@(private = "file")
+seam_heightfield_grid :: proc(field: ^Heightfield) -> Heightfield_Grid {
+	return {
+		columns = u64(field.columns),
+		rows    = u64(field.rows),
+		cell    = field.cell,
+		scale   = field.scale,
+		origin  = seam_vec3(field.origin),
+		values  = roc_list_from_slice(field.values),
+	}
+}
+
+@(private = "file")
+seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_Arg2_Content_Prefab_Properties_Value) {
+	switch v in value {
+	case bool:
+		out = {tag = .Bool, payload = {bool = v}}
+	case i64:
+		out = {tag = .I64, payload = {i64 = v}}
+	case f32:
+		out = {tag = .F32, payload = {f32 = v}}
+	case string:
+		out = {tag = .Str, payload = {str = roc_str_from_slice(v)}}
+	case [3]f32:
+		out = {tag = .Vec3, payload = {vec3 = seam_vec3(v)}}
+	case [4]f32:
+		out = {tag = .Rgba, payload = {rgba = {r = v[0], g = v[1], b = v[2], a = v[3]}}}
+	case Prefab_Asset_Name:
+		out = {tag = .Asset, payload = {asset = roc_str_from_slice(string(v))}}
+	}
+	return
+}
+
+// A Point Light sits at its node, so its pos is 0 in the node's space.
+@(private = "file")
+seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
+	switch k in kind {
+	case Prefab_File_Group:
+		out.tag = .Group
+	case Prefab_File_Marker:
+		out.tag = .Marker
+	case Prefab_File_Draw:
+		out = {tag = .Draw, payload = {draw = {mesh = roc_str_from_slice(k.mesh), tint = seam_rgb(k.tint), glow = seam_rgb(k.glow), casts_shadow = k.casts_shadow}}}
+	case Prefab_File_Light:
+		out.tag = .Light
+		switch l in k {
+		case Prefab_File_Ambient:
+			out.payload.light = {tag = .Ambient, payload = {ambient = seam_rgb(l.color)}}
+		case Prefab_File_Directional:
+			out.payload.light = {tag = .Directional, payload = {directional = {dir = seam_vec3(l.dir), color = seam_rgb(l.color), shadow = l.shadow}}}
+		case Prefab_File_Point:
+			out.payload.light = {tag = .Point, payload = {point = {color = seam_rgb(l.color), range = l.range}}}
+		}
+	case Prefab_File_Collider:
+		out.tag = .Collider
+		switch c in k {
+		case Prefab_File_Box:
+			out.payload.collider = {tag = .Box, payload = {box = seam_vec3(c.half)}}
+		case Prefab_File_Sphere:
+			out.payload.collider = {tag = .Sphere, payload = {sphere = c.radius}}
+		case Prefab_File_Capsule:
+			out.payload.collider = {tag = .Capsule, payload = {capsule = {radius = c.radius, half_height = c.half_height}}}
+		}
+	case Prefab_File_Speaker:
+		repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
+		out = {tag = .Speaker, payload = {speaker = {sound = roc_str_from_slice(k.sound), gain = k.gain, pitch = k.pitch, range = k.range, repeat = repeat}}}
+	case Prefab_File_Instance:
+		out = {tag = .Prefab, payload = {prefab = roc_str_from_slice(k.prefab)}}
+	}
+	return
+}
+
+@(private = "file")
+seam_vec3 :: proc(v: [3]f32) -> Vec3 {
+	return {x = v[0], y = v[1], z = v[2]}
+}
+
+@(private = "file")
+seam_rgb :: proc(v: [3]f32) -> Rgb {
+	return {r = v[0], g = v[1], b = v[2]}
+}
+
+// The slot that held the dropped Scene's expansion takes curr's, so prev's
+// stays valid.
+@(private = "file")
+seam_expand :: proc(s: ^Seam) {
+	s.expand_slot = 1 - s.expand_slot
+	s.curr_nodes = prefab_expand(s.curr.nodes, s.packs, &s.prefabs, &s.expand_buffers[s.expand_slot])
 }
 
 // view consumes one reference, so give it one and keep ours.
@@ -253,6 +414,10 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_decref(s.results)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
+	prefab_cache_destroy(&s.prefabs)
+	for &buffers in s.expand_buffers {
+		prefab_buffers_destroy(&buffers)
+	}
 }
 
 // A Seam in a test may have no Packs.

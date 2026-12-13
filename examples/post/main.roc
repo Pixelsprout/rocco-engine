@@ -108,9 +108,9 @@ init = |config| {
 			Load({
 				pack: "post",
 				assets: [
-					"tree",
-					"pip",
-					"glass",
+					"mesh/tree",
+					"mesh/pip",
+					"mesh/glass",
 					"shader/Foliage",
 					"shader/Colour",
 					"shader/Depth",
@@ -125,10 +125,10 @@ init = |config| {
 loaded : Model, Str, Vocabulary.Manifest -> Model
 loaded = |model, _pack, manifest| {
 	..model,
-	tree: Mesh.resolve(manifest, "tree"),
-	pip: Mesh.resolve(manifest, "pip"),
-	glass: Mesh.resolve(manifest, "glass"),
-	clip: Mesh.clip(manifest, "pip", "Walk"),
+	tree: Mesh.resolve(manifest, "mesh/tree"),
+	pip: Mesh.resolve(manifest, "mesh/pip"),
+	glass: Mesh.resolve(manifest, "mesh/glass"),
+	clip: Mesh.clip(manifest, "mesh/pip", "Walk"),
 }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Vocabulary.Command) }

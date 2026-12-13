@@ -1,6 +1,6 @@
 ---
 title: Assets and Packs
-summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, and the meshes that need no file.
+summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, and the meshes that need no file.
 order: 5
 ---
 
@@ -25,7 +25,7 @@ The entity game loads one mesh and one sky in a Pack called `sprout`:
 <!-- region: examples/entity-game/main.roc#load -->
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["sprout", sky_name] })] }
+init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, meshes: resolve_meshes(manifest) }
@@ -44,7 +44,7 @@ primitive_meshes = {
 }
 
 resolve_meshes : Manifest -> MeshIds
-resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest, "sprout"), sky: Mesh.resolve(manifest, sky_name) }
+resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest, "mesh/sprout"), sky: Mesh.resolve(manifest, sky_name) }
 ```
 <!-- endregion -->
 
@@ -59,7 +59,9 @@ All of this happens in the same frame, so a `Load` from `init` is done
 before the first `view`.
 
 The Manifest holds each name that the `Load` asked for, in the order asked,
-with its id. `loaded` is the only place where you get ids, so find the ones
+with its id. If the `Load` names a Prefab, the Manifest then holds each
+asset and Prefab that the Prefab names. See [Prefabs](#prefabs). `loaded`
+is the only place where you get ids, so find the ones
 you need there and keep them in your Model. [`Mesh.resolve`][Mesh.resolve]
 finds a name in the Manifest. Call it in `loaded`, not in `view`.
 
@@ -80,16 +82,18 @@ Each kind of asset has its own folder:
 
 | Kind | Where | Name |
 |---|---|---|
-| Mesh | a `.glb` file in `assets/meshes/` | the file stem, such as `sprout` for `sprout.glb` |
+| Mesh | a `.glb` file in `assets/meshes/` | `mesh/` and the file stem, such as `mesh/sprout` for `sprout.glb` |
 | Sky | a folder in `assets/sky/` with six PNG files | `sky/` and the folder name, such as `sky/meadow` |
 | Sound | a `.wav` or `.ogg` file in `assets/sound/` | `sound/` and the file stem, such as `sound/blip` for `blip.wav` |
 | Image | a `.png` file in `assets/images/` | `image/` and the file stem, such as `image/coin` for `coin.png` |
+| Prefab | a `.json` file in `assets/prefabs/` | `prefab/` and the file stem, such as `prefab/yard` for `yard.json` |
+| Heightfield | a grey `.png` file in `assets/heightfields/`, with a `.json` sidecar of the same stem beside it | `heightfield/` and the file stem, such as `heightfield/mound` for `mound.png` |
 
 The six faces of a sky are `px.png`, `nx.png`, `py.png`, `ny.png`,
 `pz.png` and `nz.png`. Names are case-sensitive.
 
 At startup, the host lists the mesh names, then the sky names, then the
-Sound names, then the Image names, each in sorted order, and puts the list in `Config.assets`. It doesn't load any of
+Sound names, then the Image names, each in sorted order. The Prefab names and then the heightfield names come last. The host puts the list in `Config.assets`. It doesn't load any of
 the files yet. Your game can read the list in `init`. For example, the
 cards game in [Install and first run](install.md) asks for its card mesh
 only when the file is on disk. See [Config].
@@ -135,6 +139,87 @@ x-z and faces up. The cylinder stands on the y axis with closed caps. Size
 a Primitive with the Draw's `scale`: a cylinder with a `scale` of
 `{ x: 0.2, y: 3.0, z: 0.2 }` is a post 3 units tall, and its caps stay
 flat. `examples/primitives` draws all four.
+
+## Prefabs
+
+A Prefab is a tree of nodes in a JSON file: Draws, Lights, Colliders,
+Speakers, Markers, Groups and other Prefabs. Your game loads it in a Pack
+and places it with one `Prefab` Node. The host expands it each step.
+[Prefabs in the Scene guide](scene.md#prefabs) shows how to place one,
+change its nodes and read it in `loaded`.
+
+A `Load` takes Prefab names and other asset names together. A Prefab
+names other assets: the mesh of each Draw, the Sound of each Speaker, each
+nested Prefab and each `asset` property. The host loads all of them in the
+same Pack. This set is the closure of the `Load`. The Manifest lists the
+closure:
+
+1. The names that the `Load` asked for, in the order asked.
+2. Each name that a Prefab reaches, once. The host reads the names of a
+   Prefab in node order. When a name is a nested Prefab, the names of that
+   Prefab come next, before the next name of the outer Prefab.
+
+Each name has one id. So `loaded` finds every id in one Manifest, and
+`Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
+holds each asset of the closure, and `Unload` drops them with the Pack.
+
+A `Load` runs in the step that sends it. A Prefab `Load` loads its whole
+closure in that step, so a large closure can stop the window for many
+seconds. Your game can spread the work: load smaller Packs first, one per
+step. The Prefab `Load` then finds those assets loaded, with the same ids,
+and only reads the Prefab files. `examples/village` loads each mesh as its
+own Pack before it loads the village Prefab.
+
+The Manifest entry of a Prefab carries its nodes in `content`, as
+`Prefab(nodes)`. Every other entry has `Plain`. The nodes are in pre-order.
+Each node has its Path, its name, its tags, its properties, its Pose local
+to its parent node, and its kind. A nested Prefab stays a `Prefab(name)`
+node, and its own Manifest entry holds its nodes.
+
+If a Prefab names an asset that is not on disk, that name gets id 0 and
+the host logs once. A missing mesh then draws as the fallback mesh. If a
+Prefab places itself, directly or through other Prefabs, the host expands
+the chain to its first repeat and logs the cycle once. If a Prefab file
+does not parse, the Prefab gets id 0, and the host logs the error with the
+node that has it.
+
+## Heightfields
+
+A heightfield is a grid of heights from a grey PNG. Your game reads it in
+`loaded` and builds a `Ground` from it with the collide package, so a
+character can walk on the terrain in the same step. The host keeps the
+values on the CPU only, while a loaded Pack holds the heightfield. It makes
+no GPU copy, so a heightfield draws nothing. To shade terrain from the same
+heights, load the picture as an Image too.
+
+Load a heightfield by its name, or name it in a Prefab with an `asset`
+property, such as `{"name": "terrain", "asset": "heightfield/mound"}`. The
+Manifest entry of a heightfield carries its grid in `content`, as
+`Heightfield(field)`. Its `size` is the size of the PNG.
+
+The `Heightfield` module reads the grid:
+
+- [`Heightfield.find(manifest, name)`][Heightfield.find]: the grid of the
+  heightfield with that name, or `Err(Missing)`.
+- [`Heightfield.grid(field)`][Heightfield.grid]: the grid in metres, the
+  record that `Ground.heights` takes. Each height is
+  `origin.y + value * scale`.
+
+```roc
+ground = match Heightfield.find(manifest, "heightfield/mound") {
+	Ok(field) => Ground.heights(Heightfield.grid(field))
+	Err(Missing) => Ground.flat(0.0)
+}
+```
+
+The values cross the seam in `loaded` only. Keep the grid in your Model, so
+that `step` can build the same Ground. `examples/prefabs` loads
+`heightfield/mound` through its yard Prefab, stands each spawn cube on it,
+and draws it as one cube for each cell of the grid.
+
+If the sidecar is missing or bad, the PNG is in colour, or the grid is
+smaller than 2 by 2, the heightfield gets id 0 and the host logs once. Its
+entry then has `Plain`, so `Heightfield.find` gives `Err(Missing)`.
 
 ## Reference
 
@@ -302,7 +387,7 @@ If a file breaks one of the first four rules, it does not load, its name
 gets id 0, and the host logs the reason, for example:
 
 ```
-pack "pip" names "pip", but the file has more than one Skin; its id is 0
+pack "pip" names "mesh/pip", but the file has more than one Skin; its id is 0
 ```
 
 The other reasons are "the file mixes skinned and unskinned mesh nodes",
@@ -336,11 +421,107 @@ in the pixels that `Image.size` reports, from the top-left corner, so one
 sprite sheet can hold many pictures. A Panel shows it with
 `image: Show(image, Fit)`. See [Images in the UI](ui.md#images).
 
+### The Prefab file
+
+A Prefab file is one JSON object:
+
+```json
+{"rocco_prefab": 1, "nodes": [
+  {"id": "3f9a61c2d04b7e15", "name": "Ground", "scale": [10, 1, 8], "draw": {"mesh": "primitive/plane", "tint": [0.35, 0.45, 0.3]}},
+  {"id": "8b27e0f4a19c5d63", "name": "Trees", "pos": [0, 0, -1], "group": {}, "children": [
+    {"id": "c41d9e7a2f6b0835", "name": "Big tree", "pos": [-2.4, 0, 0], "scale": [1.3, 1.3, 1.3], "prefab": "prefab/tree"}
+  ]},
+  {"id": "d2905fa83b6e1c47", "name": "Spawn", "pos": [1.2, 0, 1.8], "tags": ["spawn"], "properties": [{"name": "size", "f32": 0.6}], "marker": {}}
+]}
+```
+
+- `rocco_prefab` is the file version. It must be 1.
+- `nodes` holds the root nodes. A Group holds its child nodes in
+  `children`. No other kind has `children`.
+
+Each node has these fields:
+
+| Field | Value | If it is not there |
+|---|---|---|
+| `id` | 16 hex digits, as a string. Each node in the file has its own id. | the file does not parse |
+| `name` | a string | the file does not parse |
+| `tags` | a list of strings | no tags |
+| `properties` | a list of properties, as below | no properties |
+| `pos` | 3 numbers, local to the parent node | `[0, 0, 0]` |
+| `rot` | 4 numbers, a quaternion in the order x, y, z, w | `[0, 0, 0, 1]` |
+| `scale` | 3 numbers. Only a `draw` or a `prefab` node has it. | `[1, 1, 1]` |
+
+The id is a string, so a tool in JavaScript or Python does not round it.
+Give each new node a random id, so two people who add nodes on two
+branches do not make the same id.
+
+Each node also has exactly one kind field:
+
+| Kind | Value |
+|---|---|
+| `group` | `{}`. Its `children` hold its child nodes. |
+| `draw` | `mesh`, an asset name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
+| `light` | one of `{"ambient": color}`, `{"directional": {"dir", "color", "shadow"}}` or `{"point": {"color", "range"}}`. A directional Light needs all of `dir`, `color` and `shadow`. A Point Light is at the node's `pos`. |
+| `collider` | one of `{"box": half sizes}`, `{"sphere": radius}` or `{"capsule": {"radius", "half_height"}}`. |
+| `speaker` | `sound`, an asset name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
+| `prefab` | the name of another Prefab, such as `"prefab/tree"`. |
+| `marker` | `{}`. A Marker draws nothing. Your game reads its Pose, tags and properties in `loaded`. |
+
+A property has a `name` and one value field: `bool`, `i64` (a whole
+number), `f32`, `str`, `vec3` (3 numbers), `rgba` (4 numbers) or `asset`
+(an asset name). An `asset` property joins the closure.
+
+The host reads a file strictly, so a misspelt field does not pass unseen.
+These fail the file:
+
+- an unknown field,
+- a value of the wrong type,
+- two nodes with the same id,
+- a node with no kind field, or with two,
+- a missing required field. The required fields are `rocco_prefab` and
+  `nodes` in the file, `id` and `name` in each node, `mesh` in a `draw`,
+  `dir`, `color` and `shadow` in a directional Light, `color` and `range`
+  in a Point Light, `radius` and `half_height` in a capsule, and every
+  field of a `speaker`.
+
+### The heightfield files
+
+A heightfield is two files with the same stem in `assets/heightfields/`:
+a grey PNG, such as `mound.png`, and a JSON sidecar, such as `mound.json`.
+A sidecar with no PNG names nothing.
+
+The PNG holds one sample in each pixel:
+
+- A 16-bit grey PNG keeps each value, from 0 to 65535.
+- An 8-bit grey PNG widens each value by 257, so 255 becomes 65535.
+- A colour PNG, or a grey PNG with a transparent colour, fails.
+- The grid must be at least 2 by 2.
+
+The sidecar is one JSON object with three fields. All three are required:
+
+```json
+{"cell": 0.25, "scale": 0.001, "origin": [0, 0.02, 0.5]}
+```
+
+| Field | Value |
+|---|---|
+| `cell` | the distance in metres between two neighbour samples. It must be more than 0. |
+| `scale` | the metres of one step of a sample value. It must be more than 0. |
+| `origin` | the world position of sample 0, as 3 numbers `[x, y, z]`. |
+
+An unknown field fails the sidecar. The sample at column `c` and row `r`
+lies at `x = origin.x + c * cell` and `z = origin.z + r * cell`, with the
+height `y = origin.y + value * scale`. Columns run along `+x` and rows
+along `+z`. PNG row 0 is row 0. With a `scale` of 0.002, the 16 bits cover
+131 m in steps of 2 mm.
+
 ### Capacities
 
 The [Launch] sets the size of each asset table: `capacity.meshes`,
 `capacity.skies`, `capacity.sounds` and `capacity.images`. When a table is full, a `Load` gives the new name id 0,
-and the host logs once. See [Launch](launch.md) for the capacities.
+and the host logs once. See [Launch](launch.md) for the capacities. The
+Prefab table and the heightfield table have no capacity: each grows with
+the number of its assets that are loaded.
 
 [Command]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Command
 [Config]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Config
@@ -351,3 +532,5 @@ and the host logs once. See [Launch](launch.md) for the capacities.
 [Mesh.resolve]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.resolve
 [Mesh.primitive]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.primitive
 [Primitive]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.Primitive
+[Heightfield.find]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.find
+[Heightfield.grid]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.grid

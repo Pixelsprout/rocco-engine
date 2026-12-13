@@ -25,8 +25,8 @@ launch = |_config| Launch.default
 # A plane until a card mesh is on disk. Asking only for names in Config keeps a missing card out of the log.
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| {
-	assets = if config.assets.contains("card") {
-		["card"]
+	assets = if config.assets.contains("mesh/card") {
+		["mesh/card"]
 	} else {
 		[]
 	}
@@ -35,7 +35,7 @@ init = |config| {
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |m, _pack, manifest| match List.find_first(manifest, |entry| entry.name == "card") {
+loaded = |m, _pack, manifest| match List.find_first(manifest, |entry| entry.name == "mesh/card") {
 	Ok(entry) => { ..m, card_mesh: entry.id }
 	Err(NotFound) => m
 }
@@ -73,8 +73,8 @@ card_draw = |m, card, i| {
 		King => { r: 0.604, g: 0.033, b: 0.033 }
 		Number(_) => { r: 0.787, g: 0.787, b: 0.787 }
 	}
-	# The slot index is the draw id: a card slides to its slot when dealt.
-	{ ..Draw.default, id: i, mesh: m.card_mesh, pos: { x: i.to_f32() * 1.2, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.4 }, tint }
+	# The slot number is the draw id, from 1: a card slides to its slot when dealt.
+	{ ..Draw.default, id: i + 1, mesh: m.card_mesh, pos: { x: i.to_f32() * 1.2, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.4 }, tint }
 }
 # endregion
 
@@ -90,11 +90,11 @@ expect {
 	# Two Lights, then the two cards of the first hand at their slots.
 	nodes = view(init(Config.empty).model).nodes
 	match nodes {
-		[Light(first), Light(second), Draw(ace), Draw(seven)] => first == ambient and second == sun and ace.id == 0 and seven.id == 1 and seven.pos.x == 1.2
+		[Light(first), Light(second), Draw(ace), Draw(seven)] => first == ambient and second == sun and ace.id == 1 and seven.id == 2 and seven.pos.x == 1.2
 		_ => Bool.False
 	}
 }
 expect init(Config.empty).commands == [Load({ pack: "cards", assets: [] })]
-expect init({ ..Config.empty, assets: ["card"] }).commands == [Load({ pack: "cards", assets: ["card"] })]
-expect loaded(init({ ..Config.empty, assets: ["card"] }).model, "cards", [{ name: "card", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }]).card_mesh == 4
+expect init({ ..Config.empty, assets: ["mesh/card"] }).commands == [Load({ pack: "cards", assets: ["mesh/card"] })]
+expect loaded(init({ ..Config.empty, assets: ["mesh/card"] }).model, "cards", [{ name: "mesh/card", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }]).card_mesh == 4
 expect loaded(init(Config.empty).model, "cards", []).card_mesh == Mesh.primitive(Plane)

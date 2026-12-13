@@ -58,7 +58,7 @@ prepare :: proc(samples: engine.Msaa) {
 	engine.image_table_init(&renderer.images, int(launch.capacity.images), allocator, allocator)
 	engine.packs_init(&packs, os.args[1], allocator)
 	engine.packs_attach(&packs, &renderer.meshes, &renderer.skies, &renderer.images, &audio, allocator)
-	lines, loaded := engine.pack_load(&packs, "fixture", {"tree", "pip", "shader/Foliage", "shader/RigidFoliage", "shader/Inspect"}, context.temp_allocator)
+	lines, loaded := engine.pack_load(&packs, "fixture", {"mesh/tree", "mesh/pip", "shader/Foliage", "shader/RigidFoliage", "shader/Inspect"}, context.temp_allocator)
 	assert(loaded)
 	for line, i in lines { ids[i] = line.id; assert(line.id != 0) }
 	renderer.shaders = &packs.shaders

@@ -42,9 +42,11 @@ Lighting := [].{
 		material: if (settings.ground) Material.surface(VillageGround.material("lighting", VillageGround.material_default)) else Material.default,
 	})
 
-	windows : Vocabulary.Draw, { asset : Str, settings : Settings } -> Vocabulary.Draw
-	windows = |draw, { asset, settings }| {
-		slots = if (asset == "Window_Thin_Round1") [LightingWindowThin.slot_mi_window_glass(asset)] else if (asset == "Window_Wide_Round1") [LightingWindowWide.slot_mi_window_glass(asset)] else []
+	## Lights the glass of a window Draw when the lamps are on. `pack` is the
+	## Pack that holds the window meshes.
+	windows : Vocabulary.Draw, { asset : Str, pack : Str, settings : Settings } -> Vocabulary.Draw
+	windows = |draw, { asset, pack, settings }| {
+		slots = if (asset == "mesh/Window_Thin_Round1") [LightingWindowThin.slot_mi_window_glass(pack)] else if (asset == "mesh/Window_Wide_Round1") [LightingWindowWide.slot_mi_window_glass(pack)] else []
 		if (!settings.lamps) draw else {
 			material = {
 				..Material.default,

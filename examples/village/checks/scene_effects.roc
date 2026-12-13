@@ -77,6 +77,12 @@ Session : {
 
 source_placements = 1436
 
+# The game draws these source placements itself. Five Prefab Nodes hold the
+# other 217 and the six Colliders.
+shaded_placements = 1219
+
+placed_prefabs = 5
+
 warmup_steps = 432
 
 step_chunk = 24
@@ -635,19 +641,26 @@ check_ready_scene = |nodes| {
 	placed = draws(nodes)
 	source_count = placed.count_if(|draw| id_of(draw) >= 100 and id_of(draw) < 100000)
 	field_count = placed.count_if(|draw| id_of(draw) >= 100000)
-	ensure(source_count == source_placements, "The scene must hold ${source_placements.to_str()} source Draws, not ${source_count.to_str()}")?
+	ensure(source_count == shaded_placements, "The scene must hold ${shaded_placements.to_str()} source Draws, not ${source_count.to_str()}")?
 	ensure(field_count > 20000, "The scene must hold more than 20000 field Draws, not ${field_count.to_str()}")?
 	ensure(placed.all(|draw| (int_at(draw, "mesh") ?? 0) != 0), "Every Draw must have a mesh")?
 	groups = nodes.keep_oks(|node| node.get("Group")).map(|group| int_at(group, "id") ?? -1)
 	ensure(groups == [10, 20, 30, 40, 1, 2], "The root Groups must be 10, 20, 30, 40, 1, 2, not ${Str.inspect(groups)}")?
-	colliders = nodes.count_if(|node| node.get("Collider").is_ok())
-	ensure(colliders == 6, "The scene must hold 6 Colliders, not ${colliders.to_str()}")?
+	prefabs = prefab_count(nodes)
+	ensure(prefabs == placed_prefabs, "The scene must place ${placed_prefabs.to_str()} Prefabs, not ${prefabs.to_str()}")?
 	emitters = Driver.scene_emitters(nodes)
 	ensure(emitters.len() == 41, "The scene must hold 41 Emitters, not ${emitters.len().to_str()}")?
 	ensure(emitters.all(|emitter| (int_at(emitter, "image") ?? 0) > 0), "Every Emitter must have an image")?
 	blends = emitters.map(|emitter| emitter.get("blend").map_ok(|blend| blend.text() ?? "") ?? "")
 	ensure(blends.contains("Alpha") and blends.contains("Add") and blends.all(|blend| blend == "Alpha" or blend == "Add"), "The Emitters must blend with Alpha and Add only")
 }
+
+# The Prefab Nodes of a Node tree, at the root and in Groups.
+prefab_count : List(JsonValue) -> U64
+prefab_count = |nodes|
+	nodes
+		.map(|node| if (node.get("Prefab").is_ok()) 1 else prefab_count(node.get("Group").map_ok(|group| group.get("children").map_ok(|list| list.items() ?? []) ?? []) ?? []))
+		.sum()
 
 # The Draws of a Node tree, depth first through Groups.
 draws : List(JsonValue) -> List(JsonValue)
@@ -1259,20 +1272,21 @@ expect {
 	log_problems(text) == ["[WARN] slow frame", "kept the first 64 lights", "Asset Absent"]
 }
 
-## The ready scene needs the full layout, field, Groups, Colliders and Emitters.
+## The ready scene needs the full layout, field, Groups, Prefabs and Emitters.
 expect {
 	draw = |id| JsonValue.Object([{ key: "Draw", value: object([("id", JsonValue.Int(id)), ("mesh", JsonValue.Int(1))]) }])
 	group = |id, children| JsonValue.Object([{ key: "Group", value: object([("id", JsonValue.Int(id)), ("children", JsonValue.Array(children))]) }])
 	sources : List(I64)
-	sources = (100.I64).until(1536).collect()
+	sources = (100.I64).until(1319).collect()
 	field : List(I64)
 	field = (100000.I64).until(120001).collect()
 	emitter = |blend| JsonValue.Object([{ key: "Emitter", value: object([("image", JsonValue.Int(1)), ("blend", JsonValue.String(blend))]) }])
-	collider = JsonValue.Object([{ key: "Collider", value: object([]) }])
+	prefab = JsonValue.Object([{ key: "Prefab", value: object([]) }])
 	nodes = List.join([
-		[10, 20, 30, 40, 1].map(|id| group(id, [])),
+		[10, 20, 30, 40].map(|id| group(id, [prefab])),
+		[group(1, [])],
 		[group(2, List.join([sources.map(draw), field.map(draw)]))],
-		List.repeat(collider, 6),
+		[prefab],
 		List.repeat(emitter("Alpha"), 40),
 		[emitter("Add")],
 	])

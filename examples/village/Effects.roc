@@ -1,4 +1,3 @@
-import Layout
 import VillageColour
 import VillageOutline
 import linalg.Quat
@@ -58,11 +57,12 @@ Effects := [].{
 		if (settings.colour) [Post.after_tone_map(VillageColour.draw("effects", VillageColour.draw_default))] else [],
 	])
 
-	# Root Emitters, so their places are in the world.
-	emitters : Vocabulary.Manifest, U64, Settings -> List(Vocabulary.Node)
-	emitters = |manifest, seed, settings| {
-		smoke = if (settings.smoke) match Layout.placements.find_first(|p| p.name == "HouseA/Prop_Chimney2") {
-			Err(_) => []
+	# Root Emitters, so their places are in the world. The smoke rises from the
+	# top of the chimney at `chimney_pose`.
+	emitters : Vocabulary.Manifest, U64, Settings, Try({ pos : Vocabulary.Vec3, rot : Vocabulary.Quat, scale : Vocabulary.Vec3 }, [NotFound]) -> List(Vocabulary.Node)
+	emitters = |manifest, seed, settings, chimney_pose| {
+		smoke = if (settings.smoke) match chimney_pose {
+			Err(NotFound) => []
 			Ok(chimney) => [
 				{
 					..Emitter.default,

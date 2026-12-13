@@ -203,8 +203,8 @@ expect step(start, click, over([icon_id]), 0.0).commands == [Port.tell("widgets"
 
 ## The Images show once the sheet has loaded.
 expect {
-	sheet = Image.resolve([{ name: "image/sheet", id: 65537, duration: 0.0, size: { w: 64, h: 16 }, clips: [] }], "image/sheet")
-	match view(loaded(start, "widgets", [{ name: "image/sheet", id: sheet, duration: 0.0, size: { w: 64, h: 16 }, clips: [] }])).ui {
+	sheet = Image.resolve([{ name: "image/sheet", id: 65537, duration: 0.0, size: { w: 64, h: 16 }, clips: [], content: Plain }], "image/sheet")
+	match view(loaded(start, "widgets", [{ name: "image/sheet", id: sheet, duration: 0.0, size: { w: 64, h: 16 }, clips: [], content: Plain }])).ui {
 		[_, Panel(_, [Panel(icon, []), _, _, _])] => icon.id == icon_id and icon.image == Show({ ..Image.default, id: 65537, region: Px({ x: 0, y: 0, w: 16, h: 16 }), filter: Nearest }, Fit)
 		_ => Bool.False
 	}

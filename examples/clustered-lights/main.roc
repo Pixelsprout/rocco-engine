@@ -17,10 +17,10 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "200 clustered lamps: A/D camera, P pause, L lamps", high_dpi: False } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: { floor: 0, time: 0.0, camera_x: 0.0, paused: Bool.False, lights: Bool.True }, commands: [Load({ pack: "lamps", assets: ["floor"] })] }
+init = |_config| { model: { floor: 0, time: 0.0, camera_x: 0.0, paused: Bool.False, lights: Bool.True }, commands: [Load({ pack: "lamps", assets: ["mesh/floor"] })] }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, _pack, manifest| { ..model, floor: Mesh.resolve(manifest, "floor") }
+loaded = |model, _pack, manifest| { ..model, floor: Mesh.resolve(manifest, "mesh/floor") }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, _results, dt| {

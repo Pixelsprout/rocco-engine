@@ -104,7 +104,7 @@ test_the_manifest_gives_a_sound_its_duration_and_other_names_0 :: proc(t: ^testi
 	defer roc_heap_test_end()
 
 	s: Seam
-	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("A", "sound/low", "sound/blip", "sound/missing", "cube")})
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("A", "sound/low", "sound/blip", "sound/missing", "mesh/cube")})
 	defer fake_seam_shutdown(&s)
 
 	testing.expect_value(t, g_fake.loaded_durations[0], f32(TONE_FRAMES) / WAV_RATE)

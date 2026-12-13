@@ -38,12 +38,12 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Attach" } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: { pip: 0, walk: 0, duration: 0.0, time: 0.0 }, commands: [Load({ pack: "pip", assets: ["pip"] })] }
+init = |_config| { model: { pip: 0, walk: 0, duration: 0.0, time: 0.0 }, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
-	walk = Mesh.clip(manifest, "pip", "Walk")
-	{ ..model, pip: Mesh.resolve(manifest, "pip"), walk, duration: Mesh.clip_duration(manifest, walk) }
+	walk = Mesh.clip(manifest, "mesh/pip", "Walk")
+	{ ..model, pip: Mesh.resolve(manifest, "mesh/pip"), walk, duration: Mesh.clip_duration(manifest, walk) }
 }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }

@@ -474439,6 +474439,13 @@
     "field_parts": 23297,
     "total_parts": 25240
   },
-  "field_sha256": "bce8ed2273c89e77584f74d10c75abe3b45c0bfe8574bfe43fcbb16c802ec007",
-  "layout_sha256": "5b302461d42c372b10616659f40a8efa5d89821f3a6b09ac2ef450cd5a4835da"
+  "field_sha256": "48154b7a5f3ecd0ed45a5395bf80c2b65c07b8f232b522e032c65a9839f3785c",
+  "prefab_sha256": {
+    "house_a.json": "11792390e22cb2a83431f3af76cd71a7349bd037db6d915fb306ba83c0dcbd47",
+    "house_b.json": "44e6cf93d8f1b4305117eb27554bc98bef76a6829a894692c8a83eba2a1583f3",
+    "house_c.json": "13165c4c92b32b81550ea5ee0d391837272f4d081917570af885bf3fbdfbdc99",
+    "house_d.json": "e5e0e762d46426294587990aa5a96ec7dcdb30a36085961451a9fbd2ea826564",
+    "village.json": "c49fbe54aa7d821ba23d0c2e06408a396dad818a591a645968fa99c0b7541b27",
+    "village_static.json": "311fa6747cc32f6913b4c85bcc5336f50a28963944cc7c1b1c23d473af0c55de"
+  }
 }

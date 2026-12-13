@@ -412,7 +412,8 @@ _Avoid_: level, bundle, asset group, scene, chunk (a game's word for what a pack
 
 **Asset name**:
 The name of one asset: its kind, a `/`, then its file stem, such as
-`sound/jump`. See ADR 0044.
+`mesh/pip` or `sound/jump`. The kind is the text before the first `/`. See
+ADR 0044.
 _Avoid_: path, file name, asset id, key
 
 **Manifest**:
@@ -434,7 +435,8 @@ _Avoid_: default mesh, error mesh, placeholder, missing mesh
 
 **Primitive**:
 A mesh the engine builds itself rather than loads, named with a `primitive/`
-prefix, such as `primitive/cube`. It belongs to no Pack.
+prefix, such as `primitive/cube`. A loaded mesh has the `mesh/` prefix. A
+Primitive belongs to no Pack.
 _Avoid_: built-in, shape, basic mesh
 
 **Primitive tag**:
@@ -446,6 +448,12 @@ _Avoid_: mesh enum, mesh name, primitive id
 A PNG Pack asset with an Image id. It holds a picture that an `Image` value
 shows, or data, such as heights, that a Surface shader samples. See ADR 0024.
 _Avoid_: texture (the engine's GPU word), sprite, icon, picture, data map
+
+**Heightfield**:
+A grey PNG Pack asset with a sidecar, named with a `heightfield/` prefix,
+whose grid of 16-bit heights the game gets in `loaded` to build a Ground.
+See ADR 0051.
+_Avoid_: heightmap, height image, terrain (a game's word), data map
 
 **Render**:
 An Image that the host draws from a Scene, rather than one a Pack loads.

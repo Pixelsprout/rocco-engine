@@ -215,7 +215,7 @@ def build(declaration_file, out, helpers, contract_dir=TOOLS / "contract-v1", co
             materials = mesh_materials(source)
             files[helpers / (mesh["name"] + ".roc")] = mesh_module(mesh["name"], mesh["source"], materials).encode()
             dependencies.add(source)
-            meshes.append({"module": mesh["name"], "asset": Path(mesh["source"]).stem, "materials": materials})
+            meshes.append({"module": mesh["name"], "asset": "mesh/" + Path(mesh["source"]).stem, "materials": materials})
     if snapshot(inputs) != before or declared_paths(declaration_file) != inputs:
         raise BuildError("shader inputs changed during compilation; retry the build")
     input_hashes = {os.path.relpath(path, document.path.parent).replace(os.sep, "/"):

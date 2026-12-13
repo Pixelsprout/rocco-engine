@@ -46,7 +46,7 @@ launch = |config| {
 }
 
 props : List(Str)
-props = ["fence", "fence_one_sided", "leaf", "pip_holes"]
+props = ["mesh/fence", "mesh/fence_one_sided", "mesh/leaf", "mesh/pip_holes"]
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| {
@@ -56,8 +56,8 @@ init = |config| {
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
-	meshes = { fence: Mesh.resolve(manifest, "fence"), fence_one_sided: Mesh.resolve(manifest, "fence_one_sided"), leaf: Mesh.resolve(manifest, "leaf"), pip: Mesh.resolve(manifest, "pip_holes") }
-	walk = Mesh.clip(manifest, "pip_holes", "Walk")
+	meshes = { fence: Mesh.resolve(manifest, "mesh/fence"), fence_one_sided: Mesh.resolve(manifest, "mesh/fence_one_sided"), leaf: Mesh.resolve(manifest, "mesh/leaf"), pip: Mesh.resolve(manifest, "mesh/pip_holes") }
+	walk = Mesh.clip(manifest, "mesh/pip_holes", "Walk")
 	{ ..model, meshes, walk, walk_duration: Mesh.clip_duration(manifest, walk) }
 }
 

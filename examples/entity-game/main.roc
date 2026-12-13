@@ -58,7 +58,7 @@ launch = |_config| Launch.default
 
 # region: load
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["sprout", sky_name] })] }
+init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, meshes: resolve_meshes(manifest) }
@@ -77,7 +77,7 @@ primitive_meshes = {
 }
 
 resolve_meshes : Manifest -> MeshIds
-resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest, "sprout"), sky: Mesh.resolve(manifest, sky_name) }
+resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest, "mesh/sprout"), sky: Mesh.resolve(manifest, sky_name) }
 
 # endregion
 
@@ -856,13 +856,13 @@ pi = 3.1415927
 
 # What the engine would hand loaded on this machine.
 manifest : Manifest
-manifest = [{ name: "sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }]
+manifest = [{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }]
 
 test_meshes : MeshIds
 test_meshes = resolve_meshes(manifest)
 
 expect launch(Config.empty) == Launch.default
-expect init({ ..Config.empty, assets: ["sprout", "sky/meadow"] }).commands == [Load({ pack: "sprout", assets: ["sprout", "sky/meadow"] })]
+expect init({ ..Config.empty, assets: ["mesh/sprout", "sky/meadow"] }).commands == [Load({ pack: "sprout", assets: ["mesh/sprout", "sky/meadow"] })]
 expect loaded(init(Config.empty).model, "sprout", manifest).meshes == { cube: 1, sphere: 2, plane: 3, sprout: 4, sky: 1 }
 expect view(init(Config.empty).model).environment.sky == 0
 expect view(loaded(init(Config.empty).model, "sprout", manifest)).environment.sky == 1
@@ -972,6 +972,8 @@ leaves_under = |parent, node| match node {
 		Here => [Speaker(s)]
 	}
 	Emitter(e) => [Emitter({ ..e, pos: Pose.compose(parent, { pos: e.pos, rot: Quat.identity }).pos })]
+	# Only the host expands a Prefab.
+	Prefab(_) => []
 }
 
 # A leaf with its pos and rot moved from its parent's space to the world.

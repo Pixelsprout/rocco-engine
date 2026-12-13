@@ -252,7 +252,8 @@ def summarise(path, cpu=None, gpu=None, presentmon=None, operation=False, expect
         raise ValueError(f'failed capture: {meta}')
     if meta['frequency_hz'] <= 0 or meta['seed'] != 0:
         raise ValueError('invalid native clock or unexpected game seed')
-    if (meta['source_draws'] != 1436 or not 0 < meta['field_draws'] <= 22000 or meta['post_count'] != 2
+    # The game sends 1,219 source Draws. Five Prefab Nodes hold the other 217 placements.
+    if (meta['source_draws'] != 1219 or not 0 < meta['field_draws'] <= 22000 or meta['post_count'] != 2
             or meta['emitter_count'] != 41 or meta['selected_groups'] != [20]):
         raise ValueError('capture lacks full source content, field, selected Group 20, or required effects')
     if not 0 <= expected_supplement <= 160:

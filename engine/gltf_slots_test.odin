@@ -127,7 +127,7 @@ test_mesh_keeps_slot_names_and_raw_colours_until_unload :: proc(t: ^testing.T) {
 	defer mesh_table_destroy(&table)
 	data, _, err := glb_parse(triangle_glb(MATERIAL_PRIMITIVES, extra = `"materials":[{"name":"bark"}],`), context.allocator)
 	testing.expect_value(t, err, Glb_Error.None)
-	slot, ok := mesh_table_add(&table, strings.clone("tree", context.allocator), data)
+	slot, ok := mesh_table_add(&table, strings.clone("mesh/tree", context.allocator), data)
 	testing.expect(t, ok)
 	mesh := &table.meshes[slot]
 	testing.expect_value(t, mesh.material_slots[0].name, "bark")

@@ -1,7 +1,6 @@
 app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", linalg: "../../packages/linalg/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0-RC2", ui: "../../packages/ui/main.roc" }
 
 import ui.Ui
-import Layout
 import Display
 import Capture
 import Lighting
@@ -13,23 +12,34 @@ import linalg.Vec3 as V
 import linalg.Quat
 import mesh.Mesh as Mesh
 import pf.Vocabulary exposing [Command, Manifest, Vec3]
-import pf.Collider
 import pf.Config
 import pf.Draw
 import pf.Environment
+import pf.Id
 import pf.Input
 import pf.Key
 import pf.Launch
 import pf.Port
+import pf.Prefab
 import pf.Query
 import pf.QueryResults
 import pf.Scene
 
 SceneSettings : { lighting : Lighting.Settings, vegetation : Vegetation.Settings }
 
-SceneParts : { settings : SceneSettings, ground : Vocabulary.Node, buildings : List({ id : U64, children : List(Vocabulary.Node) }), source : Vocabulary.Node, field : Vocabulary.Node, after : List(Vocabulary.Node) }
+SceneParts : { settings : SceneSettings, ground : Vocabulary.Node, buildings : List({ id : U64, children : List(Vocabulary.Node) }), statics : List(Vocabulary.Node), source : Vocabulary.Node, field : Vocabulary.Node, after : List(Vocabulary.Node) }
 
-Model : { manifest : Manifest, loaded_packs : List(Str), lighting : Lighting.Settings, effects : Effects.Settings, seed : U64, eye : Vec3, yaw : F32, pitch : F32, mode : [Walk, Free, Hero, Tour, Square], time : F32, route_i : U64, selected : U64, captured : Bool, vegetation : Vegetation.Settings, prepared : Vegetation.Prepared, shadow : Vocabulary.Shadow, parts : [Unbuilt, Built(SceneParts)], capture : Capture.State }
+# A Prefab that the village Prefab places. The game sends it as a Prefab Node,
+# inside its building's Group when `group` is not 0. `draws` holds its Draws
+# in its own space, for the Changes that stop them casting shadows.
+Placement : { id : U64, prefab : U32, group : U64, pos : Vec3, rot : Vocabulary.Quat, scale : Vec3, draws : List({ path : List(U64), draw : Vocabulary.Draw }) }
+
+# What the game reads from the village Prefab besides the Draws it shades.
+# `buildings` holds the building Group ids. A ray that hits a box in `picks`
+# selects that box's building.
+Layout : { buildings : List(U64), placements : List(Placement), boxes : List({ pos : Vec3, rot : Vocabulary.Quat, half : Vec3 }), picks : List({ collider : U64, group : U64 }), chimney : Try({ pos : Vec3, rot : Vocabulary.Quat, scale : Vec3 }, [NotFound]) }
+
+Model : { manifest : Manifest, loaded_packs : List(Str), meshes : List(Str), lighting : Lighting.Settings, effects : Effects.Settings, seed : U64, eye : Vec3, yaw : F32, pitch : F32, mode : [Walk, Free, Hero, Tour, Square], time : F32, route_i : U64, selected : U64, captured : Bool, vegetation : Vegetation.Settings, layout : Layout, prepared : Vegetation.Prepared, shadow : Vocabulary.Shadow, parts : [Unbuilt, Built(SceneParts)], capture : Capture.State }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| {
@@ -39,12 +49,80 @@ launch = |config| {
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |config| { model: { manifest: [], loaded_packs: [], lighting: Lighting.default, effects: Effects.default, seed: config.seed, eye: { x: 0.0, y: 1.7, z: 17.0 }, yaw: 0.0, pitch: 0.0, mode: Hero, time: 0.0, route_i: 0, selected: 0, captured: Bool.False, vegetation: config.args.fold(Vegetation.default, |settings, arg| Vegetation.configure(settings, arg.drop_prefix("--"))), prepared: Vegetation.empty, shadow: Quality.appearance(config.args), parts: Unbuilt, capture: Capture.start(config.args) }, commands: [] }
+init = |config| { model: { manifest: [], loaded_packs: [], meshes: config.assets.keep_if(|name| name.starts_with("mesh/")), lighting: Lighting.default, effects: Effects.default, seed: config.seed, eye: { x: 0.0, y: 1.7, z: 17.0 }, yaw: 0.0, pitch: 0.0, mode: Hero, time: 0.0, route_i: 0, selected: 0, captured: Bool.False, vegetation: config.args.fold(Vegetation.default, |settings, arg| Vegetation.configure(settings, arg.drop_prefix("--"))), layout: empty_layout, prepared: Vegetation.empty, shadow: Quality.appearance(config.args), parts: Unbuilt, capture: Capture.start(config.args) }, commands: [] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, pack, manifest| {
 	combined = { ..model, manifest: List.join([model.manifest, manifest]), loaded_packs: List.join([model.loaded_packs, [pack]]) }
-	if (ready(combined)) refresh_parts({ ..combined, prepared: Vegetation.prepare(combined.manifest), parts: Unbuilt }) else { ..combined, parts: Unbuilt }
+	if ready(combined) {
+		village = read_village(combined.manifest)
+		refresh_parts({ ..combined, layout: village.layout, prepared: village.prepared, parts: Unbuilt })
+	} else {
+		{ ..combined, parts: Unbuilt }
+	}
+}
+
+village_name = "prefab/village"
+
+# The Pack of the village Prefab and every mesh it names.
+village_pack = "village"
+
+empty_layout : Layout
+empty_layout = { buildings: [], placements: [], boxes: [], picks: [], chimney: Err(NotFound) }
+
+# The village Prefab's own nodes are the Draws the game shades, its building
+# Groups, the mesh_info Markers and the Prefabs it places. Their nodes hold the
+# static parts and the boxes.
+read_village : Manifest -> { layout : Layout, prepared : Vegetation.Prepared }
+read_village = |manifest| {
+	world = Prefab.world(manifest, { name: village_name, at: Prefab.identity })
+	own = world.keep_if(|placed| placed.path.len() == placed.node.path.len())
+	buildings = own.keep_oks(
+		|placed| match (placed.node.kind, Prefab.property(placed.node, "group")) {
+			(Group, Ok(I64(id))) => Ok({ path: placed.path, id: id.to_u64_wrap() })
+			_ => Err(NotABuilding)
+		},
+	)
+	group_of = |path| match buildings.find_first(|building| path.starts_with(building.path)) {
+		Ok(building) => building.id
+		Err(NotFound) => 0
+	}
+	# The ground's Draw has id 1, so the placed Prefab ids start after it.
+	(after_ground, _ground) = Id.empty.fresh()
+	placed = own.fold(
+		{ ids: after_ground, placements: [] },
+		|so_far, node| match node.node.kind {
+			Prefab(name) => {
+				(next, id) = so_far.ids.fresh()
+				draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
+					|inner| match inner.node.kind {
+						Draw(authored) => Ok({ path: inner.path, draw: { ..Draw.default, mesh: Mesh.resolve(manifest, authored.mesh), pos: inner.pos, rot: inner.rot, scale: inner.scale, tint: authored.tint, glow: authored.glow } })
+						_ => Err(NotADraw)
+					},
+				)
+				placement = { id, prefab: Mesh.resolve(manifest, name), group: group_of(node.path), pos: node.pos, rot: node.rot, scale: node.scale, draws }
+				{ ids: next, placements: so_far.placements.append({ path: node.path, placement }) }
+			}
+			_ => so_far
+		},
+	)
+	boxes = world.keep_oks(
+		|node| match node.node.kind {
+			Collider(Box(half)) => Ok({ pos: node.pos, rot: node.rot, half: { x: half.x * node.scale.x, y: half.y * node.scale.y, z: half.z * node.scale.z } })
+			_ => Err(NotABox)
+		},
+	)
+	picks = placed.placements.keep_if(|each| each.placement.group != 0).join_map(
+		|{ path, placement }| world.keep_oks(
+			|node| match node.node.kind {
+				Collider(_) if node.path.len() > path.len() and node.path.starts_with(path) => Ok({ collider: Prefab.node_id(placement.id, node.path.drop_first(path.len())), group: placement.group })
+				_ => Err(NotItsBox)
+			},
+		),
+	)
+	chimney = world.find_first(|node| node.node.name == "HouseA/Prop_Chimney2").map_ok(|node| { pos: node.pos, rot: node.rot, scale: node.scale })
+	layout = { buildings: buildings.map(|building| building.id), placements: placed.placements.map(|each| each.placement), boxes, picks, chimney }
+	{ layout, prepared: Vegetation.prepare(manifest, { nodes: own.map(|node| { placed: node, group: group_of(node.path) }), pack: village_pack }) }
 }
 
 route : List(Vec3)
@@ -65,7 +143,7 @@ set_view = |model, name| match name {
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
 	if !ready(model) {
-		commands = if (Key.pressed(input, Escape)) [Quit] else match requests.keep_if(|request| !model.loaded_packs.contains(request.pack)).first() {
+		commands = if (Key.pressed(input, Escape)) [Quit] else match requests(model).keep_if(|request| !model.loaded_packs.contains(request.pack)).first() {
 			Ok(request) => [Load({ pack: request.pack, assets: request.assets })]
 			Err(_) => []
 		}
@@ -91,7 +169,7 @@ step = |model, input, results, dt| {
 			_ => looked
 		}
 		selected = if (Key.pressed(input, Enter)) match QueryResults.ray(results, 900) {
-			Ok(hit) => hit.id
+			Ok(hit) => pick(moved.layout, hit.id)
 			Err(_) => 0
 		} else moved.selected
 		commands = if (Key.pressed(input, Escape)) [Quit] else []
@@ -184,8 +262,15 @@ capture_advance = |model, dt| {
 clamp : F32, F32, F32 -> F32
 clamp = |n, lo, hi| F32.max(lo, F32.min(n, hi))
 
-blocked : Vec3 -> Bool
-blocked = |point| Layout.colliders.any(
+# A ray that hits a building's box selects the building's Group.
+pick : Layout, U64 -> U64
+pick = |layout, collider| match layout.picks.find_first(|each| each.collider == collider) {
+	Ok(found) => found.group
+	Err(NotFound) => collider
+}
+
+blocked : List({ pos : Vec3, rot : Vocabulary.Quat, half : Vec3 }), Vec3 -> Bool
+blocked = |boxes, point| boxes.any(
 	|box| {
 		local = Quat.rotate(V.sub(point, box.pos), Quat.conjugate(box.rot))
 		local.x.abs() < box.half.x + 0.3 and local.z.abs() < box.half.z + 0.3
@@ -201,9 +286,9 @@ walk = |model, input, dt| {
 	speed = if (model.mode == Free) 6.0 else if (Key.held(input, LeftShift)) 3.4 else 1.45
 	candidate = V.add(model.eye, V.scale(dir, speed * dt))
 	x_only = { ..model.eye, x: clamp(candidate.x, -95.0, 95.0) }
-	x = if (model.mode == Walk and blocked(x_only)) model.eye.x else x_only.x
+	x = if (model.mode == Walk and blocked(model.layout.boxes, x_only)) model.eye.x else x_only.x
 	z_only = { ..model.eye, x, z: clamp(candidate.z, -95.0, 95.0) }
-	z = if (model.mode == Walk and blocked(z_only)) model.eye.z else z_only.z
+	z = if (model.mode == Walk and blocked(model.layout.boxes, z_only)) model.eye.z else z_only.z
 	y = if (model.mode == Walk) 1.7 else clamp(candidate.y, 0.2, 80.0)
 	{ ..model, eye: { x, y, z } }
 }
@@ -245,8 +330,18 @@ field_group_id = 2
 group : U64, Bool -> { id : U64, pos : Vec3, rot : Vocabulary.Quat, selected : Bool }
 group = |id, selected| { id, pos: V.zero, rot: Quat.identity, selected }
 
+# The placed Prefabs of one building, or with 0 of no building. With shadow
+# casting off, a Change for each Draw stops it casting.
+prefab_nodes : Model, U64 -> List(Vocabulary.Node)
+prefab_nodes = |model, id| model.layout.placements.keep_if(|placement| placement.group == id).map(
+	|placement| {
+		changes = if (model.vegetation.casts_shadow) [] else placement.draws.map(|{ path, draw }| Replace(path, Draw({ ..draw, casts_shadow: Bool.False })))
+		Prefab({ id: placement.id, prefab: placement.prefab, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes })
+	},
+)
+
 source_nodes : Model, U64 -> List(Vocabulary.Node)
-source_nodes = |model, id| model.prepared.source.keep_if(|placement| placement.group == id).map(|placement| Draw(Lighting.windows(Vegetation.draw(placement, model.vegetation), { asset: placement.asset, settings: model.lighting })))
+source_nodes = |model, id| model.prepared.source.keep_if(|placement| placement.group == id).map(|placement| Draw(Lighting.windows(Vegetation.draw(placement, model.vegetation), { asset: placement.asset, pack: village_pack, settings: model.lighting })))
 
 scene_settings : Model -> SceneSettings
 scene_settings = |model| { lighting: model.lighting, vegetation: model.vegetation }
@@ -255,10 +350,11 @@ build_parts : Model -> SceneParts
 build_parts = |model| {
 	settings: scene_settings(model),
 	ground: Lighting.ground(model.lighting),
-	buildings: [10, 20, 30, 40].map(|id| { id, children: source_nodes(model, id) }),
+	buildings: model.layout.buildings.map(|id| { id, children: List.join([prefab_nodes(model, id), source_nodes(model, id)]) }),
+	statics: prefab_nodes(model, 0),
 	source: Group(group(source_group_id, Bool.False), source_nodes(model, 0)),
 	field: Group(group(field_group_id, Bool.False), Vegetation.field_nodes(model.prepared, model.vegetation)),
-	after: List.join([Layout.colliders.map(|box| Collider(Collider.box(box.id, box.pos, box.rot, box.half))), Lighting.nodes(model.lighting)]),
+	after: Lighting.nodes(model.lighting),
 }
 
 # The parts ignore the eye, so only a settings change rebuilds them.
@@ -269,7 +365,7 @@ refresh_parts = |model| match model.parts {
 }
 
 scene_nodes : Model, SceneParts -> List(Vocabulary.Node)
-scene_nodes = |model, parts| List.join([[parts.ground], parts.buildings.map(|building| Group(group(building.id, model.selected == building.id), building.children)), [parts.source, parts.field], parts.after])
+scene_nodes = |model, parts| List.join([[parts.ground], parts.buildings.map(|building| Group(group(building.id, model.selected == building.id), building.children)), parts.statics, [parts.source, parts.field], parts.after])
 
 view : Model -> Vocabulary.Scene
 view = |model| if (!ready(model)) loading_view(model) else {
@@ -280,13 +376,16 @@ view = |model| if (!ready(model)) loading_view(model) else {
 	}
 	nodes = scene_nodes(model, parts)
 	environment = Lighting.environment(model.manifest, model.lighting)
-	{ ..Scene.empty, camera: cam_view, nodes: List.join([nodes, Effects.emitters(model.manifest, model.seed, model.effects)]), environment, shadow: model.shadow, shader_values: Vegetation.scene_values(model.vegetation, cam_view.eye), cursor: if (model.captured) Locked else Free, post: Effects.post(model.effects, model.selected), ui: effects_ui(model.effects), queries: [Port.listen("view"), Port.listen("lighting"), Port.listen("vegetation"), Port.listen("quality"), Port.listen("effects"), Query.ray(900, cam_view.eye, V.normalize(V.sub(cam_view.target, cam_view.eye)), 80.0)] }
+	{ ..Scene.empty, camera: cam_view, nodes: List.join([nodes, Effects.emitters(model.manifest, model.seed, model.effects, model.layout.chimney)]), environment, shadow: model.shadow, shader_values: Vegetation.scene_values(model.vegetation, cam_view.eye), cursor: if (model.captured) Locked else Free, post: Effects.post(model.effects, model.selected), ui: effects_ui(model.effects), queries: [Port.listen("view"), Port.listen("lighting"), Port.listen("vegetation"), Port.listen("quality"), Port.listen("effects"), Query.ray(900, cam_view.eye, V.normalize(V.sub(cam_view.target, cam_view.eye)), 80.0)] }
 }
 
-expect blocked({ x: -6.4, y: 1.7, z: 1.0 }) and blocked({ x: 6.6, y: 1.7, z: 5.0 }) and !blocked({ x: 0.0, y: 1.7, z: 5.0 })
 expect {
-	start = { ..init(Config.empty).model, mode: Walk, eye: { x: 4.29, y: 1.7, z: 5.0 } }
-	moved = walk(start, { ..Input.empty, held: [Key.code(D)] }, 1.0 / 120.0)
+	boxes = ready_test_model.layout.boxes
+	boxes.len() == 2 and blocked(boxes, { x: -6.4, y: 1.7, z: 1.0 }) and blocked(boxes, { x: 3.9, y: 1.7, z: -1.6 }) and !blocked(boxes, { x: 0.0, y: 1.7, z: 5.0 })
+}
+expect {
+	start = { ..ready_test_model, mode: Walk, eye: { x: -3.09, y: 1.7, z: 1.0 } }
+	moved = walk(start, { ..Input.empty, held: [Key.code(A)] }, 1.0 / 120.0)
 	moved.eye.x == start.eye.x
 }
 expect {
@@ -295,19 +394,25 @@ expect {
 }
 
 ready : Model -> Bool
-ready = |model| requests.all(|request| model.loaded_packs.contains(request.pack)) and expected_assets.all(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)) and model.manifest.all(|entry| entry.id != 0)
+ready = |model| requests(model).all(|request| model.loaded_packs.contains(request.pack)) and expected_assets.all(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)) and model.manifest.all(|entry| entry.id != 0)
 
-requests : List({ pack : Str, assets : List(Str) })
-requests = List.join([Layout.assets.map(|asset| { pack: asset, assets: [asset] }), [{ pack: "lighting", assets: Lighting.assets }, { pack: "village-vegetation", assets: Vegetation.assets }, { pack: "effects", assets: Effects.assets }]])
+# A Load runs in the step that sends it, and a Prefab Load loads its whole
+# closure there. One Pack per mesh, one per step, keeps each step short; the
+# village Pack then finds its meshes loaded.
+requests : Model -> List({ pack : Str, assets : List(Str) })
+requests = |model| List.join([model.meshes.map(|asset| { pack: asset, assets: [asset] }), [{ pack: village_pack, assets: [village_name] }, { pack: "lighting", assets: Lighting.assets }, { pack: "village-vegetation", assets: Vegetation.assets }, { pack: "effects", assets: Effects.assets }]])
 
 expected_assets : List(Str)
-expected_assets = List.join([Layout.assets, Lighting.assets, Vegetation.assets.keep_if(|asset| !Lighting.assets.contains(asset)), Effects.assets])
+expected_assets = List.join([[village_name], Lighting.assets, Vegetation.assets.keep_if(|asset| !Lighting.assets.contains(asset)), Effects.assets])
 
 loading_view : Model -> Vocabulary.Scene
 loading_view = |model| {
 	failed = model.manifest.any(|entry| entry.id == 0)
 	title = if (failed) "Village could not load" else "Loading village"
-	progress = if (failed) "Read the host log. Press Escape to exit." else "${expected_assets.keep_if(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)).len().to_str()} / ${expected_assets.len().to_str()} assets"
+	progress = if (failed) "Read the host log. Press Escape to exit." else {
+		shown = List.join([model.meshes, expected_assets])
+		"${shown.keep_if(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)).len().to_str()} / ${shown.len().to_str()} assets"
+	}
 	panel = { ..Ui.panel(CenterCenter, { x: 0.0, y: 0.0 }), direction: Col, gap: 16.0, child_align: { x: Center, y: Center } }
 	{ ..Scene.empty, environment: { ..Environment.default, clear: { r: 0.025, g: 0.04, b: 0.055 } }, ui: [Panel(panel, [Text({ ..Ui.label(title), size: 36.0 }), Text(Ui.label(progress))])] }
 }
@@ -316,27 +421,27 @@ expect view(init(Config.empty).model).nodes.is_empty()
 expect !ready(init(Config.empty).model)
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|asset| { name: asset, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
-	full = { ..start, loaded_packs: requests.map(|request| request.pack), manifest, prepared: Vegetation.prepare(manifest) }
+	manifest = expected_assets.map(|asset| { name: asset, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	full = { ..start, loaded_packs: requests(start).map(|request| request.pack), manifest, prepared: read_village(manifest).prepared }
 	ready(full) and !view(full).nodes.is_empty() and view(full).ui.is_empty()
 }
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|asset| { name: asset, id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
+	manifest = expected_assets.map(|asset| { name: asset, id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
 	failed = loaded(start, "village", manifest)
 	!ready(failed) and view(failed).nodes.is_empty() and !view(failed).ui.is_empty()
 }
 
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
-	partial = { ..start, loaded_packs: requests.map(|request| request.pack).keep_if(|pack| pack != "village-vegetation"), manifest }
+	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	partial = { ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village-vegetation"), manifest }
 	!ready(partial)
 }
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name: if (name == "shader/VillageGround") "extra" else name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
-	!ready({ ..start, loaded_packs: requests.map(|request| request.pack), manifest })
+	manifest = expected_assets.map(|name| { name: if (name == "shader/VillageGround") "extra" else name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	!ready({ ..start, loaded_packs: requests(start).map(|request| request.pack), manifest })
 }
 
 effects_ui : Effects.Settings -> List(Vocabulary.Element)
@@ -352,20 +457,22 @@ expect Effects.post(Effects.compare(Effects.default, "none"), 20).is_empty()
 ready_test_model : Model
 ready_test_model = {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
-	{ ..start, loaded_packs: requests.map(|request| request.pack), manifest, prepared: Vegetation.prepare(manifest), selected: 20 }
+	manifest = List.join([waiting_for_village.manifest, village_manifest])
+	village = read_village(manifest)
+	{ ..start, loaded_packs: requests(start).map(|request| request.pack), manifest, layout: village.layout, prepared: village.prepared, selected: 10 }
 }
 
 reference_view : Model -> Vocabulary.Scene
 reference_view = |model| if (!ready(model)) loading_view(model) else {
 	cam_view = camera(model)
-	source = |id| model.prepared.source.keep_if(|placement| placement.group == id).map(|placement| Draw(Lighting.windows(Vegetation.draw(placement, model.vegetation), { asset: placement.asset, settings: model.lighting })))
+	source = |id| model.prepared.source.keep_if(|placement| placement.group == id).map(|placement| Draw(Lighting.windows(Vegetation.draw(placement, model.vegetation), { asset: placement.asset, pack: village_pack, settings: model.lighting })))
 	identity = |id| { id, pos: V.zero, rot: Quat.identity, selected: model.selected == id }
-	buildings = [10, 20, 30, 40].map(|id| Group(identity(id), source(id)))
-	boxes = Layout.colliders.map(|box| Collider(Collider.box(box.id, box.pos, box.rot, box.half)))
-	nodes = List.join([[Lighting.ground(model.lighting)], buildings, [Group(identity(1), source(0)), Group(identity(2), Vegetation.field_nodes(model.prepared, model.vegetation))], boxes, Lighting.nodes(model.lighting)])
+	casting = |draws| if (model.vegetation.casts_shadow) [] else draws.map(|{ path, draw }| Replace(path, Draw({ ..draw, casts_shadow: Bool.False })))
+	prefabs = |id| model.layout.placements.keep_if(|placement| placement.group == id).map(|placement| Prefab({ id: placement.id, prefab: placement.prefab, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: casting(placement.draws) }))
+	buildings = model.layout.buildings.map(|id| Group(identity(id), List.join([prefabs(id), source(id)])))
+	nodes = List.join([[Lighting.ground(model.lighting)], buildings, prefabs(0), [Group(identity(1), source(0)), Group(identity(2), Vegetation.field_nodes(model.prepared, model.vegetation))], Lighting.nodes(model.lighting)])
 	environment = Lighting.environment(model.manifest, model.lighting)
-	{ ..Scene.empty, camera: cam_view, nodes: List.join([nodes, Effects.emitters(model.manifest, model.seed, model.effects)]), environment, shadow: model.shadow, shader_values: Vegetation.scene_values(model.vegetation, cam_view.eye), cursor: if (model.captured) Locked else Free, post: Effects.post(model.effects, model.selected), ui: effects_ui(model.effects), queries: [Port.listen("view"), Port.listen("lighting"), Port.listen("vegetation"), Port.listen("quality"), Port.listen("effects"), Query.ray(900, cam_view.eye, V.normalize(V.sub(cam_view.target, cam_view.eye)), 80.0)] }
+	{ ..Scene.empty, camera: cam_view, nodes: List.join([nodes, Effects.emitters(model.manifest, model.seed, model.effects, model.layout.chimney)]), environment, shadow: model.shadow, shader_values: Vegetation.scene_values(model.vegetation, cam_view.eye), cursor: if (model.captured) Locked else Free, post: Effects.post(model.effects, model.selected), ui: effects_ui(model.effects), queries: [Port.listen("view"), Port.listen("lighting"), Port.listen("vegetation"), Port.listen("quality"), Port.listen("effects"), Query.ray(900, cam_view.eye, V.normalize(V.sub(cam_view.target, cam_view.eye)), 80.0)] }
 }
 
 expect {
@@ -395,7 +502,7 @@ expect {
 	built = refresh_parts(ready_test_model)
 	changed_manifest = { ..built, manifest: built.manifest.map(|asset| { ..asset, id: 9 }) }
 	reloaded = loaded(changed_manifest, "repeat", [])
-	failed = loaded(built, "failed", [{ name: "failed", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }])
+	failed = loaded(built, "failed", [{ name: "failed", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }])
 	view(reloaded) == reference_view(reloaded) and reloaded.prepared.source.all(|placement| placement.draw.mesh == 9) and !ready(failed) and failed.parts == Unbuilt and view(failed) == reference_view(failed)
 }
 
@@ -499,3 +606,187 @@ expect {
 	)
 	warmed.mode == Hero and warmed.capture.count == 1800 and V.length(V.sub(camera(warmed).eye, { x: 2.4, y: 1.75, z: 15.5 })) < 0.00001 and compared.equal and compared.captured.route_i == 6 and compared.captured.capture.count == 3600
 }
+
+## loaded reads the source placements from the village Prefab: one for each
+## of its own Draws, with the id of the building Group above it.
+expect {
+	model = loaded(waiting_for_village, "village", village_manifest)
+	model.prepared.source.map(|placement| (placement.asset, placement.group, placement.kind)) == [("mesh/CommonTree_1", 0, Canopy), ("mesh/Grass_Common_Short", 0, Plant), ("mesh/Window_Wide_Round1", 10, Static)]
+}
+
+## view places the static props at the root and House A's Prefab inside its
+## Group, which carries the selection. The window is a Draw of the game's own.
+expect {
+	nodes = view(ready_test_model).nodes
+	prefab_at_root = nodes.keep_oks(
+		|node| match node {
+			Prefab(placed) => Ok(placed.prefab)
+			_ => Err(NotAPrefab)
+		},
+	)
+	house = nodes.keep_oks(
+		|node| match node {
+			Group(building, children) if building.id == 10 => Ok((building.selected, children.len()))
+			_ => Err(NotHouseA)
+		},
+	)
+	prefab_at_root == [32] and house == [(Bool.True, 2)]
+}
+
+## A ray hit on House A's box selects its Group. Any other box keeps its own id.
+expect {
+	layout = ready_test_model.layout
+	house_a = layout.placements.find_first(|placement| placement.prefab == 33)?
+	pick(layout, Prefab.node_id(house_a.id, [22])) == 10 and pick(layout, 77) == 77 and layout.picks.len() == 1
+}
+
+## The smoke rises from the chimney in House A's Prefab.
+expect ready_test_model.layout.chimney == Ok({ pos: { x: -6.0, y: 5.0, z: 2.0 }, rot: Quat.identity, scale: unit })
+
+## With shadow casting off, a Change stops each static Draw casting.
+expect {
+	model = { ..ready_test_model, vegetation: Vegetation.configure(ready_test_model.vegetation, "casting") }
+	changes = view(model).nodes.keep_oks(
+		|node| match node {
+			Prefab(placed) => Ok(placed.changes)
+			_ => Err(NotAPrefab)
+		},
+	)
+	match changes {
+		[[Replace(path, Draw(rock))]] => path == [11] and rock.id == 0 and rock.mesh == 44 and !rock.casts_shadow and rock.pos == { x: 1.0, y: 0.0, z: 19.0 }
+		_ => Bool.False
+	}
+}
+
+## The village Pack holds every mesh, so each leaf and window slot names it.
+expect {
+	slots = view(ready_test_model).nodes.join_map(
+		|node| match node {
+			Group(_, children) => children.join_map(
+				|child| match child {
+					Draw(draw) => draw.slot_materials.map(|slot| slot.slot.mesh)
+					_ => []
+				},
+			)
+			_ => []
+		},
+	)
+	slots == [{ pack: "village", asset: "mesh/Window_Wide_Round1" }, { pack: "village", asset: "mesh/CommonTree_1" }]
+}
+
+## Each mesh in the Config loads as its own Pack, one per step, and the
+## village Pack loads only after every mesh Pack.
+expect {
+	config = { ..Config.empty, assets: ["image/village_dust", "mesh/Barrel", "mesh/Bench", "prefab/village", "sky/village"] }
+	loads_sent(init(config).model, 16) == [
+		{ pack: "mesh/Barrel", assets: ["mesh/Barrel"] },
+		{ pack: "mesh/Bench", assets: ["mesh/Bench"] },
+		{ pack: village_pack, assets: [village_name] },
+		{ pack: "lighting", assets: Lighting.assets },
+		{ pack: "village-vegetation", assets: Vegetation.assets },
+		{ pack: "effects", assets: Effects.assets },
+	]
+}
+
+## A mesh in both its own Pack and the village Pack's closure has two
+## Manifest lines with one id. The village is the same as with one line.
+expect {
+	meshes = village_manifest.keep_if(|entry| entry.name.starts_with("mesh/"))
+	twice = loaded(meshes.fold(waiting_for_village, |model, entry| loaded(model, entry.name, [entry])), village_pack, village_manifest)
+	once = loaded(waiting_for_village, village_pack, village_manifest)
+	ready(twice) and view(twice) == view(once)
+}
+
+# Steps the model up to `steps` times. Each Load gets its assets back with
+# id 4 before the next step.
+loads_sent : Model, U64 -> List({ pack : Str, assets : List(Str) })
+loads_sent = |model, steps| if (steps == 0) [] else {
+	sent = step(model, Input.empty, QueryResults.empty, 1.0 / 120.0)
+	match sent.commands {
+		[Load(load)] => List.join([[load], loads_sent(loaded(sent.model, load.pack, load.assets.map(|name| { ..plain_entry, name, id: 4 })), steps - 1)])
+		_ => []
+	}
+}
+
+# Every Pack but the village's is loaded.
+waiting_for_village : Model
+waiting_for_village = {
+	start = init(Config.empty).model
+	others = expected_assets.keep_if(|name| !village_manifest.any(|entry| entry.name == name))
+	{ ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village"), manifest: others.map(|name| { ..plain_entry, name, id: 4 }) }
+}
+
+plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(Vocabulary.PrefabNode)), Heightfield(Vocabulary.Heightfield)] }
+plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }
+
+unit : Vec3
+unit = { x: 1.0, y: 1.0, z: 1.0 }
+
+fake_node : { path : List(U64), name : Str, kind : Vocabulary.PrefabKind, pos : Vec3 } -> Vocabulary.PrefabNode
+fake_node = |{ path, name, kind, pos }| { path, name, tags: [], properties: [], pos, rot: Quat.identity, scale: unit, kind }
+
+fake_draw : Str -> Vocabulary.PrefabKind
+fake_draw = |mesh| Draw({ mesh, tint: unit_rgb, glow: { r: 0.0, g: 0.0, b: 0.0 }, casts_shadow: Bool.True })
+
+unit_rgb : Vocabulary.Rgb
+unit_rgb = { r: 1.0, g: 1.0, b: 1.0 }
+
+fake_info : { path : List(U64), mesh : Str, kind : Str } -> Vocabulary.PrefabNode
+fake_info = |{ path, mesh, kind }| {
+	..fake_node({ path, name: mesh, kind: Marker, pos: V.zero }),
+	tags: ["mesh_info"],
+	properties: [
+		{ name: "mesh", value: Asset(mesh) },
+		{ name: "kind", value: Str(kind) },
+		{ name: "leaves", value: Str("Leaves:1") },
+		{ name: "canopy_center", value: Vec3({ x: 0.0, y: 2.0, z: 0.0 }) },
+		{ name: "canopy_radius", value: F32(1.5) },
+		{ name: "canopy_base", value: F32(1.0) },
+		{ name: "plant_height", value: F32(0.5) },
+		{ name: "vertex_weights", value: Bool(Bool.True) },
+	],
+}
+
+# A cut-down village: a tree, a plant and a window of its own, a house of
+# static parts with a box, and the static props with a box.
+village_manifest : Vocabulary.Manifest
+village_manifest = [
+	{
+		..plain_entry,
+		name: "prefab/village",
+		id: 31,
+		content: Prefab([
+			fake_info({ path: [1], mesh: "mesh/CommonTree_1", kind: "Canopy" }),
+			fake_info({ path: [2], mesh: "mesh/Grass_Common_Short", kind: "Plant" }),
+			fake_node({ path: [3], name: "prefab/village_static", kind: Prefab("prefab/village_static"), pos: V.zero }),
+			fake_node({ path: [4], name: "Trees/CommonTree_12", kind: fake_draw("mesh/CommonTree_1"), pos: { x: 5.0, y: 0.0, z: 2.0 } }),
+			fake_node({ path: [5], name: "Foliage/Grass_Common_Short2", kind: fake_draw("mesh/Grass_Common_Short"), pos: { x: -3.0, y: 0.0, z: 4.0 } }),
+			{ ..fake_node({ path: [6], name: "HouseA", kind: Group, pos: V.zero }), properties: [{ name: "group", value: I64(10) }] },
+			fake_node({ path: [6, 7], name: "prefab/house_a", kind: Prefab("prefab/house_a"), pos: V.zero }),
+			fake_node({ path: [6, 8], name: "HouseA/Window_Wide_Round12", kind: fake_draw("mesh/Window_Wide_Round1"), pos: { x: -8.4, y: 0.0, z: -1.0 } }),
+		]),
+	},
+	{
+		..plain_entry,
+		name: "prefab/village_static",
+		id: 32,
+		content: Prefab([
+			fake_node({ path: [11], name: "Lane/RockPath_Square_Wide2", kind: fake_draw("mesh/RockPath_Square_Wide"), pos: { x: 1.0, y: 0.0, z: 19.0 } }),
+			fake_node({ path: [12], name: "Collider 50", kind: Collider(Box({ x: 1.2, y: 1.0, z: 2.0 })), pos: { x: 3.9, y: 1.0, z: -1.6 } }),
+		]),
+	},
+	{
+		..plain_entry,
+		name: "prefab/house_a",
+		id: 33,
+		content: Prefab([
+			fake_node({ path: [21], name: "HouseA/Prop_Chimney2", kind: fake_draw("mesh/Prop_Chimney"), pos: { x: -6.0, y: 5.0, z: 2.0 } }),
+			fake_node({ path: [22], name: "Collider 10", kind: Collider(Box({ x: 3.0, y: 3.0, z: 2.0 })), pos: { x: -6.4, y: 3.0, z: 1.0 } }),
+		]),
+	},
+	{ ..plain_entry, name: "mesh/CommonTree_1", id: 41 },
+	{ ..plain_entry, name: "mesh/Grass_Common_Short", id: 42 },
+	{ ..plain_entry, name: "mesh/Window_Wide_Round1", id: 43 },
+	{ ..plain_entry, name: "mesh/RockPath_Square_Wide", id: 44 },
+	{ ..plain_entry, name: "mesh/Prop_Chimney", id: 45 },
+]

@@ -92,8 +92,8 @@ launch = |_config| Launch.default
 # A plane until a card mesh is on disk. Asking only for names in Config keeps a missing card out of the log.
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| {
-	assets = if config.assets.contains("card") {
-		["card"]
+	assets = if config.assets.contains("mesh/card") {
+		["mesh/card"]
 	} else {
 		[]
 	}
@@ -102,7 +102,7 @@ init = |config| {
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |m, _pack, manifest| match List.find_first(manifest, |entry| entry.name == "card") {
+loaded = |m, _pack, manifest| match List.find_first(manifest, |entry| entry.name == "mesh/card") {
 	Ok(entry) => { ..m, card_mesh: entry.id }
 	Err(NotFound) => m
 }
@@ -140,8 +140,8 @@ card_draw = |m, card, i| {
 		King => { r: 0.604, g: 0.033, b: 0.033 }
 		Number(_) => { r: 0.787, g: 0.787, b: 0.787 }
 	}
-	# The slot index is the draw id: a card slides to its slot when dealt.
-	{ ..Draw.default, id: i, mesh: m.card_mesh, pos: { x: i.to_f32() * 1.2, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.4 }, tint }
+	# The slot number is the draw id, from 1: a card slides to its slot when dealt.
+	{ ..Draw.default, id: i + 1, mesh: m.card_mesh, pos: { x: i.to_f32() * 1.2, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.4 }, tint }
 }
 ```
 <!-- endregion -->

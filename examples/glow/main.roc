@@ -35,10 +35,10 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Glow" } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: { salvage: 0, panel: 0, tube: 0, time: 0.0, tone_map: Aces, bloom: Bool.True, show_tube: Bool.True }, commands: [Load({ pack: "props", assets: ["salvage", "panel", "tube"] })] }
+init = |_config| { model: { salvage: 0, panel: 0, tube: 0, time: 0.0, tone_map: Aces, bloom: Bool.True, show_tube: Bool.True }, commands: [Load({ pack: "props", assets: ["mesh/salvage", "mesh/panel", "mesh/tube"] })] }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, _pack, manifest| { ..model, salvage: Mesh.resolve(manifest, "salvage"), panel: Mesh.resolve(manifest, "panel"), tube: Mesh.resolve(manifest, "tube") }
+loaded = |model, _pack, manifest| { ..model, salvage: Mesh.resolve(manifest, "mesh/salvage"), panel: Mesh.resolve(manifest, "mesh/panel"), tube: Mesh.resolve(manifest, "mesh/tube") }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, _results, dt| {
@@ -168,12 +168,12 @@ expect {
 expect view(init(Config.empty).model).nodes.keep_if(is_light).len() == 6
 
 ## init loads the props Pack.
-expect init(Config.empty).commands == [Load({ pack: "props", assets: ["salvage", "panel", "tube"] })]
+expect init(Config.empty).commands == [Load({ pack: "props", assets: ["mesh/salvage", "mesh/panel", "mesh/tube"] })]
 
 ## loaded keeps the salvage, panel and tube mesh ids from the Manifest.
 expect {
-	entry = |name, id| { name, id, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }
-	model = loaded(init(Config.empty).model, "props", [entry("salvage", 7), entry("panel", 8), entry("tube", 9)])
+	entry = |name, id| { name, id, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }
+	model = loaded(init(Config.empty).model, "props", [entry("mesh/salvage", 7), entry("mesh/panel", 8), entry("mesh/tube", 9)])
 	model.salvage == 7 and model.panel == 8 and model.tube == 9
 }
 

@@ -346,3 +346,20 @@ test_json_write_node_writes_an_attach_with_its_draw_joint_and_children :: proc(t
 
 	expect_json_text(t, &b, `{"Attach":{"draw":1,"joint":"head","children":[{"Light":{"Ambient":{"r":1,"g":0,"b":0}}}]}}`)
 }
+
+@(test)
+test_bridge_scene_writes_the_prefab_node :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	hidden := []u64{2, 3}
+	replaced := []u64{1}
+	changes := []Prefab_Change{
+		{tag = .Hide, payload = {hide = roc_list_view(hidden)}},
+		{tag = .Replace, payload = {replace = {_0 = roc_list_view(replaced), _1 = node_light(light_ambient({r = 1}))}}},
+	}
+	node := node_prefab({id = 7, prefab = 3, pos = {1, 0, 2}, rot = IDENTITY, scale = {1, 2, 1}, changes = roc_list_view(changes)})
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_node(&b, &node)
+
+	expect_json_text(t, &b, `{"Prefab":{"id":7,"prefab":3,"pose":{"pos":{"x":1,"y":0,"z":2},"rot":{"x":0,"y":0,"z":0,"w":1}},"scale":{"x":1,"y":2,"z":1},"changes":[{"Hide":[2,3]},{"Replace":{"path":[1],"node":{"Light":{"Ambient":{"r":1,"g":0,"b":0}}}}}]}}`)
+}

@@ -67,13 +67,13 @@ start_pickups = [
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, pos: V.zero, yaw: 0.0, pickups: start_pickups, door_lift: 0.0, phase: Playing }
-	{ model, commands: [Load({ pack: "pip", assets: ["pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
+	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
 	sounds = { blip: Sound.resolve(manifest, "sound/blip"), creak: Sound.resolve(manifest, "sound/creak"), hum: Sound.resolve(manifest, "sound/hum"), music: Sound.resolve(manifest, "sound/music") }
-	{ ..model, pip: Mesh.resolve(manifest, "pip"), sounds }
+	{ ..model, pip: Mesh.resolve(manifest, "mesh/pip"), sounds }
 }
 
 # endregion

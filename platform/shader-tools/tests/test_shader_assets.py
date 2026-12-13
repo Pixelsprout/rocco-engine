@@ -380,6 +380,7 @@ expect Outline.draw("trees", Outline.draw_default).scope == Draw
 expect Foliage.draw_with_textures("trees", Foliage.draw_default, { sky: Cubemap({ pack: "sky", asset: "sky/day" }) }).scope == Draw
 expect Foliage.draw_default.transform.c0.x == 1.0
 expect Tree.slot_leaves("trees").source_material == 2
+expect Tree.slot_leaves("trees").mesh.asset == "mesh/tree"
 expect Foliage.material_with_textures("trees", Foliage.material_default, { ..Foliage.material_textures_default, detail: Image2D({ pack: "textures", asset: "image/detail" }) }).textures.len() == 1
 expect Tree.bark("trees", Foliage.material_with_textures("trees", Foliage.material_default, { ..Foliage.material_textures_default, detail: Image2D({ pack: "textures", asset: "detail.png" }) })).slot.source_material == 0
 expect Foliage.scene_with_textures("trees", Foliage.scene_default, { noise: Image2D({ pack: "textures", asset: "noise.png" }) }).scope == Scene

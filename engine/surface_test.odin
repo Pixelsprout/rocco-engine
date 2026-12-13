@@ -20,7 +20,7 @@ surface_fixture_init :: proc(t: ^testing.T, f: ^Surface_Fixture) {
 	dir:=temp_assets_dir(t,files); defer os.remove_all(dir)
 	packs_init(&f.packs,dir,context.allocator)
 	packs_attach(&f.packs,&f.frame.meshes,&f.frame.skies,&f.images,&f.audio,context.allocator)
-	lines,loaded:=pack_load(&f.packs,"trees",{"tree","shader/Test"},context.temp_allocator)
+	lines,loaded:=pack_load(&f.packs,"trees",{"mesh/tree","shader/Test"},context.temp_allocator)
 	testing.expect(t,loaded && lines[0].id != 0 && lines[1].id != 0)
 	f.mesh=lines[0].id
 	f.frame.fr.packs=&f.packs
@@ -35,7 +35,7 @@ surface_record :: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Mesh
 }
 surface_test_values :: proc(scope:=Shader_Scope.Material) -> Shader_Values { return {shader={pack=roc_str_from_slice("trees"),asset=roc_str_from_slice("shader/Test")},scope=scope} }
 surface_test_draw :: proc(f: ^Surface_Fixture) -> Draw { return {id=10,mesh=f.mesh,scale={1,1,1},rot=IDENTITY,scale_rot=IDENTITY,tint={1,1,1},casts_shadow=true} }
-surface_test_slot :: proc(material: u32) -> Material_Slot { return {mesh={pack=roc_str_from_slice("trees"),asset=roc_str_from_slice("tree")},source_material=material} }
+surface_test_slot :: proc(material: u32) -> Material_Slot { return {mesh={pack=roc_str_from_slice("trees"),asset=roc_str_from_slice("mesh/tree")},source_material=material} }
 
 @(test)
 test_surface_named_slots_retain_imported_materials_and_raw_colours :: proc(t: ^testing.T) {
@@ -152,9 +152,9 @@ test_surface_shader_absent_from_its_pack_names_the_shader_the_pack_and_the_load 
 	values:=surface_test_values();values.shader.asset=roc_str_from_slice("shader/TownGround")
 	_,reason:=surface_values_resolve(&f.packs,&part,&values,nil,nil,0,false)
 	testing.expect_value(t,reason,"Shader shader/TownGround is absent from Pack trees; add shader/TownGround to the Load of Pack trees")
-	values.shader.asset=roc_str_from_slice("tree")
+	values.shader.asset=roc_str_from_slice("mesh/tree")
 	_,reason=surface_values_resolve(&f.packs,&part,&values,nil,nil,0,false)
-	testing.expect_value(t,reason,"tree in Pack trees is not a Shader")
+	testing.expect_value(t,reason,"mesh/tree in Pack trees is not a Shader")
 }
 
 @(test)

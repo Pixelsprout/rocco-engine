@@ -358,6 +358,7 @@ write, the host exits with code 1.
 | `step` | per fixed step | the game's `step` |
 | `commands` | per fixed step | Command execution and the decref of the Commands |
 | `view` | per fixed step | the game's `view` |
+| `prefab_expand` | per fixed step | the expansion of each placed Prefab into a Group of its nodes |
 | `queries` | per fixed step | the collision search and the Queries |
 | `query_results` | per fixed step | the copy of the QueryResults into Roc |
 | `interpolation` | per Frame | the Pairing and the interpolation of the Scene |
@@ -467,9 +468,21 @@ and `roc scripts/tools.roc screenshot` do not run them. `sh bench/check.sh` runs
 | `ui` | N Panel and Text elements; one lit cell moves each step | windowed Lockstep | no Draws |
 | `mixed` | all axes, see "The headline figure" | windowed Lockstep | 4 Lights and the fixed Queries |
 | `lights` | N Point lights, each beside a glowing orb, drifting over a floor | windowed Lockstep | 1,024 floor tiles, one dim Sun with shadows, one Ambient |
+| `prefabs` | N still primitive cubes from `prefab/grid-N`, as N root Draws built in `view`, the same Draws kept in the Model, or one Prefab that expands into N Draws; the second Arg picks the mode | windowed Lockstep | one Sun with shadows; N is 1500 or 20000, the sizes with a grid file |
 
 The reference run does not include `lights`. Run it with explicit N, such as
 `roc scripts/build.roc bench lights 8 40 128 512 --windowed`.
+
+The reference run does not include `prefabs` either, because it needs a
+second Arg. Run it by hand:
+
+1. Run `roc scripts/build.roc host --release --spans`.
+2. In `bench/prefabs`, run `roc build --opt=speed --output=prefabs.bin main.roc`.
+3. In `bench/prefabs`, run
+   `ROCCO_LOCKSTEP=1 ROCCO_EXIT_AFTER_FRAMES=720 ROCCO_SPANS_CSV=out.csv ./prefabs.bin 20000 prefab`.
+   Run it again with `draws` and `kept` in place of `prefab`.
+
+If the binary is in another folder, set `ROCCO_ASSETS` to `bench/prefabs/assets`.
 
 The golden files keep each pair of games equal:
 
@@ -549,7 +562,7 @@ A Lockstep Frame runs one fixed step, but a 60 Hz display with a 120 Hz fixed
 step runs 2. So `bench/analyse.py` computes `frame_budget_us` for each Frame:
 
 ```
-frame_budget_us = 2 * (input + step + commands + view + queries + query_results)
+frame_budget_us = 2 * (input + step + commands + view + prefab_expand + queries + query_results)
                 + interpolation + ui_layout + cluster_build + render_submit + commit
 ```
 

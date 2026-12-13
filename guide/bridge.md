@@ -39,7 +39,7 @@ forward for a quarter of a second with `roc scripts/tools.roc bridge`:
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":11,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":12,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -145,7 +145,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":11,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":12,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -161,7 +161,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":11,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":12,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -203,7 +203,7 @@ returned in these steps, and the Roc heap counts of the last step. The
 A Command is written with its Vocabulary tag. A tag with a payload is an
 object with one key, and a tag with no payload is a string. So `Quit` is
 `"Quit"`, `Unload("pip")` is `{"Unload":"pip"}`, a `Load` is
-`{"Load":{"pack":"pip","assets":["pip"]}}`, and `Sound.play(3)` is
+`{"Load":{"pack":"pip","assets":["mesh/pip"]}}`, and `Sound.play(3)` is
 `{"Play":{"sound":3,"gain":1,"pitch":1,"at":"Here"}}`.
 
 If the game returns `Quit`, the host stops at that step. It sends the
@@ -335,6 +335,18 @@ rule of `Pose.compose` in `packages/linalg`: the world `pos` is the
 parent's `pos` plus the child's `pos` turned by the parent's `rot`, and the
 world `rot` is the parent's `rot` times the child's `rot`. Queries and
 `results` are in world space already.
+
+A placed Prefab shows as the game sent it, not expanded: its `id`, the
+`prefab` id from the Manifest, its `pose`, its `scale` and its `changes`.
+A `Hide` holds its Path. A `Replace` holds its `path` and its `node`:
+
+```
+{"Prefab":{"id":40,"prefab":5,"pose":{"pos":{"x":5,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":1}},"scale":{"x":1,"y":1,"z":1},
+  "changes":[{"Hide":[2]},{"Replace":{"path":[1],"node":{"Draw":{"id":0,...}}}}]}}
+```
+
+The host draws it as a Group with the id `Prefab.node_id(id, [])` whose
+children are the Prefab's nodes. Those nodes are not in the reply.
 
 A Scene with Colliders and Queries gives `results` rows. In chapter 6, Pip
 touches the pickup with id 12 after 27 steps with W held. This reply is
@@ -780,7 +792,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 11. |
+| `protocol` | The version of the requests and replies. Today it is 12. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |

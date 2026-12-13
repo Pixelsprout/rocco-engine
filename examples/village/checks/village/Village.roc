@@ -209,7 +209,24 @@ Village := [].{
 			},
 		)
 
-	## A source placement's Draw has an id from 100 below 100000.
+	## The Prefab Nodes of a Node tree, with those inside Groups, depth first.
+	## The Bridge shows each as the game sent it, not expanded.
+	prefabs : List(JsonValue) -> List(JsonValue)
+	prefabs = |tree|
+		tree.fold(
+			[],
+			|found, node| match node.get("Prefab") {
+				Ok(placed) => found.append(placed)
+				Err(_) =>
+					match node.get("Group") {
+						Ok(parent) => found.concat(Village.prefabs(parent.get("children").map_ok(|list| list.items() ?? []) ?? []))
+						Err(_) => found
+					}
+			},
+		)
+
+	## The game's own source Draws (canopy, plants and lit windows) have ids
+	## from 100 below 100000. The other source placements are in Prefabs.
 	is_source : JsonValue -> Bool
 	is_source = |draw| {
 		id = Village.int_at(draw, "id") ?? -1
@@ -347,6 +364,14 @@ expect {
 		\\[{"Draw":{"id":1}},{"Group":{"id":10,"children":[{"Draw":{"id":2}},{"Collider":{}}]}},{"Emitter":{}},{"Draw":{"id":3}}]
 	tree = JsonValue.parse(text).map_ok(|value| value.items() ?? []) ?? []
 	Village.draws(tree).map(|draw| Village.int_at(draw, "id") ?? 0) == [1, 2, 3]
+}
+
+## Prefab Nodes come from Groups too, in tree order.
+expect {
+	text =
+		\\[{"Prefab":{"id":1}},{"Group":{"id":10,"children":[{"Draw":{"id":2}},{"Prefab":{"id":3}}]}},{"Draw":{"id":4}}]
+	tree = JsonValue.parse(text).map_ok(|value| value.items() ?? []) ?? []
+	Village.prefabs(tree).map(|placed| Village.int_at(placed, "id") ?? 0) == [1, 3]
 }
 
 ## Source ids run from 100 below 100000, and field ids from 100000.

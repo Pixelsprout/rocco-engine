@@ -43,7 +43,7 @@ test_glb_load_scratch_does_not_accumulate_in_frame_memory :: proc(t: ^testing.T)
 		ids: [2]u32
 		for &id in ids {
 			before := frame.total_used
-			loaded, _, ok := mesh_load_file(&table, dir, "tree")
+			loaded, _, ok := mesh_load_file(&table, dir, "mesh/tree")
 			after := frame.total_used
 			testing.expect(t, ok)
 			testing.expect_value(t, after, before)

@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import math
+import random
 from pathlib import Path
 import re
 import struct
@@ -141,20 +142,98 @@ def roc_rows(rows):
         return '[]'
     return '[\n' + ''.join('\t\t' + roc(row) + ',\n' for row in rows) + '\t]'
 
-def write_roc_files(assets, rows, info, boxes, field_rows):
-    placement_type = '{ id : U64, name : Str, asset : Str, pos : { x : F32, y : F32, z : F32 }, rot : { x : F32, y : F32, z : F32, w : F32 }, scale : { x : F32, y : F32, z : F32 }, group : U64 }'
+# Placements that need a Roc material stay in village.json, which the game
+# draws itself. Keep the window names in step with Lighting.windows.
+SHADED_KINDS = ('Canopy', 'Plant')
+LIT_WINDOWS = ('Window_Thin_Round1', 'Window_Wide_Round1')
+BUILDINGS = {10: ('HouseA', 'house_a'), 20: ('HouseB', 'house_b'), 30: ('HouseC', 'house_c'), 40: ('HouseD', 'house_d')}
+PREFAB_DIR = OUT / 'assets/prefabs'
+
+def old_prefab_ids():
+    """Each node id in the Prefabs on disk, by node name."""
+    ids = {}
+    def walk(nodes):
+        for node in nodes:
+            ids[node['name']] = node['id']
+            walk(node.get('children', []))
+    for path in PREFAB_DIR.glob('*.json'):
+        walk(json.loads(path.read_text())['nodes'])
+    return ids
+
+def prefab_text(nodes):
+    """One node on each line; a Group's children follow it, indented."""
+    def siblings(nodes, depth):
+        out = []
+        for i, node in enumerate(nodes):
+            block = lines(node, depth)
+            if i < len(nodes) - 1:
+                block[-1] += ','
+            out += block
+        return out
+    def lines(node, depth):
+        indent = '  ' * depth
+        children = node.get('children')
+        text = json.dumps({k: v for k, v in node.items() if k != 'children'})
+        if children is None:
+            return [indent + text]
+        return [indent + text[:-1] + ', "children": ['] + siblings(children, depth + 1) + [indent + ']}']
+    return '{"rocco_prefab": 1, "nodes": [\n' + '\n'.join(siblings(nodes, 1)) + '\n]}\n'
+
+def write_prefabs(rows, info, boxes):
+    """Write village.json and the Prefabs it places. Return each file's sha256."""
+    old = old_prefab_ids()
+    taken = set(old.values())
+    def node_id(name):
+        if name in old:
+            return old[name]
+        while True:
+            fresh = f'{random.getrandbits(64):016x}'
+            if fresh not in taken:
+                taken.add(fresh)
+                return fresh
+    names = set()
+    def node(name, **fields):
+        assert name not in names, f'Two Prefab nodes are named {name}'
+        names.add(name)
+        return {'id': node_id(name), 'name': name, **fields}
+    def pose(row):
+        return {'pos': list(row['pos'].values()), 'rot': list(row['rot'].values())}
+    def draw(row):
+        return node(row['name'], **pose(row), scale=list(row['scale'].values()), draw={'mesh': 'mesh/' + row['asset']})
+    def collider(box):
+        return node(f"Collider {box['id']}", **pose(box), collider={'box': list(box['half'].values())})
+    def mesh_marker(shape):
+        mesh = 'mesh/' + shape['asset']
+        leaves = ','.join(f"{slot['name']}:{slot['index']}" for slot in shape['leaves'])
+        properties = [{'name': 'mesh', 'asset': mesh}, {'name': 'kind', 'str': shape['kind']}, {'name': 'leaves', 'str': leaves},
+                      {'name': 'canopy_center', 'vec3': list(shape['canopy_center'].values())}, {'name': 'canopy_radius', 'f32': shape['canopy_radius']},
+                      {'name': 'canopy_base', 'f32': shape['canopy_base']}, {'name': 'plant_height', 'f32': shape['plant_height']},
+                      {'name': 'vertex_weights', 'bool': shape['vertex_weights']}]
+        return node(mesh, tags=['mesh_info'], properties=properties, marker={})
+    kinds = {shape['asset']: shape['kind'] for shape in info}
+    shaded = lambda row: kinds[row['asset']] in SHADED_KINDS or row['asset'] in LIT_WINDOWS
+    files = {'village_static': [draw(row) for row in rows if row['group'] == 0 and not shaded(row)] + [collider(box) for box in boxes if box['id'] not in BUILDINGS]}
+    village = [mesh_marker(shape) for shape in info] + [node('prefab/village_static', prefab='prefab/village_static')]
+    village += [draw(row) for row in rows if row['group'] == 0 and shaded(row)]
+    for group, (name, stem) in BUILDINGS.items():
+        files[stem] = [draw(row) for row in rows if row['group'] == group and not shaded(row)] + [collider(box) for box in boxes if box['id'] == group]
+        children = [node('prefab/' + stem, prefab='prefab/' + stem)] + [draw(row) for row in rows if row['group'] == group and shaded(row)]
+        village.append(node(name, properties=[{'name': 'group', 'i64': group}], group={}, children=children))
+    files['village'] = village
+    PREFAB_DIR.mkdir(exist_ok=True)
+    digests = {}
+    for stem, nodes in sorted(files.items()):
+        path = PREFAB_DIR / f'{stem}.json'
+        path.write_text(prefab_text(nodes))
+        digests[f'{stem}.json'] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return digests
+
+def write_field(field_rows):
+    field_rows = [{**row, 'asset': 'mesh/' + row['asset']} for row in field_rows]
     vector_type = '{ x : F32, y : F32, z : F32 }'
-    info_type = '{ asset : Str, kind : [Canopy, Plant, Static], leaves : List({ name : Str, index : U32 }), canopy_center : ' + vector_type + ', canopy_radius : F32, canopy_base : F32, plant_height : F32, vertex_weights : Bool, parts : U64 }'
-    info_roc = roc_rows(info)
-    for category in ('Canopy', 'Plant', 'Static'):
-        info_roc = info_roc.replace('"' + category + '"', category)
-    info_roc = info_roc.replace('True', 'Bool.True').replace('False', 'Bool.False')
-    box_type = '{ id : U64, pos : ' + vector_type + ', rot : { x : F32, y : F32, z : F32, w : F32 }, half : ' + vector_type + ' }'
-    (OUT / 'Layout.roc').write_text('# Generated by source/prepare.py from world.tscn.\nLayout := [].{\n\tassets : List(Str)\n\tassets = ' + roc_rows(sorted(assets)) + '\n\tPlacement : ' + placement_type + '\n\tplacements : List(Placement)\n\tplacements = ' + roc_rows(rows) + '\n\tMeshInfo : ' + info_type + '\n\tmesh_info : List(MeshInfo)\n\tmesh_info = ' + info_roc + '\n\tcolliders : List(' + box_type + ')\n\tcolliders = ' + roc_rows(boxes) + '\n}\n')
     field_type = '{ id : U64, asset : Str, pos : ' + vector_type + ', rot : { x : F32, y : F32, z : F32, w : F32 }, scale : ' + vector_type + ' }'
     (OUT / 'Field.roc').write_text('# Generated by source/prepare.py with the source field recipe and seed 777.\nField := [].{\n\tPlacement : ' + field_type + '\n\tplacements : List(Placement)\n\tplacements = ' + roc_rows(field_rows) + '\n}\n')
     subprocess.run(['roc', 'fmt', str(OUT / 'Field.roc')], check=True)
-    subprocess.run(['roc', 'fmt', str(OUT / 'Layout.roc')], check=True)
 
 def vec(v):
     return dict(zip('xyz', v))
@@ -308,10 +387,10 @@ def prepare(root, blender, maximum):
         subprocess.run([blender, '--background', '--python', str(OUT / 'source/resize_textures.py'), '--', str(image_list), str(maximum)], check=True)
     report = {name: pack(root / src, OUT / 'assets/meshes' / f'{name}.glb') for name, src in sorted(assets.items())}
     (OUT / 'source/manifest.json').write_text(json.dumps({'archive_sha256': CHECKSUM, 'texture_max_side': maximum, 'original_texture_sha256': image_sources, 'decoded_texture_sha256': decoded_images, 'decoded_texture_metadata': decoded_metadata, 'assets': report, 'placements': rows, 'mesh_info': info, 'colliders': boxes, 'field': {'seed': 777, 'tries': field_tries, 'placements': field_rows}, 'capacities': capacities}, indent=2) + '\n')
-    write_roc_files(assets, rows, info, boxes, field_rows)
+    write_field(field_rows)
     manifest = json.loads((OUT / 'source/manifest.json').read_text())
     manifest['field_sha256'] = hashlib.sha256((OUT / 'Field.roc').read_bytes()).hexdigest()
-    manifest['layout_sha256'] = hashlib.sha256((OUT / 'Layout.roc').read_bytes()).hexdigest()
+    manifest['prefab_sha256'] = write_prefabs(rows, info, boxes)
     (OUT / 'source/manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     for src, dest in [('README.md', 'UPSTREAM-README.md'), ('assets/LICENSE_CC0_Quaternius.txt', 'LICENSE_CC0_Quaternius.txt')]:
         content = (root / src).read_bytes()

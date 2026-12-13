@@ -52,15 +52,15 @@ init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	clips = { walk: 0, run: 0, walk_duration: 0.0, manifest: [] }
 	animation = { walk_time: 0.0, run_time: 0.0, fade: 0.0 }
-	{ model: { pip: 0, clips, animation, running: Bool.False }, commands: [Load({ pack: "pip", assets: ["pip"] })] }
+	{ model: { pip: 0, clips, animation, running: Bool.False }, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
-	walk = Mesh.clip(manifest, "pip", "Walk")
-	run = Mesh.clip(manifest, "pip", "Run")
+	walk = Mesh.clip(manifest, "mesh/pip", "Walk")
+	run = Mesh.clip(manifest, "mesh/pip", "Run")
 	clips = { walk, run, walk_duration: Mesh.clip_duration(manifest, walk), manifest }
-	{ ..model, pip: Mesh.resolve(manifest, "pip"), clips }
+	{ ..model, pip: Mesh.resolve(manifest, "mesh/pip"), clips }
 }
 
 # endregion
@@ -125,7 +125,7 @@ start = init(Config.empty).model
 animated : Model
 animated = {
 	clips = [{ name: "Walk", id: 2, duration: 1.0 }, { name: "Run", id: 3, duration: 0.75 }]
-	manifest = [{ name: "pip", id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips }]
+	manifest = [{ name: "mesh/pip", id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips, content: Plain }]
 	{ ..start, clips: { walk: 2, run: 3, walk_duration: 1.0, manifest } }
 }
 

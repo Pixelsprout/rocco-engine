@@ -152,7 +152,7 @@ capture_sink_write :: proc(c: ^Capture_Sink, s: ^State) -> system.Error {
 	json_write_environment(&b, &s.seam.curr.environment)
 	contents: Capture_Contents
 	contents.selected = make([dynamic]u64, context.temp_allocator)
-	capture_contents(&contents, s.seam.curr.nodes)
+	capture_contents(&contents, s.seam.curr_nodes)
 	fmt.sbprintf(&b, `,"source_draws":%v,"field_draws":%v,"supplement_draws":%v,"other_draws":%v,"post_count":%v,"emitter_count":%v,"selected_groups":[`, contents.source_draws, contents.field_draws, contents.supplement_draws, contents.other_draws, s.seam.curr.post.length, contents.emitters)
 	for id, i in contents.selected {
 		if i > 0 { strings.write_byte(&b, ',') }

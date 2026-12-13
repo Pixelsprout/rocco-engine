@@ -7,7 +7,7 @@ import "core:slice"
 import "core:strings"
 import "system"
 
-// The stem of each .glb file in dir, sorted. These are the mesh names a Load can ask for.
+// MESH_PREFIX plus the stem of each .glb file in dir, sorted. These are the mesh names a Load can ask for.
 mesh_names_on_disk :: proc(dir: string, allocator: mem.Allocator) -> []string {
 	entries, err := system.read_all_directory_by_path(dir, context.temp_allocator)
 	if err != nil {
@@ -20,14 +20,14 @@ mesh_names_on_disk :: proc(dir: string, allocator: mem.Allocator) -> []string {
 	names := make([dynamic]string, 0, len(entries), allocator)
 	for e in entries {
 		if e.type != .Directory && system.ext(e.name) == ".glb" && system.stem(e.name) != "" {
-			append(&names, strings.clone(system.stem(e.name), allocator))
+			append(&names, strings.concatenate({MESH_PREFIX, system.stem(e.name)}, allocator))
 		}
 	}
 	slice.sort(names[:])
 	return names[:]
 }
 
-// Loads dir/name.glb into the next free slot. On failure the table does not
+// Loads dir/<name without mesh/>.glb into the next free slot. On failure the table does not
 // change and reason says why. A skipped texture logs and still loads.
 mesh_load_file :: proc(t: ^Mesh_Table, dir, name: string) -> (id: u32, reason: string, ok: bool) {
 	if mesh_table_full(t) {
@@ -37,7 +37,7 @@ mesh_load_file :: proc(t: ^Mesh_Table, dir, name: string) -> (id: u32, reason: s
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
-	path := fmt.tprintf("%v/%v.glb", dir, name)
+	path := fmt.tprintf("%v/%v.glb", dir, strings.trim_prefix(name, MESH_PREFIX))
 	bytes, read_err := system.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
 		return 0, strings.clone(system.error_string(read_err), caller_temp), false
