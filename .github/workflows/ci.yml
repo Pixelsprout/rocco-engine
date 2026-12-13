@@ -580,14 +580,14 @@ jobs:
           done
           urls+=("--url=rocco_web=$BASE/rocco_web.py")
           assets+=(rocco_web.py)
-          roc scripts/tools.roc release docs "$RUNNER_TEMP/api" "$RUNNER_TEMP/docs.tar.gz" 0.1.0-RC2 "${urls[@]}"
+          roc scripts/tools.roc release docs "$RUNNER_TEMP/api" "$RUNNER_TEMP/docs.tar.gz" 0.1.0 "${urls[@]}"
           tar -tzf "$RUNNER_TEMP/docs.tar.gz" | grep -x 'controller/Module/index.html'
           roc scripts/tools.roc release check-docs "$RUNNER_TEMP/docs.tar.gz" "$BASE" "${assets[@]}"
           if roc scripts/tools.roc release check-docs "$RUNNER_TEMP/docs.tar.gz" "$BASE" docs.tar.gz; then
             echo "check-docs passed with no bundle asset"; exit 1
           fi
           rm -r "$RUNNER_TEMP/api/controller"
-          if roc scripts/tools.roc release docs "$RUNNER_TEMP/api" "$RUNNER_TEMP/bad.tar.gz" 0.1.0-RC2 "${urls[@]}"; then
+          if roc scripts/tools.roc release docs "$RUNNER_TEMP/api" "$RUNNER_TEMP/bad.tar.gz" 0.1.0 "${urls[@]}"; then
             echo "docs passed with no controller API HTML"; exit 1
           fi
 

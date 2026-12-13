@@ -355,13 +355,13 @@ is_package_name = |name| {
 expect {
 	actual =
 		\\app: ${Str.inspect(Release.parse(["app", "examples/cards", "out", "--url", "platform=p", "--url=camera=c"]))}
-		\\notes: ${Str.inspect(Release.parse(["notes", "--url", "platform=p", "v0.1.0", "0.1.0-RC2"]))}
-		\\docs: ${Str.inspect(Release.parse(["docs", "build/docs", "docs.tar.gz", "0.1.0-RC2"]))}
+		\\notes: ${Str.inspect(Release.parse(["notes", "--url", "platform=p", "v0.1.0", "0.1.0"]))}
+		\\docs: ${Str.inspect(Release.parse(["docs", "build/docs", "docs.tar.gz", "0.1.0"]))}
 		\\check-docs: ${Str.inspect(Release.parse(["check-docs", "docs.tar.gz", "https://r", "a.tar.zst", "docs.tar.gz"]))}
 	expected =
 		\\app: Ok(App({ app_dir: "examples/cards", out_dir: "out", urls: ["platform=p", "camera=c"] }))
-		\\notes: Ok(Notes({ roc_pin: "0.1.0-RC2", tag: "v0.1.0", urls: ["platform=p"] }))
-		\\docs: Ok(Docs({ api_dir: "build/docs", out_file: "docs.tar.gz", roc_pin: "0.1.0-RC2", urls: [] }))
+		\\notes: Ok(Notes({ roc_pin: "0.1.0", tag: "v0.1.0", urls: ["platform=p"] }))
+		\\docs: Ok(Docs({ api_dir: "build/docs", out_file: "docs.tar.gz", roc_pin: "0.1.0", urls: [] }))
 		\\check-docs: Ok(CheckDocs({ assets: ["a.tar.zst", "docs.tar.gz"], docs_file: "docs.tar.gz", release_base: "https://r" }))
 	actual == expected
 }
@@ -371,12 +371,12 @@ expect {
 	actual = [
 		[],
 		["app", "examples/cards"],
-		["notes", "v0.1.0", "0.1.0-RC2", "extra"],
+		["notes", "v0.1.0", "0.1.0", "extra"],
 		["check-docs", "docs.tar.gz", "https://r"],
 		["check-docs", "docs.tar.gz", "https://r", "a", "--url", "platform=p"],
-		["notes", "v0.1.0", "0.1.0-RC2", "--url"],
-		["notes", "v0.1.0", "0.1.0-RC2", "--url", "--fast"],
-		["docs", "build/docs", "docs.tar.gz", "0.1.0-RC2", "--fast"],
+		["notes", "v0.1.0", "0.1.0", "--url"],
+		["notes", "v0.1.0", "0.1.0", "--url", "--fast"],
+		["docs", "build/docs", "docs.tar.gz", "0.1.0", "--fast"],
 	].map(Release.parse)
 	actual.all(|parsed| parsed == Err(Usage))
 }
@@ -447,7 +447,7 @@ bundle_urls = [
 
 ## urls.json gives each bundle and tool URL under its marker name, and the Roc pin as roc_nightly.
 expect {
-	actual = docs_markers({ roc_pin: "0.1.0-RC2", urls: bundle_urls }).map_ok(urls_json)
+	actual = docs_markers({ roc_pin: "0.1.0", urls: bundle_urls }).map_ok(urls_json)
 	expected =
 		\\{
 		\\  "platform_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/platform-AAA.tar.zst",
@@ -458,7 +458,7 @@ expect {
 		\\  "collide_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/collide-FFF.tar.zst",
 		\\  "controller_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/controller-GGG.tar.zst",
 		\\  "rocco_web_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/rocco_web.py",
-		\\  "roc_nightly": "0.1.0-RC2"
+		\\  "roc_nightly": "0.1.0"
 		\\}
 		\\
 	actual == Ok(expected)
@@ -467,7 +467,7 @@ expect {
 ## The docs need a URL for every bundle and tool.
 expect {
 	urls = bundle_urls.drop_if(|bundle| bundle.name == "mesh" or bundle.name == "rocco_web")
-	docs_markers({ roc_pin: "0.1.0-RC2", urls }) == Err(NoUrl(["mesh", "rocco_web"]))
+	docs_markers({ roc_pin: "0.1.0", urls }) == Err(NoUrl(["mesh", "rocco_web"]))
 }
 
 assets = ["platform-AAA.tar.zst", "linalg-BBB.tar.zst", "mesh-CCC.tar.zst", "ui-DDD.tar.zst", "camera-EEE.tar.zst", "collide-FFF.tar.zst", "controller-GGG.tar.zst", "rocco_web.py", "docs.tar.gz"]
@@ -486,7 +486,7 @@ packed_markers = [
 	{ key: "collide_url", value: "${base}/collide-FFF.tar.zst" },
 	{ key: "controller_url", value: "${base}/controller-GGG.tar.zst" },
 	{ key: "rocco_web_url", value: "${base}/rocco_web.py" },
-	{ key: "roc_nightly", value: "0.1.0-RC2" },
+	{ key: "roc_nightly", value: "0.1.0" },
 ]
 
 ## A tarball passes when every URL names an asset of the release.
@@ -523,11 +523,11 @@ expect {
 
 ## The notes name the Roc pin and each bundle URL in --url order.
 expect {
-	actual = notes({ tag: "v0.1.0", roc_pin: "0.1.0-RC2", urls: two_urls })
+	actual = notes({ tag: "v0.1.0", roc_pin: "0.1.0", urls: two_urls })
 	expected =
 		\\rocco v0.1.0
 		\\
-		\\Built with Roc `0.1.0-RC2`. Use the same Roc to run an app on these bundles.
+		\\Built with Roc `0.1.0`. Use the same Roc to run an app on these bundles.
 		\\
 		\\| Bundle | URL |
 		\\| --- | --- |

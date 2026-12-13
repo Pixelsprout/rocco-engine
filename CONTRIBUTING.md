@@ -30,7 +30,7 @@ In an existing clone, run `git submodule update --init`.
 | | macOS arm64 | Linux x64 | Windows x64 |
 |---|---|---|---|
 | Odin | `dev-2026-11`, on `PATH` | In the Docker image | `dev-2026-11` windows-amd64 release, on `PATH` |
-| Roc | `0.1.0-RC2` release, on `PATH` | In the Docker image | `0.1.0-RC2` windows_x86_64 zip, on `PATH` |
+| Roc | `0.1.0` release, on `PATH` | In the Docker image | `0.1.0` windows_x86_64 zip, on `PATH` |
 | System tools | Xcode command line tools | Docker | Visual Studio Build Tools with the Desktop development with C++ workload and its Windows SDK, for the sokol build. Python 3 and Zig 0.16.0, only to change an import library |
 | sokol archives | `sh build_clibs_macos.sh` in `sokol-odin/sokol/`, once | The Linux check builds them | `scripts\windows\build_sokol.cmd` from the repo root, once |
 | miniaudio archive | `sh scripts/macos/build-miniaudio.sh`, once | The Linux check builds it | `scripts\windows\build_miniaudio.cmd` from the repo root, once |
@@ -59,7 +59,7 @@ run `roc scripts/tools.roc pre-push` to check the changes since origin/main.
 The Roc pin lives in `platform/main.roc`, in every app under `examples/` and
 in `scripts/build.roc`. Each header writes `ROC_PIN` from
 `scripts/linux/Dockerfile`. `roc version` prints `ROC_RELEASE`, the release
-tag. From `0.1.0-RC2`, `ROC_PIN` and `ROC_RELEASE` are the same string. A
+tag. From `0.1.0`, `ROC_PIN` and `ROC_RELEASE` are the same string. A
 compiler of another version reports a "roc version mismatch" on the pin. Fix
 the `PATH`, never the pin.
 

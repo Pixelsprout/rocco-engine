@@ -7,7 +7,7 @@ platform ""
 		view : Model -> Vocabulary.Scene
 	}
 	exposes [Collider, Config, Draw, Emitter, Environment, GamepadButton, Heightfield, Id, Image, Input, Key, Launch, Light, Material, MouseButton, Port, Pose, Post, Prefab, Query, QueryResults, Scene, Shader, Shadow, Sound, Speaker, Vocabulary]
-	packages { roc: "0.1.0-RC2" }
+	packages { roc: "0.1.0" }
 	provides {
 		"roc_drop_model": drop_model_for_host,
 		"roc_init": init_for_host,

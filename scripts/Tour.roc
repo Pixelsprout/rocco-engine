@@ -381,13 +381,13 @@ expect {
 		\\{
 		\\  "buildId": "v0.14.1-44-gabc1234-dirty",
 		\\  "tag": "v0.15.0",
-		\\  "rocNightly": "0.1.0-RC2"
+		\\  "rocNightly": "0.1.0"
 		\\}
 		\\
-	manifest_json({ build_id: "v0.14.1-44-gabc1234-dirty", tag: "v0.15.0", roc_pin: "0.1.0-RC2" }) == expected
+	manifest_json({ build_id: "v0.14.1-44-gabc1234-dirty", tag: "v0.15.0", roc_pin: "0.1.0" }) == expected
 }
 
-good_manifest = manifest_json({ build_id: "v0.14.1-44-gabc1234-dirty", tag: "v0.15.0", roc_pin: "0.1.0-RC2" })
+good_manifest = manifest_json({ build_id: "v0.14.1-44-gabc1234-dirty", tag: "v0.15.0", roc_pin: "0.1.0" })
 
 ## A worker or a Preview from another build fails.
 expect {
