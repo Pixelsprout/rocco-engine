@@ -85,6 +85,9 @@ place = |manifest, { name, outer, placement, chain }| {
 	var $open = [placement]
 	for node in Prefab.nodes(manifest, name) {
 		depth = node.path.len()
+		if depth == 0 {
+			crash "Prefab.world: a node has an empty path"
+		}
 		parent = match $open.get(depth - 1) {
 			Ok(found) => found
 			Err(OutOfBounds) => crash "Prefab.world: a node comes before its parent"
@@ -101,13 +104,13 @@ place = |manifest, { name, outer, placement, chain }| {
 				}
 			_ => []
 		}
-		$placed = List.join([$placed, [{ path, node, pos: pose.pos, rot: pose.rot, scale: pose.scale }], nested])
+		$placed = $placed.append({ path, node, pos: pose.pos, rot: pose.rot, scale: pose.scale }).concat(nested)
 	}
 	$placed
 }
 
-# Keep in step with the Pose composition in engine/prefab_expand.odin. The
-# scale is exact when the child's turn maps axes onto axes.
+# Keep in step with prefab_compose in engine/prefab_expand.odin. The scale
+# is exact when the child's turn maps axes onto axes.
 compose : Space, Space -> Space
 compose = |parent, child| {
 	moved = rotate(parent.rot, times(parent.scale, child.pos))
@@ -283,8 +286,8 @@ fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, si
 fake_entry = |name, prefab_nodes| { name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Prefab(prefab_nodes) }
 
 # Two levels: prefab/outer places prefab/inner with a quarter turn about +y,
-# and prefab/inner turns its Draw a quarter about +x. Task 7's Odin test uses
-# the same numbers.
+# and prefab/inner turns its Draw a quarter about +x. The expected numbers
+# are shared with the Odin test in engine/prefab_expand_test.odin.
 inner = fake_entry(
 	"prefab/inner",
 	[

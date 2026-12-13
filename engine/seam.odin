@@ -1,5 +1,6 @@
 package engine
 
+import "arenas"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -29,6 +30,14 @@ Seam :: struct {
 	prev:     Scene,
 	curr:     Scene,
 	has_prev: bool,
+	// The nodes of prev and curr with each placed Prefab expanded. The
+	// walkers read these; the Bridge reads the game's Scenes. Each lives in
+	// the arena of its slot until its Scene is dropped.
+	prev_nodes:    Roc_List(Node),
+	curr_nodes:    Roc_List(Node),
+	prefabs:       Prefab_Cache,
+	expand_arenas: [2]arenas.Arena,
+	expand_slot:   int,
 	// The next step takes these. They answer curr's queries.
 	results: Query_Results,
 	search:  Query_Search,
@@ -51,12 +60,14 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 	s.packs = packs
 	s.audio = audio
 	query_search_init(&s.search, context.allocator)
+	prefab_cache_init(&s.prefabs, context.allocator)
 	started := s.calls.init(config)
 	s.model = started.model
 	_, plays := seam_run_commands(s, started.commands)
 	s.curr = seam_view(s)
+	seam_expand(s)
 	seam_sound(s, plays)
-	particles_step(s.particles, s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s), 0)
+	particles_step(s.particles, seam_nodes(s), seam_meshes(s), 0)
 }
 
 // The Spans split the work finer than step_time and view_time, which the
@@ -100,10 +111,16 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		roc_decref(s.prev)
 	}
 	s.prev = s.curr
+	s.prev_nodes = s.curr_nodes
 	s.has_prev = true
 	s.curr = seam_view(s)
+	// The View Span leaves out the expansion, which has its own.
+	expand_span := span_open()
+	seam_expand(s)
+	span_close(spans, .Prefab_Expand, expand_span)
+	span = span_skip(span, expand_span)
 	seam_sound(s, plays)
-	particles_step(s.particles, s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s), dt)
+	particles_step(s.particles, seam_nodes(s), seam_meshes(s), dt)
 	span = span_close(spans, .View, span)
 	viewed := time.tick_now()
 	answers := seam_query_search(s)
@@ -136,9 +153,22 @@ seam_gamepads :: proc(step_pads: []Step_Gamepad) -> Roc_List(Gamepad) {
 	return roc_list_from_slice(pads[:len(step_pads)])
 }
 
-// Before the first step there is one Scene, and it pairs with itself.
+// Before the first step there is one Scene, and it pairs with itself. Each
+// holds its expanded nodes.
 seam_scenes :: proc(s: ^Seam) -> (prev, curr: Scene) {
-	return s.prev if s.has_prev else s.curr, s.curr
+	curr = s.curr
+	curr.nodes = s.curr_nodes
+	if !s.has_prev {
+		return curr, curr
+	}
+	prev = s.prev
+	prev.nodes = s.prev_nodes
+	return prev, curr
+}
+
+// The expanded nodes of curr.
+seam_nodes :: proc(s: ^Seam) -> []Node {
+	return s.curr_nodes.elements[:s.curr_nodes.length]
 }
 
 // The next step takes ports with the other QueryResults.
@@ -167,7 +197,7 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 	if len(queries) == 0 {
 		return {}
 	}
-	colliders := scene_colliders(s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s), context.temp_allocator)
+	colliders := scene_colliders(seam_nodes(s), seam_meshes(s), context.temp_allocator)
 	return queries_answer(&s.search, colliders, queries, context.temp_allocator)
 }
 
@@ -209,7 +239,7 @@ seam_sound :: proc(s: ^Seam, plays: []Play_Command) {
 	for play in plays {
 		audio_play(s.audio, play)
 	}
-	audio_speakers(s.audio, s.curr.nodes.elements[:s.curr.nodes.length], seam_meshes(s))
+	audio_speakers(s.audio, seam_nodes(s), seam_meshes(s))
 }
 
 // loaded consumes the box, the pack name and the manifest, as step does.
@@ -343,6 +373,16 @@ seam_rgb :: proc(v: [3]f32) -> Rgb {
 	return {r = v[0], g = v[1], b = v[2]}
 }
 
+// The slot that held the dropped Scene's expansion takes curr's, so prev's
+// stays valid.
+@(private = "file")
+seam_expand :: proc(s: ^Seam) {
+	s.expand_slot = 1 - s.expand_slot
+	arena := &s.expand_arenas[s.expand_slot]
+	arenas.free_all(arena)
+	s.curr_nodes = prefab_expand(s.curr.nodes, s.packs, &s.prefabs, arenas.allocator(arena))
+}
+
 // view consumes one reference, so give it one and keep ours.
 @(private = "file")
 seam_view :: proc(s: ^Seam) -> Scene {
@@ -358,6 +398,10 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_decref(s.results)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
+	prefab_cache_destroy(&s.prefabs)
+	for &arena in s.expand_arenas {
+		arenas.destroy(&arena)
+	}
 }
 
 // A Seam in a test may have no Packs.

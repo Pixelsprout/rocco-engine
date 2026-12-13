@@ -51,7 +51,7 @@ SPAN_COST = "span_cost_us"
 BUDGET_STEPS = 2
 
 # The engine sums these Spans over the fixed steps of a Frame.
-STEP_SPANS = {"input_us", "step_us", "commands_us", "view_us", "queries_us", "query_results_us"}
+STEP_SPANS = {"input_us", "step_us", "commands_us", "view_us", "prefab_expand_us", "queries_us", "query_results_us"}
 
 # These Spans run once per Frame.
 FRAME_SPANS = {"interpolation_us", "ui_layout_us", "cluster_build_us", "render_submit_us", "commit_us"}

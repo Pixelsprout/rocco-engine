@@ -358,6 +358,7 @@ write, the host exits with code 1.
 | `step` | per fixed step | the game's `step` |
 | `commands` | per fixed step | Command execution and the decref of the Commands |
 | `view` | per fixed step | the game's `view` |
+| `prefab_expand` | per fixed step | the expansion of each placed Prefab into a Group of its nodes |
 | `queries` | per fixed step | the collision search and the Queries |
 | `query_results` | per fixed step | the copy of the QueryResults into Roc |
 | `interpolation` | per Frame | the Pairing and the interpolation of the Scene |
@@ -549,7 +550,7 @@ A Lockstep Frame runs one fixed step, but a 60 Hz display with a 120 Hz fixed
 step runs 2. So `bench/analyse.py` computes `frame_budget_us` for each Frame:
 
 ```
-frame_budget_us = 2 * (input + step + commands + view + queries + query_results)
+frame_budget_us = 2 * (input + step + commands + view + prefab_expand + queries + query_results)
                 + interpolation + ui_layout + cluster_build + render_submit + commit
 ```
 

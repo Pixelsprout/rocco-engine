@@ -367,7 +367,7 @@ test_the_queries_see_a_grouped_collider_at_its_world_pose :: proc(t: ^testing.T)
 	testing.expect_value(t, answers.contacts[0].b, 2)
 }
 
-// Until the Seam expands a Prefab, the walkers skip it and its Changes.
+// The Seam expands each Prefab before the walkers run, so they skip one.
 @(test)
 test_prefab_node_draws_nothing_yet :: proc(t: ^testing.T) {
 	f: Frame_Fixture

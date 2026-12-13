@@ -16,7 +16,8 @@ import "core:strings"
 // 9: each Panel config in scene gained image.
 // 10: the scene reply moved sky and clear into environment.
 // 11: hello gained web.
-BRIDGE_PROTOCOL :: 11
+// 12: the scene reply gained the Prefab Node, as the game sent it.
+BRIDGE_PROTOCOL :: 12
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
