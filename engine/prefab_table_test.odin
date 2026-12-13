@@ -225,3 +225,33 @@ test_unload_frees_prefab_and_closure :: proc(t: ^testing.T) {
 	testing.expect(t, fake_draws_fallback(x))
 	testing.expect(t, !prefab_test_live(fresh))
 }
+
+@(test)
+test_a_prefab_in_two_packs_stays_until_its_last_pack_unloads :: proc(t: ^testing.T) {
+	prefabs := make(map[string]string, context.temp_allocator)
+	prefabs["prefabs/shed.json"] = PREFAB_TEST_SHED
+	dir := prefab_test_dir(t, prefabs)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+
+	lines := fake_step_with(&s, fake_load("A", "prefab/shed"))
+	shed, x, z := lines[0].id, lines[1].id, lines[2].id
+	again := fake_step_with(&s, fake_load("B", "prefab/shed"))
+	testing.expect(t, slice.equal(again, lines))
+
+	fake_step_with(&s, fake_unload("A"))
+	testing.expect(t, prefab_test_live(shed))
+	testing.expect_value(t, fake_mesh_name(x), "mesh/x")
+	testing.expect_value(t, fake_mesh_name(z), "mesh/z")
+
+	fake_step_with(&s, fake_unload("B"))
+	testing.expect(t, !prefab_test_live(shed))
+	testing.expect(t, fake_draws_fallback(x))
+	testing.expect(t, fake_draws_fallback(z))
+	testing.expect(t, !fake_draws_fallback(u32(Primitive.Cube)))
+}

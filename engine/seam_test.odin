@@ -70,17 +70,26 @@ Fake_Clip :: struct {
 	duration: f32,
 }
 
-// One node of a Prefab entry, copied out of Roc.
+// One node of a Prefab entry, copied out of Roc. kind_value and each value
+// keep their Roc_Str fields cleared, because the strings die with the
+// Manifest; asset and each text hold copies of them.
 Fake_Prefab_Node :: struct {
 	path:       []u64,
 	name:       string,
 	tags:       []string,
 	properties: []string,
+	values:     []Fake_Prefab_Value,
 	kind:       Prefab_Kind_Tag,
-	mesh:       string,
+	kind_value: Prefab_Kind,
+	asset:      string,
 	pos:        Vec3,
 	rot:        Quat,
 	scale:      Vec3,
+}
+
+Fake_Prefab_Value :: struct {
+	value: Roc_Loaded_Arg2_Content_Prefab_Properties_Value,
+	text:  string,
 }
 
 Fake_Game :: struct {
@@ -356,21 +365,42 @@ fake_prefab_nodes :: proc(list: Roc_List(Prefab_Node_Entry)) -> []Fake_Prefab_No
 	nodes := make([]Fake_Prefab_Node, list.length, context.temp_allocator)
 	for &node, i in list.elements[:list.length] {
 		properties := make([]string, node.properties.length, context.temp_allocator)
+		values := make([]Fake_Prefab_Value, node.properties.length, context.temp_allocator)
 		for &property, p in node.properties.elements[:node.properties.length] {
 			properties[p] = strings.clone(roc_str_string(&property.name), context.temp_allocator)
+			values[p].value = property.value
+			#partial switch property.value.tag {
+			case .Str:
+				values[p].text = strings.clone(roc_str_string(&property.value.payload.str), context.temp_allocator)
+				values[p].value.payload.str = {}
+			case .Asset:
+				values[p].text = strings.clone(roc_str_string(&property.value.payload.asset), context.temp_allocator)
+				values[p].value.payload.asset = {}
+			}
 		}
 		nodes[i] = {
 			path       = slice.clone(node.path.elements[:node.path.length], context.temp_allocator),
 			name       = strings.clone(roc_str_string(&node.name), context.temp_allocator),
 			tags       = fake_strings_clone(node.tags),
 			properties = properties,
+			values     = values,
 			kind       = node.kind.tag,
+			kind_value = node.kind,
 			pos        = node.pos,
 			rot        = node.rot,
 			scale      = node.scale,
 		}
-		if node.kind.tag == .Draw {
-			nodes[i].mesh = strings.clone(roc_str_string(&node.kind.payload.draw.mesh), context.temp_allocator)
+		kind := &nodes[i].kind_value
+		#partial switch node.kind.tag {
+		case .Draw:
+			nodes[i].asset = strings.clone(roc_str_string(&node.kind.payload.draw.mesh), context.temp_allocator)
+			kind.payload.draw.mesh = {}
+		case .Speaker:
+			nodes[i].asset = strings.clone(roc_str_string(&node.kind.payload.speaker.sound), context.temp_allocator)
+			kind.payload.speaker.sound = {}
+		case .Prefab:
+			nodes[i].asset = strings.clone(roc_str_string(&node.kind.payload.prefab), context.temp_allocator)
+			kind.payload.prefab = {}
 		}
 	}
 	return nodes
@@ -1581,10 +1611,124 @@ test_manifest_content_carries_prefab_nodes :: proc(t: ^testing.T) {
 	testing.expect(t, slice.equal(b.path, []u64{0xa, 0xb}))
 	testing.expect_value(t, b.name, "b")
 	testing.expect_value(t, b.kind, Prefab_Kind_Tag.Draw)
-	testing.expect_value(t, b.mesh, "primitive/cube")
+	testing.expect_value(t, b.asset, "primitive/cube")
 	testing.expect(t, slice.equal(b.tags, []string{"lit"}))
 	testing.expect(t, slice.equal(b.properties, []string{"glow"}))
 	testing.expect_value(t, b.rot, Quat{x = 0, y = 0.6, z = 0, w = 0.8})
 	testing.expect_value(t, b.scale, Vec3{2, 2, 2})
 	testing.expect(t, g_fake.loaded_prefabs[1] == nil)
+}
+
+@(test)
+test_manifest_content_carries_every_prefab_kind_and_property :: proc(t: ^testing.T) {
+	files := make(map[string][]byte, context.temp_allocator)
+	files["prefabs/each.json"] = transmute([]byte)string(`{"rocco_prefab": 1, "nodes": [
+	  {"id": "0000000000000001", "name": "Well", "properties": [
+	    {"name": "open", "bool": true}, {"name": "count", "i64": -9007199254740993}, {"name": "depth", "f32": 2.5},
+	    {"name": "label", "str": "a label longer than twenty-three bytes"}, {"name": "offset", "vec3": [1, 2, 3]},
+	    {"name": "paint", "rgba": [0.1, 0.2, 0.3, 0.4]}, {"name": "ground", "asset": "heightfield/world"}],
+	   "draw": {"mesh": "primitive/cube", "tint": [0.5, 0.6, 0.7], "glow": [0.1, 0, 0.2], "casts_shadow": false}},
+	  {"id": "0000000000000002", "name": "Sky", "light": {"ambient": [0.2, 0.3, 0.4]}},
+	  {"id": "0000000000000003", "name": "Sun", "light": {"directional": {"dir": [0, -1, 0], "color": [3, 2, 1], "shadow": true}}},
+	  {"id": "0000000000000004", "name": "Lamp", "pos": [4, 5, 6], "light": {"point": {"color": [2, 1, 0.5], "range": 6}}},
+	  {"id": "0000000000000005", "name": "Wall", "collider": {"box": [1, 2, 0.25]}},
+	  {"id": "0000000000000006", "name": "Ball", "collider": {"sphere": 0.75}},
+	  {"id": "0000000000000007", "name": "Post", "collider": {"capsule": {"radius": 0.5, "half_height": 1.5}}},
+	  {"id": "0000000000000008", "name": "Hum", "speaker": {"sound": "sound/hum", "gain": 0.5, "pitch": 1.25, "range": 8, "repeat": "loop"}},
+	  {"id": "0000000000000009", "name": "Chime", "speaker": {"sound": "sound/chime", "gain": 1, "pitch": 1, "range": 4, "repeat": "once"}},
+	  {"id": "000000000000000a", "name": "Tree", "prefab": "prefab/tree", "scale": [1, 1.4, 1]},
+	  {"id": "000000000000000b", "name": "Jar spot", "marker": {}}
+	]}`)
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("start", "prefab/each")})
+	nodes := g_fake.loaded_prefabs[0]
+	fake_seam_shutdown(&s)
+	testing.expect_value(t, roc_heap_counters().live, 0)
+	if !testing.expect_value(t, len(nodes), 11) {
+		return
+	}
+
+	well := nodes[0]
+	testing.expect_value(t, well.kind, Prefab_Kind_Tag.Draw)
+	testing.expect_value(t, well.asset, "primitive/cube")
+	draw := well.kind_value.payload.draw
+	testing.expect_value(t, draw.tint, Rgb{r = 0.5, g = 0.6, b = 0.7})
+	testing.expect_value(t, draw.glow, Rgb{r = 0.1, g = 0, b = 0.2})
+	testing.expect_value(t, draw.casts_shadow, false)
+	testing.expect(t, slice.equal(well.properties, []string{"open", "count", "depth", "label", "offset", "paint", "ground"}))
+	if testing.expect_value(t, len(well.values), 7) {
+		v := well.values
+		testing.expect_value(t, v[0].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Bool)
+		testing.expect_value(t, v[0].value.payload.bool, true)
+		testing.expect_value(t, v[1].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.I64)
+		testing.expect_value(t, v[1].value.payload.i64, -9007199254740993)
+		testing.expect_value(t, v[2].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.F32)
+		testing.expect_value(t, v[2].value.payload.f32, 2.5)
+		testing.expect_value(t, v[3].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Str)
+		testing.expect_value(t, v[3].text, "a label longer than twenty-three bytes")
+		testing.expect_value(t, v[4].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Vec3)
+		testing.expect_value(t, v[4].value.payload.vec3, Vec3{1, 2, 3})
+		testing.expect_value(t, v[5].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Rgba)
+		testing.expect_value(t, v[5].value.payload.rgba, Rgba{r = 0.1, g = 0.2, b = 0.3, a = 0.4})
+		testing.expect_value(t, v[6].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Asset)
+		testing.expect_value(t, v[6].text, "heightfield/world")
+	}
+
+	sky := nodes[1].kind_value
+	testing.expect_value(t, sky.tag, Prefab_Kind_Tag.Light)
+	testing.expect_value(t, sky.payload.light.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Ambient)
+	testing.expect_value(t, sky.payload.light.payload.ambient, Rgb{r = 0.2, g = 0.3, b = 0.4})
+
+	sun := nodes[2].kind_value.payload.light
+	testing.expect_value(t, sun.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Directional)
+	testing.expect_value(t, sun.payload.directional.dir, Vec3{0, -1, 0})
+	testing.expect_value(t, sun.payload.directional.color, Rgb{r = 3, g = 2, b = 1})
+	testing.expect_value(t, sun.payload.directional.shadow, true)
+
+	lamp := nodes[3]
+	point := lamp.kind_value.payload.light
+	testing.expect_value(t, point.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Point)
+	testing.expect_value(t, point.payload.point.color, Rgb{r = 2, g = 1, b = 0.5})
+	testing.expect_value(t, point.payload.point.range, 6)
+	testing.expect_value(t, point.payload.point.pos, Vec3{})
+	testing.expect_value(t, lamp.pos, Vec3{4, 5, 6})
+
+	wall := nodes[4].kind_value
+	testing.expect_value(t, wall.tag, Prefab_Kind_Tag.Collider)
+	testing.expect_value(t, wall.payload.collider.tag, Collider_Shape_Tag.Box)
+	testing.expect_value(t, wall.payload.collider.payload.box, Vec3{1, 2, 0.25})
+	ball := nodes[5].kind_value.payload.collider
+	testing.expect_value(t, ball.tag, Collider_Shape_Tag.Sphere)
+	testing.expect_value(t, ball.payload.sphere, 0.75)
+	post := nodes[6].kind_value.payload.collider
+	testing.expect_value(t, post.tag, Collider_Shape_Tag.Capsule)
+	testing.expect_value(t, post.payload.capsule.radius, 0.5)
+	testing.expect_value(t, post.payload.capsule.half_height, 1.5)
+
+	hum := nodes[7]
+	testing.expect_value(t, hum.kind, Prefab_Kind_Tag.Speaker)
+	testing.expect_value(t, hum.asset, "sound/hum")
+	testing.expect_value(t, hum.kind_value.payload.speaker.gain, 0.5)
+	testing.expect_value(t, hum.kind_value.payload.speaker.pitch, 1.25)
+	testing.expect_value(t, hum.kind_value.payload.speaker.range, 8)
+	testing.expect_value(t, hum.kind_value.payload.speaker.repeat, Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat.Loop)
+	chime := nodes[8]
+	testing.expect_value(t, chime.asset, "sound/chime")
+	testing.expect_value(t, chime.kind_value.payload.speaker.gain, 1)
+	testing.expect_value(t, chime.kind_value.payload.speaker.pitch, 1)
+	testing.expect_value(t, chime.kind_value.payload.speaker.range, 4)
+	testing.expect_value(t, chime.kind_value.payload.speaker.repeat, Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat.Once)
+
+	tree := nodes[9]
+	testing.expect_value(t, tree.kind, Prefab_Kind_Tag.Prefab)
+	testing.expect_value(t, tree.asset, "prefab/tree")
+	testing.expect_value(t, tree.scale, Vec3{1, 1.4, 1})
+
+	testing.expect_value(t, nodes[10].kind, Prefab_Kind_Tag.Marker)
+	testing.expect_value(t, nodes[10].name, "Jar spot")
 }

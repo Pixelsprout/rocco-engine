@@ -217,7 +217,9 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 		append(&l.lines, Manifest_Line{name = name, id = asset.id})
 		l.listed[name] = {}
 	}
-	for line in l.lines[:len(assets)] {
+	// The walk appends to l.lines, which can move it, so index it each time.
+	for i in 0 ..< len(assets) {
+		line := l.lines[i]
 		if pack_kind(line.name) == .Prefab && line.name not_in l.walked {
 			chain := []string{line.name}
 			pack_loader_walk(&l, line.id, chain)
