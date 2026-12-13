@@ -468,9 +468,21 @@ and `roc scripts/tools.roc screenshot` do not run them. `sh bench/check.sh` runs
 | `ui` | N Panel and Text elements; one lit cell moves each step | windowed Lockstep | no Draws |
 | `mixed` | all axes, see "The headline figure" | windowed Lockstep | 4 Lights and the fixed Queries |
 | `lights` | N Point lights, each beside a glowing orb, drifting over a floor | windowed Lockstep | 1,024 floor tiles, one dim Sun with shadows, one Ambient |
+| `prefabs` | N still primitive cubes from `prefab/grid-N`, as N root Draws built in `view`, the same Draws kept in the Model, or one Prefab that expands into N Draws; the second Arg picks the mode | windowed Lockstep | one Sun with shadows; N is 1500 or 20000, the sizes with a grid file |
 
 The reference run does not include `lights`. Run it with explicit N, such as
 `roc scripts/build.roc bench lights 8 40 128 512 --windowed`.
+
+The reference run does not include `prefabs` either, because it needs a
+second Arg. Run it by hand:
+
+1. Run `roc scripts/build.roc host --release --spans`.
+2. In `bench/prefabs`, run `roc build --opt=speed --output=prefabs.bin main.roc`.
+3. In `bench/prefabs`, run
+   `ROCCO_LOCKSTEP=1 ROCCO_EXIT_AFTER_FRAMES=720 ROCCO_SPANS_CSV=out.csv ./prefabs.bin 20000 prefab`.
+   Run it again with `draws` and `kept` in place of `prefab`.
+
+If the binary is in another folder, set `ROCCO_ASSETS` to `bench/prefabs/assets`.
 
 The golden files keep each pair of games equal:
 

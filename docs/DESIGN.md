@@ -563,7 +563,9 @@ later, and no game changes.
 
 The Manifest holds every name the `Load` asked for, in the order asked.
 Then it holds each asset and Prefab that a Prefab of the `Load` names,
-depth first, once each: the closure of the `Load` (ADR 0044). The pack
+once each: the closure of the `Load` (ADR 0044). The host lists a
+Prefab's names in node order, and the names of a nested Prefab follow
+the nested Prefab's own name. The pack
 holds every asset of the closure. A name not on disk, or a file that
 fails to load, gets id 0 and one log line.
 `Config.assets` lists the names on disk, with no ids, so a game can check

@@ -283,6 +283,8 @@ Speaker with id 0 takes the id of the node that it replaces, so it pairs
 with that node in the last Scene.
 
 If no node has the path, the Change does nothing and the host logs once.
+A Change inside a subtree that an earlier Change hid or replaced does
+nothing. So if two Changes name one path, the first one applies.
 Send a Change only for a node that must change. With no Changes, the host
 uses the same expansion from the step before, so a Prefab costs least
 when most of it stays as authored.

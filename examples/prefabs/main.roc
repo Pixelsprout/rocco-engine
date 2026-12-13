@@ -157,7 +157,9 @@ plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [],
 unit : Vec3
 unit = { x: 1.0, y: 1.0, z: 1.0 }
 
-# The yard and tree of assets/prefabs, cut down and with short ids.
+# The yard and tree of assets/prefabs, cut down and with short ids. Its
+# numbers differ from yard.json on purpose: the expected Poses in the expects
+# come from these numbers by hand.
 fake_manifest : Manifest
 fake_manifest = [
 	{

@@ -154,8 +154,9 @@ same Pack. This set is the closure of the `Load`. The Manifest lists the
 closure:
 
 1. The names that the `Load` asked for, in the order asked.
-2. Each name that a Prefab reaches, once, in the order that the host
-   reaches it, depth first.
+2. Each name that a Prefab reaches, once. The host reads the names of a
+   Prefab in node order. When a name is a nested Prefab, the names of that
+   Prefab come next, before the next name of the outer Prefab.
 
 Each name has one id. So `loaded` finds every id in one Manifest, and
 `Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
@@ -414,7 +415,7 @@ Each node also has exactly one kind field:
 |---|---|
 | `group` | `{}`. Its `children` hold its child nodes. |
 | `draw` | `mesh`, an asset name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
-| `light` | one of `{"ambient": color}`, `{"directional": {"dir", "color", "shadow"}}` or `{"point": {"color", "range"}}`. A Point Light is at the node's `pos`. |
+| `light` | one of `{"ambient": color}`, `{"directional": {"dir", "color", "shadow"}}` or `{"point": {"color", "range"}}`. A directional Light needs all of `dir`, `color` and `shadow`. A Point Light is at the node's `pos`. |
 | `collider` | one of `{"box": half sizes}`, `{"sphere": radius}` or `{"capsule": {"radius", "half_height"}}`. |
 | `speaker` | `sound`, an asset name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
 | `prefab` | the name of another Prefab, such as `"prefab/tree"`. |
@@ -424,9 +425,18 @@ A property has a `name` and one value field: `bool`, `i64` (a whole
 number), `f32`, `str`, `vec3` (3 numbers), `rgba` (4 numbers) or `asset`
 (an asset name). An `asset` property joins the closure.
 
-The host reads a file strictly. An unknown field, a missing field or a
-value of the wrong type fails the file, so a misspelt field does not pass
-unseen.
+The host reads a file strictly, so a misspelt field does not pass unseen.
+These fail the file:
+
+- an unknown field,
+- a value of the wrong type,
+- two nodes with the same id,
+- a node with no kind field, or with two,
+- a missing required field. The required fields are `rocco_prefab` and
+  `nodes` in the file, `id` and `name` in each node, `mesh` in a `draw`,
+  `dir`, `color` and `shadow` in a directional Light, `color` and `range`
+  in a Point Light, `radius` and `half_height` in a capsule, and every
+  field of a `speaker`.
 
 ### Capacities
 
