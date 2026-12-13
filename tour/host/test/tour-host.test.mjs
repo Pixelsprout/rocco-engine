@@ -64,7 +64,7 @@ const MOVING_EDITS = {
   step: edit(MOVING, "speed = 2.5", "speed = 1.5"),
   view: edit(MOVING, "tint: { r: 0.12, g: 0.25, b: 0.1 }", "tint: { r: 0.12, g: 0.5, b: 0.1 }"),
   init: edit(MOVING, "pos: V.zero, yaw: 0.0 }", "pos: { x: 1.0, y: 0.0, z: 0.0 }, yaw: 0.0 }"),
-  loaded: edit(MOVING, 'pip: Mesh.resolve(manifest, "pip") }', 'pip: Mesh.resolve(manifest, "pip"), yaw: 1.0 }'),
+  loaded: edit(MOVING, 'pip: Mesh.resolve(manifest, "mesh/pip") }', 'pip: Mesh.resolve(manifest, "mesh/pip"), yaw: 1.0 }'),
   launch: edit(MOVING, 'title: "Pip"', 'title: "Pip!"'),
   digest: edit(edit(MOVING, "yaw : F32 }", "yaw : F32, hops : U32 }"), "yaw: 0.0 }", "yaw: 0.0, hops: 0 }"),
 };

@@ -203,7 +203,7 @@ returned in these steps, and the Roc heap counts of the last step. The
 A Command is written with its Vocabulary tag. A tag with a payload is an
 object with one key, and a tag with no payload is a string. So `Quit` is
 `"Quit"`, `Unload("pip")` is `{"Unload":"pip"}`, a `Load` is
-`{"Load":{"pack":"pip","assets":["pip"]}}`, and `Sound.play(3)` is
+`{"Load":{"pack":"pip","assets":["mesh/pip"]}}`, and `Sound.play(3)` is
 `{"Play":{"sound":3,"gain":1,"pitch":1,"at":"Here"}}`.
 
 If the game returns `Quit`, the host stops at that step. It sends the

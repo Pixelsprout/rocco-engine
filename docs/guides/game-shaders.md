@@ -99,7 +99,7 @@ CI does not run the native check.
 A shader's `name` is its Roc module name.
 Its asset key is `shader/NAME`.
 Its file is `assets/shaders/NAME.shaderpack`.
-A mesh helper uses the existing Mesh asset key: the source file stem.
+A mesh helper uses the existing Mesh asset key: `mesh/` and the source file stem, such as `mesh/tree`.
 The Surface loader exposes the `shader/` asset namespace through Packs.
 See [runtime Surface materials](surface-runtime.md) for assignments and resource ownership.
 See [runtime Post effects](post-runtime.md) for ordered effect instances and optional inputs.

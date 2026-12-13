@@ -26,6 +26,8 @@ def validate():
     names = set(manifest['assets'])
     assert names == {p.stem for p in (ROOT / 'assets/meshes').glob('*.glb')}, 'Unused or absent prepared assets'
     assert names == {p['asset'] for p in manifest['placements'] + manifest['field']['placements']}, 'Unused source assets'
+    layout_names = set(re.findall(r'^\t\t"(mesh/[^"]+)",$', (ROOT / 'Layout.roc').read_text(), re.M))
+    assert layout_names == {'mesh/' + name for name in names}, 'Layout names differ from the prepared meshes'
     assert len({p['id'] for p in manifest['placements']}) == len(manifest['placements'])
     for name, record in manifest['assets'].items():
         data = (ROOT / 'assets/meshes' / f'{name}.glb').read_bytes()

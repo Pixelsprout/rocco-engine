@@ -8,7 +8,7 @@ Mesh := [].{
 	## The meshes that the engine builds itself. Each fits the unit cube around
 	## its origin. The plane faces up, and the cylinder stands on the y axis
 	## with closed caps. Size one with the Draw's `scale`. A loaded file has no
-	## tag. Give its name to `resolve`.
+	## tag. Give its `mesh/` name to `resolve`.
 	Primitive : [Cube, Sphere, Plane, Cylinder]
 
 	## The fixed mesh id of a Primitive: cube 1, sphere 2, plane 3, cylinder 4.
@@ -21,7 +21,7 @@ Mesh := [].{
 		Cylinder => 4
 	}
 
-	## The mesh id of a name in the Manifest. Call it once, in `loaded`, and keep
+	## The mesh id of a name in the Manifest, such as `"mesh/pip"`. Call it once, in `loaded`, and keep
 	## the id in your Model. A name that the engine did not load gives 0, the
 	## Fallback mesh, with no message.
 	resolve : Manifest, Str -> U32
@@ -78,23 +78,23 @@ expect Mesh.primitive(Cylinder) == 4
 
 manifest : Mesh.Manifest
 manifest = [
-	{ name: "sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] },
-	{ name: "missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [] },
-	{ name: "pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }] },
-	{ name: "crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }] },
+	{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] },
+	{ name: "mesh/missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [] },
+	{ name: "mesh/pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }] },
+	{ name: "mesh/crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }] },
 ]
 
-expect Mesh.resolve(manifest, "sprout") == 4
-expect Mesh.resolve(manifest, "missing") == 0
-expect Mesh.resolve(manifest, "sprotu") == 0
-expect Mesh.resolve([], "sprout") == 0
+expect Mesh.resolve(manifest, "mesh/sprout") == 4
+expect Mesh.resolve(manifest, "mesh/missing") == 0
+expect Mesh.resolve(manifest, "mesh/sprotu") == 0
+expect Mesh.resolve([], "mesh/sprout") == 0
 
-expect Mesh.clip(manifest, "pip", "Idle") == 1
-expect Mesh.clip(manifest, "pip", "Walk") == 2
-expect Mesh.clip(manifest, "crab", "Walk") == 3
-expect Mesh.clip(manifest, "pip", "Run") == 0
-expect Mesh.clip(manifest, "sprout", "Walk") == 0
-expect Mesh.clip(manifest, "pi", "Walk") == 0
+expect Mesh.clip(manifest, "mesh/pip", "Idle") == 1
+expect Mesh.clip(manifest, "mesh/pip", "Walk") == 2
+expect Mesh.clip(manifest, "mesh/crab", "Walk") == 3
+expect Mesh.clip(manifest, "mesh/pip", "Run") == 0
+expect Mesh.clip(manifest, "mesh/sprout", "Walk") == 0
+expect Mesh.clip(manifest, "mesh/pi", "Walk") == 0
 
 expect Mesh.clip_duration(manifest, 1) == 2.0
 expect Mesh.clip_duration(manifest, 3) == 0.5

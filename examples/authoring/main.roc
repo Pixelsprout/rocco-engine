@@ -62,13 +62,13 @@ init = |config| {
 		effect: if (config.args.contains("--selection")) SelectionInputs else if (config.args.contains("--empty")) NoEffect else OutlineEffect,
 	},
 	commands: [
-		Load({ pack: "trees", assets: ["tree"] }),
+		Load({ pack: "trees", assets: ["mesh/tree"] }),
 		Load({ pack: "shaders", assets: ["shader/Foliage", "shader/Outline", "shader/Selection"] }),
 	],
 }
 
 loaded : Model, Str, Vocabulary.Manifest -> Model
-loaded = |model, pack, manifest| if (pack == "trees") { ..model, tree: Mesh.resolve(manifest, "tree") } else model
+loaded = |model, pack, manifest| if (pack == "trees") { ..model, tree: Mesh.resolve(manifest, "mesh/tree") } else model
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Vocabulary.Command) }
 step = |model, input, _results, _dt| {

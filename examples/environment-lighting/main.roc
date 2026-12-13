@@ -16,13 +16,13 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| { ..Launch.default, window: { ..Launch.default.window, title: "Environment: S sky, N none, E exposure, B blend, F sky fog, U unload, R reload", width: (if (config.args.contains("--1080")) 1920 else 960), height: (if (config.args.contains("--1080")) 1080 else 540), high_dpi: Bool.False } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |config| { model: { reference: 0, warm: 0, cool: 0, sky: (if (config.args.contains("--none")) 2 else 0), exposure: 1.0, blend: 0.0, horizon: Clear }, commands: [Load({ pack: "reference", assets: ["reference"] }), sky_load] }
+init = |config| { model: { reference: 0, warm: 0, cool: 0, sky: (if (config.args.contains("--none")) 2 else 0), exposure: 1.0, blend: 0.0, horizon: Clear }, commands: [Load({ pack: "reference", assets: ["mesh/reference"] }), sky_load] }
 
 sky_load : Command
 sky_load = Load({ pack: "sky", assets: ["sky/warm", "sky/cool"] })
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, pack, manifest| if (pack == "reference") { ..model, reference: Mesh.resolve(manifest, "reference") } else { ..model, warm: Mesh.resolve(manifest, "sky/warm"), cool: Mesh.resolve(manifest, "sky/cool") }
+loaded = |model, pack, manifest| if (pack == "reference") { ..model, reference: Mesh.resolve(manifest, "mesh/reference") } else { ..model, warm: Mesh.resolve(manifest, "sky/warm"), cool: Mesh.resolve(manifest, "sky/cool") }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, _results, _dt| {

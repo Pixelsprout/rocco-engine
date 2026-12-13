@@ -23,11 +23,11 @@ launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title:
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	model = { ground: Mesh.primitive(Cube), pip: 0 }
-	{ model, commands: [Load({ pack: "pip", assets: ["pip"] })] }
+	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, _pack, manifest| { ..model, pip: Mesh.resolve(manifest, "pip") }
+loaded = |model, _pack, manifest| { ..model, pip: Mesh.resolve(manifest, "mesh/pip") }
 
 # endregion
 

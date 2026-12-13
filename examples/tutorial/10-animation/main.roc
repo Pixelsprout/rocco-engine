@@ -79,7 +79,7 @@ init = |_config| {
 	clips = { idle: 0, walk: 0, idle_duration: 0.0, walk_duration: 0.0 }
 	animation = { idle_time: 0.0, walk_time: 0.0, fade: 0.0 }
 	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, clips, animation, pos: V.zero, yaw: 0.0, pickups: start_pickups, door_lift: 0.0, phase: Playing }
-	{ model, commands: [Load({ pack: "pip", assets: ["pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
+	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
 }
 
 # endregion
@@ -88,10 +88,10 @@ init = |_config| {
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
 	sounds = { blip: Sound.resolve(manifest, "sound/blip"), creak: Sound.resolve(manifest, "sound/creak"), hum: Sound.resolve(manifest, "sound/hum"), music: Sound.resolve(manifest, "sound/music") }
-	idle = Mesh.clip(manifest, "pip", "Idle")
-	walk = Mesh.clip(manifest, "pip", "Walk")
+	idle = Mesh.clip(manifest, "mesh/pip", "Idle")
+	walk = Mesh.clip(manifest, "mesh/pip", "Walk")
 	clips = { idle, walk, idle_duration: Mesh.clip_duration(manifest, idle), walk_duration: Mesh.clip_duration(manifest, walk) }
-	{ ..model, pip: Mesh.resolve(manifest, "pip"), sounds, clips }
+	{ ..model, pip: Mesh.resolve(manifest, "mesh/pip"), sounds, clips }
 }
 
 # endregion

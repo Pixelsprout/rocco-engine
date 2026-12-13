@@ -48,7 +48,7 @@ Pip is a binary glTF file, `pip.glb`.
 3. Put it in `pip/assets/meshes/`.
 
 The host looks for the `assets` folder next to `main.roc`. A mesh takes the
-name of its file stem, so `pip.glb` is `pip`.
+name `mesh/` and its file stem, so `pip.glb` is `mesh/pip`.
 [Assets and Packs](../assets.md) shows where each kind of asset goes.
 
 If you are curious, Pip comes from a Blender script:
@@ -58,8 +58,8 @@ If you are curious, Pip comes from a Blender script:
 ## The mesh file
 
 Pip is a binary glTF file, `pip.glb`. The Tour gives your game its assets,
-so the file is already there. A mesh takes the name of its file stem, so
-`pip.glb` is `pip`. [Assets and Packs](../assets.md) shows where each kind
+so the file is already there. A mesh takes the name `mesh/` and its file stem, so
+`pip.glb` is `mesh/pip`. [Assets and Packs](../assets.md) shows where each kind
 of asset goes.
 -->
 
@@ -85,11 +85,11 @@ Pack with the `Load` Command. Change `init`, and fill in `loaded`:
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	model = { ground: Mesh.primitive(Cube), pip: 0 }
-	{ model, commands: [Load({ pack: "pip", assets: ["pip"] })] }
+	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, _pack, manifest| { ..model, pip: Mesh.resolve(manifest, "pip") }
+loaded = |model, _pack, manifest| { ..model, pip: Mesh.resolve(manifest, "mesh/pip") }
 ```
 <!-- endregion -->
 

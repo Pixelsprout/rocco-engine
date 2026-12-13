@@ -22,7 +22,7 @@ MESH_TEXTURE_LIMIT :: 16
 
 #assert(size_of(Vertex) == 64)
 
-// A file stem cannot contain "/", so a loaded file never takes a primitive's name.
+// A loaded mesh has the mesh/ prefix, so it never takes a primitive's name.
 PRIMITIVE_NAMES := [Primitive]string {
 	.Fallback = "primitive/fallback",
 	.Cube     = "primitive/cube",

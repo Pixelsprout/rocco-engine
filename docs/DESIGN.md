@@ -597,8 +597,8 @@ vertex data after the upload. The engine has no level arena.
 
 Files sit on disk by type, not by pack, so one file serves many packs:
 
-- A mesh is a `.glb` file in `assets/meshes/`. Its name is the file stem,
-  such as `sprout`.
+- A mesh is a `.glb` file in `assets/meshes/`. Its name is `mesh/<stem>`,
+  such as `mesh/sprout`.
 - A sky is a directory in `assets/sky/` that holds six PNGs named `px`,
   `nx`, `py`, `ny`, `pz` and `nz`. Its name is `sky/<dir>`. Face `px`
   holds the directions nearest +x, with its top row towards +y and its left
@@ -657,13 +657,14 @@ program path (`argv[0]`). `roc run` sets `argv[0]` to the game's `main.roc`,
 and a built game has its binary in the game directory, so both find the
 game's assets from any working directory. `ROCCO_ASSETS` replaces the
 `assets` path. At startup the engine lists the files directly in
-`assets/meshes/` and loads none of them. `Config.assets` holds each stem,
-such as `sprout`, in sorted order. Names are case-sensitive. A `Load` reads
+`assets/meshes/` and loads none of them. `Config.assets` holds each name,
+such as `mesh/sprout`, in sorted order. Names are case-sensitive. A `Load` reads
 each named file that is not loaded yet. Ids follow the order of the Loads,
 so the same Loads give the same ids. A primitive is named
 `primitive/<shape>`, such as `primitive/cube`, and `engine/mesh.odin` lists
-them. A file stem cannot contain `/`, so a file never takes the name of a
-primitive. A name that is not on disk, or a file that does
+them. A loaded mesh has the `mesh/` prefix, so a file never takes the name of a
+primitive. A name with no known prefix is not a mesh: it gets id 0 and one
+log line. A name that is not on disk, or a file that does
 not load, gets id 0 in the Manifest and one log line per run.
 
 A skinned mesh draws through its own pipeline and its own shadow
@@ -677,7 +678,7 @@ decision.
 
 The primitives have type-safe tags in the mesh package:
 `Mesh.primitive(Cube)` returns the fixed id and takes no `Config`.
-`Mesh.resolve(manifest, "name")` resolves a loaded name to its mesh id. It
+`Mesh.resolve(manifest, "mesh/name")` resolves a loaded name to its mesh id. It
 returns 0 on a miss and prints nothing. The tags live in the package
 only. The vocabulary still carries only a `U32`. A host test and a `roc
 test` in `packages/mesh` pin the same four primitive ids. Decision.

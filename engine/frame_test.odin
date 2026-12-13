@@ -639,7 +639,7 @@ test_frame_draws_the_mesh_that_init_loaded :: proc(t: ^testing.T) {
 	rec: Recorder
 	defer recorder_destroy(&rec)
 	s: State
-	fake_host_init(&s, mode = .Lockstep, assets_dir = dir, init_commands = {fake_load("A", "a")}, submits = recorder_submits(&rec))
+	fake_host_init(&s, mode = .Lockstep, assets_dir = dir, init_commands = {fake_load("A", "mesh/a")}, submits = recorder_submits(&rec))
 	defer fake_host_destroy(&s)
 	g_fake.camera = {eye = {0, 0, 5}, up = {y = 1}, fov_y = 1}
 	g_fake.draws = []Draw{{id = 1, mesh = g_fake.loaded_manifest[0].id}}
@@ -649,5 +649,5 @@ test_frame_draws_the_mesh_that_init_loaded :: proc(t: ^testing.T) {
 	frame_run(&s, fake_platform(s.clock.fixed_dt))
 
 	testing.expect_value(t, len(rec.submits), 1)
-	testing.expect_value(t, rec.submits[0].mesh.name, "a")
+	testing.expect_value(t, rec.submits[0].mesh.name, "mesh/a")
 }

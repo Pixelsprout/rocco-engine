@@ -57,7 +57,7 @@ test("the identity names the build and the host boundary", () => {
 
 const kept = [
   ["init", edit(moving, "pip: 0, pos: V.zero, yaw: 0.0 }", "pip: 0, pos: V.zero, yaw: 1.0 }")],
-  ["loaded", edit(moving, 'Mesh.resolve(manifest, "pip")', 'Mesh.resolve(manifest, "pip2")')],
+  ["loaded", edit(moving, 'Mesh.resolve(manifest, "mesh/pip")', 'Mesh.resolve(manifest, "mesh/pip2")')],
   ["launch", edit(moving, 'title: "Pip"', 'title: "Pip 2"')],
 ];
 for (const [name, source] of kept) {

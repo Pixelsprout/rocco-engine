@@ -92,8 +92,8 @@ launch = |_config| Launch.default
 # A plane until a card mesh is on disk. Asking only for names in Config keeps a missing card out of the log.
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| {
-	assets = if config.assets.contains("card") {
-		["card"]
+	assets = if config.assets.contains("mesh/card") {
+		["mesh/card"]
 	} else {
 		[]
 	}
@@ -102,7 +102,7 @@ init = |config| {
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |m, _pack, manifest| match List.find_first(manifest, |entry| entry.name == "card") {
+loaded = |m, _pack, manifest| match List.find_first(manifest, |entry| entry.name == "mesh/card") {
 	Ok(entry) => { ..m, card_mesh: entry.id }
 	Err(NotFound) => m
 }

@@ -274,7 +274,7 @@ test_skin_matrices_pose_the_fixture_where_blender_does :: proc(t: ^testing.T) {
 pip_mesh :: proc(t: ^testing.T) -> (m: Mesh, walk, run: u32) {
 	data, _, err := glb_parse(ANIMATION_PIP_GLB, context.temp_allocator)
 	testing.expect_value(t, err, Glb_Error.None)
-	m = Mesh{name = "pip", skin = data.skin, first_clip = 1}
+	m = Mesh{name = "mesh/pip", skin = data.skin, first_clip = 1}
 	for clip, i in m.skin.clips {
 		switch clip.name {
 		case "Walk":

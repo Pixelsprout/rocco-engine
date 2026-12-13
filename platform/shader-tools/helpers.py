@@ -108,7 +108,7 @@ def mesh_materials(path):
 
 def mesh_module(name, source, materials):
     lines = ["import pf.Shader", "", f"{name} := [].{{"]
-    asset = Path(source).stem
+    asset = "mesh/" + Path(source).stem
     for material in materials:
         key, slot = material["identifier"], material["source_material"]
         lines += [f"\t## Source material {json.dumps(material['name'])}; independent of Mesh part order.", f"\tslot_{key} : Str -> Shader.Slot", f'\tslot_{key} = |pack| {{ mesh: {{ pack, asset: {json.dumps(asset)} }}, source_material: {slot} }}', f"\t## Assign this source material's Surface values.", f"\t{key} : Str, Shader.Values -> Shader.SlotAssignment", f"\t{key} = |pack, values| {{ slot: slot_{key}(pack), values }}"]

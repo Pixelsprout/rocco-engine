@@ -4,7 +4,7 @@ Tree := [].{
 
 	## Source material "Bark"; independent of Mesh part order.
 	slot_bark : Str -> Shader.Slot
-	slot_bark = |pack| { mesh: { pack, asset: "tree" }, source_material: 0 }
+	slot_bark = |pack| { mesh: { pack, asset: "mesh/tree" }, source_material: 0 }
 
 	## Assign this source material's Surface values.
 	bark : Str, Shader.Values -> Shader.SlotAssignment
@@ -12,7 +12,7 @@ Tree := [].{
 
 	## Source material "Leaves"; independent of Mesh part order.
 	slot_leaves : Str -> Shader.Slot
-	slot_leaves = |pack| { mesh: { pack, asset: "tree" }, source_material: 1 }
+	slot_leaves = |pack| { mesh: { pack, asset: "mesh/tree" }, source_material: 1 }
 
 	## Assign this source material's Surface values.
 	leaves : Str, Shader.Values -> Shader.SlotAssignment

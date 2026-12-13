@@ -25,7 +25,7 @@ The entity game loads one mesh and one sky in a Pack called `sprout`:
 <!-- region: examples/entity-game/main.roc#load -->
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["sprout", sky_name] })] }
+init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, meshes: resolve_meshes(manifest) }
@@ -44,7 +44,7 @@ primitive_meshes = {
 }
 
 resolve_meshes : Manifest -> MeshIds
-resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest, "sprout"), sky: Mesh.resolve(manifest, sky_name) }
+resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest, "mesh/sprout"), sky: Mesh.resolve(manifest, sky_name) }
 ```
 <!-- endregion -->
 
@@ -80,7 +80,7 @@ Each kind of asset has its own folder:
 
 | Kind | Where | Name |
 |---|---|---|
-| Mesh | a `.glb` file in `assets/meshes/` | the file stem, such as `sprout` for `sprout.glb` |
+| Mesh | a `.glb` file in `assets/meshes/` | `mesh/` and the file stem, such as `mesh/sprout` for `sprout.glb` |
 | Sky | a folder in `assets/sky/` with six PNG files | `sky/` and the folder name, such as `sky/meadow` |
 | Sound | a `.wav` or `.ogg` file in `assets/sound/` | `sound/` and the file stem, such as `sound/blip` for `blip.wav` |
 | Image | a `.png` file in `assets/images/` | `image/` and the file stem, such as `image/coin` for `coin.png` |
@@ -302,7 +302,7 @@ If a file breaks one of the first four rules, it does not load, its name
 gets id 0, and the host logs the reason, for example:
 
 ```
-pack "pip" names "pip", but the file has more than one Skin; its id is 0
+pack "pip" names "mesh/pip", but the file has more than one Skin; its id is 0
 ```
 
 The other reasons are "the file mixes skinned and unskinned mesh nodes",

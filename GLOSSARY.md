@@ -412,7 +412,8 @@ _Avoid_: level, bundle, asset group, scene, chunk (a game's word for what a pack
 
 **Asset name**:
 The name of one asset: its kind, a `/`, then its file stem, such as
-`sound/jump`. See ADR 0044.
+`mesh/pip` or `sound/jump`. The kind is the text before the first `/`. See
+ADR 0044.
 _Avoid_: path, file name, asset id, key
 
 **Manifest**:
@@ -434,7 +435,8 @@ _Avoid_: default mesh, error mesh, placeholder, missing mesh
 
 **Primitive**:
 A mesh the engine builds itself rather than loads, named with a `primitive/`
-prefix, such as `primitive/cube`. It belongs to no Pack.
+prefix, such as `primitive/cube`. A loaded mesh has the `mesh/` prefix. A
+Primitive belongs to no Pack.
 _Avoid_: built-in, shape, basic mesh
 
 **Primitive tag**:

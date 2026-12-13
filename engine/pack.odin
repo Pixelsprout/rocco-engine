@@ -7,6 +7,10 @@ import "core:strings"
 import "core:time"
 import "system"
 
+// The kind of an asset name is the text before its first "/".
+MESH_PREFIX :: "mesh/"
+PRIMITIVE_PREFIX :: "primitive/"
+
 // One name and id of a Manifest, before it crosses the seam.
 Manifest_Line :: struct {
 	name: string,
@@ -19,6 +23,7 @@ Asset_Kind :: enum {
 	Sound,
 	Image,
 	Shader,
+	Unknown,
 }
 
 Held_Asset :: struct {
@@ -246,6 +251,7 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 			image_table_remove(p.images, image_slot(asset.id))
 		case .Shader:
 			shader_table_remove(&p.shaders, mesh_slot(asset.id))
+		case .Unknown:
 		}
 	}
 	for request_pack, names in p.shader_requests {
@@ -279,6 +285,8 @@ pack_refcounted :: proc(asset: Held_Asset) -> bool {
 		return mesh_slot(asset.id) >= len(Primitive)
 	case .Sky, .Sound, .Image, .Shader:
 		return asset.id != 0
+	case .Unknown:
+		return false
 	}
 	unreachable()
 }
@@ -296,6 +304,7 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 		return &p.image_refs[image_slot(asset.id)]
 	case .Shader:
 		return &p.shaders.refs[mesh_slot(asset.id)]
+	case .Unknown:
 	}
 	unreachable()
 }
@@ -306,12 +315,20 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 @(private = "file")
 pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 	kind := pack_kind(name)
+	if kind == .Unknown {
+		if name not_in p.logged_assets {
+			pack_log_asset(p, name, fmt.tprintf("pack %q names %q, which has no known kind prefix", pack, name))
+		}
+		return {kind, 0}
+	}
 	found_id: u32
 	found: bool
 	dir: string
 	full: bool
 	full_reason: string
 	switch kind {
+	case .Unknown:
+		unreachable()
 	case .Mesh:
 		found_id, found = mesh_table_find(p.meshes, name)
 		dir, full = p.mesh_dir, mesh_table_full(p.meshes)
@@ -352,6 +369,8 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 				full_reason = image_table_full_reason(p.images)
 			case .Shader:
 				full_reason = "the Shader asset table is full"
+			case .Unknown:
+				unreachable()
 			}
 			system.eprintfln("pack %q names %q, but %v; its id is 0", pack, name, full_reason)
 		}
@@ -371,6 +390,8 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 		id, reason, ok = image_load_file(p.images, p.image_dir, name)
 	case .Shader:
 		id, reason, ok = shader_load_file(&p.shaders, p.shader_dir, name)
+	case .Unknown:
+		unreachable()
 	}
 	if !ok {
 		pack_log_asset(p, name, fmt.tprintf("pack %q names %q, which did not load: %v", pack, name, reason))
@@ -379,8 +400,7 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 	return {kind, id}
 }
 
-// The prefix chooses the kind. A name with no known prefix is a mesh.
-@(private = "file")
+// The prefix chooses the kind. A name with no known prefix is Unknown.
 pack_kind :: proc(name: string) -> Asset_Kind {
 	switch {
 	case strings.has_prefix(name, SHADER_PREFIX):
@@ -391,8 +411,10 @@ pack_kind :: proc(name: string) -> Asset_Kind {
 		return .Sound
 	case strings.has_prefix(name, IMAGE_PREFIX):
 		return .Image
+	case strings.has_prefix(name, MESH_PREFIX), strings.has_prefix(name, PRIMITIVE_PREFIX):
+		return .Mesh
 	}
-	return .Mesh
+	return .Unknown
 }
 
 @(private = "file")
@@ -414,6 +436,7 @@ pack_asset_lookup :: proc(p: ^Packs, pack, name: string) -> (Held_Asset, bool) {
  case .Image: id, found = image_table_find(p.images, name)
  case .Sound: id, found = sound_table_find(&p.audio.sounds, name)
  case .Shader: id, found = shader_table_find(&p.shaders, name)
+ case .Unknown: return {}, false
  }
  asset := Held_Asset{kind, id}
  return asset, found && slice.contains(held, asset)

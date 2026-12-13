@@ -54,21 +54,21 @@ init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	clips = { walk: 0, run: 0, walk_duration: 0.0, manifest: [] }
 	animation = { walk_time: 0.0, run_time: 0.0, fade: 0.0 }
-	{ model: { pip: 0, clips, animation, running: Bool.False }, commands: [Load({ pack: "pip", assets: ["pip"] })] }
+	{ model: { pip: 0, clips, animation, running: Bool.False }, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
-	walk = Mesh.clip(manifest, "pip", "Walk")
-	run = Mesh.clip(manifest, "pip", "Run")
+	walk = Mesh.clip(manifest, "mesh/pip", "Walk")
+	run = Mesh.clip(manifest, "mesh/pip", "Run")
 	clips = { walk, run, walk_duration: Mesh.clip_duration(manifest, walk), manifest }
-	{ ..model, pip: Mesh.resolve(manifest, "pip"), clips }
+	{ ..model, pip: Mesh.resolve(manifest, "mesh/pip"), clips }
 }
 ```
 <!-- endregion -->
 
-- `Mesh.clip(manifest, "pip", "Run")` gives the id of the Run Clip of the
-  mesh `pip`, or 0 if the mesh or the Clip is not in the Manifest. It
+- `Mesh.clip(manifest, "mesh/pip", "Run")` gives the id of the Run Clip of the
+  mesh `mesh/pip`, or 0 if the mesh or the Clip is not in the Manifest. It
   prints nothing, so a misspelt name shows up only as a mesh that does not
   move.
 - `Mesh.clip_duration(manifest, id)` gives the duration of a Clip, or 0

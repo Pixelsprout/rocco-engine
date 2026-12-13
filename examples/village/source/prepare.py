@@ -141,7 +141,14 @@ def roc_rows(rows):
         return '[]'
     return '[\n' + ''.join('\t\t' + roc(row) + ',\n' for row in rows) + '\t]'
 
+def mesh_named(row):
+    return {**row, 'asset': 'mesh/' + row['asset']}
+
 def write_roc_files(assets, rows, info, boxes, field_rows):
+    assets = ['mesh/' + name for name in assets]
+    rows = [mesh_named(row) for row in rows]
+    info = [mesh_named(row) for row in info]
+    field_rows = [mesh_named(row) for row in field_rows]
     placement_type = '{ id : U64, name : Str, asset : Str, pos : { x : F32, y : F32, z : F32 }, rot : { x : F32, y : F32, z : F32, w : F32 }, scale : { x : F32, y : F32, z : F32 }, group : U64 }'
     vector_type = '{ x : F32, y : F32, z : F32 }'
     info_type = '{ asset : Str, kind : [Canopy, Plant, Static], leaves : List({ name : Str, index : U32 }), canopy_center : ' + vector_type + ', canopy_radius : F32, canopy_base : F32, plant_height : F32, vertex_weights : Bool, parts : U64 }'

@@ -120,7 +120,7 @@ start_pickups = [
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, pos: V.zero, yaw: 0.0, pickups: start_pickups }
-	{ model, commands: [Load({ pack: "pip", assets: ["pip"] })] }
+	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 ```
 <!-- endregion -->

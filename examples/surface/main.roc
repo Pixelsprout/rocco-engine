@@ -23,14 +23,14 @@ launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title:
 init : Vocabulary.Config -> { model : Model, commands : List(Vocabulary.Command) }
 init = |config| {
 	model = { tree: 0, instances: config.args.contains("--instances"), red: Bool.False, casts_shadow: !config.args.contains("--no-shadow"), whole: config.args.contains("--whole"), builtin: config.args.contains("--builtin"), default_shader: config.args.contains("--default-shader"), shader_loaded: Bool.True, broken: config.args.contains("--broken"), wind: if (config.args.contains("--no-wind")) 0.0 else 0.3, indirect: config.args.contains("--indirect"), opposed: config.args.contains("--opposed"), sky: 0 }
-	{ model, commands: [Load({ pack: "trees", assets: ["tree"] }), Load({ pack: "surfaces", assets: surface_assets(model) })] }
+	{ model, commands: [Load({ pack: "trees", assets: ["mesh/tree"] }), Load({ pack: "surfaces", assets: surface_assets(model) })] }
 }
 
 shader_assets : Bool -> List(Str)
 shader_assets = |broken| if (broken) ["shader/Broken", "shader/DefaultSurface"] else ["shader/Foliage", "shader/DefaultSurface"]
 
 loaded : Model, Str, Vocabulary.Manifest -> Model
-loaded = |model, pack, manifest| if (pack == "trees") { ..model, tree: Mesh.resolve(manifest, "tree") } else { ..model, sky: Mesh.resolve(manifest, "sky/white") }
+loaded = |model, pack, manifest| if (pack == "trees") { ..model, tree: Mesh.resolve(manifest, "mesh/tree") } else { ..model, sky: Mesh.resolve(manifest, "sky/white") }
 
 surface_assets : Model -> List(Str)
 surface_assets = |model| List.join([shader_assets(model.broken), if (model.indirect) ["shader/IndirectSurface", "sky/white"] else []])
@@ -67,5 +67,5 @@ view = |model| {
 	}
 }
 
-expect init(Config.empty).commands == [Load({ pack: "trees", assets: ["tree"] }), Load({ pack: "surfaces", assets: ["shader/Foliage", "shader/DefaultSurface"] })]
+expect init(Config.empty).commands == [Load({ pack: "trees", assets: ["mesh/tree"] }), Load({ pack: "surfaces", assets: ["shader/Foliage", "shader/DefaultSurface"] })]
 expect view(init(Config.empty).model).shader_values.len() == 1

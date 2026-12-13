@@ -186,9 +186,9 @@ test_packs_preserve_shared_images_in_both_unload_orders_and_slot_reuse :: proc(t
 		skies: Sky_Table; images: Image_Table; audio: Audio
 		packs_attach(&p, &table, &skies, &images, &audio, context.allocator)
 		for cycle in 0 ..< 4 {
-			a, _ := pack_load(&p, "A", {"a"}, context.temp_allocator)
-			b, _ := pack_load(&p, "B", {"b"}, context.temp_allocator)
-			shared, _ := pack_load(&p, "Shared", {"a"}, context.temp_allocator)
+			a, _ := pack_load(&p, "A", {"mesh/a"}, context.temp_allocator)
+			b, _ := pack_load(&p, "B", {"mesh/b"}, context.temp_allocator)
+			shared, _ := pack_load(&p, "Shared", {"mesh/a"}, context.temp_allocator)
 			testing.expect_value(t, a[0].id, shared[0].id)
 			testing.expect(t, pack_unload(&p, "Shared"))
 			testing.expect_value(t, table.texture_cache.references, u64(0))
