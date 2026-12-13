@@ -369,7 +369,7 @@ test_the_queries_see_a_grouped_collider_at_its_world_pose :: proc(t: ^testing.T)
 
 // The Seam expands each Prefab before the walkers run, so they skip one.
 @(test)
-test_prefab_node_draws_nothing_yet :: proc(t: ^testing.T) {
+test_walkers_skip_a_prefab_node :: proc(t: ^testing.T) {
 	f: Frame_Fixture
 	frame_fixture_init(&f)
 	defer frame_fixture_destroy(&f)

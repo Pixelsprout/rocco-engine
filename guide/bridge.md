@@ -329,7 +329,12 @@ same form:
 ```
 
 The leaves are `{"Draw":{...}}`, `{"Light":{...}}` and
-`{"Collider":{...}}`.
+`{"Collider":{...}}`. The reply does not give world Poses. To find where a
+child is in the world, compose the Poses down the tree yourself, with the
+rule of `Pose.compose` in `packages/linalg`: the world `pos` is the
+parent's `pos` plus the child's `pos` turned by the parent's `rot`, and the
+world `rot` is the parent's `rot` times the child's `rot`. Queries and
+`results` are in world space already.
 
 A placed Prefab shows as the game sent it, not expanded: its `id`, the
 `prefab` id from the Manifest, its `pose`, its `scale` and its `changes`.
@@ -341,12 +346,7 @@ A `Hide` holds its Path. A `Replace` holds its `path` and its `node`:
 ```
 
 The host draws it as a Group with the id `Prefab.node_id(id, [])` whose
-children are the Prefab's nodes. Those nodes are not in the reply. The reply does not give world Poses. To find where a
-child is in the world, compose the Poses down the tree yourself, with the
-rule of `Pose.compose` in `packages/linalg`: the world `pos` is the
-parent's `pos` plus the child's `pos` turned by the parent's `rot`, and the
-world `rot` is the parent's `rot` times the child's `rot`. Queries and
-`results` are in world space already.
+children are the Prefab's nodes. Those nodes are not in the reply.
 
 A Scene with Colliders and Queries gives `results` rows. In chapter 6, Pip
 touches the pickup with id 12 after 27 steps with W held. This reply is

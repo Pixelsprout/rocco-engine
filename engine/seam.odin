@@ -1,6 +1,5 @@
 package engine
 
-import "arenas"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -32,12 +31,12 @@ Seam :: struct {
 	has_prev: bool,
 	// The nodes of prev and curr with each placed Prefab expanded. The
 	// walkers read these; the Bridge reads the game's Scenes. Each lives in
-	// the arena of its slot until its Scene is dropped.
-	prev_nodes:    Roc_List(Node),
-	curr_nodes:    Roc_List(Node),
-	prefabs:       Prefab_Cache,
-	expand_arenas: [2]arenas.Arena,
-	expand_slot:   int,
+	// the buffers of its slot until its Scene is dropped.
+	prev_nodes:     Roc_List(Node),
+	curr_nodes:     Roc_List(Node),
+	prefabs:        Prefab_Cache,
+	expand_buffers: [2]Prefab_Buffers,
+	expand_slot:    int,
 	// The next step takes these. They answer curr's queries.
 	results: Query_Results,
 	search:  Query_Search,
@@ -61,6 +60,9 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 	s.audio = audio
 	query_search_init(&s.search, context.allocator)
 	prefab_cache_init(&s.prefabs, context.allocator)
+	for &buffers in s.expand_buffers {
+		prefab_buffers_init(&buffers, context.allocator)
+	}
 	started := s.calls.init(config)
 	s.model = started.model
 	_, plays := seam_run_commands(s, started.commands)
@@ -378,9 +380,7 @@ seam_rgb :: proc(v: [3]f32) -> Rgb {
 @(private = "file")
 seam_expand :: proc(s: ^Seam) {
 	s.expand_slot = 1 - s.expand_slot
-	arena := &s.expand_arenas[s.expand_slot]
-	arenas.free_all(arena)
-	s.curr_nodes = prefab_expand(s.curr.nodes, s.packs, &s.prefabs, arenas.allocator(arena))
+	s.curr_nodes = prefab_expand(s.curr.nodes, s.packs, &s.prefabs, &s.expand_buffers[s.expand_slot])
 }
 
 // view consumes one reference, so give it one and keep ours.
@@ -399,8 +399,8 @@ seam_shutdown :: proc(s: ^Seam) {
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)
-	for &arena in s.expand_arenas {
-		arenas.destroy(&arena)
+	for &buffers in s.expand_buffers {
+		prefab_buffers_destroy(&buffers)
 	}
 }
 

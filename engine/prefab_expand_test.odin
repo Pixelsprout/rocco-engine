@@ -1,6 +1,7 @@
 #+test
 package engine
 
+import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:testing"
@@ -77,9 +78,16 @@ expand_replace :: proc(path: []u64, node: Node) -> Prefab_Change {
 	return {tag = .Replace, payload = {replace = {_0 = roc_list_view(path), _1 = node}}}
 }
 
+// Fresh buffers in the temp allocator, so a test can keep each result.
+expand_test_buffers :: proc() -> ^Prefab_Buffers {
+	buffers := new(Prefab_Buffers, context.temp_allocator)
+	prefab_buffers_init(buffers, context.temp_allocator)
+	return buffers
+}
+
 expand_run :: proc(cache: ^Prefab_Cache, nodes: ..Node) -> []Node {
 	list := slice.clone(nodes, context.temp_allocator)
-	out := prefab_expand(roc_list_view(list), &g_fake.packs, cache, context.temp_allocator)
+	out := prefab_expand(roc_list_view(list), &g_fake.packs, cache, expand_test_buffers())
 	return out.elements[:out.length]
 }
 
@@ -433,7 +441,7 @@ test_expand_leaves_a_scene_without_prefabs_as_it_is :: proc(t: ^testing.T) {
 	children := []Node{node_draw({id = 2, rot = IDENTITY})}
 	nodes := []Node{node_draw({id = 1, rot = IDENTITY}), node_group(5, {}, IDENTITY, children)}
 
-	out := prefab_expand(roc_list_view(nodes), &g_fake.packs, &cache, context.temp_allocator)
+	out := prefab_expand(roc_list_view(nodes), &g_fake.packs, &cache, expand_test_buffers())
 
 	testing.expect_value(t, out.elements, raw_data(nodes))
 	testing.expect_value(t, out.length, 2)
@@ -474,8 +482,10 @@ test_seam_walks_the_expanded_scene_and_keeps_the_game_scene :: proc(t: ^testing.
 	fake_seam_init(&s, assets_dir = dir)
 	defer fake_seam_shutdown(&s)
 	shed := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/shed")), "prefab/shed")
-	g_fake.draws = []Draw{{id = 1, rot = IDENTITY}}
-	g_fake.nodes = []Node{expand_placed(3, shed, pos = {0, 0, 4})}
+	g_fake.draws = make([]Draw, 1, context.temp_allocator)
+	g_fake.draws[0] = {id = 1, rot = IDENTITY}
+	g_fake.nodes = make([]Node, 1, context.temp_allocator)
+	g_fake.nodes[0] = expand_placed(3, shed, pos = {0, 0, 4})
 
 	fake_step_with(&s)
 	_, first := seam_scenes(&s)
@@ -495,4 +505,124 @@ test_seam_walks_the_expanded_scene_and_keeps_the_game_scene :: proc(t: ^testing.
 	}
 	testing.expect_value(t, colliders[0].id, prefab_node_id(3, {2, 3}))
 	testing.expect_value(t, colliders[0].pos, Vec3{1, 0, 5})
+}
+
+@(test)
+test_expand_steady_scene_allocates_nothing_after_the_first_steps :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	shed := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/shed")), "prefab/shed")
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, mem.tracking_allocator(&track))
+	defer prefab_cache_destroy(&cache)
+	slots: [2]Prefab_Buffers
+	for &buffers in slots {
+		prefab_buffers_init(&buffers, mem.tracking_allocator(&track))
+	}
+	defer for &buffers in slots {
+		prefab_buffers_destroy(&buffers)
+	}
+	changes := []Prefab_Change{expand_hide({2})}
+	nodes := []Node{node_draw({id = 1, rot = IDENTITY}), expand_placed(3, shed), expand_placed(4, shed, changes = changes)}
+
+	allocations: [6]i64
+	for step in 0 ..< 6 {
+		out := prefab_expand(roc_list_view(nodes), &g_fake.packs, &cache, &slots[step % 2])
+		testing.expect_value(t, out.length, 3)
+		allocations[step] = track.total_allocation_count
+	}
+
+	for step in 2 ..< 6 {
+		testing.expect_value(t, allocations[step], allocations[1])
+	}
+}
+
+@(test)
+test_expand_replace_group_scales_its_children :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	shed := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/shed")), "prefab/shed")
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+	turn := Quat{y = EXPAND_QUARTER, w = EXPAND_QUARTER}
+	inside := []Node{node_draw({id = 8, pos = {1, 0, 0}, rot = IDENTITY, scale = {1, 1, 1}})}
+	changes := []Prefab_Change{expand_replace({1}, node_group(0, {0, 1, 0}, turn, inside))}
+
+	leaves := expand_leaves(t, &cache, expand_placed(3, shed, scale = {2, 3, 4}, changes = changes))
+
+	if !testing.expect_value(t, len(leaves), 5) {
+		return
+	}
+	group := leaves[0].payload.group
+	testing.expect_value(t, group._0.pos, Vec3{0, 3, 0})
+	children := expand_children(t, leaves[0])
+	if !testing.expect_value(t, len(children), 1) {
+		return
+	}
+	// The Group's turn puts its x axis on the placed -z, so its children take
+	// the placed scale 4 along x and 2 along z.
+	draw := children[0].payload.draw
+	expect_v3_near(t, vec3_array(draw.pos), {4, 0, 0})
+	expect_v3_near(t, vec3_array(draw.scale), {4, 3, 2})
+	testing.expect_value(t, inside[0].payload.draw.pos, Vec3{1, 0, 0})
+}
+
+@(test)
+test_prefab_cycle_logs_once_from_either_entry_point :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	a := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/b")), "prefab/a")
+	testing.expect_value(t, len(g_fake.packs.logged_cycles), 1)
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+
+	expand_run(&cache, expand_placed(1, a))
+
+	testing.expect_value(t, len(g_fake.packs.logged_cycles), 1)
+}
+
+@(test)
+test_expand_placed_id_0_logs_once_and_expands :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	shed := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/shed")), "prefab/shed")
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+	testing.expect(t, !cache.logged_unplaced)
+
+	out := expand_run(&cache, expand_placed(0, shed), expand_placed(0, shed, pos = {3, 0, 0}))
+
+	testing.expect(t, cache.logged_unplaced)
+	if !testing.expect_value(t, len(out), 2) {
+		return
+	}
+	testing.expect_value(t, len(expand_children(t, out[0])), 5)
+	testing.expect_value(t, len(expand_children(t, out[1])), 5)
+	testing.expect_value(t, out[0].payload.group._0.id, prefab_node_id(0, nil))
 }

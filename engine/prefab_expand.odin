@@ -49,6 +49,15 @@ Prefab_Cache :: struct {
 	allocator:       mem.Allocator,
 }
 
+// The copies of one Scene's expansion. take hands the lists out in order
+// and the next expansion reuses their memory, so a steady Scene allocates
+// nothing.
+Prefab_Buffers :: struct {
+	lists:     [dynamic][dynamic]Node,
+	taken:     int,
+	allocator: mem.Allocator,
+}
+
 Prefab_Space :: struct {
 	pos:   [3]f32,
 	rot:   quaternion128,
@@ -91,17 +100,30 @@ prefab_cache_destroy :: proc(c: ^Prefab_Cache) {
 	delete(c.logged_paths)
 }
 
+prefab_buffers_init :: proc(b: ^Prefab_Buffers, allocator: mem.Allocator) {
+	b^ = {allocator = allocator}
+	b.lists.allocator = allocator
+}
+
+prefab_buffers_destroy :: proc(b: ^Prefab_Buffers) {
+	for list in b.lists {
+		delete(list)
+	}
+	delete(b.lists)
+}
+
 // A copy of nodes where each Prefab Node is a Group at the placed pos and rot
 // whose children are the Prefab's leaves. With no Prefab anywhere, nodes
-// itself comes back. The copies live in arena, which must outlive this
-// Scene's use as prev.
-prefab_expand :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, arena: mem.Allocator) -> Roc_List(Node) {
+// itself comes back. The copies live in buffers, which this call reuses, so
+// buffers must not hold the expansion that is still prev.
+prefab_expand :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Roc_List(Node) {
+	buffers.taken = 0
 	cache.step += 1
 	cache.used = 0
 	if len(cache.names) > 0 {
 		clear(&cache.names)
 	}
-	out, _ := prefab_expand_list(nodes, packs, cache, arena)
+	out, _ := prefab_expand_list(nodes, packs, cache, buffers)
 	prefab_cache_sweep(cache)
 	return out
 }
@@ -110,7 +132,7 @@ prefab_expand :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache
 // leaf is read until then, because a Node is 384 bytes and a flat Scene has
 // thousands.
 @(private = "file")
-prefab_expand_list :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, arena: mem.Allocator) -> (out: Roc_List(Node), changed: bool) {
+prefab_expand_list :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> (out: Roc_List(Node), changed: bool) {
 	list := nodes.elements[:nodes.length]
 	copied: []Node
 	count := 0
@@ -124,9 +146,9 @@ prefab_expand_list :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_
 			}
 			continue
 		}
-		expanded, keep, node_changed := prefab_expand_node(&node, packs, cache, arena)
+		expanded, keep, node_changed := prefab_expand_node(&node, packs, cache, buffers)
 		if node_changed && copied == nil {
-			copied = make([]Node, len(list), arena)
+			copied = prefab_buffers_take(buffers, len(list))
 			copy(copied, list[:i])
 			count = i
 		}
@@ -143,20 +165,20 @@ prefab_expand_list :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_
 
 // keep is false when the Node expands to nothing.
 @(private = "file")
-prefab_expand_node :: proc(node: ^Node, packs: ^Packs, cache: ^Prefab_Cache, arena: mem.Allocator) -> (out: Node, keep, changed: bool) {
+prefab_expand_node :: proc(node: ^Node, packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> (out: Node, keep, changed: bool) {
 	#partial switch node.tag {
 	case .Prefab:
-		group, live := prefab_expand_placed(&node.payload.prefab, packs, cache, arena)
+		group, live := prefab_expand_placed(&node.payload.prefab, packs, cache, buffers)
 		return group, live, true
 	case .Group:
-		children, children_changed := prefab_expand_list(node.payload.group._1, packs, cache, arena)
+		children, children_changed := prefab_expand_list(node.payload.group._1, packs, cache, buffers)
 		if children_changed {
 			out = node^
 			out.payload.group._1 = children
 			return out, true, true
 		}
 	case .Attach:
-		children, children_changed := prefab_expand_list(node.payload.attach._1, packs, cache, arena)
+		children, children_changed := prefab_expand_list(node.payload.attach._1, packs, cache, buffers)
 		if children_changed {
 			out = node^
 			out.payload.attach._1 = children
@@ -167,7 +189,7 @@ prefab_expand_node :: proc(node: ^Node, packs: ^Packs, cache: ^Prefab_Cache, are
 }
 
 @(private = "file")
-prefab_expand_placed :: proc(p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cache, arena: mem.Allocator) -> (group: Node, live: bool) {
+prefab_expand_placed :: proc(p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> (group: Node, live: bool) {
 	asset: ^Prefab_Asset
 	if packs != nil {
 		asset, live = prefab_lookup(&packs.prefabs, p.prefab)
@@ -195,7 +217,7 @@ prefab_expand_placed :: proc(p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cach
 	}
 	children := prefab_list_view(entry.leaves)
 	if p.changes.length > 0 {
-		children = prefab_apply_changes(entry, p, packs, cache, arena)
+		children = prefab_apply_changes(entry, p, packs, cache, buffers)
 	}
 	return {tag = .Group, payload = {group = {_0 = {id = prefab_node_id(p.id, nil), pos = p.pos, rot = p.rot}, _1 = children}}}, true
 }
@@ -323,8 +345,8 @@ prefab_close :: proc(b: ^Prefab_Build, tree: i32) {
 @(private = "file")
 prefab_build_nested :: proc(b: ^Prefab_Build, name: string, space: Prefab_Space, hash: u64) {
 	if slice.contains(b.chain[:], name) {
-		if name not_in b.packs.logged_cycles {
-			b.packs.logged_cycles[strings.clone(name, b.packs.allocator)] = {}
+		if key := prefab_cycle_key(b.chain[:], name, context.temp_allocator); key not_in b.packs.logged_cycles {
+			b.packs.logged_cycles[strings.clone(key, b.packs.allocator)] = {}
 			system.eprintfln("Prefab %q places %q, which places it again; it expands only to the first repeat", b.chain[len(b.chain) - 1], name)
 		}
 		return
@@ -423,11 +445,11 @@ prefab_stretch :: proc(scale: [3]f32, rot: quaternion128) -> [3]f32 {
 	}
 }
 
-// Copies the cached leaves into arena without each hidden or replaced
+// Copies the cached leaves without each hidden or replaced
 // subtree, and puts each replacement where its subtree began. A Change
 // inside a subtree that an earlier Change already took does nothing.
 @(private = "file")
-prefab_apply_changes :: proc(entry: ^Prefab_Cache_Entry, p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cache, arena: mem.Allocator) -> Roc_List(Node) {
+prefab_apply_changes :: proc(entry: ^Prefab_Cache_Entry, p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Roc_List(Node) {
 	if len(entry.index) == 0 {
 		map_reserve_unfilled(&entry.index, len(entry.tree))
 		for node, i in entry.tree {
@@ -450,53 +472,50 @@ prefab_apply_changes :: proc(entry: ^Prefab_Cache_Entry, p: ^Prefab_Node, packs:
 		append(&cuts, Prefab_Cut{tree = tree, change = &change})
 	}
 	slice.stable_sort_by(cuts[:], proc(a, b: Prefab_Cut) -> bool { return a.tree < b.tree })
-	out := make([dynamic]Node, 0, len(entry.leaves) + len(cuts), arena)
+	out := prefab_buffers_take(buffers, len(entry.leaves) + len(cuts))
+	count := 0
 	leaf_cursor, tree_cursor: i32
 	for cut in cuts {
 		if cut.tree < tree_cursor {
 			continue
 		}
 		node := entry.tree[cut.tree]
-		append(&out, ..entry.leaves[leaf_cursor:node.leaf_first])
+		count += copy(out[count:], entry.leaves[leaf_cursor:node.leaf_first])
 		if cut.change.tag == .Replace {
-			replacement := prefab_replacement(cut.change.payload.replace._1, node.id, vec3_array(p.scale))
-			if expanded, keep, _ := prefab_expand_node(&replacement, packs, cache, arena); keep {
-				append(&out, expanded)
+			replacement := prefab_replacement(cut.change.payload.replace._1, node.id, vec3_array(p.scale), buffers)
+			if expanded, keep, _ := prefab_expand_node(&replacement, packs, cache, buffers); keep {
+				out[count] = expanded
+				count += 1
 			}
 		}
 		leaf_cursor, tree_cursor = node.leaf_end, node.tree_end
 	}
-	append(&out, ..entry.leaves[leaf_cursor:])
-	return prefab_list_view(out[:])
+	count += copy(out[count:], entry.leaves[leaf_cursor:])
+	return prefab_list_view(out[:count])
 }
 
 // The replacement's Pose is in the Prefab's own space, so the placed scale
-// applies as it does to an authored node. A Draw, Collider or Speaker with
-// id 0 takes the replaced node's id.
+// applies as it does to an authored node, down through a replacement Group.
+// A Draw, Collider or Speaker with id 0 takes id; its children pass id 0.
 @(private = "file")
-prefab_replacement :: proc(node: Node, id: u64, scale: [3]f32) -> Node {
+prefab_replacement :: proc(node: Node, id: u64, scale: [3]f32, buffers: ^Prefab_Buffers) -> Node {
 	out := node
+	prefab_take_id(&out, id)
+	if scale == PREFAB_SCALE_ONE {
+		return out
+	}
 	root := Prefab_Space{rot = 1, scale = scale}
 	switch out.tag {
 	case .Draw:
 		d := &out.payload.draw
-		if d.id == 0 {
-			d.id = id
-		}
 		space := prefab_compose(root, {vec3_array(d.pos), quat_of(d.rot), vec3_array(d.scale)})
 		d.pos, d.scale = to_vec3(space.pos), to_vec3(space.scale)
 	case .Collider:
 		c := &out.payload.collider
-		if c.id == 0 {
-			c.id = id
-		}
 		space := prefab_compose(root, {vec3_array(c.pos), quat_of(c.rot), PREFAB_SCALE_ONE})
 		c.pos, c.shape = to_vec3(space.pos), prefab_scale_shape(c.shape, space.scale)
 	case .Speaker:
 		speaker := &out.payload.speaker
-		if speaker.id == 0 {
-			speaker.id = id
-		}
 		if speaker.at.tag == .At {
 			speaker.at.payload.at.pos = to_vec3(vec3_array(speaker.at.payload.at.pos) * scale)
 		}
@@ -505,7 +524,16 @@ prefab_replacement :: proc(node: Node, id: u64, scale: [3]f32) -> Node {
 			out.payload.light.payload.point.pos = to_vec3(vec3_array(out.payload.light.payload.point.pos) * scale)
 		}
 	case .Group:
-		out.payload.group._0.pos = to_vec3(vec3_array(out.payload.group._0.pos) * scale)
+		g := &out.payload.group
+		g._0.pos = to_vec3(vec3_array(g._0.pos) * scale)
+		inner := prefab_stretch(scale, quat_of(g._0.rot))
+		if inner != PREFAB_SCALE_ONE && g._1.length > 0 {
+			children := prefab_buffers_take(buffers, int(g._1.length))
+			for child, i in g._1.elements[:g._1.length] {
+				children[i] = prefab_replacement(child, 0, inner, buffers)
+			}
+			g._1 = prefab_list_view(children)
+		}
 	case .Prefab:
 		p := &out.payload.prefab
 		space := prefab_compose(root, {vec3_array(p.pos), quat_of(p.rot), vec3_array(p.scale)})
@@ -515,6 +543,37 @@ prefab_replacement :: proc(node: Node, id: u64, scale: [3]f32) -> Node {
 	case .Attach:
 	}
 	return out
+}
+
+@(private = "file")
+prefab_take_id :: proc(node: ^Node, id: u64) {
+	#partial switch node.tag {
+	case .Draw:
+		if node.payload.draw.id == 0 {
+			node.payload.draw.id = id
+		}
+	case .Collider:
+		if node.payload.collider.id == 0 {
+			node.payload.collider.id = id
+		}
+	case .Speaker:
+		if node.payload.speaker.id == 0 {
+			node.payload.speaker.id = id
+		}
+	}
+}
+
+// The next list, n Nodes long. Its memory stays for the next expansion.
+@(private = "file")
+prefab_buffers_take :: proc(b: ^Prefab_Buffers, n: int) -> []Node {
+	if b.taken == len(b.lists) {
+		append(&b.lists, make([dynamic]Node, 0, n, b.allocator))
+	}
+	list := &b.lists[b.taken]
+	b.taken += 1
+	clear(list)
+	non_zero_resize(list, n)
+	return list[:]
 }
 
 // A view of host memory. Nothing decrefs it.

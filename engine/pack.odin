@@ -79,7 +79,7 @@ Packs :: struct {
 	logged_assets:  map[string]struct {},
 	logged_full:    map[string]struct {},
 	logged_stems:   map[string]struct {},
-	// Each Prefab that reached itself through nested Prefabs, logged once.
+	// Each Prefab cycle, logged once, by prefab_cycle_key.
 	logged_cycles:  map[string]struct {},
 	allocator:      mem.Allocator,
 	perm:           mem.Allocator,
@@ -351,8 +351,8 @@ pack_loader_walk :: proc(l: ^Pack_Loader, id: u32, chain: []string) {
 			continue
 		}
 		if slice.contains(chain, name) {
-			if name not_in l.p.logged_cycles {
-				l.p.logged_cycles[strings.clone(name, l.p.allocator)] = {}
+			if key := prefab_cycle_key(chain, name, context.temp_allocator); key not_in l.p.logged_cycles {
+				l.p.logged_cycles[strings.clone(key, l.p.allocator)] = {}
 				system.eprintfln("%v places %q, which places it again; it expands only to the first repeat", who, name)
 			}
 			continue

@@ -113,6 +113,16 @@ prefab_lookup :: proc(t: ^Prefab_Table, id: u32) -> (^Prefab_Asset, bool) {
 	return nil, false
 }
 
+// The sorted names of the cycle's Prefabs, so a cycle has one key whichever
+// Prefab a walk entered it at. chain runs from the outermost Prefab to the
+// one that names repeat, and repeat is on it.
+prefab_cycle_key :: proc(chain: []string, repeat: string, allocator: mem.Allocator) -> string {
+	start, _ := slice.linear_search(chain, repeat)
+	members := slice.clone(chain[start:], context.temp_allocator)
+	slice.sort(members)
+	return strings.join(members, ", ", allocator)
+}
+
 // prefab/<stem> for each .json file in dir, sorted.
 prefab_names_on_disk :: proc(dir: string, allocator: mem.Allocator) -> []string {
 	entries, err := system.read_all_directory_by_path(dir, context.temp_allocator)
