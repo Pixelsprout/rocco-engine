@@ -73,8 +73,8 @@ card_draw = |m, card, i| {
 		King => { r: 0.604, g: 0.033, b: 0.033 }
 		Number(_) => { r: 0.787, g: 0.787, b: 0.787 }
 	}
-	# The slot index is the draw id: a card slides to its slot when dealt.
-	{ ..Draw.default, id: i, mesh: m.card_mesh, pos: { x: i.to_f32() * 1.2, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.4 }, tint }
+	# The slot number is the draw id, from 1: a card slides to its slot when dealt.
+	{ ..Draw.default, id: i + 1, mesh: m.card_mesh, pos: { x: i.to_f32() * 1.2, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.4 }, tint }
 }
 # endregion
 
@@ -90,7 +90,7 @@ expect {
 	# Two Lights, then the two cards of the first hand at their slots.
 	nodes = view(init(Config.empty).model).nodes
 	match nodes {
-		[Light(first), Light(second), Draw(ace), Draw(seven)] => first == ambient and second == sun and ace.id == 0 and seven.id == 1 and seven.pos.x == 1.2
+		[Light(first), Light(second), Draw(ace), Draw(seven)] => first == ambient and second == sun and ace.id == 1 and seven.id == 2 and seven.pos.x == 1.2
 		_ => Bool.False
 	}
 }

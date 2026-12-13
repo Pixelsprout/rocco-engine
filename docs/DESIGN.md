@@ -765,7 +765,7 @@ platform ""
         loaded : Model, Str, Vocabulary.Manifest -> Model,
         view : Model -> Vocabulary.Scene,
     }
-    exposes [Collider, Config, Draw, GamepadButton, Input, Key, Launch, Light, MouseButton, Port, Pose, Query, QueryResults, Scene, Sound, Speaker, Vocabulary]
+    exposes [Collider, Config, Draw, GamepadButton, Id, Input, Key, Launch, Light, MouseButton, Port, Pose, Query, QueryResults, Scene, Sound, Speaker, Vocabulary]
 ```
 
 The clause appears on one entry. It declares the alias `Model` for the rest
