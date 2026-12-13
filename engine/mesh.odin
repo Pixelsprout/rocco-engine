@@ -444,7 +444,9 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 		if !ok { return false }
 		if tex.alpha_cutoff > 0 {
 			base := tex.levels[0]
+			ordinary_start := pack_profile_begin()
 			ordinary := texture_build(base.width, base.height, base.pixels, tex.sampler, tex.srgb, context.temp_allocator)
+			pack_profile_end(.Ordinary, ordinary_start)
 			ordinary_ok: bool
 			m.ordinary_textures[i], ordinary_ok = texture_cache_acquire(&t.texture_cache, ordinary)
 			if !ordinary_ok { return false }
@@ -475,7 +477,9 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 @(private = "file")
 mesh_upload_loaded :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 	if !mesh_textures_upload(t, m) { return false }
+	buffer_start := pack_profile_begin()
 	mesh_upload(m, m.data)
+	pack_profile_end(.Gpu_Buffer, buffer_start)
 	mesh_data_delete(t, m.data)
 	m.data = {}
 	return true

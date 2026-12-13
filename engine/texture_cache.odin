@@ -69,8 +69,12 @@ texture_image_key :: proc(tex: Texture) -> (key: Texture_Image_Key, payload: u64
 }
 
 texture_cache_acquire :: proc(c: ^Texture_Cache, tex: Texture) -> (result: Mesh_Texture, ok: bool) {
+	hash_start := pack_profile_begin()
 	key, payload, valid := texture_image_key(tex)
+	pack_profile_end(.Hash, hash_start)
 	if !valid { return }
+	gpu_start := pack_profile_begin()
+	defer pack_profile_end(.Gpu_Image, gpu_start)
 	sampler, sampler_ok := c.gpu.create_sampler(c.gpu.ctx, tex.sampler)
 	if !sampler_ok { return }
 	entry, found := c.entries[key]

@@ -213,6 +213,8 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 		return nil, false
 	}
 
+	pack_start := time.tick_now()
+	defer system.eprintfln("pack-load,%v,%v", pack, i64(time.duration_microseconds(time.tick_since(pack_start))))
 	l := Pack_Loader {
 		p        = p,
 		pack     = pack,

@@ -309,7 +309,10 @@ glb_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (data: Mesh_Data, 
 		textures     = make([dynamic]Texture, context.temp_allocator),
 		texture_keys = make([dynamic]Glb_Texture_Key, context.temp_allocator),
 	}
-	if json.unmarshal(json_chunk, &l.gltf, allocator = context.temp_allocator) != nil {
+	json_start := pack_profile_begin()
+	json_err := json.unmarshal(json_chunk, &l.gltf, allocator = context.temp_allocator)
+	pack_profile_end(.Json, json_start)
+	if json_err != nil {
 		return {}, {}, .Bad_Json
 	}
 	if len(l.gltf.skins) > 1 {
@@ -929,12 +932,19 @@ glb_texture :: proc(l: ^Glb_Loader, index: int, srgb: bool, allocator: mem.Alloc
 		scratch: arenas.Arena
 		defer arenas.destroy(&scratch)
 		context.temp_allocator = arenas.allocator(&scratch)
+		png_start := pack_profile_begin()
 		width, height, rgba, ok := png_decode(bytes)
+		pack_profile_end(.Png, png_start)
 		if !ok {
 			l.notes += {.Bad_Png}
 			return nil, .None
 		}
-		return texture_build(width, height, rgba, sampler, srgb, allocator, alpha_cutoff), .None
+		g_pack_profile.textures += 1
+		g_pack_profile.texels += width * height
+		mip_start := pack_profile_begin()
+		built := texture_build(width, height, rgba, sampler, srgb, allocator, alpha_cutoff)
+		pack_profile_end(.Mip, mip_start)
+		return built, .None
 	case "image/jpeg":
 		l.notes += {.Jpeg_Skipped}
 	case:
