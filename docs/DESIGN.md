@@ -161,10 +161,10 @@ purpose.
 |---|---|---|
 | `Config` | a seed; the asset names found on disk, with no ids; the Args | how many pickups a round has; an id |
 | `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities | anything that changes after the window opens |
-| `Manifest` | each name one `Load` asked for, with its id or 0, a Sound's length in seconds and an Image's size in pixels | a name the `Load` did not ask for. ADR 0044 plans Prefab loading, which widens this |
+| `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose |
 | `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel | a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
 | `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
-| `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
+| `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
 | `List(Command)` | what the host does once after this step: `Quit`, `Load`, `Unload`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
 
 Key codes are sokol's: `SPACE = 32`, `A = 65`, `W = 87`. Games name them with
@@ -561,8 +561,11 @@ Manifest, in the same frame and before the next `view`. `loaded` is the only
 promise that ids exist. A later background loader can call `loaded` frames
 later, and no game changes.
 
-The Manifest holds every name the `Load` asked for, in the order asked. A
-name not on disk, or a file that fails to load, gets id 0 and one log line.
+The Manifest holds every name the `Load` asked for, in the order asked.
+Then it holds each asset and Prefab that a Prefab of the `Load` names,
+depth first, once each: the closure of the `Load` (ADR 0044). The pack
+holds every asset of the closure. A name not on disk, or a file that
+fails to load, gets id 0 and one log line.
 `Config.assets` lists the names on disk, with no ids, so a game can check
 its names in `init`.
 
@@ -617,6 +620,11 @@ Files sit on disk by type, not by pack, so one file serves many packs:
   stale id, draws a magenta and black checker and logs once for each id. A
   game shows `NoImage` until `loaded` gives the id, as Kula and Agent Town
   do. ADR 0024 records the decision, Milestone 34.
+- A Prefab is a `.json` file in `assets/prefabs/`. Its name is
+  `prefab/<stem>`. The host parses it at load and keeps its nodes on the
+  heap while a pack holds it. Its Manifest entry carries the nodes. The
+  Prefab table has no capacity and grows with the Prefab count. ADR 0043
+  and ADR 0044 record the decision, Milestone 47.
 
 Each asset table uses the slot-and-generation id of the mesh table and
 reuses freed slots through a free list. The mesh table has 64 slots. The
@@ -727,6 +735,76 @@ children. `Launch.capacity.groups` sizes the Group map, so the Frame render
 does not allocate. Past it, the first Groups pair and the host logs once.
 A Draw whose parent changed, and whose previous parent Group did not pair,
 does not pair. It draws at its current Pose.
+
+### Prefabs expand in the host
+
+A Prefab is a tree of nodes in a JSON Pack asset (ADR 0043). A game places
+it with one `Prefab` Node: a placement id, the Prefab's id from the
+Manifest, a Pose, a scale and a list of Changes. A level that is mostly
+still then costs one Node per placed Prefab at the seam, not one per part.
+
+The Seam expands each placed Prefab once per step, after `view` and before
+the Queries. Each becomes a Group with the id `Prefab.node_id(placed, [])`
+and the placed `pos` and `rot`. The Group's children are the Prefab's
+Draws, Lights, Colliders and Speakers, flattened, with Poses relative to
+the Group. The Prefab's own Groups and Markers compose Poses and emit no
+Node. The Frame render, the Pairing, the Queries, the Speakers and the
+particles read the expanded list, so the walkers of the tree do not
+change. The `Scene` that the game returned stays as it is for the Bridge.
+
+An expanded Draw, Collider or Speaker has the id
+`Prefab.node_id(placed, path)`: SplitMix64 folded over the placed id and
+each Path id, then bit 63 set. `Prefab.node_id` in Roc and
+`prefab_node_id` in Odin share test vectors. `Id.fresh` never sets bit 63,
+so a game's own ids and the expanded ids are apart.
+
+For a parent Pose `P` and a child `c`, the host and `Prefab.world` compose
+with one rule:
+
+```
+pos   = P.pos + rotate(P.rot, P.scale * c.pos)
+rot   = P.rot * c.rot
+scale = c.scale * (|P.scale * rotate(c.rot, x)|, |P.scale * rotate(c.rot, y)|, |P.scale * rotate(c.rot, z)|)
+```
+
+The scale is exact when `c.rot` maps axes onto axes. Otherwise the box
+stays turned. A Sphere radius takes the largest scale factor. A Capsule
+radius takes the larger of the x and z factors, and its half height takes
+the y factor. A Point Light's `range` and a Speaker's `range` do not scale.
+
+A Change alters one node for one step. `Hide(path)` drops the node and its
+subtree. `Replace(path, node)` puts `node` where the subtree began. A
+replacement's Pose is in the placed Prefab's space, and the placed scale
+applies to it. A replacement Draw, Collider or Speaker with id 0 takes the
+hash id. A path that the Prefab does not hold logs once.
+
+The host keeps an expansion cache keyed on the placed id, the Prefab id
+with its generation, and the scale. The cache is derived from the asset
+and the placement, not from a Scene, so the host still builds no Scene
+from the last one. With no Changes, the Group's children are the cached
+list. With Changes, the host copies the cached leaves into reused
+buffers. An entry that no step used for two steps goes. The `prefab_expand`
+Span measures the pass.
+
+A stale or unknown Prefab id draws nothing and logs once per id. A placed
+id of 0 logs once and still expands. A Prefab cycle expands to its first
+repeat and logs once, from the load or the expansion. Asset names in the
+Prefab resolve when the host builds a cache entry. A missing name gives
+id 0, which the load logged.
+
+`loaded` gets each Prefab of the closure as a flat pre-order list with
+Paths. A nested Prefab stays one node there. `Prefab.world` composes the
+nested Prefabs in Roc, with the rule above, so a game can find a Marker's
+world Pose or the Pose of a `Replace`. The engine never runs Roc for a
+node.
+
+`bench/prefabs` draws N still cubes in three ways: N root Draws built in
+`view`, the same Draws built once in `loaded` and returned by `view`, and
+one Prefab that expands into N Draws. At N = 20,000 on an Apple M5, over
+two rounds of 3 processes, the median Frame takes 5.5 to 5.8 ms with the
+Prefab, 7.8 to 7.9 ms with Draws built in `view` and 5.3 to 5.6 ms with
+the Draws built once. The expanded Draws sit under a Group, so the
+interpolation walks them, where root Draws skip the walk.
 
 ### Draws carry a stable id
 

@@ -146,7 +146,7 @@ Press B for sparks, R to remove or restore the Emitters, U to unload the image, 
 ## The tree of Nodes
 
 `Scene.nodes` holds the 3D part of the Scene as a tree. A [Node] is one of
-seven tags, and your game writes the tags directly:
+eight tags, and your game writes the tags directly:
 
 - `Draw(draw)`: a [Draw], a mesh to draw. See [Pairing by id](#pairing-by-id).
 - `Light(light)`: a [Light]. See [Lights](#lights).
@@ -161,6 +161,8 @@ seven tags, and your game writes the tags directly:
 - `Attach({ draw, joint }, children)`: a draw id, the name of a Joint in
   that Draw's Skin and a list of child Nodes. See
   [Attaching to a Joint](#attaching-to-a-joint).
+- `Prefab({ id, prefab, pos, rot, scale, changes })`: a placed Prefab, a
+  tree of Nodes from a Pack. See [Prefabs](#prefabs).
 
 A game with no Groups writes a flat list of leaves, such as
 `[Light(Light.ambient(grey)), Draw(floor), Draw(player)]`. The order of the
@@ -221,6 +223,153 @@ When your game moves a Node to a new Group and wants it to stay where it
 is, give it the local Pose that [`Pose.relative`][Pose.relative] returns.
 [`Pose.compose`][Pose.compose] gives the world Pose of a local one, with
 the rule the host uses. Both are in `packages/linalg`.
+
+## Prefabs
+
+A Prefab is a tree of Nodes that an author writes before the game runs, in
+a JSON file that a Pack loads. A large part of a level that does not
+change, such as a yard with trees and a lamp, is one Prefab.
+[Assets and Packs](assets.md#prefabs) gives the file and how it loads.
+
+To place a Prefab, put one `Prefab` Node in the Scene:
+
+- `id`: the placement id. Get it from your `Id.Ids`, with `Id.empty` and
+  `ids.fresh()`, and keep it the same from one step to the next.
+- `prefab`: the Prefab's id from the Manifest, as a Draw's `mesh` is a
+  mesh id. `Mesh.resolve(manifest, "prefab/yard")` gives it.
+- `pos`, `rot` and `scale`: the Pose of the Prefab's root.
+- `changes`: the nodes to alter in this step. See [Changes](#changes).
+
+The host expands the Prefab. It draws it as a Group with the id
+`Prefab.node_id(id, [])`, and the Group's children are the Prefab's Draws,
+Lights, Colliders and Speakers. The Groups and Markers in the Prefab only
+move and turn the nodes under them. A Prefab node in the Prefab expands in
+the same way. Your game sends one Node for the whole Prefab, so a large
+Prefab costs little at the seam.
+
+Each expanded Draw, Collider and Speaker gets the id
+[`Prefab.node_id(placed, path)`][Prefab.node_id]. A Path is the list of
+local ids from the placed Prefab down to the node, through each nested
+Prefab. These ids set bit 63. `Id.fresh` never sets it, so an expanded id
+never takes one of your ids. Use the id to name an expanded node, for
+example in a Query or a Contact.
+
+The placed `scale` and the `scale` of each nested Prefab node move the
+children and size each part:
+
+- A Draw's scale and a Box's half sizes take the scale on each axis.
+- A Sphere's radius takes the largest scale factor.
+- A Capsule's radius takes the larger of the x and z factors. Its half
+  height takes the y factor.
+- A Point Light's `range` and a Speaker's `range` do not scale.
+
+If the `prefab` id is not a loaded Prefab, the host draws nothing for the
+Node and logs once for that id. The `scene` reply of the
+[Bridge](bridge.md) shows the Prefab Node as your game sent it, not the
+expanded nodes.
+
+### Changes
+
+A Change alters one node of a placed Prefab for the step that sends it:
+
+- `Hide(path)` leaves out the node and every node under it.
+- `Replace(path, node)` sends `node` in its place.
+
+The path starts below the placed Prefab. It can continue into a nested
+Prefab. The Pose of a replacement is in the placed Prefab's own space: the
+space that `Prefab.world(manifest, { name, at: Prefab.identity })` gives.
+The placed Pose and scale then apply to it. A replacement Draw, Collider or
+Speaker with id 0 takes the id of the node that it replaces, so it pairs
+with that node in the last Scene.
+
+If no node has the path, the Change does nothing and the host logs once.
+Send a Change only for a node that must change. With no Changes, the host
+uses the same expansion from the step before, so a Prefab costs least
+when most of it stays as authored.
+
+### Read a Prefab in loaded
+
+`loaded` gets the nodes of each Prefab in its Manifest entry, in the
+`content` field. The `Prefab` module reads them:
+
+- [`Prefab.nodes(manifest, name)`][Prefab.nodes]: the nodes of one Prefab,
+  in pre-order, with Poses local to the parent node.
+- [`Prefab.world(manifest, { name, at })`][Prefab.world]: every node, with
+  the nodes of each nested Prefab after it. Each Pose is composed into the
+  space of `at` with the host's rule.
+- [`Prefab.tagged(placed, tag)`][Prefab.tagged]: the nodes that carry a tag.
+- [`Prefab.property(node, name)`][Prefab.property]: the value of a property,
+  or `Err(Missing)`.
+
+`examples/prefabs` loads `prefab/yard`, which places `prefab/tree` three
+times at different scales. Its `loaded` puts a cube on each Marker tagged
+`spawn`, with the size from the Marker's `size` property. Then it finds
+the Changes that its `view` sends: a Hide of one tree, and a red Draw in
+place of the crown of another:
+
+<!-- region: examples/prefabs/main.roc#loaded -->
+```roc
+# loaded reads the yard once. The Primitives stand on each spawn Marker, and
+# the Changes stay the same for every step.
+loaded : Model, Str, Manifest -> Model
+loaded = |model, _pack, manifest| {
+	world = Prefab.world(manifest, { name: yard_name, at: placement })
+	spawned = Prefab.tagged(world, "spawn").fold(
+		{ ids: model.ids, draws: [] },
+		|so_far, spawn| {
+			(ids, id) = so_far.ids.fresh()
+			size = match Prefab.property(spawn.node, "size") {
+				Ok(F32(found)) => found
+				_ => 0.5
+			}
+			ball = { ..Draw.default, id, mesh: Mesh.primitive(Cube), pos: { ..spawn.pos, y: spawn.pos.y + size / 2.0 }, scale: { x: size, y: size, z: size }, tint: { r: 0.95, g: 0.75, b: 0.2 } }
+			{ ids, draws: so_far.draws.append(ball) }
+		},
+	)
+	{ ..model, ids: spawned.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws }
+}
+
+# Hide the Young tree and paint the Big tree's Crown red. A Replace Pose is in
+# the yard's own space, so it comes from Prefab.identity, not the placement.
+changes : Manifest -> List(Change)
+changes = |manifest| {
+	yard_path = |name| match Prefab.nodes(manifest, yard_name).find_first(|node| node.name == name) {
+		Ok(node) => node.path
+		Err(NotFound) => []
+	}
+	big = yard_path("Big tree")
+	own = Prefab.world(manifest, { name: yard_name, at: Prefab.identity })
+	red = own.keep_oks(
+		|placed| match placed.node.kind {
+			Draw(authored) if placed.node.name == "Crown" and placed.path.take_first(big.len()) == big =>
+				Ok(Replace(placed.path, Draw({ ..Draw.default, mesh: Mesh.resolve(manifest, authored.mesh), pos: placed.pos, rot: placed.rot, scale: placed.scale, tint: { r: 0.9, g: 0.1, b: 0.1 } })))
+			_ => Err(NotTheCrown)
+		},
+	)
+	List.join([[Hide(yard_path("Young tree"))], red])
+}
+```
+<!-- endregion -->
+
+`view` sends the Prefab with its Changes and the cubes:
+
+<!-- region: examples/prefabs/main.roc#view -->
+```roc
+view : Model -> Vocabulary.Scene
+view = |model| {
+	..Scene.empty,
+	camera: Cam.look_at({ x: 3.0, y: 5.0, z: 9.0 }, { x: 0.5, y: 1.0, z: 0.0 }),
+	nodes: List.join([
+		[Light(Light.ambient({ r: 0.3, g: 0.3, b: 0.35 })), Light(Light.sun({ x: -0.4, y: -0.8, z: -0.45 }, { r: 3.0, g: 3.0, b: 3.0 }))],
+		[Prefab({ id: model.placed, prefab: model.yard, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: model.changes })],
+		model.on_spawns.map(|ball| Draw(ball)),
+	]),
+}
+```
+<!-- endregion -->
+
+The yard also names `mesh/lantern`, which is not on disk. That name gets
+id 0, so the lantern draws as the fallback mesh, and the host logs it once.
 
 ## Attaching to a Joint
 
@@ -577,6 +726,11 @@ with a record update, and set only the fields that you need.
 [Input.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Input/#Input.empty
 [QueryResults.empty]: https://pixelsprout.dev/projects/rocco/api/platform/QueryResults/#QueryResults.empty
 [Light.sun]: https://pixelsprout.dev/projects/rocco/api/platform/Light/#Light.sun
+[Prefab.node_id]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.node_id
+[Prefab.nodes]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.nodes
+[Prefab.world]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.world
+[Prefab.tagged]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.tagged
+[Prefab.property]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.property
 [Pose.compose]: https://pixelsprout.dev/projects/rocco/api/linalg/Pose/#Pose.compose
 [Pose.relative]: https://pixelsprout.dev/projects/rocco/api/linalg/Pose/#Pose.relative
 [Camera package]: https://pixelsprout.dev/projects/rocco/api/camera/

@@ -1,6 +1,6 @@
 ---
 title: Assets and Packs
-summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, and the meshes that need no file.
+summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, and the meshes that need no file.
 order: 5
 ---
 
@@ -59,7 +59,9 @@ All of this happens in the same frame, so a `Load` from `init` is done
 before the first `view`.
 
 The Manifest holds each name that the `Load` asked for, in the order asked,
-with its id. `loaded` is the only place where you get ids, so find the ones
+with its id. If the `Load` names a Prefab, the Manifest then holds each
+asset and Prefab that the Prefab names. See [Prefabs](#prefabs). `loaded`
+is the only place where you get ids, so find the ones
 you need there and keep them in your Model. [`Mesh.resolve`][Mesh.resolve]
 finds a name in the Manifest. Call it in `loaded`, not in `view`.
 
@@ -84,12 +86,13 @@ Each kind of asset has its own folder:
 | Sky | a folder in `assets/sky/` with six PNG files | `sky/` and the folder name, such as `sky/meadow` |
 | Sound | a `.wav` or `.ogg` file in `assets/sound/` | `sound/` and the file stem, such as `sound/blip` for `blip.wav` |
 | Image | a `.png` file in `assets/images/` | `image/` and the file stem, such as `image/coin` for `coin.png` |
+| Prefab | a `.json` file in `assets/prefabs/` | `prefab/` and the file stem, such as `prefab/yard` for `yard.json` |
 
 The six faces of a sky are `px.png`, `nx.png`, `py.png`, `ny.png`,
 `pz.png` and `nz.png`. Names are case-sensitive.
 
 At startup, the host lists the mesh names, then the sky names, then the
-Sound names, then the Image names, each in sorted order, and puts the list in `Config.assets`. It doesn't load any of
+Sound names, then the Image names, each in sorted order. The Prefab names come last. The host puts the list in `Config.assets`. It doesn't load any of
 the files yet. Your game can read the list in `init`. For example, the
 cards game in [Install and first run](install.md) asks for its card mesh
 only when the file is on disk. See [Config].
@@ -135,6 +138,41 @@ x-z and faces up. The cylinder stands on the y axis with closed caps. Size
 a Primitive with the Draw's `scale`: a cylinder with a `scale` of
 `{ x: 0.2, y: 3.0, z: 0.2 }` is a post 3 units tall, and its caps stay
 flat. `examples/primitives` draws all four.
+
+## Prefabs
+
+A Prefab is a tree of nodes in a JSON file: Draws, Lights, Colliders,
+Speakers, Markers, Groups and other Prefabs. Your game loads it in a Pack
+and places it with one `Prefab` Node. The host expands it each step.
+[Prefabs in the Scene guide](scene.md#prefabs) shows how to place one,
+change its nodes and read it in `loaded`.
+
+A `Load` takes Prefab names and other asset names together. A Prefab
+names other assets: the mesh of each Draw, the Sound of each Speaker, each
+nested Prefab and each `asset` property. The host loads all of them in the
+same Pack. This set is the closure of the `Load`. The Manifest lists the
+closure:
+
+1. The names that the `Load` asked for, in the order asked.
+2. Each name that a Prefab reaches, once, in the order that the host
+   reaches it, depth first.
+
+Each name has one id. So `loaded` finds every id in one Manifest, and
+`Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
+holds each asset of the closure, and `Unload` drops them with the Pack.
+
+The Manifest entry of a Prefab carries its nodes in `content`, as
+`Prefab(nodes)`. Every other entry has `Plain`. The nodes are in pre-order.
+Each node has its Path, its name, its tags, its properties, its Pose local
+to its parent node, and its kind. A nested Prefab stays a `Prefab(name)`
+node, and its own Manifest entry holds its nodes.
+
+If a Prefab names an asset that is not on disk, that name gets id 0 and
+the host logs once. A missing mesh then draws as the fallback mesh. If a
+Prefab places itself, directly or through other Prefabs, the host expands
+the chain to its first repeat and logs the cycle once. If a Prefab file
+does not parse, the Prefab gets id 0, and the host logs the error with the
+node that has it.
 
 ## Reference
 
@@ -336,11 +374,67 @@ in the pixels that `Image.size` reports, from the top-left corner, so one
 sprite sheet can hold many pictures. A Panel shows it with
 `image: Show(image, Fit)`. See [Images in the UI](ui.md#images).
 
+### The Prefab file
+
+A Prefab file is one JSON object:
+
+```json
+{"rocco_prefab": 1, "nodes": [
+  {"id": "3f9a61c2d04b7e15", "name": "Ground", "scale": [10, 1, 8], "draw": {"mesh": "primitive/plane", "tint": [0.35, 0.45, 0.3]}},
+  {"id": "8b27e0f4a19c5d63", "name": "Trees", "pos": [0, 0, -1], "group": {}, "children": [
+    {"id": "c41d9e7a2f6b0835", "name": "Big tree", "pos": [-2.4, 0, 0], "scale": [1.3, 1.3, 1.3], "prefab": "prefab/tree"}
+  ]},
+  {"id": "d2905fa83b6e1c47", "name": "Spawn", "pos": [1.2, 0, 1.8], "tags": ["spawn"], "properties": [{"name": "size", "f32": 0.6}], "marker": {}}
+]}
+```
+
+- `rocco_prefab` is the file version. It must be 1.
+- `nodes` holds the root nodes. A Group holds its child nodes in
+  `children`. No other kind has `children`.
+
+Each node has these fields:
+
+| Field | Value | If it is not there |
+|---|---|---|
+| `id` | 16 hex digits, as a string. Each node in the file has its own id. | the file does not parse |
+| `name` | a string | the file does not parse |
+| `tags` | a list of strings | no tags |
+| `properties` | a list of properties, as below | no properties |
+| `pos` | 3 numbers, local to the parent node | `[0, 0, 0]` |
+| `rot` | 4 numbers, a quaternion in the order x, y, z, w | `[0, 0, 0, 1]` |
+| `scale` | 3 numbers. Only a `draw` or a `prefab` node has it. | `[1, 1, 1]` |
+
+The id is a string, so a tool in JavaScript or Python does not round it.
+Give each new node a random id, so two people who add nodes on two
+branches do not make the same id.
+
+Each node also has exactly one kind field:
+
+| Kind | Value |
+|---|---|
+| `group` | `{}`. Its `children` hold its child nodes. |
+| `draw` | `mesh`, an asset name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
+| `light` | one of `{"ambient": color}`, `{"directional": {"dir", "color", "shadow"}}` or `{"point": {"color", "range"}}`. A Point Light is at the node's `pos`. |
+| `collider` | one of `{"box": half sizes}`, `{"sphere": radius}` or `{"capsule": {"radius", "half_height"}}`. |
+| `speaker` | `sound`, an asset name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
+| `prefab` | the name of another Prefab, such as `"prefab/tree"`. |
+| `marker` | `{}`. A Marker draws nothing. Your game reads its Pose, tags and properties in `loaded`. |
+
+A property has a `name` and one value field: `bool`, `i64` (a whole
+number), `f32`, `str`, `vec3` (3 numbers), `rgba` (4 numbers) or `asset`
+(an asset name). An `asset` property joins the closure.
+
+The host reads a file strictly. An unknown field, a missing field or a
+value of the wrong type fails the file, so a misspelt field does not pass
+unseen.
+
 ### Capacities
 
 The [Launch] sets the size of each asset table: `capacity.meshes`,
 `capacity.skies`, `capacity.sounds` and `capacity.images`. When a table is full, a `Load` gives the new name id 0,
-and the host logs once. See [Launch](launch.md) for the capacities.
+and the host logs once. See [Launch](launch.md) for the capacities. The
+Prefab table has no capacity: it grows with the number of Prefabs that
+are loaded.
 
 [Command]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Command
 [Config]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Config

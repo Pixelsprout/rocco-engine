@@ -436,8 +436,8 @@ Vocabulary := [].{
 	##   `Hide(path)` leaves it out. A path holds local ids and starts below the
 	##   placed Prefab. It may continue into nested Prefabs. A replacement's
 	##   Pose is in the placed Prefab's space. A replacement Draw, Collider or
-	##   Speaker with id 0 takes the replaced node's id. The host does not
-	##   expand a Prefab yet, so it draws nothing.
+	##   Speaker with id 0 takes the replaced node's id. The host expands the
+	##   Prefab into a Group with the id `Prefab.node_id(id, [])`.
 	##
 	## The host interpolates a Node's local Pose and then composes it, if its
 	## parent Group id is the same in both Scenes. If the parent changed, it
