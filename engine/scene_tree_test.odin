@@ -367,6 +367,27 @@ test_the_queries_see_a_grouped_collider_at_its_world_pose :: proc(t: ^testing.T)
 	testing.expect_value(t, answers.contacts[0].b, 2)
 }
 
+// Until the Seam expands a Prefab, the walkers skip it and its Changes.
+@(test)
+test_prefab_node_draws_nothing_yet :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+
+	replaced := node_draw({id = 99, mesh = 1, scale = {1, 1, 1}, rot = IDENTITY, scale_rot = IDENTITY})
+	changes := []Prefab_Change{{tag = .Replace, payload = {replace = {_0 = roc_list_view([]u64{5}), _1 = replaced}}}}
+	prefab := node_prefab({id = 7, prefab = 3, rot = IDENTITY, scale = {1, 1, 1}, changes = roc_list_view(changes)})
+	plain := node_draw({id = 1, mesh = 1, scale = {1, 1, 1}, rot = IDENTITY, scale_rot = IDENTITY})
+	nodes := []Node{prefab, node_group(2, {}, IDENTITY, []Node{prefab}), plain}
+	scene := scene_nodes(nodes)
+	frame_fixture_draw(&f, scene, scene, 0)
+
+	testing.expect_value(t, len(f.fr.placed), 1)
+	testing.expect_value(t, f.fr.placed[0].draw_id, 1)
+	testing.expect(t, 99 not_in f.fr.pairing.draws)
+	testing.expect_value(t, len(scene_colliders(nodes, nil, context.temp_allocator)), 0)
+}
+
 expect_v3_near :: proc(t: ^testing.T, got, want: [3]f32, loc := #caller_location) {
 	testing.expectf(t, linalg.length(got - want) < EPS, "got %v, want %v", got, want, loc = loc)
 }
@@ -394,6 +415,10 @@ node_light :: proc(l: Light) -> Node {
 
 node_collider :: proc(c: Collider) -> Node {
 	return {tag = .Collider, payload = {collider = c}}
+}
+
+node_prefab :: proc(prefab: Prefab_Node) -> Node {
+	return {tag = .Prefab, payload = {prefab = prefab}}
 }
 
 node_speaker :: proc(speaker: Speaker) -> Node {

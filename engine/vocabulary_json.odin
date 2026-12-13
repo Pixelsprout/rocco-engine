@@ -242,6 +242,12 @@ json_write_node :: proc(b: ^strings.Builder, node: ^Node) {
 	case .Emitter:
 		json_key(b, "Emitter", first = true)
 		json_write_emitter(b, &node.payload.emitter)
+	case .Prefab:
+		// Only the id until the Seam expands a Prefab.
+		json_key(b, "Prefab", first = true)
+		json_key(b, "id", first = true)
+		strings.write_u64(b, node.payload.prefab.id)
+		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, '}')
 }

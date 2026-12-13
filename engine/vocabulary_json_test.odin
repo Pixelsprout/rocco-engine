@@ -346,3 +346,14 @@ test_json_write_node_writes_an_attach_with_its_draw_joint_and_children :: proc(t
 
 	expect_json_text(t, &b, `{"Attach":{"draw":1,"joint":"head","children":[{"Light":{"Ambient":{"r":1,"g":0,"b":0}}}]}}`)
 }
+
+@(test)
+test_json_write_node_writes_a_prefab_as_its_id :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	node := node_prefab({id = 7, prefab = 3, rot = IDENTITY, scale = {1, 1, 1}})
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_node(&b, &node)
+
+	expect_json_text(t, &b, `{"Prefab":{"id":7}}`)
+}

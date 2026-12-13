@@ -128,7 +128,46 @@ Vocabulary := [].{
 	##   `id`, and its `duration`, the time of its last key in seconds. Clip
 	##   ids start at 1 and are unique across a Pack. `Mesh.clip` and
 	##   `Mesh.clip_duration` in the mesh package read them.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }) })
+	## - `content`: what the host read from the asset. A Prefab entry has the
+	##   Prefab's nodes and a heightfield entry has its grid. Every other entry,
+	##   and an asset that did not load, has `Plain`.
+	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), Heightfield(Heightfield)] })
+
+	## One node of a Prefab, as `loaded` gets it in the Prefab's Manifest
+	## entry. The list is depth-first pre-order.
+	##
+	## - `path`: the local ids from the Prefab root to the node. The last id is
+	##   the node's own. A root node has one id. The parent is the node whose
+	##   path is one shorter and a prefix.
+	## - `name`, `tags`, `properties`: what the author gave the node.
+	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw
+	##   and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
+	## - `kind`: what the node is. A nested Prefab stays unexpanded here. Its
+	##   own Manifest entry holds its nodes.
+	PrefabNode : { path : List(U64), name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
+
+	## A typed value on a Prefab node. `Asset` holds an asset name.
+	Property : [Bool(Bool), I64(I64), F32(F32), Str(Str), Vec3(Vec3), Rgba(Rgba), Asset(Str)]
+
+	## What a Prefab node is. `Draw.mesh`, `Speaker.sound` and `Prefab` hold
+	## asset names. The same Manifest lists them with their ids.
+	##
+	## - `Group`: composes the Poses of its children and draws nothing.
+	## - `Draw`: a mesh with a tint, a glow and a shadow switch.
+	## - `Light`: a Light. A Point Light's `range` does not scale.
+	## - `Collider`: a shape. A Sphere radius takes the largest scale factor.
+	## - `Speaker`: a sound at the node.
+	## - `Prefab`: another Prefab, placed at the node.
+	## - `Marker`: a named Pose with tags and properties. It draws nothing.
+	PrefabKind : [Group, Draw({ mesh : Str, tint : Rgb, glow : Rgb, casts_shadow : Bool }), Light(Light), Collider([Box(Vec3), Sphere(F32), Capsule({ radius : F32, half_height : F32 })]), Speaker({ sound : Str, gain : F32, pitch : F32, range : F32, repeat : [Loop, Once] }), Prefab(Str), Marker]
+
+	## A grid of heights from a heightfield asset.
+	##
+	## - `columns`, `rows`: the grid size. Rows run along +z.
+	## - `cell`: the distance between two neighbour samples.
+	## - `scale`, `origin`: a sample's height is `origin.y + value * scale`.
+	## - `values`: `columns * rows` samples, row by row, the first row first.
+	Heightfield : { columns : U64, rows : U64, cell : F32, scale : F32, origin : Vec3, values : List(U16) }
 
 	## An Image from a Pack and the part of it to show. UI Panels show it, and
 	## 2D sprites will take the same value. Start from `Image.default`.
@@ -390,13 +429,22 @@ Vocabulary := [].{
 	##   its Skin or the Joint is missing, the host logs once and omits the
 	##   children.
 	## - `Draw`, `Light`, `Collider`, `Speaker`, `Emitter`: the leaves.
+	## - `Prefab`: places a Prefab. `id` is the placement id. `prefab` is the
+	##   Prefab's id from a Manifest, as a Draw's `mesh` is a mesh id. `pos`,
+	##   `rot` and `scale` place the Prefab's root. Each Change alters one node
+	##   for this step: `Replace(path, node)` sends `node` in its place, and
+	##   `Hide(path)` leaves it out. A path holds local ids and starts below the
+	##   placed Prefab. It may continue into nested Prefabs. A replacement's
+	##   Pose is in the placed Prefab's space. A replacement Draw, Collider or
+	##   Speaker with id 0 takes the replaced node's id. The host does not
+	##   expand a Prefab yet, so it draws nothing.
 	##
 	## The host interpolates a Node's local Pose and then composes it, if its
 	## parent Group id is the same in both Scenes. If the parent changed, it
 	## interpolates between the two world Poses. A game with no Groups writes a
 	## flat list of leaves. The type is nominal, because only a nominal
 	## recursive union crosses the seam.
-	Node := [Group({ id : U64, pos : Vec3, rot : Quat, selected : Bool }, List(Node)), Attach({ draw : U64, joint : Str }, List(Node)), Draw(Draw), Light(Light), Collider(Collider), Speaker(Speaker), Emitter(Emitter)].{
+	Node := [Group({ id : U64, pos : Vec3, rot : Quat, selected : Bool }, List(Node)), Attach({ draw : U64, joint : Str }, List(Node)), Draw(Draw), Light(Light), Collider(Collider), Speaker(Speaker), Emitter(Emitter), Prefab({ id : U64, prefab : U32, pos : Vec3, rot : Quat, scale : Vec3, changes : List([Replace(List(U64), Node), Hide(List(U64))]) })].{
 
 		## Two Nodes are equal when their tags, payloads and children are
 		## equal. A nominal type gets no `==` of its own.
@@ -410,6 +458,7 @@ Vocabulary := [].{
 				(Collider(collider_a), Collider(collider_b)) => collider_a == collider_b
 				(Speaker(speaker_a), Speaker(speaker_b)) => speaker_a == speaker_b
 				(Emitter(emitter_a), Emitter(emitter_b)) => emitter_a == emitter_b
+				(Prefab(prefab_a), Prefab(prefab_b)) => prefab_a == prefab_b
 				_ => Bool.False
 			}
 	}
@@ -614,3 +663,11 @@ Vocabulary := [].{
 	##   it drops some, it writes one `game: N lines dropped` line.
 	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
+
+placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node
+placed = |changes| Prefab({ id: 7, prefab: 3, pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, changes })
+
+expect placed([Hide([5])]) == placed([Hide([5])])
+expect placed([Hide([5])]) != placed([Hide([6])])
+expect placed([Replace([5], Light(Ambient({ r: 1, g: 1, b: 1 })))]) == placed([Replace([5], Light(Ambient({ r: 1, g: 1, b: 1 })))])
+expect placed([Replace([5], Light(Ambient({ r: 1, g: 1, b: 1 })))]) != placed([Replace([5], Light(Ambient({ r: 0, g: 1, b: 1 })))])

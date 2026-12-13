@@ -856,7 +856,7 @@ pi = 3.1415927
 
 # What the engine would hand loaded on this machine.
 manifest : Manifest
-manifest = [{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [] }]
+manifest = [{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }]
 
 test_meshes : MeshIds
 test_meshes = resolve_meshes(manifest)
@@ -972,6 +972,8 @@ leaves_under = |parent, node| match node {
 		Here => [Speaker(s)]
 	}
 	Emitter(e) => [Emitter({ ..e, pos: Pose.compose(parent, { pos: e.pos, rot: Quat.identity }).pos })]
+	# Only the host expands a Prefab.
+	Prefab(_) => []
 }
 
 # A leaf with its pos and rot moved from its parent's space to the world.

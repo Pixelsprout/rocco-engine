@@ -4,8 +4,10 @@ package engine
 // by the path that reaches it from a provided function. A record shared by
 // several paths takes the name of the first, so Vec3 is the pos of a Play's
 // Place, Quat is a Collider's rot, Rgb is a Draw's glow, a step result is a
-// Roc_Init and Rgba is an Emitter end colour. A nominal type keeps its own name,
-// so Element is Roc_VocabularyElement and Node is Roc_VocabularyNode. The
+// Roc_Init and Rgba is an Emitter end colour. A Prefab node in a Manifest
+// entry reaches the Collider shape first, so its tag is named from there. A
+// nominal type keeps its own name, so Element is Roc_VocabularyElement and
+// Node is Roc_VocabularyNode. The
 // glue names the fields of a Panel and a Group _0 (the config, or the Group's
 // id and Pose) and _1 (the children). A Draw's pose is a Draw_Pose, because the host's
 // Pose is a position and a rot.
@@ -29,6 +31,10 @@ Place_At :: Roc_Init_Commands_Play_At_At
 Manifest_Entry :: Roc_Loaded_Arg2
 Manifest_Clip :: Roc_Loaded_Arg2_Clips
 Manifest_Size :: Roc_Loaded_Arg2_Size
+Manifest_Content :: Roc_Loaded_Arg2_Content
+Manifest_Content_Tag :: Roc_Loaded_Arg2_Content_Tag
+Prefab_Node_Entry :: Roc_Loaded_Arg2_Content_Prefab
+Heightfield_Grid :: Roc_Loaded_Arg2_Content_Heightfield
 Query_Results :: Roc_Step_Arg2
 Contact :: Roc_Step_Arg2_Contacts
 Ray_Hit :: Roc_Step_Arg2_Rays
@@ -54,13 +60,15 @@ Draw_Pose :: Roc_VocabularyNode_Draw_Pose
 Collider :: Roc_VocabularyNode_Collider
 Speaker :: Roc_VocabularyNode_Speaker
 Speaker_Repeat :: Roc_VocabularyNode_Speaker_Repeat
+Prefab_Node :: Roc_VocabularyNode_Prefab
+Prefab_Change :: Roc_VocabularyNode_Prefab_Changes
 Query :: Roc_View_Queries
 Query_Tag :: Roc_View_Queries_Tag
 Query_Raycast :: Roc_View_Queries_Raycast
 Query_Overlap :: Roc_View_Queries_Overlap
 Light :: Roc_VocabularyNode_Light
 Collider_Shape :: Roc_VocabularyNode_Collider_Shape
-Collider_Shape_Tag :: Roc_VocabularyNode_Collider_Shape_Tag
+Collider_Shape_Tag :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Tag
 Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Quat :: Roc_VocabularyNode_Collider_Rot
 Rgb :: Roc_VocabularyNode_Draw_Glow

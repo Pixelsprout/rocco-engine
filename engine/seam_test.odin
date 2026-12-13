@@ -149,6 +149,7 @@ Fake_Game :: struct {
 	loaded_manifest:  []Manifest_Line,
 	loaded_durations: []f32,
 	loaded_sizes:     []Manifest_Size,
+	loaded_contents:  []Manifest_Content_Tag,
 	loaded_clips:     []Fake_Clip,
 	loaded_out:       rawptr,
 	meshes:           Mesh_Table,
@@ -312,12 +313,14 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 	g_fake.loaded_manifest = make([]Manifest_Line, manifest.length, context.temp_allocator)
 	g_fake.loaded_durations = make([]f32, manifest.length, context.temp_allocator)
 	g_fake.loaded_sizes = make([]Manifest_Size, manifest.length, context.temp_allocator)
+	g_fake.loaded_contents = make([]Manifest_Content_Tag, manifest.length, context.temp_allocator)
 	clips := make([dynamic]Fake_Clip, context.temp_allocator)
 	for &entry, i in manifest.elements[:manifest.length] {
 		mesh := strings.clone(roc_str_string(&entry.name), context.temp_allocator)
 		g_fake.loaded_manifest[i] = {mesh, entry.id}
 		g_fake.loaded_durations[i] = entry.duration
 		g_fake.loaded_sizes[i] = entry.size
+		g_fake.loaded_contents[i] = entry.content.tag
 		for &clip in entry.clips.elements[:entry.clips.length] {
 			name := strings.clone(roc_str_string(&clip.name), context.temp_allocator)
 			append(&clips, Fake_Clip{mesh, name, clip.id, clip.duration})
@@ -1009,6 +1012,7 @@ test_loaded_gets_every_asked_for_name_and_a_missing_or_broken_one_has_id_0 :: pr
 	want := []Manifest_Line{{"mesh/b", len(Primitive)}, {"mesh/nope", 0}, {"primitive/cube", 1}, {"mesh/broken", 0}, {"mesh/a", len(Primitive) + 1}}
 	testing.expect_value(t, g_fake.loaded_pack, "room")
 	testing.expect(t, slice.equal(g_fake.loaded_manifest, want))
+	testing.expect(t, slice.equal(g_fake.loaded_contents, []Manifest_Content_Tag{.Plain, .Plain, .Plain, .Plain, .Plain}))
 	testing.expect_value(t, len(g_fake.packs.logged_assets), 2)
 
 	g_fake.next_commands = {fake_load("hall", "mesh/nope", "mesh/broken", "mesh/b")}

@@ -168,7 +168,7 @@ expect {
 expect Vegetation.field_nodes(Vegetation.empty, Vegetation.default).is_empty()
 
 expect {
-	manifest = Layout.assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
+	manifest = Layout.assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
 	prepared = Vegetation.prepare(manifest)
 	field = Layout.mesh_info.keep_if(|shape| shape.kind == Plant).map(
 		|shape| {
@@ -189,7 +189,7 @@ expect {
 }
 
 expect {
-	manifest = Layout.assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] })
+	manifest = Layout.assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
 	original = Vegetation.prepare(manifest)
 	reloaded = Vegetation.prepare(manifest.map(|asset| { ..asset, id: 9 }))
 	[original.field, original.field_plain].all(

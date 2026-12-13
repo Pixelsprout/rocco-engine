@@ -3,7 +3,22 @@ Mesh := [].{
 
 	## The name-to-id list that `loaded` gets for one Pack. It has the same
 	## shape as `Vocabulary.Manifest`.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }) })
+	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), Heightfield(Heightfield)] })
+
+	## One node of a Prefab in a Manifest entry. It has the same shape as
+	## `Vocabulary.PrefabNode`.
+	PrefabNode : { path : List(U64), name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : { x : F32, y : F32, z : F32 }, rot : { x : F32, y : F32, z : F32, w : F32 }, scale : { x : F32, y : F32, z : F32 }, kind : PrefabKind }
+
+	## A typed value on a Prefab node. It has the same shape as
+	## `Vocabulary.Property`.
+	Property : [Bool(Bool), I64(I64), F32(F32), Str(Str), Vec3({ x : F32, y : F32, z : F32 }), Rgba({ r : F32, g : F32, b : F32, a : F32 }), Asset(Str)]
+
+	## What a Prefab node is. It has the same shape as `Vocabulary.PrefabKind`.
+	PrefabKind : [Group, Draw({ mesh : Str, tint : { r : F32, g : F32, b : F32 }, glow : { r : F32, g : F32, b : F32 }, casts_shadow : Bool }), Light([Ambient({ r : F32, g : F32, b : F32 }), Directional({ dir : { x : F32, y : F32, z : F32 }, color : { r : F32, g : F32, b : F32 }, shadow : Bool }), Point({ pos : { x : F32, y : F32, z : F32 }, color : { r : F32, g : F32, b : F32 }, range : F32 })]), Collider([Box({ x : F32, y : F32, z : F32 }), Sphere(F32), Capsule({ radius : F32, half_height : F32 })]), Speaker({ sound : Str, gain : F32, pitch : F32, range : F32, repeat : [Loop, Once] }), Prefab(Str), Marker]
+
+	## A grid of heights in a Manifest entry. It has the same shape as
+	## `Vocabulary.Heightfield`.
+	Heightfield : { columns : U64, rows : U64, cell : F32, scale : F32, origin : { x : F32, y : F32, z : F32 }, values : List(U16) }
 
 	## The meshes that the engine builds itself. Each fits the unit cube around
 	## its origin. The plane faces up, and the cylinder stands on the y axis
@@ -78,10 +93,10 @@ expect Mesh.primitive(Cylinder) == 4
 
 manifest : Mesh.Manifest
 manifest = [
-	{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [] },
-	{ name: "mesh/missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [] },
-	{ name: "mesh/pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }] },
-	{ name: "mesh/crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }] },
+	{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain },
+	{ name: "mesh/missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain },
+	{ name: "mesh/pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }], content: Plain },
+	{ name: "mesh/crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }], content: Plain },
 ]
 
 expect Mesh.resolve(manifest, "mesh/sprout") == 4
