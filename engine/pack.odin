@@ -400,7 +400,7 @@ pack_asset_id :: proc(p: ^Packs, pack, name: string) -> Held_Asset {
 	return {kind, id}
 }
 
-// The prefix chooses the kind. A name with no known prefix is Unknown.
+// Recognises the known kind prefixes. A name with none of them is Unknown.
 pack_kind :: proc(name: string) -> Asset_Kind {
 	switch {
 	case strings.has_prefix(name, SHADER_PREFIX):

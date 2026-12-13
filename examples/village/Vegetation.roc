@@ -105,6 +105,13 @@ prepare_field = |field| {
 	{ shaded, plain }
 }
 
+canopy_soften : Str -> F32
+canopy_soften = |asset| if (asset.starts_with("mesh/Pine_")) 0.6 else 0.85
+
+expect canopy_soften("mesh/Pine_1") == 0.6
+expect canopy_soften("mesh/CommonTree_1") == 0.85
+expect Layout.mesh_info.any(|shape| shape.kind == Canopy and canopy_soften(shape.asset) == 0.6)
+
 mesh_draw : Vocabulary.Manifest, Layout.MeshInfo -> Vocabulary.Draw
 mesh_draw = |manifest, shape| {
 	base = { ..Draw.default, mesh: Mesh.resolve(manifest, shape.asset) }
@@ -115,7 +122,7 @@ mesh_draw = |manifest, shape| {
 			{ ..base, material: { ..Material.surface(values), properties: [DoubleSided(Bool.True)] } }
 		}
 		Canopy => {
-			values = VillageCanopy.material("village-vegetation", { canopy_center: shape.canopy_center, canopy_radius: shape.canopy_radius, canopy_base: shape.canopy_base, normal_soften: if (shape.asset.starts_with("Pine_")) 0.6 else 0.85 })
+			values = VillageCanopy.material("village-vegetation", { canopy_center: shape.canopy_center, canopy_radius: shape.canopy_radius, canopy_base: shape.canopy_base, normal_soften: canopy_soften(shape.asset) })
 			{ ..base, slot_materials: shape.leaves.map(|slot| { slot: { mesh: { pack: shape.asset, asset: shape.asset }, source_material: slot.index }, material: { ..Material.surface(values), properties: [DoubleSided(Bool.True)] } }) }
 		}
 	}

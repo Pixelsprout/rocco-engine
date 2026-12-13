@@ -1050,7 +1050,7 @@ test_loads_release_every_roc_block_by_shutdown :: proc(t: ^testing.T) {
 
 	long_name := "a pack name longer than twenty-three bytes"
 	s: Seam
-	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load(long_name, "mesh/a", "mesh/a mesh name longer than twenty-three bytes")})
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load(long_name, "mesh/a", "mesh/a_mesh_name_longer_than_twenty_three_bytes")})
 	g_fake.next_commands = {fake_load(long_name, "mesh/b"), fake_load("room", "mesh/b")}
 	seam_step(&s, {}, 1.0 / 60)
 	fake_seam_shutdown(&s)
