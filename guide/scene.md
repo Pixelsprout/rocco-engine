@@ -305,31 +305,57 @@ when most of it stays as authored.
 
 `examples/prefabs` loads `prefab/yard`, which places `prefab/tree` three
 times at different scales. Its `loaded` puts a cube on each Marker tagged
-`spawn`, with the size from the Marker's `size` property. Then it finds
+`spawn`, with the size from the Marker's `size` property. Each cube stands
+on the heightfield that the yard names, as
+[Heightfields](assets.md#heightfields) shows. Then it finds
 the Changes that its `view` sends: a Hide of one tree, and a red Draw in
 place of the crown of another:
 
 <!-- region: examples/prefabs/main.roc#loaded -->
 ```roc
-# loaded reads the yard once. The Primitives stand on each spawn Marker, and
-# the Changes stay the same for every step.
+# loaded reads the yard once. The Primitives stand on each spawn Marker, on
+# the mound where it lies under one, and the Changes stay the same for every
+# step. The yard's Ground node names the mound in an asset property, so the
+# Load of the yard loads the mound too.
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
+	mound = Heightfield.find(manifest, mound_name).map_ok(Heightfield.grid)
+	ground = match mound {
+		Ok(grid) => Ground.heights(grid)
+		Err(Missing) => |_x, _z, _from| Miss
+	}
 	world = Prefab.world(manifest, { name: yard_name, at: placement })
-	spawned = Prefab.tagged(world, "spawn").fold(
-		{ ids: model.ids, draws: [] },
-		|so_far, spawn| {
-			(ids, id) = so_far.ids.fresh()
+	balls = Prefab.tagged(world, "spawn").map(
+		|spawn| {
 			size = match Prefab.property(spawn.node, "size") {
 				Ok(F32(found)) => found
 				_ => 0.5
 			}
-			ball = { ..Draw.default, id, mesh: Mesh.primitive(Cube), pos: { ..spawn.pos, y: spawn.pos.y + size / 2.0 }, scale: { x: size, y: size, z: size }, tint: { r: 0.95, g: 0.75, b: 0.2 } }
-			{ ids, draws: so_far.draws.append(ball) }
+			floor = match ground(spawn.pos.x, spawn.pos.z, spawn.pos.y + size) {
+				Hit(surface) => surface.y
+				Miss => spawn.pos.y
+			}
+			{ ..Draw.default, mesh: Mesh.primitive(Cube), pos: { ..spawn.pos, y: floor + size / 2.0 }, scale: { x: size, y: size, z: size }, tint: { r: 0.95, g: 0.75, b: 0.2 } }
 		},
 	)
-	{ ..model, ids: spawned.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws }
+	blocks = match mound {
+		Ok(grid) => terrain_blocks(grid)
+		Err(Missing) => []
+	}
+	spawned = with_ids(model.ids, balls)
+	terrain = with_ids(spawned.ids, blocks)
+	{ ..model, ids: terrain.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws, terrain: terrain.draws }
 }
+
+# Gives each Draw the next id from `ids`, in order.
+with_ids : Id.Ids, List(Vocabulary.Draw) -> { ids : Id.Ids, draws : List(Vocabulary.Draw) }
+with_ids = |ids, draws| draws.fold(
+	{ ids, draws: [] },
+	|so_far, draw| {
+		(next, id) = so_far.ids.fresh()
+		{ ids: next, draws: so_far.draws.append({ ..draw, id }) }
+	},
+)
 
 # Hide the Young tree and paint the Big tree's Crown red. A Replace Pose is in
 # the yard's own space, so it comes from Prefab.identity, not the placement.
@@ -353,7 +379,7 @@ changes = |manifest| {
 ```
 <!-- endregion -->
 
-`view` sends the Prefab with its Changes and the cubes:
+`view` sends the Prefab with its Changes, the cubes and the terrain:
 
 <!-- region: examples/prefabs/main.roc#view -->
 ```roc
@@ -365,6 +391,7 @@ view = |model| {
 		[Light(Light.ambient({ r: 0.3, g: 0.3, b: 0.35 })), Light(Light.sun({ x: -0.4, y: -0.8, z: -0.45 }, { r: 3.0, g: 3.0, b: 3.0 }))],
 		[Prefab({ id: model.placed, prefab: model.yard, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: model.changes })],
 		model.on_spawns.map(|ball| Draw(ball)),
+		model.terrain.map(|block| Draw(block)),
 	]),
 }
 ```

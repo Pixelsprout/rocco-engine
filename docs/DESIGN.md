@@ -161,7 +161,7 @@ purpose.
 |---|---|---|
 | `Config` | a seed; the asset names found on disk, with no ids; the Args | how many pickups a round has; an id |
 | `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities | anything that changes after the window opens |
-| `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose |
+| `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
 | `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel | a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
 | `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
 | `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
@@ -627,6 +627,14 @@ Files sit on disk by type, not by pack, so one file serves many packs:
   heap while a pack holds it. Its Manifest entry carries the nodes. The
   Prefab table has no capacity and grows with the Prefab count. ADR 0043
   and ADR 0044 record the decision, Milestone 47.
+- A heightfield is a grey `.png` file in `assets/heightfields/` with a
+  JSON sidecar of the same stem, which holds `cell`, `scale` and `origin`.
+  Its name is `heightfield/<stem>`. The host decodes it to 16-bit values
+  at load and keeps them on the CPU while a pack holds it. It has no GPU
+  copy. Its Manifest entry carries the grid, and `Heightfield.grid` in Roc
+  turns it into the record that `Ground.heights` takes, with each height
+  `origin.y + value * scale`. The heightfield table has no capacity. ADR
+  0051 records the decision, Milestone 47.
 
 Each asset table uses the slot-and-generation id of the mesh table and
 reuses freed slots through a free list. The mesh table has 64 slots. The
@@ -1067,6 +1075,10 @@ World once per frame. `view` is that copy, written in Roc. Elm's runtime owns
   The example games use them anyway: game code stays idiomatic, and the
   alloc check records the counts. See section 10.
 - Functional entities need explicit ids. Put `id : U64` on the entity record.
+- A loaded heightfield costs two bytes per sample in the host. A game that
+  keeps the `Heightfield.grid` heights in its Model pays four more bytes per
+  sample. Each `loaded` whose Manifest names it copies the values across
+  the seam.
 - The glue must learn `U32`, `Str`, `Box` and `List(U16)` before this
   platform links. The Zig glue emits all four and is the reference.
 - `roc check` on `nightly-2026-09-12-220fd47` segfaults for some

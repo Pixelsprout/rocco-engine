@@ -1,6 +1,6 @@
 ---
 title: Assets and Packs
-summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, and the meshes that need no file.
+summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, and the meshes that need no file.
 order: 5
 ---
 
@@ -87,12 +87,13 @@ Each kind of asset has its own folder:
 | Sound | a `.wav` or `.ogg` file in `assets/sound/` | `sound/` and the file stem, such as `sound/blip` for `blip.wav` |
 | Image | a `.png` file in `assets/images/` | `image/` and the file stem, such as `image/coin` for `coin.png` |
 | Prefab | a `.json` file in `assets/prefabs/` | `prefab/` and the file stem, such as `prefab/yard` for `yard.json` |
+| Heightfield | a grey `.png` file in `assets/heightfields/`, with a `.json` sidecar of the same stem beside it | `heightfield/` and the file stem, such as `heightfield/mound` for `mound.png` |
 
 The six faces of a sky are `px.png`, `nx.png`, `py.png`, `ny.png`,
 `pz.png` and `nz.png`. Names are case-sensitive.
 
 At startup, the host lists the mesh names, then the sky names, then the
-Sound names, then the Image names, each in sorted order. The Prefab names come last. The host puts the list in `Config.assets`. It doesn't load any of
+Sound names, then the Image names, each in sorted order. The Prefab names and then the heightfield names come last. The host puts the list in `Config.assets`. It doesn't load any of
 the files yet. Your game can read the list in `init`. For example, the
 cards game in [Install and first run](install.md) asks for its card mesh
 only when the file is on disk. See [Config].
@@ -174,6 +175,44 @@ Prefab places itself, directly or through other Prefabs, the host expands
 the chain to its first repeat and logs the cycle once. If a Prefab file
 does not parse, the Prefab gets id 0, and the host logs the error with the
 node that has it.
+
+## Heightfields
+
+A heightfield is a grid of heights from a grey PNG. Your game reads it in
+`loaded` and builds a `Ground` from it with the collide package, so a
+character can walk on the terrain in the same step. The host keeps the
+values on the CPU only, while a loaded Pack holds the heightfield. It makes
+no GPU copy, so a heightfield draws nothing. To shade terrain from the same
+heights, load the picture as an Image too.
+
+Load a heightfield by its name, or name it in a Prefab with an `asset`
+property, such as `{"name": "terrain", "asset": "heightfield/mound"}`. The
+Manifest entry of a heightfield carries its grid in `content`, as
+`Heightfield(field)`. Its `size` is the size of the PNG.
+
+The `Heightfield` module reads the grid:
+
+- [`Heightfield.find(manifest, name)`][Heightfield.find]: the grid of the
+  heightfield with that name, or `Err(Missing)`.
+- [`Heightfield.grid(field)`][Heightfield.grid]: the grid in metres, the
+  record that `Ground.heights` takes. Each height is
+  `origin.y + value * scale`.
+
+```roc
+ground = match Heightfield.find(manifest, "heightfield/mound") {
+	Ok(field) => Ground.heights(Heightfield.grid(field))
+	Err(Missing) => Ground.flat(0.0)
+}
+```
+
+The values cross the seam in `loaded` only. Keep the grid in your Model, so
+that `step` can build the same Ground. `examples/prefabs` loads
+`heightfield/mound` through its yard Prefab, stands each spawn cube on it,
+and draws it as one cube for each cell of the grid.
+
+If the sidecar is missing or bad, the PNG is in colour, or the grid is
+smaller than 2 by 2, the heightfield gets id 0 and the host logs once. Its
+entry then has `Plain`, so `Heightfield.find` gives `Err(Missing)`.
 
 ## Reference
 
@@ -438,13 +477,44 @@ These fail the file:
   in a Point Light, `radius` and `half_height` in a capsule, and every
   field of a `speaker`.
 
+### The heightfield files
+
+A heightfield is two files with the same stem in `assets/heightfields/`:
+a grey PNG, such as `mound.png`, and a JSON sidecar, such as `mound.json`.
+A sidecar with no PNG names nothing.
+
+The PNG holds one sample in each pixel:
+
+- A 16-bit grey PNG keeps each value, from 0 to 65535.
+- An 8-bit grey PNG widens each value by 257, so 255 becomes 65535.
+- A colour PNG, or a grey PNG with a transparent colour, fails.
+- The grid must be at least 2 by 2.
+
+The sidecar is one JSON object with three fields. All three are required:
+
+```json
+{"cell": 0.25, "scale": 0.001, "origin": [0, 0.02, 0.5]}
+```
+
+| Field | Value |
+|---|---|
+| `cell` | the distance in metres between two neighbour samples. It must be more than 0. |
+| `scale` | the metres of one step of a sample value. It must be more than 0. |
+| `origin` | the world position of sample 0, as 3 numbers `[x, y, z]`. |
+
+An unknown field fails the sidecar. The sample at column `c` and row `r`
+lies at `x = origin.x + c * cell` and `z = origin.z + r * cell`, with the
+height `y = origin.y + value * scale`. Columns run along `+x` and rows
+along `+z`. PNG row 0 is row 0. With a `scale` of 0.002, the 16 bits cover
+131 m in steps of 2 mm.
+
 ### Capacities
 
 The [Launch] sets the size of each asset table: `capacity.meshes`,
 `capacity.skies`, `capacity.sounds` and `capacity.images`. When a table is full, a `Load` gives the new name id 0,
 and the host logs once. See [Launch](launch.md) for the capacities. The
-Prefab table has no capacity: it grows with the number of Prefabs that
-are loaded.
+Prefab table and the heightfield table have no capacity: each grows with
+the number of its assets that are loaded.
 
 [Command]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Command
 [Config]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Config
@@ -455,3 +525,5 @@ are loaded.
 [Mesh.resolve]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.resolve
 [Mesh.primitive]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.primitive
 [Primitive]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.Primitive
+[Heightfield.find]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.find
+[Heightfield.grid]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.grid
