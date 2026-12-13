@@ -1,5 +1,6 @@
 package engine
 
+import "core:slice"
 import "core:strings"
 import "core:time"
 import "system"
@@ -228,6 +229,9 @@ seam_load :: proc(s: ^Seam, load: ^Load_Command) {
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)
 		entries[i] = {name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
+		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
+			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
+		}
 		mesh := pack_line_mesh(s.packs, line) or_continue
 		clips := make([]Manifest_Clip, len(mesh.skin.clips), context.temp_allocator)
 		for clip, c in mesh.skin.clips {
@@ -236,6 +240,107 @@ seam_load :: proc(s: ^Seam, load: ^Load_Command) {
 		entries[i].clips = roc_list_from_slice(clips)
 	}
 	s.model = s.calls.loaded(s.model, roc_str_from_slice(pack), roc_list_from_slice(entries))
+}
+
+// The Path of each node is its parent's Path and its own id. The parent
+// comes first in pre-order, so its Path is ready.
+@(private = "file")
+seam_prefab_nodes :: proc(asset: ^Prefab_Asset) -> Roc_List(Prefab_Node_Entry) {
+	paths := make([][]u64, len(asset.nodes), context.temp_allocator)
+	entries := make([]Prefab_Node_Entry, len(asset.nodes), context.temp_allocator)
+	for node, i in asset.nodes {
+		parent_path := paths[node.parent] if node.parent >= 0 else nil
+		paths[i] = slice.concatenate([][]u64{parent_path, {node.id}}, context.temp_allocator)
+		tags := make([]Roc_Str, len(node.tags), context.temp_allocator)
+		for tag, t in node.tags {
+			tags[t] = roc_str_from_slice(tag)
+		}
+		properties := make([]Prefab_Property_Entry, len(node.properties), context.temp_allocator)
+		for property, p in node.properties {
+			properties[p] = {name = roc_str_from_slice(property.name), value = seam_prefab_property(property.value)}
+		}
+		entries[i] = {
+			path       = roc_list_from_slice(paths[i]),
+			name       = roc_str_from_slice(node.name),
+			tags       = roc_list_from_slice(tags),
+			properties = roc_list_from_slice(properties),
+			pos        = seam_vec3(node.pos),
+			rot        = {x = node.rot[0], y = node.rot[1], z = node.rot[2], w = node.rot[3]},
+			scale      = seam_vec3(node.scale),
+			kind       = seam_prefab_kind(node.kind),
+		}
+	}
+	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_Arg2_Content_Prefab_Properties_Value) {
+	switch v in value {
+	case bool:
+		out = {tag = .Bool, payload = {bool = v}}
+	case i64:
+		out = {tag = .I64, payload = {i64 = v}}
+	case f32:
+		out = {tag = .F32, payload = {f32 = v}}
+	case string:
+		out = {tag = .Str, payload = {str = roc_str_from_slice(v)}}
+	case [3]f32:
+		out = {tag = .Vec3, payload = {vec3 = seam_vec3(v)}}
+	case [4]f32:
+		out = {tag = .Rgba, payload = {rgba = {r = v[0], g = v[1], b = v[2], a = v[3]}}}
+	case Prefab_Asset_Name:
+		out = {tag = .Asset, payload = {asset = roc_str_from_slice(string(v))}}
+	}
+	return
+}
+
+// A Point Light sits at its node, so its pos is 0 in the node's space.
+@(private = "file")
+seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
+	switch k in kind {
+	case Prefab_File_Group:
+		out.tag = .Group
+	case Prefab_File_Marker:
+		out.tag = .Marker
+	case Prefab_File_Draw:
+		out = {tag = .Draw, payload = {draw = {mesh = roc_str_from_slice(k.mesh), tint = seam_rgb(k.tint), glow = seam_rgb(k.glow), casts_shadow = k.casts_shadow}}}
+	case Prefab_File_Light:
+		out.tag = .Light
+		switch l in k {
+		case Prefab_File_Ambient:
+			out.payload.light = {tag = .Ambient, payload = {ambient = seam_rgb(l.color)}}
+		case Prefab_File_Directional:
+			out.payload.light = {tag = .Directional, payload = {directional = {dir = seam_vec3(l.dir), color = seam_rgb(l.color), shadow = l.shadow}}}
+		case Prefab_File_Point:
+			out.payload.light = {tag = .Point, payload = {point = {color = seam_rgb(l.color), range = l.range}}}
+		}
+	case Prefab_File_Collider:
+		out.tag = .Collider
+		switch c in k {
+		case Prefab_File_Box:
+			out.payload.collider = {tag = .Box, payload = {box = seam_vec3(c.half)}}
+		case Prefab_File_Sphere:
+			out.payload.collider = {tag = .Sphere, payload = {sphere = c.radius}}
+		case Prefab_File_Capsule:
+			out.payload.collider = {tag = .Capsule, payload = {capsule = {radius = c.radius, half_height = c.half_height}}}
+		}
+	case Prefab_File_Speaker:
+		repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
+		out = {tag = .Speaker, payload = {speaker = {sound = roc_str_from_slice(k.sound), gain = k.gain, pitch = k.pitch, range = k.range, repeat = repeat}}}
+	case Prefab_File_Instance:
+		out = {tag = .Prefab, payload = {prefab = roc_str_from_slice(k.prefab)}}
+	}
+	return
+}
+
+@(private = "file")
+seam_vec3 :: proc(v: [3]f32) -> Vec3 {
+	return {x = v[0], y = v[1], z = v[2]}
+}
+
+@(private = "file")
+seam_rgb :: proc(v: [3]f32) -> Rgb {
+	return {r = v[0], g = v[1], b = v[2]}
 }
 
 // view consumes one reference, so give it one and keep ours.

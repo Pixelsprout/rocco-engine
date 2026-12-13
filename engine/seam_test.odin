@@ -70,6 +70,19 @@ Fake_Clip :: struct {
 	duration: f32,
 }
 
+// One node of a Prefab entry, copied out of Roc.
+Fake_Prefab_Node :: struct {
+	path:       []u64,
+	name:       string,
+	tags:       []string,
+	properties: []string,
+	kind:       Prefab_Kind_Tag,
+	mesh:       string,
+	pos:        Vec3,
+	rot:        Quat,
+	scale:      Vec3,
+}
+
 Fake_Game :: struct {
 	launches:         int,
 	// inits when launch ran, so 0 means launch came first.
@@ -150,6 +163,8 @@ Fake_Game :: struct {
 	loaded_durations: []f32,
 	loaded_sizes:     []Manifest_Size,
 	loaded_contents:  []Manifest_Content_Tag,
+	// The nodes of each Prefab entry; nil for every other entry.
+	loaded_prefabs:   [][]Fake_Prefab_Node,
 	loaded_clips:     []Fake_Clip,
 	loaded_out:       rawptr,
 	meshes:           Mesh_Table,
@@ -314,6 +329,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 	g_fake.loaded_durations = make([]f32, manifest.length, context.temp_allocator)
 	g_fake.loaded_sizes = make([]Manifest_Size, manifest.length, context.temp_allocator)
 	g_fake.loaded_contents = make([]Manifest_Content_Tag, manifest.length, context.temp_allocator)
+	g_fake.loaded_prefabs = make([][]Fake_Prefab_Node, manifest.length, context.temp_allocator)
 	clips := make([dynamic]Fake_Clip, context.temp_allocator)
 	for &entry, i in manifest.elements[:manifest.length] {
 		mesh := strings.clone(roc_str_string(&entry.name), context.temp_allocator)
@@ -321,6 +337,9 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 		g_fake.loaded_durations[i] = entry.duration
 		g_fake.loaded_sizes[i] = entry.size
 		g_fake.loaded_contents[i] = entry.content.tag
+		if entry.content.tag == .Prefab {
+			g_fake.loaded_prefabs[i] = fake_prefab_nodes(entry.content.payload.prefab)
+		}
 		for &clip in entry.clips.elements[:entry.clips.length] {
 			name := strings.clone(roc_str_string(&clip.name), context.temp_allocator)
 			append(&clips, Fake_Clip{mesh, name, clip.id, clip.duration})
@@ -331,6 +350,30 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 
 	g_fake.loaded_out = fake_box_new()
 	return g_fake.loaded_out
+}
+
+fake_prefab_nodes :: proc(list: Roc_List(Prefab_Node_Entry)) -> []Fake_Prefab_Node {
+	nodes := make([]Fake_Prefab_Node, list.length, context.temp_allocator)
+	for &node, i in list.elements[:list.length] {
+		properties := make([]string, node.properties.length, context.temp_allocator)
+		for &property, p in node.properties.elements[:node.properties.length] {
+			properties[p] = strings.clone(roc_str_string(&property.name), context.temp_allocator)
+		}
+		nodes[i] = {
+			path       = slice.clone(node.path.elements[:node.path.length], context.temp_allocator),
+			name       = strings.clone(roc_str_string(&node.name), context.temp_allocator),
+			tags       = fake_strings_clone(node.tags),
+			properties = properties,
+			kind       = node.kind.tag,
+			pos        = node.pos,
+			rot        = node.rot,
+			scale      = node.scale,
+		}
+		if node.kind.tag == .Draw {
+			nodes[i].mesh = strings.clone(roc_str_string(&node.kind.payload.draw.mesh), context.temp_allocator)
+		}
+	}
+	return nodes
 }
 
 fake_view :: proc(model: rawptr) -> Scene {
@@ -1503,4 +1546,45 @@ test_a_sound_that_found_the_table_full_gets_id_0_and_logs_once :: proc(t: ^testi
 	testing.expect_value(t, fake_step_with(&s, fake_load("A", "sound/blip"))[0].id, 0)
 	testing.expect_value(t, fake_step_with(&s, fake_load("B", "sound/blip"))[0].id, 0)
 	testing.expect_value(t, len(g_fake.packs.logged_full), 1)
+}
+
+@(test)
+test_manifest_content_carries_prefab_nodes :: proc(t: ^testing.T) {
+	files := make(map[string][]byte, context.temp_allocator)
+	files["prefabs/yard.json"] = transmute([]byte)string(`{"rocco_prefab": 1, "nodes": [
+	  {"id": "000000000000000a", "name": "a", "pos": [1, 2, 3], "group": {}, "children": [
+	    {"id": "000000000000000b", "name": "b", "tags": ["lit"], "properties": [{"name": "glow", "f32": 2}],
+	     "rot": [0, 0.6, 0, 0.8], "scale": [2, 2, 2], "draw": {"mesh": "primitive/cube"}}
+	  ]}
+	]}`)
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("start", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+
+	testing.expect(t, slice.equal(g_fake.loaded_contents, []Manifest_Content_Tag{.Prefab, .Plain}))
+	nodes := g_fake.loaded_prefabs[0]
+	if !testing.expect_value(t, len(nodes), 2) {
+		return
+	}
+	a, b := nodes[0], nodes[1]
+	testing.expect(t, slice.equal(a.path, []u64{0xa}))
+	testing.expect_value(t, a.name, "a")
+	testing.expect_value(t, a.kind, Prefab_Kind_Tag.Group)
+	testing.expect_value(t, a.pos, Vec3{1, 2, 3})
+	testing.expect_value(t, a.rot, Quat{x = 0, y = 0, z = 0, w = 1})
+	testing.expect_value(t, a.scale, Vec3{1, 1, 1})
+	testing.expect(t, slice.equal(b.path, []u64{0xa, 0xb}))
+	testing.expect_value(t, b.name, "b")
+	testing.expect_value(t, b.kind, Prefab_Kind_Tag.Draw)
+	testing.expect_value(t, b.mesh, "primitive/cube")
+	testing.expect(t, slice.equal(b.tags, []string{"lit"}))
+	testing.expect(t, slice.equal(b.properties, []string{"glow"}))
+	testing.expect_value(t, b.rot, Quat{x = 0, y = 0.6, z = 0, w = 0.8})
+	testing.expect_value(t, b.scale, Vec3{2, 2, 2})
+	testing.expect(t, g_fake.loaded_prefabs[1] == nil)
 }

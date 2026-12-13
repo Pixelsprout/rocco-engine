@@ -34,6 +34,9 @@ Manifest_Size :: Roc_Loaded_Arg2_Size
 Manifest_Content :: Roc_Loaded_Arg2_Content
 Manifest_Content_Tag :: Roc_Loaded_Arg2_Content_Tag
 Prefab_Node_Entry :: Roc_Loaded_Arg2_Content_Prefab
+Prefab_Kind :: Roc_Loaded_Arg2_Content_Prefab_Kind
+Prefab_Kind_Tag :: Roc_Loaded_Arg2_Content_Prefab_Kind_Tag
+Prefab_Property_Entry :: Roc_Loaded_Arg2_Content_Prefab_Properties
 Heightfield_Grid :: Roc_Loaded_Arg2_Content_Heightfield
 Query_Results :: Roc_Step_Arg2
 Contact :: Roc_Step_Arg2_Contacts

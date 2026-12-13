@@ -197,6 +197,14 @@ test_prefab_file_rejects_other_errors :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_prefab_file_rejects_a_number_that_is_not_finite_as_f32 :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Far", "pos": [1e300, 0, 0], "marker": {} } ] }`, "pos")
+	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Big", "properties": [ { "name": "n", "f32": 1e39 } ], "marker": {} } ] }`, "f32")
+	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Ball", "collider": { "sphere": -1e300 } } ] }`, "sphere")
+}
+
+@(test)
 test_prefab_asset_names_lists_each_name_once :: proc(t: ^testing.T) {
 	asset, err := prefab_file_parse(`{ "rocco_prefab": 1, "nodes": [
 		{ "id": "0000000000000001", "name": "A", "properties": [ { "name": "ground", "asset": "heightfield/world" }, { "name": "label", "str": "mesh/not_an_asset" } ],

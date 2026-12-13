@@ -3,6 +3,7 @@ package engine
 import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 
@@ -170,6 +171,8 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 	return {nodes = r.nodes[:]}, ""
 }
 
+// Frees every string and list in the asset, `name` included, so `name` must
+// come from the same allocator or be empty.
 prefab_asset_destroy :: proc(asset: Prefab_Asset, allocator := context.allocator) {
 	for node in asset.nodes {
 		delete(node.name, allocator)
@@ -194,7 +197,7 @@ prefab_asset_destroy :: proc(asset: Prefab_Asset, allocator := context.allocator
 }
 
 // Every mesh, sound, Prefab and asset property the asset names, once each, in
-// node order. The strings belong to the asset.
+// node order. The strings belong to the asset; the caller deletes the slice.
 prefab_asset_names :: proc(a: Prefab_Asset, allocator := context.allocator) -> []string {
 	names := make([dynamic]string, allocator)
 	add :: proc(names: ^[dynamic]string, name: string) {
@@ -451,12 +454,15 @@ prefab_file_id :: proc(text: string) -> (id: u64, ok: bool) {
 	return strconv.parse_u64_of_base(text, 16)
 }
 
+// A number too large for an f32 becomes infinite, so it is an error.
 prefab_file_number :: proc(value: json.Value) -> (f32, bool) {
+	n: f32
 	#partial switch v in value {
-	case json.Integer: return f32(v), true
-	case json.Float: return f32(v), true
+	case json.Integer: n = f32(v)
+	case json.Float: n = f32(v)
+	case: return 0, false
 	}
-	return 0, false
+	return n, !math.is_inf(n) && !math.is_nan(n)
 }
 
 prefab_file_numbers :: proc(value: json.Value, out: []f32) -> bool {
