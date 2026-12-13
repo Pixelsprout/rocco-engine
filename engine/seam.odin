@@ -264,6 +264,9 @@ seam_load :: proc(s: ^Seam, load: ^Load_Command) {
 		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
 			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
 		}
+		if field, is_field := pack_line_heightfield(s.packs, line); is_field {
+			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(field)}}
+		}
 		mesh := pack_line_mesh(s.packs, line) or_continue
 		clips := make([]Manifest_Clip, len(mesh.skin.clips), context.temp_allocator)
 		for clip, c in mesh.skin.clips {
@@ -303,6 +306,19 @@ seam_prefab_nodes :: proc(asset: ^Prefab_Asset) -> Roc_List(Prefab_Node_Entry) {
 		}
 	}
 	return roc_list_from_slice(entries)
+}
+
+// Each loaded gets its own copy of the values, because Roc owns the list.
+@(private = "file")
+seam_heightfield_grid :: proc(field: ^Heightfield) -> Heightfield_Grid {
+	return {
+		columns = u64(field.columns),
+		rows    = u64(field.rows),
+		cell    = field.cell,
+		scale   = field.scale,
+		origin  = seam_vec3(field.origin),
+		values  = roc_list_from_slice(field.values),
+	}
 }
 
 @(private = "file")

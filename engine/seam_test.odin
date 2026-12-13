@@ -92,6 +92,16 @@ Fake_Prefab_Value :: struct {
 	text:  string,
 }
 
+// A Heightfield entry's grid, with the values copied out of Roc.
+Fake_Heightfield :: struct {
+	columns: u64,
+	rows:    u64,
+	cell:    f32,
+	scale:   f32,
+	origin:  Vec3,
+	values:  []u16,
+}
+
 Fake_Game :: struct {
 	launches:         int,
 	// inits when launch ran, so 0 means launch came first.
@@ -174,6 +184,8 @@ Fake_Game :: struct {
 	loaded_contents:  []Manifest_Content_Tag,
 	// The nodes of each Prefab entry; nil for every other entry.
 	loaded_prefabs:   [][]Fake_Prefab_Node,
+	// The grid of each Heightfield entry; values is nil for every other entry.
+	loaded_heightfields: []Fake_Heightfield,
 	loaded_clips:     []Fake_Clip,
 	loaded_out:       rawptr,
 	meshes:           Mesh_Table,
@@ -339,6 +351,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 	g_fake.loaded_sizes = make([]Manifest_Size, manifest.length, context.temp_allocator)
 	g_fake.loaded_contents = make([]Manifest_Content_Tag, manifest.length, context.temp_allocator)
 	g_fake.loaded_prefabs = make([][]Fake_Prefab_Node, manifest.length, context.temp_allocator)
+	g_fake.loaded_heightfields = make([]Fake_Heightfield, manifest.length, context.temp_allocator)
 	clips := make([dynamic]Fake_Clip, context.temp_allocator)
 	for &entry, i in manifest.elements[:manifest.length] {
 		mesh := strings.clone(roc_str_string(&entry.name), context.temp_allocator)
@@ -348,6 +361,17 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 		g_fake.loaded_contents[i] = entry.content.tag
 		if entry.content.tag == .Prefab {
 			g_fake.loaded_prefabs[i] = fake_prefab_nodes(entry.content.payload.prefab)
+		}
+		if entry.content.tag == .Heightfield {
+			grid := entry.content.payload.heightfield
+			g_fake.loaded_heightfields[i] = {
+				columns = grid.columns,
+				rows    = grid.rows,
+				cell    = grid.cell,
+				scale   = grid.scale,
+				origin  = grid.origin,
+				values  = slice.clone(grid.values.elements[:grid.values.length], context.temp_allocator),
+			}
 		}
 		for &clip in entry.clips.elements[:entry.clips.length] {
 			name := strings.clone(roc_str_string(&clip.name), context.temp_allocator)

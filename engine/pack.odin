@@ -24,6 +24,7 @@ Asset_Kind :: enum {
 	Image,
 	Shader,
 	Prefab,
+	Heightfield,
 	Unknown,
 }
 
@@ -47,7 +48,8 @@ Pack_Loader :: struct {
 // An asset unloads when the refs of its slot reach 0. Each logged set keeps a
 // nonsense Command or a bad asset to one log line per run.
 // on_disk lists the meshes, then the skies, then the Sounds, then the
-// Images, the Shaders and the Prefabs; it is also Config.assets.
+// Images, the Shaders, the Prefabs and the heightfields; it is also
+// Config.assets.
 // sound_files maps each Sound name to its file in sound_dir.
 Packs :: struct {
 	meshes:         ^Mesh_Table,
@@ -62,6 +64,8 @@ Packs :: struct {
 	shaders: Shader_Table,
 	prefab_dir:     string,
 	prefabs:        Prefab_Table,
+	heightfield_dir: string,
+	heightfields:   Heightfield_Table,
 	on_disk:        []string,
 	sound_files:    map[string]string,
 	loaded:         map[string][]Held_Asset,
@@ -85,8 +89,8 @@ Packs :: struct {
 	perm:           mem.Allocator,
 }
 
-// Names the meshes, skies, Sounds, Images, Shaders and Prefabs under
-// assets_dir and loads none of them.
+// Names the meshes, skies, Sounds, Images, Shaders, Prefabs and heightfields
+// under assets_dir and loads none of them.
 // A Load needs packs_attach first. The allocator must free, because packs
 // unload in any order.
 packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
@@ -110,6 +114,9 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	prefab_dir := fmt.aprintf("%v/prefabs", assets_dir, allocator = allocator)
 	prefab_names := prefab_names_on_disk(prefab_dir, allocator)
 	defer delete(prefab_names, allocator)
+	heightfield_dir := fmt.aprintf("%v/heightfields", assets_dir, allocator = allocator)
+	heightfield_names := heightfield_names_on_disk(heightfield_dir, allocator)
+	defer delete(heightfield_names, allocator)
 	p^ = {
 		mesh_dir       = mesh_dir,
 		sky_dir        = sky_dir,
@@ -118,7 +125,8 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		shader_dir = shader_dir,
 		shaders = {allocator = allocator},
 		prefab_dir     = prefab_dir,
-		on_disk        = slice.concatenate([][]string{mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names}, allocator),
+		heightfield_dir = heightfield_dir,
+		on_disk        = slice.concatenate([][]string{mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
 		sound_files    = sound_files,
 		loaded         = make(map[string][]Held_Asset, allocator),
 		shader_requests = make(map[string][]string, allocator),
@@ -131,6 +139,7 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		allocator      = allocator,
 	}
 	prefab_table_init(&p.prefabs, allocator)
+	heightfield_table_init(&p.heightfields, allocator)
 }
 
 // Runs after launch, because the tables take their size from the Launch.
@@ -158,6 +167,8 @@ packs_destroy :: proc(p: ^Packs) {
 	delete(p.shader_dir, p.allocator)
 	prefab_table_destroy(&p.prefabs)
 	delete(p.prefab_dir, p.allocator)
+	heightfield_table_destroy(&p.heightfields)
+	delete(p.heightfield_dir, p.allocator)
 	for name, ids in p.loaded {
 		delete(name, p.allocator)
 		delete(ids, p.allocator)
@@ -240,6 +251,15 @@ pack_line_prefab :: proc(p: ^Packs, line: Manifest_Line) -> (prefab: ^Prefab_Ass
 	return prefab_lookup(&p.prefabs, line.id)
 }
 
+// The heightfield a Manifest line names, if the line names a loaded
+// heightfield.
+pack_line_heightfield :: proc(p: ^Packs, line: Manifest_Line) -> (field: ^Heightfield, ok: bool) {
+	if pack_kind(line.name) != .Heightfield {
+		return nil, false
+	}
+	return heightfield_lookup(&p.heightfields, line.id)
+}
+
 // The mesh a Manifest line names, if the line names a loaded mesh.
 pack_line_mesh :: proc(p: ^Packs, line: Manifest_Line) -> (mesh: ^Mesh, ok: bool) {
 	if pack_kind(line.name) != .Mesh {
@@ -257,9 +277,12 @@ pack_line_duration :: proc(p: ^Packs, line: Manifest_Line) -> f32 {
 	return sound_duration(&p.audio.sounds, line.id)
 }
 
-// An Image's width and height in pixels. Every other kind, and a name that
-// did not load, has 0 by 0.
+// The width and height in pixels of an Image or a heightfield's PNG. Every
+// other kind, and a name that did not load, has 0 by 0.
 pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
+	if field, is_field := pack_line_heightfield(p, line); is_field {
+		return u32(field.columns), u32(field.rows)
+	}
 	if pack_kind(line.name) != .Image {
 		return 0, 0
 	}
@@ -300,6 +323,8 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 			shader_table_remove(&p.shaders, mesh_slot(asset.id))
 		case .Prefab:
 			prefab_table_remove(&p.prefabs, prefab_slot(asset.id))
+		case .Heightfield:
+			heightfield_table_remove(&p.heightfields, heightfield_slot(asset.id))
 		case .Unknown:
 		}
 	}
@@ -381,7 +406,7 @@ pack_refcounted :: proc(asset: Held_Asset) -> bool {
 	switch asset.kind {
 	case .Mesh:
 		return mesh_slot(asset.id) >= len(Primitive)
-	case .Sky, .Sound, .Image, .Shader, .Prefab:
+	case .Sky, .Sound, .Image, .Shader, .Prefab, .Heightfield:
 		return asset.id != 0
 	case .Unknown:
 		return false
@@ -404,6 +429,8 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 		return &p.shaders.refs[mesh_slot(asset.id)]
 	case .Prefab:
 		return &p.prefabs.refs[prefab_slot(asset.id)]
+	case .Heightfield:
+		return &p.heightfields.refs[heightfield_slot(asset.id)]
 	case .Unknown:
 	}
 	unreachable()
@@ -448,6 +475,9 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	case .Prefab:
 		found_id, found = prefab_table_find(&p.prefabs, name)
 		dir, full = p.prefab_dir, prefab_table_full(&p.prefabs)
+	case .Heightfield:
+		found_id, found = heightfield_table_find(&p.heightfields, name)
+		dir, full = p.heightfield_dir, heightfield_table_full(&p.heightfields)
 	}
 	if found {
 		return {kind, found_id}
@@ -475,6 +505,8 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 				full_reason = "the Shader asset table is full"
 			case .Prefab:
 				full_reason = fmt.tprintf("the Prefab table is full at %v Prefabs", SLOT_LIMIT - 1)
+			case .Heightfield:
+				full_reason = heightfield_table_full_reason()
 			case .Unknown:
 				unreachable()
 			}
@@ -498,6 +530,8 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		id, reason, ok = shader_load_file(&p.shaders, p.shader_dir, name)
 	case .Prefab:
 		id, reason, ok = prefab_load_file(&p.prefabs, p.prefab_dir, name)
+	case .Heightfield:
+		id, reason, ok = heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
 	case .Unknown:
 		unreachable()
 	}
@@ -523,6 +557,8 @@ pack_kind :: proc(name: string) -> Asset_Kind {
 		return .Mesh
 	case strings.has_prefix(name, PREFAB_PREFIX):
 		return .Prefab
+	case strings.has_prefix(name, HEIGHTFIELD_PREFIX):
+		return .Heightfield
 	}
 	return .Unknown
 }
@@ -547,6 +583,7 @@ pack_asset_lookup :: proc(p: ^Packs, pack, name: string) -> (Held_Asset, bool) {
  case .Sound: id, found = sound_table_find(&p.audio.sounds, name)
  case .Shader: id, found = shader_table_find(&p.shaders, name)
  case .Prefab: id, found = prefab_table_find(&p.prefabs, name)
+ case .Heightfield: id, found = heightfield_table_find(&p.heightfields, name)
  case .Unknown: return {}, false
  }
  asset := Held_Asset{kind, id}
