@@ -12,6 +12,7 @@ The Status line at the top of each note says what happened next.
 | [godot-scene.md](godot-scene.md) | What does the Godot village reference contain? | Reference for `examples/village`. |
 | [immersive-scene.md](immersive-scene.md) | What does rocco lack for the village scene? | Historical. `examples/village/SCOPE.md` holds the scope. |
 | [texture-sharing.md](texture-sharing.md) | Should rocco share textures or build atlases first? | Sharing implemented. No atlas. |
+| [world-streaming-engines.md](world-streaming-engines.md) | How do Godot 4, Unity and Unreal stream an open world? | Open. Feeds the world streaming design (dex `8lfb5xp6`). |
 | [basic-cli-coverage.md](basic-cli-coverage.md) | What can basic-cli and the pinned Roc do for the Python scripts? | Open. Rechecked on RC1 and basic-cli 0.28.1. Feeds the scripts map (dex `ja8rs881`). |
 
 Add a new note here as `<topic>.md`, with a Date line and a Status line under the title.
