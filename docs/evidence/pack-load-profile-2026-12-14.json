@@ -1,0 +1,132 @@
+{
+ "question": "Where does one Pack Load spend its time (village, release, Apple M5)?",
+ "prototype_commit": "6b4372e",
+ "rounds": {
+  "round1": {
+   "meshes": 93,
+   "mesh_total_ms": 18210.3,
+   "stage_ms": {
+    "read": 192.9,
+    "json": 3.1,
+    "geometry": 171.6,
+    "png": 11116.2,
+    "mip": 4106.4,
+    "table": 22.5,
+    "hash": 1983.2,
+    "ordinary": 490.6,
+    "gpu_image": 103.3,
+    "gpu_buffer": 6.3
+   },
+   "stage_share": {
+    "read": 0.011,
+    "json": 0.0,
+    "geometry": 0.009,
+    "png": 0.61,
+    "mip": 0.225,
+    "table": 0.001,
+    "hash": 0.109,
+    "ordinary": 0.027,
+    "gpu_image": 0.006,
+    "gpu_buffer": 0.0
+   },
+   "off_main_share": 0.992,
+   "file_mb": 738.5,
+   "textures": 320,
+   "megatexels": 1165.7,
+   "max_commands_ms": 4653.4,
+   "frames_over_33ms": 9
+  },
+  "round2": {
+   "meshes": 93,
+   "mesh_total_ms": 18204.4,
+   "stage_ms": {
+    "read": 195.6,
+    "json": 3.1,
+    "geometry": 128.9,
+    "png": 11122.6,
+    "mip": 4126.1,
+    "table": 30.9,
+    "hash": 1995.5,
+    "ordinary": 490.5,
+    "gpu_image": 95.1,
+    "gpu_buffer": 5.7
+   },
+   "stage_share": {
+    "read": 0.011,
+    "json": 0.0,
+    "geometry": 0.007,
+    "png": 0.611,
+    "mip": 0.227,
+    "table": 0.002,
+    "hash": 0.11,
+    "ordinary": 0.027,
+    "gpu_image": 0.005,
+    "gpu_buffer": 0.0
+   },
+   "off_main_share": 0.992,
+   "file_mb": 738.5,
+   "textures": 320,
+   "megatexels": 1165.7,
+   "max_commands_ms": 4662.3,
+   "frames_over_33ms": 9
+  },
+  "round3": {
+   "meshes": 93,
+   "mesh_total_ms": 18742.6,
+   "stage_ms": {
+    "read": 195.5,
+    "json": 3.1,
+    "geometry": 173.3,
+    "png": 11441.4,
+    "mip": 4184.8,
+    "table": 33.0,
+    "hash": 2096.3,
+    "ordinary": 495.0,
+    "gpu_image": 100.5,
+    "gpu_buffer": 6.0
+   },
+   "stage_share": {
+    "read": 0.01,
+    "json": 0.0,
+    "geometry": 0.009,
+    "png": 0.61,
+    "mip": 0.223,
+    "table": 0.002,
+    "hash": 0.112,
+    "ordinary": 0.026,
+    "gpu_image": 0.005,
+    "gpu_buffer": 0.0
+   },
+   "off_main_share": 0.992,
+   "file_mb": 738.5,
+   "textures": 320,
+   "megatexels": 1165.7,
+   "max_commands_ms": 4882.3,
+   "frames_over_33ms": 9
+  }
+ },
+ "median_mesh_ms": 158.6,
+ "heaviest_mesh": {
+  "mesh": "mesh/Wall_UnevenBrick_Door_Round",
+  "total_ms": 585.5,
+  "file_mb": 23.3,
+  "textures": 9,
+  "megatexels": 37.75,
+  "read": 5.5,
+  "json": 0.0,
+  "geometry": 5.8,
+  "png": 382.0,
+  "mip": 125.4,
+  "table": 1.0,
+  "hash": 61.9,
+  "ordinary": 0.0,
+  "gpu_image": 6.3,
+  "gpu_buffer": 0.0
+ },
+ "cache_hit_meshes": {
+  "meshes_with_no_new_gpu_image": 77,
+  "their_decode_mip_hash_ms_round1": 13551
+ },
+ "main_thread_max_per_mesh_ms_round1": 19.9,
+ "gpu_image_per_2048_texture_ms": 2.1
+}
