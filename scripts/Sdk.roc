@@ -496,7 +496,7 @@ expect !fixture_files.any(|file| [".odin", ".bin", ".exe", ".shaderpack"].any(|s
 expect {
 	actual = candidate_json({
 		commit: "abcdef",
-		roc_release: "0.1.0-RC2",
+		roc_release: "0.1.0",
 		run_id: Set("42"),
 		run_attempt: Unset,
 		repository: Set("owner/repo"),
@@ -506,7 +506,7 @@ expect {
 		\\{
 		\\  "kind": "draft-PR candidate; not a stable release",
 		\\  "commit": "abcdef",
-		\\  "roc_release": "0.1.0-RC2",
+		\\  "roc_release": "0.1.0",
 		\\  "run_id": "42",
 		\\  "run_attempt": null,
 		\\  "repository": "owner/repo",
@@ -524,7 +524,7 @@ expect {
 
 ## A local run has no run URL.
 expect {
-	text = candidate_json({ commit: "abcdef", roc_release: "0.1.0-RC2", run_id: Unset, run_attempt: Unset, repository: Unset, bundles: [] })
+	text = candidate_json({ commit: "abcdef", roc_release: "0.1.0", run_id: Unset, run_attempt: Unset, repository: Unset, bundles: [] })
 	text.contains("\"run_url\": null,") and text.contains("\"run_id\": null,")
 }
 

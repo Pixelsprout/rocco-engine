@@ -255,7 +255,7 @@ expect {
 sample_dockerfile =
 	\\FROM ubuntu:24.04
 	\\# ROC_PIN as the header spells it.
-	\\ARG ROC_PIN=0.1.0-RC2
+	\\ARG ROC_PIN=0.1.0
 	\\ARG ROC_COMMIT=ee835686f9eae076bee7422c26e7cf8deb20aa0e
 	\\ARG ROC_PINNED=wrong
 
@@ -265,7 +265,7 @@ expect {
 		\\ROC_PIN: ${Str.inspect(RocPatches.find_pin(sample_dockerfile, "ROC_PIN"))}
 		\\ZIG_VERSION: ${Str.inspect(RocPatches.find_pin(sample_dockerfile, "ZIG_VERSION"))}
 	expected =
-		\\ROC_PIN: Ok("0.1.0-RC2")
+		\\ROC_PIN: Ok("0.1.0")
 		\\ZIG_VERSION: Err(NoPin("ARG ZIG_VERSION="))
 	actual == expected
 }
@@ -276,12 +276,12 @@ expect {
 		\\full: ${Str.inspect(check_commit("ee835686f9eae076bee7422c26e7cf8deb20aa0e"))}
 		\\short: ${Str.inspect(check_commit("ee83568"))}
 		\\upper: ${Str.inspect(check_commit("EE835686F9EAE076BEE7422C26E7CF8DEB20AA0E"))}
-		\\tag: ${Str.inspect(check_commit("0.1.0-RC2"))}
+		\\tag: ${Str.inspect(check_commit("0.1.0"))}
 	expected =
 		\\full: Ok("ee835686f9eae076bee7422c26e7cf8deb20aa0e")
 		\\short: Err(NotAFullHash("ee83568"))
 		\\upper: Err(NotAFullHash("EE835686F9EAE076BEE7422C26E7CF8DEB20AA0E"))
-		\\tag: Err(NotAFullHash("0.1.0-RC2"))
+		\\tag: Err(NotAFullHash("0.1.0"))
 	actual == expected
 }
 
@@ -322,8 +322,8 @@ expect {
 	header =
 		\\platform ""
 		\\	requires {}
-		\\	roc: "0.1.0-RC2"
-	actual = [check_platform_header(header, "0.1.0-RC2"), check_platform_header(header, "0.1.0-RC3")]
+		\\	roc: "0.1.0"
+	actual = [check_platform_header(header, "0.1.0"), check_platform_header(header, "0.1.0-RC3")]
 	actual == [Ok({}), Err(WrongRocPin("roc: \"0.1.0-RC3\""))]
 }
 

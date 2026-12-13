@@ -7,7 +7,7 @@ app [
 ] {
 	mesh: "../../packages/mesh/main.roc",
 	pf: platform "../../platform/main.roc",
-	roc: "0.1.0-RC2",
+	roc: "0.1.0",
 	ui: "../../packages/ui/main.roc",
 }
 
