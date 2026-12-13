@@ -1,6 +1,7 @@
 package engine
 
 import sg "../sokol-odin/sokol/gfx"
+import "arenas"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
@@ -210,6 +211,7 @@ Mesh :: struct {
 // never grow.
 Mesh_Table :: struct {
 	texture_cache: Texture_Cache,
+	gpu:          Mesh_GPU,
 	meshes:       []Mesh,
 	count:        int,
 	free:         []int,
@@ -224,6 +226,13 @@ Mesh_Table :: struct {
 	uploaded:     bool,
 	allocator:    mem.Allocator,
 	perm:         mem.Allocator,
+}
+
+// Tests swap these to upload with no graphics device.
+Mesh_GPU :: struct {
+	ctx:            rawptr,
+	create_buffer:  proc(rawptr, sg.Buffer_Desc) -> sg.Buffer,
+	destroy_buffer: proc(rawptr, sg.Buffer),
 }
 
 // vertex_colors retains raw COLOR_0 for Surface inputs after upload; Vertex.color includes the base factor.
@@ -276,6 +285,7 @@ Mesh_Material_Slot_Error :: enum {
 mesh_table_init :: proc(t: ^Mesh_Table, capacity: int, perm, allocator: mem.Allocator) {
 	fmt.assertf(capacity >= len(Primitive) && capacity <= SLOT_LIMIT, "a mesh table of %v slots cannot hold the primitives or give each slot an id", capacity)
 	texture_cache_init(&t.texture_cache, allocator)
+	t.gpu = {create_buffer = mesh_gpu_create_buffer, destroy_buffer = mesh_gpu_destroy_buffer}
 	t.allocator = allocator
 	t.perm = perm
 	t.meshes = make([]Mesh, capacity, perm)
@@ -396,9 +406,9 @@ mesh_table_remove :: proc(t: ^Mesh_Table, slot: int) {
 	fmt.assertf(slot >= len(Primitive) && slot < t.count && t.meshes[slot].live, "mesh slot %v holds no loaded mesh", slot)
 	m := &t.meshes[slot]
 	if m.vertices.id != 0 {
-		sg.destroy_buffer(m.vertices)
-		sg.destroy_buffer(m.indices)
-		sg.destroy_buffer(m.surface_vertices)
+		t.gpu.destroy_buffer(t.gpu.ctx, m.vertices)
+		t.gpu.destroy_buffer(t.gpu.ctx, m.indices)
+		t.gpu.destroy_buffer(t.gpu.ctx, m.surface_vertices)
 	}
 	mesh_textures_release(t, m)
 	mesh_loaded_delete(t, m)
@@ -407,16 +417,19 @@ mesh_table_remove :: proc(t: ^Mesh_Table, slot: int) {
 	t.free_count += 1
 }
 
-// Needs sokol set up. The primitive vertex data is scratch and dies with the frame.
+// Needs sokol set up. Each primitive's vertex data is scratch freed after its upload.
 mesh_table_upload :: proc(t: ^Mesh_Table) {
 	for p in Primitive {
-		mesh_upload(&t.meshes[p], primitive_build(p, context.temp_allocator))
+		scratch: arenas.Arena
+		context.temp_allocator = arenas.allocator(&scratch)
+		mesh_upload(t, &t.meshes[p], primitive_build(p, context.temp_allocator))
+		arenas.destroy(&scratch)
 	}
 	for &m in t.meshes[len(Primitive):t.count] {
 		if m.live {
 			if !mesh_upload_loaded(t, &m) {
 				system.eprintfln("mesh %q texture upload failed; drawing without textures", m.name)
-				mesh_upload(&m, m.data)
+				mesh_upload(t, &m, m.data)
 				mesh_data_delete(t, m.data)
 				m.data = {}
 			}
@@ -426,6 +439,9 @@ mesh_table_upload :: proc(t: ^Mesh_Table) {
 }
 
 mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
+	scratch: arenas.Arena
+	defer arenas.destroy(&scratch)
+	context.temp_allocator = arenas.allocator(&scratch)
 	success := false
 	defer {
 		if !success {
@@ -475,7 +491,7 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 @(private = "file")
 mesh_upload_loaded :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 	if !mesh_textures_upload(t, m) { return false }
-	mesh_upload(m, m.data)
+	mesh_upload(t, m, m.data)
 	mesh_data_delete(t, m.data)
 	m.data = {}
 	return true
@@ -544,14 +560,18 @@ mesh_textures_release :: proc(t: ^Mesh_Table, m: ^Mesh) {
 }
 
 // A skinned mesh uploads Skinned_Vertex, for the skinned pipelines. sokol
-// copies the data, so the skinned vertices are scratch.
-mesh_upload :: proc(m: ^Mesh, data: Mesh_Data) {
+// copies the data, so the vertex copies are scratch. Each upload frees its
+// own scratch: the first frame can upload more meshes than the frame arena holds.
+mesh_upload :: proc(t: ^Mesh_Table, m: ^Mesh, data: Mesh_Data) {
+	scratch: arenas.Arena
+	defer arenas.destroy(&scratch)
+	context.temp_allocator = arenas.allocator(&scratch)
 	vertices := sg.Range{raw_data(data.vertices), uint(len(data.vertices) * size_of(Vertex))}
 	if len(data.influences) > 0 {
 		skinned := skinned_vertices(data.vertices, data.influences, context.temp_allocator)
 		vertices = {raw_data(skinned), uint(len(skinned) * size_of(Skinned_Vertex))}
 	}
-	m.vertices = sg.make_buffer({label = "mesh-vertices", data = vertices})
+	m.vertices = t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-vertices", data = vertices})
 	raw := make([]Vertex, len(data.vertices), context.temp_allocator)
 	copy(raw, data.vertices)
 	for &vertex, i in raw {
@@ -562,8 +582,9 @@ mesh_upload :: proc(m: ^Mesh, data: Mesh_Data) {
 		skinned := skinned_vertices(raw, data.influences, context.temp_allocator)
 		raw_range = {raw_data(skinned), uint(len(skinned) * size_of(Skinned_Vertex))}
 	}
-	m.surface_vertices = sg.make_buffer({label = "mesh-raw-colours", data = raw_range})
-	m.indices = sg.make_buffer(
+	m.surface_vertices = t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-raw-colours", data = raw_range})
+	m.indices = t.gpu.create_buffer(
+		t.gpu.ctx,
 		{
 			label = "mesh-indices",
 			data = {ptr = raw_data(data.indices), size = uint(len(data.indices) * size_of(u16))},
@@ -571,6 +592,10 @@ mesh_upload :: proc(m: ^Mesh, data: Mesh_Data) {
 		},
 	)
 }
+
+mesh_gpu_create_buffer :: proc(_: rawptr, desc: sg.Buffer_Desc) -> sg.Buffer { return sg.make_buffer(desc) }
+
+mesh_gpu_destroy_buffer :: proc(_: rawptr, buffer: sg.Buffer) { sg.destroy_buffer(buffer) }
 
 // White leaves the base colour as it is, the material factors at their
 // values and the ambient without occlusion.
