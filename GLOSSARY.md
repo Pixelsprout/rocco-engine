@@ -447,6 +447,12 @@ A PNG Pack asset with an Image id. It holds a picture that an `Image` value
 shows, or data, such as heights, that a Surface shader samples. See ADR 0024.
 _Avoid_: texture (the engine's GPU word), sprite, icon, picture, data map
 
+**Heightfield**:
+A grey PNG Pack asset with a sidecar, named with a `heightfield/` prefix,
+whose grid of 16-bit heights the game gets in `loaded` to build a Ground.
+See ADR 0051.
+_Avoid_: heightmap, height image, terrain (a game's word), data map
+
 **Render**:
 An Image that the host draws from a Scene, rather than one a Pack loads.
 _Avoid_: render target, canvas, framebuffer, viewport
