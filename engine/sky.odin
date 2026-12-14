@@ -31,6 +31,7 @@ Sky :: struct {
 	specular:         Mesh_Texture,
 	lighting:         Sky_Lighting,
 	specular_max_lod: f32,
+	shared:           ^Texture_Image,
 	generation:       u16,
 }
 
@@ -43,10 +44,14 @@ Sky_View :: struct {
 }
 
 // Slot 0 is no sky and is never filled. After sky_table_upload, a new sky
-// uploads when it is added. The table owns each sky's name and pixels. The
-// slots never grow.
+// uploads when it is added. Its four GPU copies come from textures, so skies
+// with one key share them, and every sky shares the two samplers. The table
+// owns each sky's name and pixels. The slots never grow.
 Sky_Table :: struct {
 	skies:      []Sky,
+	textures:   ^Texture_Cache,
+	sampler:    sg.Sampler,
+	lighting_sampler: sg.Sampler,
 	count:      int,
 	free:       []int,
 	free_count: int,
@@ -68,10 +73,12 @@ sky_table_init :: proc(t: ^Sky_Table, capacity: int, perm, allocator: mem.Alloca
 	t.count = 1
 }
 
-// sg.shutdown destroys the images.
+// Releases each sky's copies, so it runs before textures is destroyed.
+// sg.shutdown destroys the samplers.
 sky_table_destroy :: proc(t: ^Sky_Table) {
 	for &sky in t.skies[1:t.count] {
 		if sky.live {
+			texture_cache_release_copies(t.textures, sky.shared)
 			delete(sky.name, t.allocator)
 			delete(sky.pixels, t.allocator)
 			sky_lighting_delete(sky.lighting, t.allocator)
@@ -111,7 +118,7 @@ sky_table_find :: proc(t: ^Sky_Table, name: string) -> (id: u32, found: bool) {
 
 // Keeps the slot's generation, so a sky in a reused slot gets a new id.
 // name and pixels must come from t.allocator.
-sky_table_add :: proc(t: ^Sky_Table, name: string, side: int, pixels: []byte) -> (slot: int, ok: bool) {
+sky_table_add :: proc(t: ^Sky_Table, name: string, side: int, pixels: []byte, key: Texture_Key = {}) -> (slot: int, ok: bool) {
 	if sky_table_full(t) {
 		return 0, false
 	}
@@ -122,7 +129,7 @@ sky_table_add :: proc(t: ^Sky_Table, name: string, side: int, pixels: []byte) ->
 		slot = t.count
 		t.count += 1
 	}
-	t.skies[slot] = {name = name, side = side, pixels = pixels, live = true, generation = t.skies[slot].generation}
+	t.skies[slot] = {name = name, key = key, side = side, pixels = pixels, live = true, generation = t.skies[slot].generation}
 	if len(pixels) > 0 {
 		t.skies[slot].lighting = sky_lighting_build(side, pixels, t.allocator)
 		t.skies[slot].specular_max_lod = f32(len(t.skies[slot].lighting.specular.levels) - 1)
@@ -137,13 +144,7 @@ sky_table_add :: proc(t: ^Sky_Table, name: string, side: int, pixels: []byte) ->
 sky_table_remove :: proc(t: ^Sky_Table, slot: int) {
 	fmt.assertf(slot >= 1 && slot < t.count && t.skies[slot].live, "sky slot %v holds no sky", slot)
 	sky := &t.skies[slot]
-	for tex in ([4]Mesh_Texture{sky.texture, sky.linear_texture, sky.diffuse, sky.specular}) {
-		if tex.image.id != 0 {
-			sg.destroy_view(tex.view)
-			sg.destroy_image(tex.image)
-			sg.destroy_sampler(tex.sampler)
-		}
-	}
+	texture_cache_release_copies(t.textures, sky.shared)
 	sky_lighting_delete(sky.lighting, t.allocator)
 	delete(sky.name, t.allocator)
 	delete(sky.pixels, t.allocator)
@@ -152,8 +153,10 @@ sky_table_remove :: proc(t: ^Sky_Table, slot: int) {
 	t.free_count += 1
 }
 
-// Needs sokol set up.
+// Needs sokol set up. Makes the two samplers, then uploads each sky.
 sky_table_upload :: proc(t: ^Sky_Table) {
+	t.sampler = sg.make_sampler({min_filter = .LINEAR, mag_filter = .LINEAR, wrap_u = .CLAMP_TO_EDGE, wrap_v = .CLAMP_TO_EDGE, wrap_w = .CLAMP_TO_EDGE, label = "sky"})
+	t.lighting_sampler = sky_lighting_sampler()
 	for &sky in t.skies[1:t.count] {
 		if sky.live {
 			sky_upload(t, &sky)
@@ -264,35 +267,30 @@ sky_load_dir :: proc(t: ^Sky_Table, dir, name: string) -> (id: u32, reason: stri
 	for face, i in faces {
 		copy(pixels[i * face_size:], face)
 	}
-	slot, _ := sky_table_add(t, strings.clone(name, t.allocator), side, pixels)
-	t.skies[slot].key = key
+	slot, _ := sky_table_add(t, strings.clone(name, t.allocator), side, pixels, key)
 	return sky_id(t, slot), "", true
 }
 
 // The background keeps source resolution. Lighting uses separate filtered cubes.
 @(private = "file")
 sky_upload :: proc(t: ^Sky_Table, sky: ^Sky) {
-	image := sg.make_image(
-		{
-			type = .CUBE,
-			width = i32(sky.side),
-			height = i32(sky.side),
-			num_slices = len(SKY_FACES),
-			num_mipmaps = 1,
-			pixel_format = .SRGB8A8,
-			data = {ptr = raw_data(sky.pixels), size = uint(len(sky.pixels))},
-			label = "sky",
-		},
-	)
-	sky.texture = {
-		image   = image,
-		view    = sg.make_view({texture = {image = image}}),
-		sampler = sg.make_sampler({min_filter = .LINEAR, mag_filter = .LINEAR, wrap_u = .CLAMP_TO_EDGE, wrap_v = .CLAMP_TO_EDGE, wrap_w = .CLAMP_TO_EDGE, label = "sky"}),
+	data := sg.Range{ptr = raw_data(sky.pixels), size = uint(len(sky.pixels))}
+	descs := [TEXTURE_COPIES_MAX]sg.Image_Desc {
+		{type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .SRGB8A8, data = data, label = "sky"},
+		{type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .RGBA8, data = data, label = "sky-linear"},
+		sky_lighting_desc(sky.lighting.diffuse),
+		sky_lighting_desc(sky.lighting.specular),
 	}
- linear_image := sg.make_image({type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = 6, pixel_format = .RGBA8, data = {ptr = raw_data(sky.pixels), size = uint(len(sky.pixels))}})
- sky.linear_texture = {image = linear_image, view = sg.make_view({texture = {image = linear_image}}), sampler = sg.make_sampler({min_filter = .LINEAR, mag_filter = .LINEAR, wrap_u = .CLAMP_TO_EDGE, wrap_v = .CLAMP_TO_EDGE, wrap_w = .CLAMP_TO_EDGE})}
-	sky.diffuse = sky_lighting_upload(sky.lighting.diffuse, t.allocator)
-	sky.specular = sky_lighting_upload(sky.lighting.specular, t.allocator)
+	if entry, ok := texture_cache_acquire_copies(t.textures, sky.key, descs[:]); ok {
+		sky.shared = entry
+		sky.texture = {image = entry.images[0], view = entry.views[0], sampler = t.sampler}
+		sky.linear_texture = {image = entry.images[1], view = entry.views[1], sampler = t.sampler}
+		sky.diffuse = {image = entry.images[2], view = entry.views[2], sampler = t.lighting_sampler}
+		sky.specular = {image = entry.images[3], view = entry.views[3], sampler = t.lighting_sampler}
+	} else {
+		system.eprintfln("sky %q did not upload; it draws no sky", sky.name)
+	}
+	sky_lighting_delete(sky.lighting, t.allocator)
 	sky.lighting = {}
 	delete(sky.pixels, t.allocator)
 	sky.pixels = nil

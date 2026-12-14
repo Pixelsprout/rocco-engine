@@ -97,15 +97,18 @@ asset_tables_init :: proc(packs: ^Packs, meshes: ^Mesh_Table, skies: ^Sky_Table,
 	mesh_table_init(meshes, int(capacity.meshes), perm, allocator)
 	sky_table_init(skies, int(capacity.skies), perm, allocator)
 	image_table_init(images, int(capacity.images), perm, allocator)
+	skies.textures, images.textures = &meshes.texture_cache, &meshes.texture_cache
 	audio_tables_init(audio, int(capacity.sounds), int(capacity.voices), perm, allocator)
 	packs_attach(packs, meshes, skies, images, audio, perm)
 }
 
-// sg.shutdown frees the GPU resources. audio_shutdown frees the Sounds.
+// The skies and Images release their texture copies before the mesh table
+// destroys the texture cache. audio_shutdown frees the Sounds.
 asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Image_Table) {
-	mesh_table_destroy(meshes)
+	texture_cache_report(&meshes.texture_cache)
 	sky_table_destroy(skies)
 	image_table_destroy(images)
+	mesh_table_destroy(meshes)
 }
 
 // launch and init get an equal Config. Each call consumes its own.

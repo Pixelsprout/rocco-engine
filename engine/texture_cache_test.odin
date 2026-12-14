@@ -342,3 +342,100 @@ test_headless_mesh_shutdown_needs_no_gpu_and_releases_prepared_data :: proc(t: ^
 	mesh_table_destroy(&table)
 	testing.expect_value(t, f.samplers_destroyed, 0)
 }
+
+// Marks the tables uploaded without sokol, so each add uploads through the fake GPU.
+@(test)
+test_pack_images_share_copies_only_for_equal_png_bytes :: proc(t: ^testing.T) {
+	files := make(map[string][]byte, context.temp_allocator)
+	files["a.png"] = png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	files["b.png"] = files["a.png"]
+	files["c.png"] = png_make(1, 1, PNG_RGBA, {1, 2, 4, 255})
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	table: Image_Table; image_table_init(&table, 4, context.allocator, context.allocator)
+	table.textures, table.uploaded = &c, true
+	ids: [3]u32
+	for name, i in ([]string{"image/a", "image/b", "image/c"}) {
+		ok: bool; ids[i], _, ok = image_load_file(&table, dir, name); testing.expect(t, ok)
+	}
+	a, _ := image_lookup(&table, ids[0])
+	b, _ := image_lookup(&table, ids[1])
+	other, _ := image_lookup(&table, ids[2])
+	testing.expect(t, a.image.id != 0 && a.image != a.linear_image)
+	testing.expect_value(t, b.image, a.image)
+	testing.expect_value(t, b.linear_image, a.linear_image)
+	testing.expect_value(t, b.view, a.view)
+	testing.expect(t, other.image != a.image && other.linear_image != a.linear_image)
+	testing.expect_value(t, f.images_created, 4)
+	image_table_remove(&table, image_slot(ids[0]))
+	testing.expect(t, f.live_images[b.image.id] && f.live_images[b.linear_image.id])
+	image_table_remove(&table, image_slot(ids[1]))
+	testing.expect_value(t, f.images_destroyed, 2)
+	image_table_destroy(&table)
+	testing.expect_value(t, len(c.entries), 0)
+}
+
+@(test)
+test_skies_share_copies_only_for_equal_faces :: proc(t: ^testing.T) {
+	a := png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	b := png_make(1, 1, PNG_RGBA, {1, 2, 4, 255})
+	files := make(map[string][]byte, context.temp_allocator)
+	for face, i in SKY_FACES {
+		files[strings.concatenate({"sky/one/", face, ".png"}, context.temp_allocator)] = a
+		files[strings.concatenate({"sky/same/", face, ".png"}, context.temp_allocator)] = a
+		files[strings.concatenate({"sky/other/", face, ".png"}, context.temp_allocator)] = b if i == 5 else a
+	}
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	table: Sky_Table; sky_table_init(&table, 4, context.allocator, context.allocator)
+	table.textures, table.uploaded = &c, true
+	sky_dir := strings.concatenate({dir, "/sky"}, context.temp_allocator)
+	ids: [3]u32
+	for name, i in ([]string{"sky/one", "sky/same", "sky/other"}) {
+		ok: bool; ids[i], _, ok = sky_load_dir(&table, sky_dir, name); testing.expect(t, ok)
+	}
+	one, _ := sky_resolve(&table, ids[0])
+	same, _ := sky_resolve(&table, ids[1])
+	other, _ := sky_resolve(&table, ids[2])
+	testing.expect(t, one.texture.image.id != 0)
+	for pair in ([][2]Mesh_Texture{{one.texture, same.texture}, {one.linear_texture, same.linear_texture}, {one.diffuse, same.diffuse}, {one.specular, same.specular}}) {
+		testing.expect_value(t, pair[1].image, pair[0].image)
+	}
+	testing.expect(t, other.texture.image != one.texture.image && other.specular.image != one.specular.image)
+	testing.expect_value(t, f.images_created, 8)
+	sky_table_remove(&table, sky_slot(ids[0]))
+	testing.expect(t, f.live_images[same.texture.image.id] && f.live_images[same.specular.image.id])
+	sky_table_remove(&table, sky_slot(ids[1]))
+	testing.expect_value(t, f.images_destroyed, 4)
+	sky_table_destroy(&table)
+	testing.expect_value(t, len(c.entries), 0)
+}
+
+@(test)
+test_a_pack_image_and_a_glb_texture_with_equal_bytes_do_not_share :: proc(t: ^testing.T) {
+	png := png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	files := make(map[string][]byte, context.temp_allocator)
+	files["a.png"] = png
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	table: Image_Table; image_table_init(&table, 4, context.allocator, context.allocator)
+	table.textures, table.uploaded = &c, true
+	id, _, _ := image_load_file(&table, dir, "image/a")
+	image, _ := image_lookup(&table, id)
+	data, _, _ := glb_parse(textured_glb(png), context.temp_allocator)
+	tex, _ := part_texture(data, data.parts[0].texture).?
+	mesh_texture, ok := texture_cache_acquire(&c, tex); testing.expect(t, ok)
+	testing.expect(t, mesh_texture.image != image.image)
+	testing.expect_value(t, len(c.entries), 2)
+	texture_cache_release(&c, mesh_texture)
+	image_table_destroy(&table)
+}

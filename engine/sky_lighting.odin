@@ -153,12 +153,20 @@ sky_sample :: proc(side: int, pixels: []byte, linear: ^[256]f32, direction: [3]f
 }
 
 sky_lighting_upload :: proc(tex: Sky_Lighting_Texture, allocator: mem.Allocator) -> Mesh_Texture {
-	desc := sg.Image_Desc {type = .CUBE, width = i32(tex.levels[0].width), height = i32(tex.levels[0].height), num_slices = 6, num_mipmaps = i32(len(tex.levels)), pixel_format = .RGBA16F, label = "sky-lighting"}
-	desc.data = image_levels_data(tex.levels)
-	image := sg.make_image(desc)
+	image := sg.make_image(sky_lighting_desc(tex))
 	delete(tex.levels, allocator)
 	delete(tex.pixels, allocator)
-	return {image = image, view = sg.make_view({texture = {image = image}}), sampler = sg.make_sampler({min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_filter = .LINEAR, wrap_u = .CLAMP_TO_EDGE, wrap_v = .CLAMP_TO_EDGE, wrap_w = .CLAMP_TO_EDGE, label = "sky-lighting"})}
+	return {image = image, view = sg.make_view({texture = {image = image}}), sampler = sky_lighting_sampler()}
+}
+
+sky_lighting_desc :: proc(tex: Sky_Lighting_Texture) -> sg.Image_Desc {
+	desc := sg.Image_Desc {type = .CUBE, width = i32(tex.levels[0].width), height = i32(tex.levels[0].height), num_slices = 6, num_mipmaps = i32(len(tex.levels)), pixel_format = .RGBA16F, label = "sky-lighting"}
+	desc.data = image_levels_data(tex.levels)
+	return desc
+}
+
+sky_lighting_sampler :: proc() -> sg.Sampler {
+	return sg.make_sampler({min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_filter = .LINEAR, wrap_u = .CLAMP_TO_EDGE, wrap_v = .CLAMP_TO_EDGE, wrap_w = .CLAMP_TO_EDGE, label = "sky-lighting"})
 }
 
 sky_lighting_params :: proc(sky: ^Sky) -> [4]f32 {

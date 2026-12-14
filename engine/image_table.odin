@@ -27,15 +27,17 @@ Image :: struct {
 	view:       sg.View,
 	linear_image: sg.Image,
 	linear_view: sg.View,
+	shared:     ^Texture_Image,
 	generation: u16,
 }
 
 // Slot 0 is no Image and is never filled. After image_table_upload, a new
-// Image uploads when it is added. Every Image shares the two samplers, so an
-// Image takes one image and one view from the sokol pools. The table owns
-// each Image's name and pixels. The slots never grow.
+// Image uploads when it is added. Every Image shares the two samplers. Its
+// two GPU copies come from textures, so Images with one key share them. The
+// table owns each Image's name and pixels. The slots never grow.
 Image_Table :: struct {
 	images:     []Image,
+	textures:   ^Texture_Cache,
 	count:      int,
 	free:       []int,
 	free_count: int,
@@ -59,10 +61,12 @@ image_table_init :: proc(t: ^Image_Table, capacity: int, perm, allocator: mem.Al
 	t.count = 1
 }
 
-// sg.shutdown destroys the images, views and samplers.
+// Releases each Image's copies, so it runs before textures is destroyed.
+// sg.shutdown destroys the samplers.
 image_table_destroy :: proc(t: ^Image_Table) {
 	for &image in t.images[1:t.count] {
 		if image.live {
+			texture_cache_release_copies(t.textures, image.shared)
 			delete(image.name, t.allocator)
 			delete(image.pixels, t.allocator)
 			delete(image.linear_pixels, t.allocator)
@@ -102,7 +106,7 @@ image_table_find :: proc(t: ^Image_Table, name: string) -> (id: u32, found: bool
 
 // Keeps the slot's generation, so an Image in a reused slot gets a new id.
 // name and pixels must come from t.allocator.
-image_table_add :: proc(t: ^Image_Table, name: string, width, height: int, pixels: []byte, linear_pixels: []byte = nil) -> (slot: int, ok: bool) {
+image_table_add :: proc(t: ^Image_Table, name: string, width, height: int, pixels: []byte, linear_pixels: []byte = nil, key: Texture_Key = {}) -> (slot: int, ok: bool) {
 	if image_table_full(t) {
 		return 0, false
 	}
@@ -113,7 +117,7 @@ image_table_add :: proc(t: ^Image_Table, name: string, width, height: int, pixel
 		slot = t.count
 		t.count += 1
 	}
-	t.images[slot] = {name = name, width = width, height = height, pixels = pixels, linear_pixels = linear_pixels, live = true, generation = t.images[slot].generation}
+	t.images[slot] = {name = name, key = key, width = width, height = height, pixels = pixels, linear_pixels = linear_pixels, live = true, generation = t.images[slot].generation}
 	if t.uploaded {
 		image_upload(t, &t.images[slot])
 	}
@@ -125,12 +129,7 @@ image_table_add :: proc(t: ^Image_Table, name: string, width, height: int, pixel
 image_table_remove :: proc(t: ^Image_Table, slot: int) {
 	fmt.assertf(slot >= 1 && slot < t.count && t.images[slot].live, "Image slot %v holds no Image", slot)
 	image := &t.images[slot]
-	if image.image.id != 0 {
-		sg.destroy_view(image.view)
-		sg.destroy_image(image.image)
-		sg.destroy_view(image.linear_view)
-		sg.destroy_image(image.linear_image)
-	}
+	texture_cache_release_copies(t.textures, image.shared)
 	delete(image.name, t.allocator)
 	delete(image.pixels, t.allocator)
 	delete(image.linear_pixels, t.allocator)
@@ -225,28 +224,25 @@ image_load_file :: proc(t: ^Image_Table, dir, name: string) -> (id: u32, reason:
 	}
 	linear_pixels := slice.clone(rgba, t.allocator)
 	image_bleed(width, height, rgba)
-	slot, _ := image_table_add(t, strings.clone(name, t.allocator), width, height, slice.clone(rgba, t.allocator), linear_pixels)
-	t.images[slot].key = key
+	slot, _ := image_table_add(t, strings.clone(name, t.allocator), width, height, slice.clone(rgba, t.allocator), linear_pixels, key)
 	return image_id(t, slot), "", true
 }
 
 // The pixels are scratch once the GPU has them. An Image has one level.
 @(private = "file")
 image_upload :: proc(t: ^Image_Table, image: ^Image) {
-	image.image = sg.make_image(
-		{
-			width = i32(image.width),
-			height = i32(image.height),
-			num_mipmaps = 1,
-			pixel_format = .SRGB8A8,
-			data = {ptr = raw_data(image.pixels), size = uint(len(image.pixels))},
-			label = "image",
-		},
-	)
-	image.view = sg.make_view({texture = {image = image.image}})
- linear_pixels := image.linear_pixels if image.linear_pixels != nil else image.pixels
- image.linear_image = sg.make_image({width = i32(image.width), height = i32(image.height), pixel_format = .RGBA8, data = {ptr = raw_data(linear_pixels), size = uint(len(linear_pixels))}})
- image.linear_view = sg.make_view({texture = {image = image.linear_image}})
+	linear_pixels := image.linear_pixels if image.linear_pixels != nil else image.pixels
+	descs := [2]sg.Image_Desc {
+		{width = i32(image.width), height = i32(image.height), num_mipmaps = 1, pixel_format = .SRGB8A8, data = {ptr = raw_data(image.pixels), size = uint(len(image.pixels))}, label = "image"},
+		{width = i32(image.width), height = i32(image.height), num_mipmaps = 1, pixel_format = .RGBA8, data = {ptr = raw_data(linear_pixels), size = uint(len(linear_pixels))}, label = "image-linear"},
+	}
+	if entry, ok := texture_cache_acquire_copies(t.textures, image.key, descs[:]); ok {
+		image.shared = entry
+		image.image, image.view = entry.images[0], entry.views[0]
+		image.linear_image, image.linear_view = entry.images[1], entry.views[1]
+	} else {
+		system.eprintfln("Image %q did not upload; it draws nothing", image.name)
+	}
 	delete(image.pixels, t.allocator)
 	image.pixels = nil
 	delete(image.linear_pixels, t.allocator)

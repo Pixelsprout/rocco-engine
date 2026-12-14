@@ -310,7 +310,6 @@ mesh_table_init :: proc(t: ^Mesh_Table, capacity: int, perm, allocator: mem.Allo
 
 // Mesh texture references release before the graphics device shuts down.
 mesh_table_destroy :: proc(t: ^Mesh_Table) {
-	texture_cache_report(&t.texture_cache)
 	for &m in t.meshes[:len(Primitive)] {
 		delete(m.parts, t.allocator)
 		delete(m.surface_parts, t.allocator)

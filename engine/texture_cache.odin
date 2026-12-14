@@ -5,6 +5,8 @@ import "core:crypto/sha2"
 import "core:mem"
 import "system"
 
+TEXTURE_COPIES_MAX :: 4
+
 // How many GPU copies a key's images hold, and in which colour space. A
 // Pack Image and a sky upload an sRGB copy and a linear copy of one decode.
 Texture_Role :: enum u8 {
@@ -29,10 +31,14 @@ Texture_Key :: struct {
 	cutoff_bits: u32,
 }
 
+// The GPU copies of one key: a glb texture has 1, a Pack Image 2 (sRGB, then
+// linear) and a sky 4 (sRGB, linear, diffuse and specular cubes). A sky's
+// lighting cubes depend only on its faces, so they share its key.
 Texture_Image :: struct {
 	key: Texture_Key,
-	image: sg.Image,
-	view: sg.View,
+	images: [TEXTURE_COPIES_MAX]sg.Image,
+	views: [TEXTURE_COPIES_MAX]sg.View,
+	copies: int,
 	refs: int,
 	payload_bytes: u64,
 }
@@ -84,49 +90,70 @@ texture_key_cube :: proc(faces: [6][]byte, role: Texture_Role) -> (key: Texture_
 }
 
 // sokol takes 1 to 16 levels, and each must hold RGBA8 texels.
-texture_payload :: proc(tex: Texture) -> (payload: u64, ok: bool) {
-	if len(tex.levels) == 0 || len(tex.levels) > 16 { return }
+texture_valid :: proc(tex: Texture) -> bool {
+	if len(tex.levels) == 0 || len(tex.levels) > 16 { return false }
 	for level in tex.levels {
-		if level.width <= 0 || level.height <= 0 || level.width > IMAGE_MAX_SIDE || level.height > IMAGE_MAX_SIDE || len(level.pixels) != level.width * level.height * 4 { return 0, false }
-		payload += u64(len(level.pixels))
+		if level.width <= 0 || level.height <= 0 || level.width > IMAGE_MAX_SIDE || level.height > IMAGE_MAX_SIDE || len(level.pixels) != level.width * level.height * 4 { return false }
 	}
-	return payload, true
+	return true
 }
 
 texture_cache_acquire :: proc(c: ^Texture_Cache, tex: Texture) -> (result: Mesh_Texture, ok: bool) {
-	key := tex.key
-	payload, valid := texture_payload(tex)
-	if !valid || key.digest == {} { return }
+	if !texture_valid(tex) || tex.key.digest == {} { return }
 	sampler, sampler_ok := c.gpu.create_sampler(c.gpu.ctx, tex.sampler)
 	if !sampler_ok { return }
-	entry, found := c.entries[key]
-	if !found {
-		image, view, image_ok := c.gpu.create_image(c.gpu.ctx, texture_image_desc(tex))
-		if !image_ok { c.gpu.destroy_sampler(c.gpu.ctx, sampler); return }
+	entry, image_ok := texture_cache_acquire_copies(c, tex.key, {texture_image_desc(tex)})
+	if !image_ok { c.gpu.destroy_sampler(c.gpu.ctx, sampler); return }
+	return {image = entry.images[0], view = entry.views[0], sampler = sampler, shared = entry}, true
+}
+
+// On a hit the descs are not read. A zero key finds nothing, so an asset
+// without a key never shares another's images.
+texture_cache_acquire_copies :: proc(c: ^Texture_Cache, key: Texture_Key, descs: []sg.Image_Desc) -> (entry: ^Texture_Image, ok: bool) {
+	if key.digest == {} || len(descs) == 0 || len(descs) > TEXTURE_COPIES_MAX { return }
+	found: bool
+	entry, found = c.entries[key]
+	if found {
+		c.hits += 1
+	} else {
+		created: Texture_Image = {key = key, copies = len(descs)}
+		for desc, i in descs {
+			image_ok: bool
+			created.images[i], created.views[i], image_ok = c.gpu.create_image(c.gpu.ctx, desc)
+			if !image_ok {
+				for j in 0 ..< i { c.gpu.destroy_image(c.gpu.ctx, created.images[j], created.views[j]) }
+				return nil, false
+			}
+			created.payload_bytes += u64(desc.data.size)
+		}
 		entry = new(Texture_Image, c.allocator)
-		entry^ = {key = key, image = image, view = view, payload_bytes = payload}
+		entry^ = created
 		if c.entries == nil { c.entries = make(map[Texture_Key]^Texture_Image, c.allocator) }
 		c.entries[key] = entry
-		c.unique_payload_bytes += payload
-	} else { c.hits += 1 }
+		c.unique_payload_bytes += entry.payload_bytes
+	}
 	entry.refs += 1
 	c.references += 1
 	c.referenced_payload_bytes += entry.payload_bytes
-	return {image = entry.image, view = entry.view, sampler = sampler, shared = entry}, true
+	return entry, true
 }
 
 // Parts borrow Mesh_Texture values. Only the owning mesh slot releases its reference.
 texture_cache_release :: proc(c: ^Texture_Cache, tex: Mesh_Texture) {
-	entry := tex.shared
-	if entry == nil { return }
+	if tex.shared == nil { return }
 	c.gpu.destroy_sampler(c.gpu.ctx, tex.sampler)
+	texture_cache_release_copies(c, tex.shared)
+}
+
+texture_cache_release_copies :: proc(c: ^Texture_Cache, entry: ^Texture_Image) {
+	if entry == nil { return }
 	entry.refs -= 1
 	c.references -= 1
 	c.referenced_payload_bytes -= entry.payload_bytes
 	if entry.refs == 0 {
 		delete_key(&c.entries, entry.key)
 		c.unique_payload_bytes -= entry.payload_bytes
-		c.gpu.destroy_image(c.gpu.ctx, entry.image, entry.view)
+		for i in 0 ..< entry.copies { c.gpu.destroy_image(c.gpu.ctx, entry.images[i], entry.views[i]) }
 		free(entry, c.allocator)
 	}
 }
@@ -170,7 +197,14 @@ texture_gpu_destroy_sampler :: proc(_: rawptr, sampler: sg.Sampler) { sg.destroy
 
 texture_cache_report :: proc(c: ^Texture_Cache) {
 	if value, _ := system.lookup_env("ROCCO_TEXTURE_CACHE_REPORT", context.temp_allocator); value != "1" { return }
-	ordinary, cutoff: int
-	for key in c.entries { if key.cutoff_bits == 0 { ordinary += 1 } else { cutoff += 1 } }
-	system.eprintfln("texture_cache live_images=%v references=%v hits=%v unique_payload_bytes=%v referenced_payload_bytes=%v native_allocated_bytes=%v ordinary_images=%v cutoff_images=%v", len(c.entries), c.references, c.hits, c.unique_payload_bytes, c.referenced_payload_bytes, texture_cache_native_bytes(c), ordinary, cutoff)
+	ordinary, cutoff, pack_images, skies: int
+	for key in c.entries {
+		switch {
+		case key.shape == .Cube: skies += 1
+		case key.role == .Srgb_And_Linear: pack_images += 1
+		case key.cutoff_bits == 0: ordinary += 1
+		case: cutoff += 1
+		}
+	}
+	system.eprintfln("texture_cache live_images=%v references=%v hits=%v unique_payload_bytes=%v referenced_payload_bytes=%v native_allocated_bytes=%v ordinary_images=%v cutoff_images=%v pack_images=%v skies=%v", len(c.entries), c.references, c.hits, c.unique_payload_bytes, c.referenced_payload_bytes, texture_cache_native_bytes(c), ordinary, cutoff, pack_images, skies)
 }
