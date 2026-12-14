@@ -24,6 +24,8 @@ With an unload radius of 308 m, 16 to 32 stay resident.
 
 - `packages/stream`, module `Stream`, is a pure state record that the game
   holds in its Model. It imports neither the platform nor collide.
+- The module is named `Streaming`, not `Stream`, because Roc 0.1.0
+  reserves `Stream` for a builtin type. Games write `import stream.Streaming`.
 - The game loads the World and its base Pack. In the World's `loaded`, it
   calls `Stream.init(config, world_name, grid)`. The policy wants only the
   squares that have content. One state serves one World.

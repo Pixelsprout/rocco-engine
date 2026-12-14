@@ -409,7 +409,7 @@ expect {
 
 ## A good tarball passes: the layout, the manifest and the source bundle mounts.
 expect {
-	bundle = "{\"files\":{},\"urls\":{\"p\":\"/rocco/platform\",\"l\":\"/rocco/packages/linalg\",\"m\":\"/rocco/packages/mesh\",\"u\":\"/rocco/packages/ui\",\"c\":\"/rocco/packages/camera\",\"o\":\"/rocco/packages/collide\",\"r\":\"/rocco/packages/controller\"}}"
+	bundle = "{\"files\":{},\"urls\":{\"p\":\"/rocco/platform\",\"l\":\"/rocco/packages/linalg\",\"m\":\"/rocco/packages/mesh\",\"u\":\"/rocco/packages/ui\",\"c\":\"/rocco/packages/camera\",\"o\":\"/rocco/packages/collide\",\"r\":\"/rocco/packages/controller\",\"s\":\"/rocco/packages/stream\"}}"
 	actual = [check_layout(layout).is_ok(), check_manifest({ text: good_manifest, tag: "v0.15.0" }).is_ok(), check_source_bundle(bundle).is_ok()]
 	actual == [True, True, True]
 }
@@ -455,7 +455,7 @@ expect {
 expect check_manifest({ text: good_manifest, tag: "v0.16.0" }) == Err(WrongTag({ manifest: "v0.15.0", release: "v0.16.0" }))
 
 ## A source bundle without the docs URLs fails.
-expect check_source_bundle("{\"files\":{},\"urls\":{}}") == Err(NoMount(Text.sort(["/rocco/platform", "/rocco/packages/linalg", "/rocco/packages/mesh", "/rocco/packages/ui", "/rocco/packages/camera", "/rocco/packages/collide", "/rocco/packages/controller"])))
+expect check_source_bundle("{\"files\":{},\"urls\":{}}") == Err(NoMount(Text.sort(["/rocco/platform", "/rocco/packages/linalg", "/rocco/packages/mesh", "/rocco/packages/ui", "/rocco/packages/camera", "/rocco/packages/collide", "/rocco/packages/controller", "/rocco/packages/stream"])))
 
 ## Each failure says what is wrong.
 expect {

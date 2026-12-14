@@ -153,7 +153,7 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | `font` | When the bake tool or the font changes. | `odin run scripts/font_bake`, which writes `engine/font_baked.odin` from `scripts/fonts/AtkinsonHyperlegible-Regular.ttf`. Keeps the committed file if `odin` is not on `PATH` or the tool fails. On Linux, build Odin's stb libraries first with `"$(odin root)/vendor/stb/src/build_stb.sh"`. Then runs `font-table`. |
 | `font-table` | When `engine/font_baked.odin` changes. | Writes `packages/ui/Font.roc`, the advances and the kern pairs that `Ui.measure` reads, from `engine/font_baked.odin`. `all` runs it, so CI fails on a stale file. |
 | `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `roc scripts/tools.roc host-check` fails if either file is stale. |
-| `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide` and `packages/controller`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
+| `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide`, `packages/controller` and `packages/stream`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
 | `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `roc scripts/tools.roc alloc-check` and `roc scripts/tools.roc host-check` read them. |
 | `bench <game>[,<game>...] [n...] [--windowed]` | To measure one or more bench games. | `host --release --spans`, `inputs --release` and `roc build` in each `bench/<game>/`. Then it runs one sweep over N from 64 to 16,384 in powers of two, or only the N given, with all games and N in one shuffled order. See "Benchmarks". A Spans host stops any run without `ROCCO_SPANS_CSV` and `ROCCO_EXIT_AFTER_FRAMES`, so run `all` again before you run the examples. |
 | `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`. With `--release`, it passes `--release` to `host` and `inputs`. |
@@ -214,7 +214,7 @@ and fails on a diff.
 host and inputs with `--release` and uploads `platform/targets/<target>/`. A
 Linux job runs `roc scripts/tools.roc sdk bundle`, which runs `roc bundle` for the platform
 and for `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`,
-`packages/collide` and `packages/controller`. It publishes each bundle in a
+`packages/collide`, `packages/controller` and `packages/stream`. It publishes each bundle in a
 prerelease, named `<name>-<hash>.tar.zst`. `roc bundle` takes no file outside
 the package folder, so in a package that imports a sibling, such as
 `../linalg/main.roc`, `sdk bundle --base` points the import at the
@@ -239,7 +239,7 @@ The bundle job also runs `roc scripts/build.roc docs --check` and attaches
 `docs.tar.gz` to the release. The tarball holds the API HTML of each bundle
 and `urls.json`. `urls.json` gives the value of each marker in the guide
 pages: `platform_url`, `linalg_url`, `mesh_url`, `ui_url`, `camera_url`,
-`collide_url`, `controller_url` and `roc_nightly`. The `roc_nightly` key keeps its old name because the site
+`collide_url`, `controller_url`, `stream_url` and `roc_nightly`. The `roc_nightly` key keeps its old name because the site
 reads it, but its value is `ROC_PIN`. `roc scripts/tools.roc release docs` makes the
 tarball with the system tar, which must be GNU tar (`gtar` on macOS). After the
 publish, `roc scripts/tools.roc release check-docs` reads the published tarball. It
@@ -405,7 +405,7 @@ fails.
 A page cannot hold the bundle URLs of its own release, because the URLs come
 from the bundle hashes. The header block of a page holds markers instead:
 `{{platform_url}}`, `{{linalg_url}}`, `{{mesh_url}}`, `{{ui_url}}`,
-`{{camera_url}}`, `{{collide_url}}`, `{{controller_url}}` and `{{roc_nightly}}`. The site replaces them. On GitHub, the page tells the
+`{{camera_url}}`, `{{collide_url}}`, `{{controller_url}}`, `{{stream_url}}` and `{{roc_nightly}}`. The site replaces them. On GitHub, the page tells the
 reader to get the values from the latest release.
 
 Each Tutorial page is also the text of one Tour step. Two kinds of marker
@@ -599,8 +599,9 @@ does not call it again. After a change to `launch`, restart the game.
 | `examples/tutorial/source/make_meshes.py` | Builds `pip.glb`, the tutorial character with a 12-Joint Skin and the Clips Idle and Walk, into each chapter in its `CHAPTERS` list. It then keys a Run Clip and writes `pip.glb` with Idle, Walk and Run into `examples/animation`, so the chapter files do not change. It also writes `engine/testdata/skinned.glb`, the small skinned fixture for the loader tests. Run it from the repository root with `/Applications/Blender.app/Contents/MacOS/Blender --background --python examples/tutorial/source/make_meshes.py`. Tested with Blender 5.2.1. A rerun writes the same bytes. |
 | `examples/tutorial/source/make_sounds.py` | Writes the tutorial Sounds `blip.wav`, `hum.wav` and `music.wav` into the `assets/sound/` folder of each chapter in its `CHAPTERS` list. Python standard library only: `python3 examples/tutorial/source/make_sounds.py`. A rerun writes the same bytes. |
 | `packages/camera/` | The camera package: `look_at` and `follow`, the third-person `orbit` with `orbit_step`, `orbit_view` and `to_world`, `project` from the world to the window, and `unproject` from the pointer to a world ray. Games import it as `import cam.Camera as Cam`. |
-| `packages/collide/` | The collide package for same-step collision in `step`. `Solids` files boxes and spheres in a grid and pushes a capsule out of them. `Ground` answers the surface under a point from a plane, a height grid or the tops of Solids. It imports `packages/linalg`. Games import it as `import collide.Solids` and `import collide.Ground`. |
+| `packages/collide/` | The collide package for same-step collision in `step`. `Solids` files boxes and spheres in a grid and pushes a capsule out of them. `Ground` answers the surface under a point from a plane, a height grid, the resident Heightfield tiles of a World or the tops of Solids. It imports `packages/linalg`. Games import it as `import collide.Solids` and `import collide.Ground`. |
 | `packages/controller/` | The controller package for a third-person character. `Controller.step` turns an Intent into a move over a Ground and around Solids in the same step: walk, gallop, jump, glide, coyote time, the jump buffer, step-up, Stick to ground and the slope limit. Tuning sets the numbers. It imports `packages/collide` and `packages/linalg`. Games import it as `import controller.Controller`. |
+| `packages/stream/` | The Streaming policy for a World. `Streaming.update` takes the player's position and returns the Chunks to unload, then the Chunks to load, nearest first, under the `max_requests` and `max_chunks` caps. It imports nothing. Games import it as `import stream.Streaming`. |
 | `packages/mesh/` | The mesh package resolves mesh ids from the manifest with `primitive` and `resolve`, Clip ids and durations with `clip` and `clip_duration`, and a fade Clip's time at the main Clip's phase with `synced_time`. Games import it as `import mesh.Mesh as Mesh`. |
 | `packages/ui/` | The UI package for the `Scene.ui` tree. Games write `Panel(config, [...])` and `Text(...)` themselves and take the configs from here: `default_panel` holds Clay's defaults, `default_text` the Text defaults, and `float_at`, `panel`, `label` and `pad_all` are small helpers. `measure`, `fit` and `wrap` measure, cut and wrap text with the host's font numbers. Games import it as `import ui.Ui`. The widget modules `Button`, `Focus`, `Dropdown`, `Accordion` and `Scroll`, with `Widget` for their shared types, keep their state in the game's Model and return a `Ui.Node`. The game turns it into an Element with `Node.build`. |
 | `bench/model-size/` | The idiomatic Model size bench game: `step` moves N entities, N from the first Arg, and `view` always returns 100 Draws. The Seed places the entities. |
