@@ -224,7 +224,28 @@ ground = match Heightfield.find(manifest, "heightfield/mound") {
 The values cross the seam in `loaded` only. Keep the grid in your Model, so
 that `step` can build the same Ground. `examples/prefabs` loads
 `heightfield/mound` through its yard Prefab, stands each spawn cube on it,
-and draws it as one cube for each cell of the grid.
+and draws it as one cube for each cell of the grid. Its `loaded` keeps the
+grid in the Model, and its `step` walks a character over the mound with the
+controller package. Hold WASD to walk it:
+
+<!-- region: examples/prefabs/main.roc#step -->
+```roc
+# The grid crosses the seam in loaded only, so step builds the Ground from the
+# grid in the Model.
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, _results, dt| {
+	walker = Controller.step(model.walker, walk_intent(input), walk_ground(model.mound), no_solids, dt)
+	{ model: { ..model, walker }, commands: [] }
+}
+
+# The yard's plane is at height 0 and the mound rises from it.
+walk_ground : Try(Heightfield.Grid, [Missing]) -> Ground.Ground
+walk_ground = |mound| match mound {
+	Ok(grid) => Ground.highest(Ground.heights(grid), Ground.flat(0.0))
+	Err(Missing) => Ground.flat(0.0)
+}
+```
+<!-- endregion -->
 
 If the sidecar is missing or bad, the PNG is in colour, or the grid is
 smaller than 2 by 2, the heightfield gets id 0 and the host logs once. Its

@@ -64,10 +64,13 @@ texture_fake_destroy :: proc(f: ^Texture_Fake_GPU) {
 	delete(f.sampler_settings)
 }
 
+// The key stands in for the PNG bytes: value picks the bytes and the pixels.
 texture_test_data :: proc(cutoff: f32 = 0, value: byte = 127) -> Texture {
 	pixels: [16]byte
 	for &p in pixels { p = value }
-	return texture_build(2, 2, pixels[:], {min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_filter = .LINEAR, wrap_u = .REPEAT, wrap_v = .REPEAT, mipmaps = true}, true, context.allocator, cutoff)
+	tex := texture_build(2, 2, pixels[:], {min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_filter = .LINEAR, wrap_u = .REPEAT, wrap_v = .REPEAT, mipmaps = true}, true, context.allocator, cutoff)
+	tex.key = texture_key({value}, .Srgb, mipmaps = true, alpha_cutoff = cutoff)
+	return tex
 }
 
 @(test)
@@ -100,7 +103,7 @@ test_texture_cache_shares_images_and_keeps_samplers_per_use :: proc(t: ^testing.
 }
 
 @(test)
-test_texture_cache_separates_all_mips_dimensions_formats_and_cutoffs :: proc(t: ^testing.T) {
+test_texture_cache_separates_each_part_of_the_key :: proc(t: ^testing.T) {
 	c: Texture_Cache; texture_cache_init(&c, context.allocator)
 	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
 	defer texture_fake_destroy(&f)
@@ -108,23 +111,17 @@ test_texture_cache_separates_all_mips_dimensions_formats_and_cutoffs :: proc(t: 
 	tex := texture_test_data(); defer texture_delete(tex, context.allocator)
 	acquired := make([dynamic]Mesh_Texture); defer delete(acquired)
 	base, ok := texture_cache_acquire(&c, tex); testing.expect(t, ok); append(&acquired, base)
-	for variant in 0 ..< 6 {
+	keys := []Texture_Key{
+		texture_key({126}, .Srgb, mipmaps = true),
+		texture_key({127}, .Linear, mipmaps = true),
+		texture_key({127}, .Srgb_And_Linear, mipmaps = true),
+		texture_key({127}, .Srgb, mipmaps = false),
+		texture_key({127}, .Srgb, mipmaps = true, alpha_cutoff = 0.5),
+		texture_key({127}, .Srgb, mipmaps = true, alpha_cutoff = 0.25),
+	}
+	for key in keys {
 		changed := tex
-		changed.levels = slice.clone(tex.levels); defer delete(changed.levels)
-		// The levels of a Texture follow each other in one buffer, as sokol takes them.
-		pixels: []byte; defer delete(pixels)
-		switch variant {
-		case 0:
-			pixels = slice.clone(tex.pixels)
-			offset := 0
-			for &level in changed.levels { level.pixels = pixels[offset:][:len(level.pixels)]; offset += len(level.pixels) }
-			changed.levels[1].pixels[0] += 1
-		case 1: changed.srgb = false
-		case 2: changed.alpha_cutoff = 0.5
-		case 3: changed.alpha_cutoff = 0.25
-		case 4: changed.levels[0].width, changed.levels[0].height = 1, 4
-		case 5: changed.levels = changed.levels[:1]
-		}
+		changed.key = key
 		got, valid := texture_cache_acquire(&c, changed); testing.expect(t, valid)
 		testing.expect(t, got.image != base.image)
 		append(&acquired, got)
@@ -132,6 +129,39 @@ test_texture_cache_separates_all_mips_dimensions_formats_and_cutoffs :: proc(t: 
 	testing.expect_value(t, len(c.entries), 7)
 	for texture in acquired { texture_cache_release(&c, texture) }
 	testing.expect_value(t, len(c.entries), 0)
+}
+
+// The key comes from the PNG bytes, so no pixel compare follows the decode.
+@(test)
+test_texture_cache_shares_one_image_for_one_key_whatever_the_pixels :: proc(t: ^testing.T) {
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	first := texture_test_data(value = 10); defer texture_delete(first, context.allocator)
+	second := texture_test_data(value = 20); defer texture_delete(second, context.allocator)
+	second.key = first.key
+	a, _ := texture_cache_acquire(&c, first)
+	b, _ := texture_cache_acquire(&c, second)
+	testing.expect_value(t, a.image, b.image)
+	testing.expect_value(t, f.images_created, 1)
+	testing.expect_value(t, c.hits, u64(1))
+	texture_cache_release(&c, a)
+	texture_cache_release(&c, b)
+}
+
+@(test)
+test_texture_cache_refuses_a_texture_without_a_key :: proc(t: ^testing.T) {
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	tex := texture_test_data(); defer texture_delete(tex, context.allocator)
+	tex.key = {}
+	_, ok := texture_cache_acquire(&c, tex)
+	testing.expect(t, !ok)
+	testing.expect_value(t, f.images_created, 0)
+	testing.expect_value(t, len(f.live_samplers), 0)
 }
 
 @(test)
@@ -216,6 +246,38 @@ test_packs_preserve_shared_images_in_both_unload_orders_and_slot_reuse :: proc(t
 }
 
 @(test)
+test_glb_files_share_an_image_only_for_equal_png_bytes_and_role :: proc(t: ^testing.T) {
+	png := png_make(2, 2, PNG_RGBA, {1,2,3,255,1,2,3,255,1,2,3,255,1,2,3,255})
+	files := make(map[string][]byte, context.temp_allocator)
+	files["meshes/colour.glb"] = textured_glb(png)
+	files["meshes/named.glb"] = textured_glb(png, material = `{"name":"other","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}`)
+	files["meshes/data.glb"] = textured_glb(png, material = `{"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}}}`)
+	files["meshes/mipped.glb"] = textured_glb(png, texture = `{"source":0,"sampler":0}`, samplers = `"samplers":[{"minFilter":9987}],`)
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	table: Mesh_Table; mesh_table_init(&table, 16, context.allocator, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&table.texture_cache, &f)
+	p: Packs; packs_init(&p, dir, context.allocator)
+	skies: Sky_Table; images: Image_Table; audio: Audio
+	packs_attach(&p, &table, &skies, &images, &audio, context.allocator)
+	assets, _ := pack_load(&p, "All", {"mesh/colour", "mesh/named", "mesh/data", "mesh/mipped"}, context.temp_allocator)
+	parts: [4]Mesh_Part
+	for asset, i in assets {
+		m, _ := mesh_lookup(&table, asset.id)
+		testing.expect(t, mesh_textures_upload(&table, m))
+		parts[i] = m.parts[0]
+	}
+	testing.expect(t, files["meshes/colour.glb"] != nil && !slice.equal(files["meshes/colour.glb"], files["meshes/named.glb"]))
+	testing.expect_value(t, parts[1].texture.image, parts[0].texture.image)
+	testing.expect(t, parts[2].metallic_roughness.image != parts[0].texture.image)
+	testing.expect(t, parts[3].texture.image != parts[0].texture.image)
+	testing.expect_value(t, len(table.texture_cache.entries), 3)
+	testing.expect(t, pack_unload(&p, "All"))
+	packs_destroy(&p)
+	mesh_table_destroy(&table)
+	texture_fake_destroy(&f)
+}
+
+@(test)
 test_mesh_partial_texture_upload_releases_cutoff_and_ordinary_references :: proc(t: ^testing.T) {
 	table: Mesh_Table; mesh_table_init(&table, 8, context.allocator, context.allocator)
 	f: Texture_Fake_GPU; texture_fake_init(&table.texture_cache, &f)
@@ -279,4 +341,101 @@ test_headless_mesh_shutdown_needs_no_gpu_and_releases_prepared_data :: proc(t: ^
 	testing.expect_value(t, f.images_created, 0)
 	mesh_table_destroy(&table)
 	testing.expect_value(t, f.samplers_destroyed, 0)
+}
+
+// Marks the tables uploaded without sokol, so each add uploads through the fake GPU.
+@(test)
+test_pack_images_share_copies_only_for_equal_png_bytes :: proc(t: ^testing.T) {
+	files := make(map[string][]byte, context.temp_allocator)
+	files["a.png"] = png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	files["b.png"] = files["a.png"]
+	files["c.png"] = png_make(1, 1, PNG_RGBA, {1, 2, 4, 255})
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	table: Image_Table; image_table_init(&table, 4, context.allocator, context.allocator)
+	table.textures, table.uploaded = &c, true
+	ids: [3]u32
+	for name, i in ([]string{"image/a", "image/b", "image/c"}) {
+		ok: bool; ids[i], _, ok = image_load_file(&table, dir, name); testing.expect(t, ok)
+	}
+	a, _ := image_lookup(&table, ids[0])
+	b, _ := image_lookup(&table, ids[1])
+	other, _ := image_lookup(&table, ids[2])
+	testing.expect(t, a.image.id != 0 && a.image != a.linear_image)
+	testing.expect_value(t, b.image, a.image)
+	testing.expect_value(t, b.linear_image, a.linear_image)
+	testing.expect_value(t, b.view, a.view)
+	testing.expect(t, other.image != a.image && other.linear_image != a.linear_image)
+	testing.expect_value(t, f.images_created, 4)
+	image_table_remove(&table, image_slot(ids[0]))
+	testing.expect(t, f.live_images[b.image.id] && f.live_images[b.linear_image.id])
+	image_table_remove(&table, image_slot(ids[1]))
+	testing.expect_value(t, f.images_destroyed, 2)
+	image_table_destroy(&table)
+	testing.expect_value(t, len(c.entries), 0)
+}
+
+@(test)
+test_skies_share_copies_only_for_equal_faces :: proc(t: ^testing.T) {
+	a := png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	b := png_make(1, 1, PNG_RGBA, {1, 2, 4, 255})
+	files := make(map[string][]byte, context.temp_allocator)
+	for face, i in SKY_FACES {
+		files[strings.concatenate({"sky/one/", face, ".png"}, context.temp_allocator)] = a
+		files[strings.concatenate({"sky/same/", face, ".png"}, context.temp_allocator)] = a
+		files[strings.concatenate({"sky/other/", face, ".png"}, context.temp_allocator)] = b if i == 5 else a
+	}
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	table: Sky_Table; sky_table_init(&table, 4, context.allocator, context.allocator)
+	table.textures, table.uploaded = &c, true
+	sky_dir := strings.concatenate({dir, "/sky"}, context.temp_allocator)
+	ids: [3]u32
+	for name, i in ([]string{"sky/one", "sky/same", "sky/other"}) {
+		ok: bool; ids[i], _, ok = sky_load_dir(&table, sky_dir, name); testing.expect(t, ok)
+	}
+	one, _ := sky_resolve(&table, ids[0])
+	same, _ := sky_resolve(&table, ids[1])
+	other, _ := sky_resolve(&table, ids[2])
+	testing.expect(t, one.texture.image.id != 0)
+	for pair in ([][2]Mesh_Texture{{one.texture, same.texture}, {one.linear_texture, same.linear_texture}, {one.diffuse, same.diffuse}, {one.specular, same.specular}}) {
+		testing.expect_value(t, pair[1].image, pair[0].image)
+	}
+	testing.expect(t, other.texture.image != one.texture.image && other.specular.image != one.specular.image)
+	testing.expect_value(t, f.images_created, 8)
+	sky_table_remove(&table, sky_slot(ids[0]))
+	testing.expect(t, f.live_images[same.texture.image.id] && f.live_images[same.specular.image.id])
+	sky_table_remove(&table, sky_slot(ids[1]))
+	testing.expect_value(t, f.images_destroyed, 4)
+	sky_table_destroy(&table)
+	testing.expect_value(t, len(c.entries), 0)
+}
+
+@(test)
+test_a_pack_image_and_a_glb_texture_with_equal_bytes_do_not_share :: proc(t: ^testing.T) {
+	png := png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	files := make(map[string][]byte, context.temp_allocator)
+	files["a.png"] = png
+	dir := temp_assets_dir(t, files); defer os.remove_all(dir)
+	c: Texture_Cache; texture_cache_init(&c, context.allocator)
+	f: Texture_Fake_GPU; texture_fake_init(&c, &f)
+	defer texture_fake_destroy(&f)
+	defer texture_cache_destroy(&c)
+	table: Image_Table; image_table_init(&table, 4, context.allocator, context.allocator)
+	table.textures, table.uploaded = &c, true
+	id, _, _ := image_load_file(&table, dir, "image/a")
+	image, _ := image_lookup(&table, id)
+	data, _, _ := glb_parse(textured_glb(png), context.temp_allocator)
+	tex, _ := part_texture(data, data.parts[0].texture).?
+	mesh_texture, ok := texture_cache_acquire(&c, tex); testing.expect(t, ok)
+	testing.expect(t, mesh_texture.image != image.image)
+	testing.expect_value(t, len(c.entries), 2)
+	texture_cache_release(&c, mesh_texture)
+	image_table_destroy(&table)
 }

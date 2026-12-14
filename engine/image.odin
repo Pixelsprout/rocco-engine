@@ -22,8 +22,10 @@ Image_Level :: struct {
 }
 
 // RGBA8, level 0 first. Every level's pixels sit in one allocation. Base
-// colour is sRGB; a data texture such as metallic-roughness is linear.
+// colour is sRGB; a data texture such as metallic-roughness is linear. The
+// texture cache shares one GPU image among the textures with one key.
 Texture :: struct {
+	key:     Texture_Key,
 	levels:  []Image_Level,
 	pixels:  []byte,
 	sampler: Texture_Sampler,
