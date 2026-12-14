@@ -89,13 +89,10 @@ loaded = |model, pack, manifest|
 
 tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
 tile_of = |grid, { pack, manifest }| {
-	{ column, row, .. } = grid.squares.find_first(|square| chunk_name(square) == pack)?
+	{ column, row, .. } = grid.squares.find_first(|{ column, row, .. }| Streaming.chunk_name({ world: world_name, column, row }) == pack)?
 	field = Heightfield.find(manifest, pack)?
 	Ok(({ column, row }, Heightfield.grid(field)))
 }
-
-chunk_name : { column : I32, row : I32, .. } -> Str
-chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
 
 # The World's Colliders turn only about y.
 solid_of : Prefab.Placed -> Try(Solids.Solid, [NotSolid])
@@ -123,7 +120,7 @@ step = |model, input, results, dt| {
 }
 
 empty_chunk : Str
-empty_chunk = chunk_name({ column: 3, row: 3 })
+empty_chunk = Streaming.chunk_name({ world: world_name, column: 3, row: 3 })
 
 # region: step
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
@@ -232,7 +229,7 @@ fake_tile : Square -> Vocabulary.Heightfield
 fake_tile = |{ column, row }| { columns: 3, rows: 3, cell: 4.0, scale: 1.0, origin: { x: column.to_f32() * 8.0, y: 0.5, z: row.to_f32() * 8.0 }, values: [0, 0, 0, 0, 0, 0, 0, 0, 0] }
 
 fake_chunk : Square -> Manifest
-fake_chunk = |square| [{ name: chunk_name(square), id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Heightfield(fake_tile(square)) }]
+fake_chunk = |{ column, row }| [{ name: Streaming.chunk_name({ world: world_name, column, row }), id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Heightfield(fake_tile({ column, row })) }]
 
 world_manifest : Manifest
 world_manifest = [{ name: world_name, id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: World({ nodes: [fake_crate], grid: fake_grid }) }]
@@ -247,7 +244,7 @@ first_chunks = ["chunk/world/-1_0", "chunk/world/-1_-1", "chunk/world/0_0", "chu
 resident : Model
 resident = {
 	first = step(ready, Input.empty, QueryResults.empty, 0.01).model
-	[{ column: -1, row: 0 }, { column: -1, row: -1 }, { column: 0, row: 0 }, { column: 0, row: -1 }].fold(first, |model, square| loaded(model, chunk_name(square), fake_chunk(square)))
+	[{ column: -1, row: 0 }, { column: -1, row: -1 }, { column: 0, row: 0 }, { column: 0, row: -1 }].fold(first, |model, square| loaded(model, Streaming.chunk_name({ world: world_name, column: square.column, row: square.row }), fake_chunk(square)))
 }
 
 holding_d : Vocabulary.Input

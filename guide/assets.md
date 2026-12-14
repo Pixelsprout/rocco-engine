@@ -390,13 +390,10 @@ loaded = |model, pack, manifest|
 
 tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
 tile_of = |grid, { pack, manifest }| {
-	{ column, row, .. } = grid.squares.find_first(|square| chunk_name(square) == pack)?
+	{ column, row, .. } = grid.squares.find_first(|{ column, row, .. }| Streaming.chunk_name({ world: world_name, column, row }) == pack)?
 	field = Heightfield.find(manifest, pack)?
 	Ok(({ column, row }, Heightfield.grid(field)))
 }
-
-chunk_name : { column : I32, row : I32, .. } -> Str
-chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
 
 # The World's Colliders turn only about y.
 solid_of : Prefab.Placed -> Try(Solids.Solid, [NotSolid])

@@ -81,8 +81,16 @@ Streaming :: {
 	update : Streaming, { x : F32, z : F32 } -> { stream : Streaming, unloads : List(Streaming.Chunk), loads : List(Streaming.Chunk) }
 	update = |stream, { x, z }| {
 		distance = |square| distance_to(stream, { square, x, z })
-		dropped = stream.held.keep_if(|chunk| distance(chunk.square) > stream.unload_radius)
-		kept = stream.held.drop_if(|chunk| distance(chunk.square) > stream.unload_radius)
+		var $kept = []
+		var $dropped = []
+		for chunk in stream.held {
+			if distance(chunk.square) > stream.unload_radius {
+				$dropped = $dropped.append(chunk)
+			} else {
+				$kept = $kept.append(chunk)
+			}
+		}
+		kept = $kept
 		player = {
 			column: (x / stream.size).div_floor_by(1.0).to_i32_wrap(),
 			row: (z / stream.size).div_floor_by(1.0).to_i32_wrap(),
@@ -98,7 +106,7 @@ Streaming :: {
 			.sort_with(|a, b| compare(b.distance, a.distance))
 			.map(|far| far.chunk)
 		var $held = kept
-		var $unloads = dropped
+		var $unloads = $dropped
 		var $loads = []
 		var $free = stream.max_requests - U64.min(in_flight, stream.max_requests)
 		for candidate in wanted {
@@ -113,7 +121,7 @@ Streaming :: {
 					[] => Full
 				}
 				if room == Room {
-					chunk = { square: candidate.square, name: chunk_name(stream.world, candidate.square), status: Requested }
+					chunk = { square: candidate.square, name: Streaming.chunk_name({ world: stream.world, column: candidate.square.column, row: candidate.square.row }), status: Requested }
 					$held = $held.append(chunk)
 					$loads = $loads.append(chunk)
 					$free = $free - 1
@@ -131,6 +139,12 @@ Streaming :: {
 	loaded : Streaming, Str -> Streaming
 	loaded = |stream, pack| { ..stream, held: stream.held.map(|chunk| if (chunk.name == pack) { ..chunk, status: Resident } else chunk) }
 
+	## The Asset name and Pack name of the Chunk of a square, such as
+	## `chunk/world/3_-1`. `world` is the World's Prefab name, with or without
+	## `prefab/`.
+	chunk_name : { world : Str, column : I32, row : I32 } -> Str
+	chunk_name = |{ world, column, row }| "chunk/${world.drop_prefix("prefab/")}/${column.to_str()}_${row.to_str()}"
+
 	## Unloads every requested or loaded Chunk, such as when the player leaves
 	## the World. Send each Unload as a Command. The next `update` starts
 	## again from no Chunk.
@@ -139,9 +153,6 @@ Streaming :: {
 }
 
 Held : { square : Streaming.Square, name : Str, status : [Requested, Resident] }
-
-chunk_name : Str, Streaming.Square -> Str
-chunk_name = |world, { column, row }| "chunk/${world}/${column.to_str()}_${row.to_str()}"
 
 to_chunk : Held -> Streaming.Chunk
 to_chunk = |held| { name: held.name, column: held.square.column, row: held.square.row }
@@ -184,6 +195,9 @@ block = {
 
 names : List(Streaming.Chunk) -> List(Str)
 names = |chunks| chunks.map(|chunk| chunk.name)
+
+## A Chunk's name drops the World's prefab/ and keeps a negative index's sign.
+expect [Streaming.chunk_name({ world: "prefab/world", column: 3, row: -1 }), Streaming.chunk_name({ world: "isle", column: -2, row: 0 })] == ["chunk/world/3_-1", "chunk/isle/-2_0"]
 
 ## The first update loads the player's square, then the nearest squares, up to four Loads.
 expect {
