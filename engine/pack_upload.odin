@@ -22,12 +22,16 @@ Upload_Pass_Stats :: struct {
 	fetching:   bool,
 }
 
-// The Load jobs and what they wait for. Only the main thread touches it.
-// jobs is the FIFO queue of jobs that have not run. failed holds the reason
-// of each asset that failed, until a finished Load logs it. fetches holds
-// each file on its way from the page, by path.
+// The Load jobs and what they wait for. Only the main thread touches it,
+// except the pool's queues. jobs holds, oldest first, each job whose result
+// the pass has not taken. With workers, each of them is out on the pool. The
+// pass takes results in this order, so N workers load as 0 do. failed holds
+// the reason of each asset that failed, until a finished Load logs it.
+// fetches holds each file on its way from the page, by path. Only the web
+// fetches, and it has 0 workers.
 Pack_Uploads :: struct {
 	jobs:          [dynamic]^Load_Job,
+	pool:          Load_Pool,
 	fetcher:       Pack_Fetcher,
 	fetches:       map[string]^File_Fetch,
 	assets:        map[string]^Asset_Load,
@@ -95,13 +99,18 @@ Asset_Outcome :: enum u8 {
 }
 
 // The upload pass: it starts each new Load, then runs upload units and jobs
-// until no work is left. With block false, it stops once budget has passed,
-// after at least one job and one unit. It gives the complete Loads at the
-// front of the queue, in Load order, for their loaded calls.
+// until no work is left. With workers, it takes their results instead of
+// running jobs, and with block it waits for them. With block false, it stops
+// once budget has passed, after at least one job and one unit. It gives the
+// complete Loads at the front of the queue, in Load order, for their loaded
+// calls.
 pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, budget := UPLOAD_BUDGET) -> (finished: []Finished_Load, stats: Upload_Pass_Stats) {
 	u := &p.uploads
 	u.peak_bytes = u.waiting_bytes
 	start := time.tick_now()
+	if load_pool_workers(&u.pool) > 0 {
+		pack_take_results(p, wait = false)
+	}
 	pack_fetch_poll(p)
 	pack_sounds_fetched(p)
 	for &load in p.pending {
@@ -160,6 +169,7 @@ pack_uploads_destroy :: proc(p: ^Packs) {
 		pack_load_wait_free(p, &load, release = false)
 	}
 	assert(len(u.assets) == 0 && len(u.textures) == 0 && len(u.jobs) == 0)
+	load_pool_stop(&u.pool, p.allocator)
 	pack_fetches_destroy(p)
 	delete(u.jobs)
 	delete(u.assets)
@@ -242,7 +252,7 @@ pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := f
 	if kind != .Sound {
 		a.job = load_job_new(.Read, kind, pack_dir(p, kind), name, nil, p.allocator)
 		a.job.owner = a
-		append(&u.jobs, a.job)
+		pack_job_queue(p, a.job)
 	}
 	u.assets[a.name] = a
 	append(&load.wait.assets, a)
@@ -312,10 +322,23 @@ pack_load_wait_delete :: proc(p: ^Packs, load: ^Pending_Load) {
 	load.wait = {}
 }
 
-// Runs the oldest job whose files are all in the page, inline. A job is
-// never split. A read whose fetch failed does not run: it fails.
+@(private = "file")
+pack_job_queue :: proc(p: ^Packs, job: ^Load_Job) {
+	append(&p.uploads.jobs, job)
+	if load_pool_workers(&p.uploads.pool) > 0 {
+		load_pool_send(&p.uploads.pool, job)
+	}
+}
+
+// Takes the oldest job's result. With workers, it waits for the result when
+// block is true. With 0 workers, it runs the oldest job whose files are all
+// in the page, inline. A job is never split. A read whose fetch failed does
+// not run: it fails.
 @(private = "file")
 pack_run_job :: proc(p: ^Packs, block: bool) -> bool {
+	if load_pool_workers(&p.uploads.pool) > 0 {
+		return pack_take_job(p, block)
+	}
 	u := &p.uploads
 	i := pack_job_next(p, block)
 	if i < 0 {
@@ -334,6 +357,38 @@ pack_run_job :: proc(p: ^Packs, block: bool) -> bool {
 	}
 	pack_job_done(p, job)
 	return true
+}
+
+// Takes the oldest job once a worker gives its result.
+@(private = "file")
+pack_take_job :: proc(p: ^Packs, wait: bool) -> bool {
+	u := &p.uploads
+	if len(u.jobs) == 0 {
+		return false
+	}
+	job := u.jobs[0]
+	pack_take_results(p, wait = false)
+	for wait && !job.done {
+		pack_take_results(p, wait = true)
+	}
+	if !job.done {
+		return false
+	}
+	ordered_remove(&u.jobs, 0)
+	pack_job_done(p, job)
+	return true
+}
+
+// Marks each result the workers gave as done. A cancelled job frees here.
+@(private = "file")
+pack_take_results :: proc(p: ^Packs, wait: bool) {
+	for job := load_pool_take(&p.uploads.pool, wait); job != nil; job = load_pool_take(&p.uploads.pool, false) {
+		if job.owner == nil {
+			load_job_free(job, p.allocator)
+		} else {
+			job.done = true
+		}
+	}
 }
 
 // The index of the next job to run, or -1. A blocking pass keeps the order
@@ -444,7 +499,7 @@ pack_texture_want :: proc(p: ^Packs, name: string, tex: Texture, image: bool, hi
 		w.job = load_job_new(kind, .Image if image else .Mesh, "", name, tex.png, p.allocator)
 		w.job.texture = {key = tex.key, sampler = tex.sampler, srgb = tex.srgb, alpha_cutoff = tex.alpha_cutoff}
 		w.job.owner = w
-		append(&u.jobs, w.job)
+		pack_job_queue(p, w.job)
 	}
 	u.textures[w.key] = w
 	return w
@@ -576,7 +631,9 @@ pack_texture_detach :: proc(p: ^Packs, w: ^Texture_Wait) {
 	free(w, p.allocator)
 }
 
-// Frees a job, and takes it off the queue if it has not run.
+// Frees a job, and takes it off the queue if the pass has not taken its
+// result. A worker is never interrupted: a job out on a worker loses its
+// owner and frees when its result comes.
 @(private = "file")
 pack_job_release :: proc(p: ^Packs, job: ^^Load_Job) {
 	if job^ == nil {
@@ -585,9 +642,15 @@ pack_job_release :: proc(p: ^Packs, job: ^^Load_Job) {
 	u := &p.uploads
 	if i, queued := slice.linear_search(u.jobs[:], job^); queued {
 		ordered_remove(&u.jobs, i)
+		if load_pool_workers(&u.pool) == 0 || job^.done || load_pool_cancel(&u.pool, job^) {
+			load_job_free(job^, p.allocator)
+		} else {
+			job^.owner = nil
+		}
+	} else {
+		u.waiting_bytes -= job^.bytes
+		load_job_free(job^, p.allocator)
 	}
-	u.waiting_bytes -= job^.bytes
-	load_job_free(job^, p.allocator)
 	job^ = nil
 }
 

@@ -23,7 +23,6 @@ lookup_env :: os.lookup_env
 open :: os.open
 read :: os.read
 read_all_directory_by_path :: os.read_all_directory_by_path
-read_entire_file :: os.read_entire_file
 split_path :: os.split_path
 stem :: os.stem
 write :: os.write
@@ -33,3 +32,8 @@ eprintfln :: fmt.eprintfln
 eprintln :: fmt.eprintln
 printfln :: fmt.printfln
 println :: fmt.println
+
+// system_windows.odin reads files with no shared temp arena.
+when ODIN_OS != .Windows {
+	read_entire_file :: os.read_entire_file
+}
