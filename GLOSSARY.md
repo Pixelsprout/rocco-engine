@@ -472,6 +472,13 @@ The piece of a World's heightfield that covers one Chunk. Neighbouring
 tiles share their edge samples. See ADR 0052 and ADR 0055.
 _Avoid_: tile (on its own), chunk heightfield, height patch
 
+**Streaming policy**:
+The rule that picks which Chunks of a World a game wants loaded, from the
+player's position. It wants a Chunk within the load radius, nearest first,
+and drops it past the larger unload radius. `packages/stream` holds the
+engine's policy.
+_Avoid_: streamer, chunk manager, loader
+
 **Render**:
 An Image that the host draws from a Scene, rather than one a Pack loads.
 _Avoid_: render target, canvas, framebuffer, viewport
