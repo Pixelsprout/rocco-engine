@@ -366,3 +366,21 @@ test_every_kind_but_sounds_loads_through_jobs_with_the_synchronous_manifest :: p
 		}
 	}
 }
+
+// The fixture's destroy checks that no image and no memory is left.
+@(test)
+test_packs_destroy_frees_the_jobs_and_images_of_a_loading_pack :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := upload_shared_texture_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	pack_request(&f.packs, "A", {"mesh/a"})
+	pack_request(&f.packs, "B", {"mesh/b"})
+	upload_pass_tight(&f)
+	upload_pass_tight(&f)
+	upload_pass_tight(&f)
+	testing.expect_value(t, len(f.gpu.live_images), 1)
+}

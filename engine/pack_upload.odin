@@ -110,9 +110,9 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 	return pack_finish_loads(p, allocator), stats
 }
 
-// Frees the wait of a Load that will not finish. With release, it drops the
-// refs the Load held, which unloads an asset no other Pack holds.
-pack_load_cancel :: proc(p: ^Packs, load: ^Pending_Load, release := true) {
+// Frees a Load's wait at its Manifest or its Unload. With release, it drops
+// the refs the wait held, which unloads an asset no Pack holds.
+pack_load_wait_free :: proc(p: ^Packs, load: ^Pending_Load, release := true) {
 	for a in load.wait.assets {
 		a.waiters -= 1
 		if a.waiters == 0 {
@@ -127,31 +127,16 @@ pack_load_cancel :: proc(p: ^Packs, load: ^Pending_Load, release := true) {
 	pack_load_wait_delete(p, load)
 }
 
-// Frees every job and wait. The tables still hold the uploaded assets.
+// Frees every job and wait, and releases the texture images the waits hold.
+// The tables still hold the uploaded assets and free them.
 pack_uploads_destroy :: proc(p: ^Packs) {
 	u := &p.uploads
+	// Each asset, wait and job belongs to a pending Load, so the cancels free
+	// them all.
 	for &load in p.pending {
-		pack_load_cancel(p, &load, release = false)
+		pack_load_wait_free(p, &load, release = false)
 	}
-	for _, a in u.assets {
-		a.waiters = 0
-	}
-	for len(u.assets) > 0 {
-		for _, a in u.assets {
-			pack_asset_free(p, a)
-			break
-		}
-	}
-	for len(u.textures) > 0 {
-		for _, w in u.textures {
-			w.waiters = 1
-			pack_texture_detach(p, w)
-			break
-		}
-	}
-	for job in u.jobs {
-		load_job_free(job, p.allocator)
-	}
+	assert(len(u.assets) == 0 && len(u.textures) == 0 && len(u.jobs) == 0)
 	delete(u.jobs)
 	delete(u.assets)
 	delete(u.textures)
@@ -494,7 +479,7 @@ pack_finish_loads :: proc(p: ^Packs, allocator: mem.Allocator) -> []Finished_Loa
 			line.name = strings.clone(line.name, allocator)
 		}
 		finished[i] = {pack = strings.clone(load.pack, allocator), lines = lines}
-		pack_load_cancel(p, load)
+		pack_load_wait_free(p, load)
 		pending_load_delete(p, load)
 	}
 	remove_range(&p.pending, 0, n)

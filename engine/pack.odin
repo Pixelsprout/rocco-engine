@@ -344,7 +344,7 @@ pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
 // ok = false.
 pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	if i := pack_pending_index(p, pack); i >= 0 {
-		pack_load_cancel(p, &p.pending[i])
+		pack_load_wait_free(p, &p.pending[i])
 		pending_load_delete(p, &p.pending[i])
 		ordered_remove(&p.pending, i)
 		return true
