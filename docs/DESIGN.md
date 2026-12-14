@@ -581,8 +581,8 @@ fails to load, gets id 0 and one log line.
 its names in `init`.
 
 The upload pass splits each `Load` into jobs (ADR 0053). A read job reads
-and parses one asset. A mesh's read job gives each texture with a key from
-its PNG bytes, before any decode. The pass looks up each key in the
+and parses one asset. The read job of a mesh, Image or sky gives each
+texture with a key from its PNG bytes, before any decode. The pass looks up each key in the
 texture cache and queues one decode job per miss, so two `Load`s that need
 one key decode it once. A Prefab joins its names to the `Load` when it
 arrives, so the closure loads over several Frames. Sounds still load

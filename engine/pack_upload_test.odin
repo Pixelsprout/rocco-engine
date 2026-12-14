@@ -150,6 +150,66 @@ test_a_load_of_a_texture_key_the_cache_holds_runs_no_decode :: proc(t: ^testing.
 	testing.expect_value(t, f.gpu.images_created, 1)
 }
 
+// Two skies whose six faces are the same PNG files.
+upload_equal_skies_dir :: proc(t: ^testing.T) -> string {
+	files := make(map[string][]byte, context.temp_allocator)
+	face := png_make(4, 4, PNG_RGBA, make([]byte, 4 * 4 * 4, context.temp_allocator))
+	for name in SKY_FACES {
+		files[fmt.tprintf("sky/one/%v.png", name)] = face
+		files[fmt.tprintf("sky/two/%v.png", name)] = face
+	}
+	return temp_assets_dir(t, files)
+}
+
+@(test)
+test_two_loads_of_equal_skies_decode_them_once :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := upload_equal_skies_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	pack_request(&f.packs, "A", {"sky/one"})
+	pack_request(&f.packs, "B", {"sky/two"})
+	finished, stats := pack_upload_pass(&f.packs, context.temp_allocator)
+
+	testing.expect_value(t, len(finished), 2)
+	// Two read jobs and one decode job.
+	testing.expect_value(t, stats.jobs, 3)
+	testing.expect_value(t, f.gpu.images_created, TEXTURE_COPIES_MAX)
+	one, one_ok := sky_resolve(&f.skies, finished[0].lines[0].id)
+	two, two_ok := sky_resolve(&f.skies, finished[1].lines[0].id)
+	testing.expect(t, one_ok && two_ok)
+	testing.expect(t, one.shared != nil && one.shared == two.shared)
+}
+
+// The second sky's key is in the cache, so it needs no decode and gets the
+// first sky's images and lighting levels.
+@(test)
+test_a_load_of_a_sky_the_cache_holds_runs_no_decode :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := upload_equal_skies_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	pack_request(&f.packs, "A", {"sky/one"})
+	first, _ := pack_upload_pass(&f.packs, context.temp_allocator)
+	pack_request(&f.packs, "B", {"sky/two"})
+	second, stats := pack_upload_pass(&f.packs, context.temp_allocator)
+
+	testing.expect_value(t, stats.jobs, 1)
+	one, _ := sky_resolve(&f.skies, first[0].lines[0].id)
+	two, two_ok := sky_resolve(&f.skies, second[0].lines[0].id)
+	testing.expect(t, two_ok)
+	testing.expect(t, two.shared == one.shared)
+	testing.expect_value(t, two.specular.image, one.specular.image)
+	testing.expect_value(t, two.specular_max_lod, one.specular_max_lod)
+	testing.expect(t, one.specular_max_lod > 0)
+}
+
 // Both meshes wait for one texture, so both are ready when it uploads. The
 // older Load's mesh goes first.
 @(test)
@@ -353,9 +413,9 @@ test_every_kind_but_sounds_loads_through_jobs_with_the_synchronous_manifest :: p
 		testing.expect_value(t, got[i].id != 0, line.id != 0)
 	}
 	// Reads of house, porch, a, broken, smudged, coin, the broken Image,
-	// clear and hill, and decodes of the textures of a and smudged, coin and
-	// the broken Image.
-	testing.expect_value(t, stats.jobs, 13)
+	// clear and hill, and decodes of the textures of a and smudged, coin, the
+	// broken Image and clear.
+	testing.expect_value(t, stats.jobs, 14)
 	for name in sync.packs.logged_assets {
 		testing.expectf(t, name in jobs.packs.logged_assets, "%v is not logged", name)
 	}

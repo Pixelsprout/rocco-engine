@@ -35,9 +35,17 @@ Sky :: struct {
 	generation:       u16,
 }
 
-// A sky's decoded faces, from sky_read.
+// A sky's six PNG files in SKY_FACES order and their key. side is the width
+// of the first face, when sized is true.
 Sky_Read :: struct {
-	key:      Texture_Key,
+	key:   Texture_Key,
+	side:  int,
+	sized: bool,
+	files: [len(SKY_FACES)][]byte,
+}
+
+// A sky's decoded faces, and its lighting cubes when the decode builds them.
+Sky_Decoded :: struct {
 	side:     int,
 	pixels:   []byte,
 	lighting: Sky_Lighting,
@@ -126,7 +134,8 @@ sky_table_find :: proc(t: ^Sky_Table, name: string) -> (id: u32, found: bool) {
 
 // Keeps the slot's generation, so a sky in a reused slot gets a new id.
 // name and pixels must come from t.allocator.
-// A lighting with no levels builds here from the pixels.
+// A lighting with no levels builds here from the pixels. A sky whose key the
+// cache holds needs no pixels and no lighting.
 sky_table_add :: proc(t: ^Sky_Table, name: string, side: int, pixels: []byte, key: Texture_Key = {}, lighting: Sky_Lighting = {}) -> (slot: int, ok: bool) {
 	if sky_table_full(t) {
 		return 0, false
@@ -144,9 +153,7 @@ sky_table_add :: proc(t: ^Sky_Table, name: string, side: int, pixels: []byte, ke
 	} else if len(pixels) > 0 {
 		t.skies[slot].lighting = sky_lighting_build(side, pixels, t.allocator)
 	}
-	if len(t.skies[slot].lighting.specular.levels) > 0 {
-		t.skies[slot].specular_max_lod = f32(len(t.skies[slot].lighting.specular.levels) - 1)
-	}
+	t.skies[slot].specular_max_lod = f32(sky_lighting_levels(sky_specular_side(side), mipmaps = true) - 1)
 	if t.uploaded {
 		sky_upload(t, &t.skies[slot])
 	}
@@ -247,29 +254,44 @@ sky_load_dir :: proc(t: ^Sky_Table, dir, name: string) -> (id: u32, reason: stri
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
 	read: Sky_Read
-	read, reason, ok = sky_read(dir, name, t.allocator, lighting = false)
+	read, reason, ok = sky_files_read(dir, name, context.temp_allocator)
 	if !ok {
 		return 0, strings.clone(reason, caller_temp), false
 	}
-	slot, _ := sky_table_add(t, strings.clone(name, t.allocator), read.side, read.pixels, read.key)
+	decoded: Sky_Decoded
+	decoded, reason, ok = sky_decode(dir, name, read.files, t.allocator, lighting = false)
+	if !ok {
+		return 0, strings.clone(reason, caller_temp), false
+	}
+	slot, _ := sky_table_add(t, strings.clone(name, t.allocator), decoded.side, decoded.pixels, read.key)
 	return sky_id(t, slot), "", true
 }
 
-// Reads and decodes the six faces into allocator, with the lighting cubes
-// when lighting is true. It touches no table, so a Load job can run it.
-// reason lives in the temp allocator.
-sky_read :: proc(dir, name: string, allocator: mem.Allocator, lighting: bool) -> (read: Sky_Read, reason: string, ok: bool) {
+// Reads the six faces into allocator and keys them. It touches no table, so
+// a Load job can run it. reason lives in the temp allocator.
+sky_files_read :: proc(dir, name: string, allocator: mem.Allocator) -> (read: Sky_Read, reason: string, ok: bool) {
 	stem := strings.trim_prefix(name, SKY_PREFIX)
-	files: [len(SKY_FACES)][]byte
 	for face, i in SKY_FACES {
 		path := fmt.tprintf("%v/%v/%v.png", dir, stem, face)
 		read_err: system.Error
-		files[i], read_err = system.read_entire_file(path, context.temp_allocator)
+		read.files[i], read_err = system.read_entire_file(path, allocator)
 		if read_err != nil {
 			return {}, fmt.tprintf("%v: %v", path, system.error_string(read_err)), false
 		}
 	}
-	read.key = texture_key_cube(files, .Srgb_And_Linear)
+	read.key = texture_key_cube(read.files, .Srgb_And_Linear)
+	width, height: int
+	width, height, read.sized = png_size(read.files[0])
+	read.sized = read.sized && width == height
+	read.side = width
+	return read, "", true
+}
+
+// Decodes the six faces into allocator, with the lighting cubes when
+// lighting is true. It touches no table, so a Load job can run it. reason
+// lives in the temp allocator.
+sky_decode :: proc(dir, name: string, files: [len(SKY_FACES)][]byte, allocator: mem.Allocator, lighting: bool) -> (out: Sky_Decoded, reason: string, ok: bool) {
+	stem := strings.trim_prefix(name, SKY_PREFIX)
 	side := 0
 	faces: [len(SKY_FACES)][]byte
 	for face, i in SKY_FACES {
@@ -289,15 +311,15 @@ sky_read :: proc(dir, name: string, allocator: mem.Allocator, lighting: bool) ->
 	}
 
 	face_size := side * side * 4
-	read.side = side
-	read.pixels = make([]byte, len(SKY_FACES) * face_size, allocator)
+	out.side = side
+	out.pixels = make([]byte, len(SKY_FACES) * face_size, allocator)
 	for face, i in faces {
-		copy(read.pixels[i * face_size:], face)
+		copy(out.pixels[i * face_size:], face)
 	}
 	if lighting {
-		read.lighting = sky_lighting_build(side, read.pixels, allocator)
+		out.lighting = sky_lighting_build(side, out.pixels, allocator)
 	}
-	return read, "", true
+	return out, "", true
 }
 
 // The background keeps source resolution. Lighting uses separate filtered cubes.
@@ -307,8 +329,14 @@ sky_upload :: proc(t: ^Sky_Table, sky: ^Sky) {
 	descs := [TEXTURE_COPIES_MAX]sg.Image_Desc {
 		{type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .SRGB8A8, data = data, label = "sky"},
 		{type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .RGBA8, data = data, label = "sky-linear"},
-		sky_lighting_desc(sky.lighting.diffuse),
-		sky_lighting_desc(sky.lighting.specular),
+		{},
+		{},
+	}
+	// A sky whose key the cache holds has no lighting, and a hit does not
+	// read the descs.
+	if len(sky.lighting.specular.levels) > 0 {
+		descs[2] = sky_lighting_desc(sky.lighting.diffuse)
+		descs[3] = sky_lighting_desc(sky.lighting.specular)
 	}
 	if entry, ok := texture_cache_acquire_copies(t.textures, sky.key, descs[:]); ok {
 		sky.shared = entry

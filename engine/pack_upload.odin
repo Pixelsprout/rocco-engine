@@ -78,17 +78,25 @@ Asset_Load :: struct {
 
 // One texture key that assets wait for. A key the cache holds needs no
 // decode: the wait holds a ref on its images. Otherwise one decode job runs,
-// and the result belongs to the key, not to the Load that queued it. A
-// Pack Image key uploads with its Image; any other key uploads alone.
+// and the result belongs to the key, not to the Load that queued it. A mesh
+// texture uploads alone; a Pack Image or sky key uploads with its asset.
+// reason says why the decode failed.
 Texture_Wait :: struct {
 	key:           Texture_Key,
-	image:         bool,
+	use:           Texture_Use,
 	job:           ^Load_Job,
 	ran:           bool,
 	failed:        bool,
 	upload_failed: bool,
+	reason:        string,
 	entry:         ^Texture_Image,
 	waiters:       int,
+}
+
+Texture_Use :: enum u8 {
+	Mesh,
+	Image,
+	Sky,
 }
 
 Asset_Outcome :: enum u8 {
@@ -440,6 +448,7 @@ pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 		owner.ran = true
 		if job.reason != "" {
 			owner.failed = true
+			owner.reason = strings.clone(job.reason, p.allocator)
 			pack_job_release(p, &owner.job)
 		}
 	}
@@ -456,45 +465,82 @@ pack_asset_read :: proc(p: ^Packs, a: ^Asset_Load) {
 			if tex.png == nil {
 				continue
 			}
-			a.textures[i] = pack_texture_want(p, a.name, tex, image = false)
+			a.textures[i] = pack_mesh_texture_want(p, a.name, tex)
 			if tex.alpha_cutoff > 0 && p.meshes.uploaded {
 				ordinary := tex
 				ordinary.key.cutoff_bits = 0
 				ordinary.alpha_cutoff = 0
-				a.ordinary[i] = pack_texture_want(p, a.name, ordinary, image = false)
+				a.ordinary[i] = pack_mesh_texture_want(p, a.name, ordinary)
 			}
 		}
 	case Image_Read:
 		a.textures = make([]^Texture_Wait, 1, p.allocator)
-		a.textures[0] = pack_texture_want(p, a.name, {key = read.key, png = read.png}, image = true, hit = read.sized)
+		w, decode := pack_texture_want(p, read.key, .Image, hit = read.sized)
+		if decode {
+			pngs := [][]byte{read.png}
+			pack_texture_decode(p, w, load_job_new(.Decode_Image, .Image, p.image_dir, a.name, pngs, p.allocator))
+		}
+		a.textures[0] = w
+	case Sky_Read:
+		a.textures = make([]^Texture_Wait, 1, p.allocator)
+		w, decode := pack_texture_want(p, read.key, .Sky, hit = read.sized)
+		if decode {
+			files := read.files
+			pack_texture_decode(p, w, load_job_new(.Decode_Sky, .Sky, p.sky_dir, a.name, files[:], p.allocator))
+		}
+		a.textures[0] = w
 	}
 }
 
 @(private = "file")
-pack_texture_want :: proc(p: ^Packs, name: string, tex: Texture, image: bool, hit := true) -> ^Texture_Wait {
-	u := &p.uploads
-	if w, found := u.textures[tex.key]; found {
-		w.waiters += 1
-		return w
+pack_mesh_texture_want :: proc(p: ^Packs, name: string, tex: Texture) -> ^Texture_Wait {
+	w, decode := pack_texture_want(p, tex.key, .Mesh)
+	if decode {
+		pngs := [][]byte{tex.png}
+		job := load_job_new(.Decode_Texture, .Mesh, "", name, pngs, p.allocator)
+		job.texture = {key = tex.key, sampler = tex.sampler, srgb = tex.srgb, alpha_cutoff = tex.alpha_cutoff}
+		pack_texture_decode(p, w, job)
 	}
-	w := new(Texture_Wait, p.allocator)
-	w^ = {key = tex.key, image = image, waiters = 1}
-	uploaded := p.images.uploaded if image else p.meshes.uploaded
+	return w
+}
+
+// The wait for a key, which assets share. decode is true for a new wait
+// whose key the cache does not hold: its decode job is the caller's to make.
+// hit false skips the cache, for a key whose size is not known.
+@(private = "file")
+pack_texture_want :: proc(p: ^Packs, key: Texture_Key, use: Texture_Use, hit := true) -> (w: ^Texture_Wait, decode: bool) {
+	u := &p.uploads
+	if found, waiting := u.textures[key]; waiting {
+		found.waiters += 1
+		return found, false
+	}
+	w = new(Texture_Wait, p.allocator)
+	w^ = {key = key, use = use, waiters = 1}
+	u.textures[key] = w
+	uploaded: bool
+	switch use {
+	case .Mesh:
+		uploaded = p.meshes.uploaded
+	case .Image:
+		uploaded = p.images.uploaded
+	case .Sky:
+		uploaded = p.skies.uploaded
+	}
 	if uploaded && hit {
-		if entry, held := texture_cache_hold(&p.meshes.texture_cache, tex.key); held {
+		if entry, held := texture_cache_hold(&p.meshes.texture_cache, key); held {
 			w.entry = entry
 			w.ran = true
+			return w, false
 		}
 	}
-	if w.entry == nil {
-		kind := Load_Job_Kind.Decode_Image if image else .Decode_Texture
-		w.job = load_job_new(kind, .Image if image else .Mesh, "", name, tex.png, p.allocator)
-		w.job.texture = {key = tex.key, sampler = tex.sampler, srgb = tex.srgb, alpha_cutoff = tex.alpha_cutoff}
-		w.job.owner = w
-		pack_job_queue(p, w.job)
-	}
-	u.textures[w.key] = w
-	return w
+	return w, true
+}
+
+@(private = "file")
+pack_texture_decode :: proc(p: ^Packs, w: ^Texture_Wait, job: ^Load_Job) {
+	w.job = job
+	job.owner = w
+	pack_job_queue(p, job)
 }
 
 // Picks the next upload unit from the oldest Load first: a texture image, or
@@ -530,7 +576,7 @@ pack_upload_unit :: proc(p: ^Packs) -> bool {
 
 @(private = "file")
 pack_texture_uploadable :: proc(p: ^Packs, w: ^Texture_Wait) -> bool {
-	return w != nil && !w.image && w.ran && !w.failed && !w.upload_failed && w.entry == nil && p.meshes.uploaded
+	return w != nil && w.use == .Mesh && w.ran && !w.failed && !w.upload_failed && w.entry == nil && p.meshes.uploaded
 }
 
 // One image with its mip chain. The wait holds the image's ref.
@@ -549,7 +595,7 @@ pack_texture_upload :: proc(p: ^Packs, w: ^Texture_Wait) {
 // Without a GPU, a decoded texture is ready: the mesh keeps its pixels.
 @(private = "file")
 pack_texture_ready :: proc(p: ^Packs, w: ^Texture_Wait) -> bool {
-	return w == nil || w.failed || w.upload_failed || w.entry != nil || (w.ran && (w.image || !p.meshes.uploaded))
+	return w == nil || w.failed || w.upload_failed || w.entry != nil || (w.ran && (w.use != .Mesh || !p.meshes.uploaded))
 }
 
 @(private = "file")
@@ -620,6 +666,7 @@ pack_texture_detach :: proc(p: ^Packs, w: ^Texture_Wait) {
 	delete_key(&p.uploads.textures, w.key)
 	texture_cache_release_copies(&p.meshes.texture_cache, w.entry)
 	pack_job_release(p, &w.job)
+	delete(w.reason, p.allocator)
 	free(w, p.allocator)
 }
 
@@ -717,7 +764,19 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 	case .Sky:
 		t := p.skies
 		read := job.output.(Sky_Read)
-		slot, _ := sky_table_add(t, strings.clone(a.name, t.allocator), read.side, slice.clone(read.pixels, t.allocator), read.key, sky_lighting_clone(read.lighting, t.allocator))
+		w := a.textures[0]
+		if w.failed {
+			return 0, w.reason, .Failed
+		}
+		side := read.side
+		pixels: []byte
+		lighting: Sky_Lighting
+		if w.job != nil {
+			decoded := w.job.output.(Sky_Decoded)
+			side = decoded.side
+			pixels, lighting = slice.clone(decoded.pixels, t.allocator), sky_lighting_clone(decoded.lighting, t.allocator)
+		}
+		slot, _ := sky_table_add(t, strings.clone(a.name, t.allocator), side, pixels, read.key, lighting)
 		id = sky_id(t, slot)
 	case .Heightfield:
 		t := &p.heightfields

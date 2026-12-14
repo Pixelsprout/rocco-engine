@@ -8,12 +8,13 @@ import "core:strings"
 import "core:time"
 import "system"
 
-// A read job reads and parses one asset. A decode job decodes one PNG for
-// one texture key.
+// A read job reads and parses one asset. A decode job decodes the PNGs of
+// one texture key: one PNG, or a sky's six.
 Load_Job_Kind :: enum u8 {
 	Read,
 	Decode_Texture,
 	Decode_Image,
+	Decode_Sky,
 }
 
 // A Pack Image's two copies from one decode: pixels is bled sRGB, linear is
@@ -42,6 +43,7 @@ Load_Output :: union {
 	File_Read,
 	Texture,
 	Decoded_Image,
+	Sky_Decoded,
 }
 
 // A job reads and writes only its own memory: the input the main thread
@@ -56,8 +58,8 @@ Load_Job :: struct {
 	asset:   Asset_Kind,
 	dir:     string,
 	name:    string,
-	// A decode job's PNG and the texture it builds.
-	png:     []byte,
+	// A decode job's PNGs and the texture it builds.
+	pngs:    [][]byte,
 	texture: Texture,
 	output:  Load_Output,
 	// Empty when the job succeeded. A mesh with notes still loads.
@@ -76,17 +78,20 @@ Load_Job_Owner :: union {
 	^Texture_Wait,
 }
 
-// The strings and the PNG go into the job's arena. allocator holds the job
+// The strings and the PNGs go into the job's arena. allocator holds the job
 // itself and must not be a frame allocator, because the arena takes its
 // blocks from it on the web.
-load_job_new :: proc(kind: Load_Job_Kind, asset: Asset_Kind, dir, name: string, png: []byte, allocator: mem.Allocator) -> ^Load_Job {
+load_job_new :: proc(kind: Load_Job_Kind, asset: Asset_Kind, dir, name: string, pngs: [][]byte, allocator: mem.Allocator) -> ^Load_Job {
 	job := new(Load_Job, allocator)
 	job.kind = kind
 	job.asset = asset
 	arena := arenas.allocator(&job.arena)
 	job.dir = strings.clone(dir, arena)
 	job.name = strings.clone(name, arena)
-	job.png = slice.clone(png, arena)
+	job.pngs = make([][]byte, len(pngs), arena)
+	for png, i in pngs {
+		job.pngs[i] = slice.clone(png, arena)
+	}
 	return job
 }
 
@@ -110,7 +115,7 @@ load_job_run :: proc(job: ^Load_Job) {
 	case .Read:
 		job.output, job.notes, reason = load_job_read(job.asset, job.dir, job.name, arena)
 	case .Decode_Texture:
-		width, height, rgba, ok := png_decode(job.png)
+		width, height, rgba, ok := png_decode(job.pngs[0])
 		if !ok {
 			reason = "the PNG does not decode"
 			break
@@ -119,7 +124,7 @@ load_job_run :: proc(job: ^Load_Job) {
 		tex.key = job.texture.key
 		job.output = tex
 	case .Decode_Image:
-		width, height, rgba, ok := png_decode(job.png)
+		width, height, rgba, ok := png_decode(job.pngs[0])
 		if !ok {
 			reason = fmt.tprintf("%v/%v.png is not a PNG it can read", job.dir, strings.trim_prefix(job.name, IMAGE_PREFIX))
 			break
@@ -127,6 +132,15 @@ load_job_run :: proc(job: ^Load_Job) {
 		linear := slice.clone(rgba, arena)
 		image_bleed(width, height, rgba)
 		job.output = Decoded_Image{width = width, height = height, pixels = slice.clone(rgba, arena), linear = linear}
+	case .Decode_Sky:
+		files: [len(SKY_FACES)][]byte
+		copy(files[:], job.pngs)
+		decoded, sky_reason, ok := sky_decode(job.dir, job.name, files, arena, lighting = true)
+		if !ok {
+			reason = sky_reason
+			break
+		}
+		job.output = decoded
 	}
 	job.reason = strings.clone(reason, arena)
 	job.bytes = int(job.arena.total_used)
@@ -161,7 +175,7 @@ load_job_read :: proc(kind: Asset_Kind, dir, name: string, allocator: mem.Alloca
 		return read, {}, ""
 	case .Sky:
 		read: Sky_Read
-		read, reason, ok = sky_read(dir, name, allocator, lighting = true)
+		read, reason, ok = sky_files_read(dir, name, allocator)
 		if !ok { return nil, {}, reason }
 		return read, {}, ""
 	case .Heightfield:
