@@ -1,6 +1,7 @@
 #+test
 package engine
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -93,4 +94,28 @@ test_sky_view_blends_from_no_sky_and_drops_an_unknown_second_sky :: proc(t: ^tes
 	view, has_sky = sky_view(&table, a, {to = SMALL_SKIES, amount = 0.5})
 	testing.expect(t, has_sky)
 	testing.expect(t, view.to == nil)
+}
+
+@(test)
+test_sky_load_dir_keys_the_sky_by_its_six_png_files :: proc(t: ^testing.T) {
+	a := png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	b := png_make(1, 1, PNG_RGBA, {1, 2, 4, 255})
+	files := make(map[string][]byte, context.temp_allocator)
+	for face, i in SKY_FACES {
+		files[strings.concatenate({"sky/one/", face, ".png"}, context.temp_allocator)] = a
+		files[strings.concatenate({"sky/two/", face, ".png"}, context.temp_allocator)] = b if i == 5 else a
+	}
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	table: Sky_Table
+	sky_table_init(&table, SMALL_SKIES, context.allocator, context.allocator)
+	defer sky_table_destroy(&table)
+	sky_dir := strings.concatenate({dir, "/sky"}, context.temp_allocator)
+	one, _, one_ok := sky_load_dir(&table, sky_dir, "sky/one")
+	two, _, two_ok := sky_load_dir(&table, sky_dir, "sky/two")
+	testing.expect(t, one_ok && two_ok)
+	first, _ := sky_resolve(&table, one)
+	second, _ := sky_resolve(&table, two)
+	testing.expect_value(t, first.key, texture_key_cube({a, a, a, a, a, a}, .Srgb_And_Linear))
+	testing.expect_value(t, second.key, texture_key_cube({a, a, a, a, a, b}, .Srgb_And_Linear))
 }

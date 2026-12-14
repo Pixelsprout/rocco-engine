@@ -82,6 +82,29 @@ test_image_load_file_keeps_the_size_and_bleeds_the_pixels :: proc(t: ^testing.T)
 }
 
 @(test)
+test_image_load_file_keys_the_image_by_its_png_bytes :: proc(t: ^testing.T) {
+	files := make(map[string][]byte, context.temp_allocator)
+	files["a.png"] = png_make(1, 1, PNG_RGBA, {1, 2, 3, 255})
+	files["b.png"] = files["a.png"]
+	files["c.png"] = png_make(1, 1, PNG_RGBA, {1, 2, 4, 255})
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	table: Image_Table
+	image_table_init(&table, 4, context.allocator, context.allocator)
+	defer image_table_destroy(&table)
+	keys: [3]Texture_Key
+	for name, i in ([]string{"image/a", "image/b", "image/c"}) {
+		id, _, ok := image_load_file(&table, dir, name)
+		testing.expect(t, ok)
+		image, _ := image_lookup(&table, id)
+		keys[i] = image.key
+	}
+	testing.expect_value(t, keys[0], texture_key(files["a.png"], .Srgb_And_Linear, mipmaps = false))
+	testing.expect_value(t, keys[1], keys[0])
+	testing.expect(t, keys[2] != keys[0])
+}
+
+@(test)
 test_image_resolve_logs_id_0_a_stale_id_and_an_unknown_id_once_each :: proc(t: ^testing.T) {
 	table: Image_Table
 	image_table_init(&table, SMALL_IMAGES, context.allocator, context.allocator)
