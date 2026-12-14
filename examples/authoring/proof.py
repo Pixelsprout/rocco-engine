@@ -461,7 +461,7 @@ def main():
         evidence['shader_compiler'] = dict(commit=pins['commit'], executable=str(compiler), sha256=digest,
             url=f"https://raw.githubusercontent.com/floooh/sokol-tools-bin/{pins['commit']}/bin/{target}/sokol-shdc{suffix}")
         record = json.loads((GAME / 'assets/shaders/build.json').read_text())
-        check(record['meshes'] == [{'module': 'Tree', 'asset': 'tree', 'materials': [
+        check(record['meshes'] == [{'module': 'Tree', 'asset': 'mesh/tree', 'materials': [
             {'identifier': 'bark', 'name': 'Bark', 'source_material': 0},
             {'identifier': 'leaves', 'name': 'Leaves', 'source_material': 1}]}],
               'SDK generates typed Bark and Leaves slot helpers')
