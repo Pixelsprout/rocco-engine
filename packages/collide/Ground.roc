@@ -18,45 +18,80 @@ Ground := [].{
 	flat : F32 -> Ground.Ground
 	flat = |y| |_x, _z, _from| Hit({ y, normal: up })
 
-	## Terrain from a grid of heights. `heights` is row-major: `columns`
-	## heights along `+x` for each of `rows` rows along `+z`, `cell` metres
-	## apart from `origin`. Between grid points the height blends bilinearly.
-	## A point past the grid misses. A grid smaller than 2 by 2, or a
-	## `heights` list of the wrong length, crashes here.
-	heights : { origin : { x : F32, z : F32 }, cell : F32, columns : U64, rows : U64, heights : List(F32) } -> Ground.Ground
+	## A grid of heights. `heights` is row-major: `columns` heights along `+x`
+	## for each of `rows` rows along `+z`, `cell` metres apart from `origin`.
+	## It has the shape of `Heightfield.Grid` in the platform.
+	Grid : { origin : { x : F32, z : F32 }, cell : F32, columns : U64, rows : U64, heights : List(F32) }
+
+	## Terrain from a Grid of heights. Between grid points the height blends
+	## bilinearly. A point past the grid misses. A grid smaller than 2 by 2, or
+	## a `heights` list of the wrong length, crashes here.
+	heights : Ground.Grid -> Ground.Ground
 	heights = |grid| {
-		if grid.columns < 2 or grid.rows < 2 {
-			crash "Ground.heights: the grid needs at least 2 columns and 2 rows"
-		}
-		if grid.heights.len() != grid.columns * grid.rows {
-			crash "Ground.heights: heights must hold columns * rows values"
-		}
+		check_grid(grid, "Ground.heights")
 		last_column = (grid.columns - 1).to_f32()
 		last_row = (grid.rows - 1).to_f32()
 		|x, z, _from| {
 			along_x = (x - grid.origin.x) / grid.cell
 			along_z = (z - grid.origin.z) / grid.cell
-			if !(along_x >= 0.0 and along_x <= last_column and along_z >= 0.0 and along_z <= last_row) {
-				Miss
-			} else {
-				# The last row and column belong to the cell before them.
-				column = F32.min(along_x.div_floor_by(1.0), last_column - 1.0)
-				row = F32.min(along_z.div_floor_by(1.0), last_row - 1.0)
-				fx = along_x - column
-				fz = along_z - row
-				at = |dx, dz| match grid.heights.get((row.to_u64_wrap() + dz) * grid.columns + column.to_u64_wrap() + dx) {
-					Ok(height) => height
-					Err(OutOfBounds) => crash "Ground.heights: a cell corner lies past the heights"
+			if (along_x >= 0.0 and along_x <= last_column and along_z >= 0.0 and along_z <= last_row) blend(grid, { along_x, along_z }) else Miss
+		}
+	}
+
+	## A square of a World's grid, by its column along `+x` and its row along
+	## `+z`. Square (0, 0) starts at the grid origin, and indices can be
+	## negative.
+	Square : { column : I32, row : I32 }
+
+	## The grid that a World's `loaded` gives: the chunk `size` in metres and
+	## each square that has content, with `Tile` on a square that has a
+	## Heightfield tile.
+	WorldGrid : { size : F32, squares : List({ column : I32, row : I32, tile : [Tile, NoTile] }) }
+
+	## What `tiles` gives: the Ground of the resident tiles, and `covers`,
+	## which is false at a point whose square has a tile that is not resident.
+	Tiled : { ground : Ground.Ground, covers : F32, F32 -> Bool }
+
+	## Terrain from the resident Heightfield tiles of a World. `tiles` holds
+	## the Grid of each resident square. A query finds its square from
+	## `origin` by floor division, reads that one tile and blends as `heights`
+	## does. A point on the edge of two squares belongs to the square on its
+	## `+x` or `+z` side, and tiles that share their edge samples give the same
+	## height there. A square with no resident tile misses. A tile that
+	## `heights` would reject crashes here.
+	##
+	## The game asks the Ground only where `covers` is true, and holds the
+	## player at a point where it is false, as at a wall. A square with no
+	## tile in `grid` is always covered.
+	tiles : { origin : { x : F32, z : F32 }, grid : Ground.WorldGrid, tiles : Dict(Ground.Square, Ground.Grid) } -> Ground.Tiled
+	tiles = |{ origin, grid, tiles: resident }| {
+		if !(grid.size > 0.0) {
+			crash "Ground.tiles: the chunk size must be above zero"
+		}
+		for tile in resident.values() {
+			check_grid(tile, "Ground.tiles")
+		}
+		square_at = |x, z| {
+			column: ((x - origin.x) / grid.size).div_floor_by(1.0).to_i32_wrap(),
+			row: ((z - origin.z) / grid.size).div_floor_by(1.0).to_i32_wrap(),
+		}
+		{
+			ground: |x, z, _from| match resident.get(square_at(x, z)) {
+				Ok(tile) => {
+					# Clamped, so a point on the far edge of a square still reads its own tile.
+					along_x = F32.max(0.0, F32.min((x - tile.origin.x) / tile.cell, (tile.columns - 1).to_f32()))
+					along_z = F32.max(0.0, F32.min((z - tile.origin.z) / tile.cell, (tile.rows - 1).to_f32()))
+					blend(tile, { along_x, along_z })
 				}
-				h00 = at(0, 0)
-				h10 = at(1, 0)
-				h01 = at(0, 1)
-				h11 = at(1, 1)
-				y = (h00 * (1.0 - fx) + h10 * fx) * (1.0 - fz) + (h01 * (1.0 - fx) + h11 * fx) * fz
-				slope_x = ((h10 - h00) * (1.0 - fz) + (h11 - h01) * fz) / grid.cell
-				slope_z = ((h01 - h00) * (1.0 - fx) + (h11 - h10) * fx) / grid.cell
-				Hit({ y, normal: V.normalize({ x: -slope_x, y: 1.0, z: -slope_z }) })
-			}
+				Err(KeyNotFound) => Miss
+			},
+			covers: |x, z| {
+				square = square_at(x, z)
+				match resident.get(square) {
+					Ok(_) => Bool.True
+					Err(KeyNotFound) => !grid.squares.any(|listed| listed.column == square.column and listed.row == square.row and listed.tile == Tile)
+				}
+			},
 		}
 	}
 
@@ -120,6 +155,39 @@ top_of = |solid, { x, z, from }| {
 		Hit(hit) if hit.y <= from => answer
 		_ => Miss
 	}
+}
+
+check_grid : Ground.Grid, Str -> {}
+check_grid = |grid, caller| {
+	if grid.columns < 2 or grid.rows < 2 {
+		crash "${caller}: the grid needs at least 2 columns and 2 rows"
+	}
+	if grid.heights.len() != grid.columns * grid.rows {
+		crash "${caller}: heights must hold columns * rows values"
+	}
+}
+
+# The surface at a point `along_x` and `along_z` cells from the grid origin,
+# which must lie on the grid.
+blend : Ground.Grid, { along_x : F32, along_z : F32 } -> Ground.Surface
+blend = |grid, { along_x, along_z }| {
+	# The last row and column belong to the cell before them.
+	column = F32.min(along_x.div_floor_by(1.0), (grid.columns - 2).to_f32())
+	row = F32.min(along_z.div_floor_by(1.0), (grid.rows - 2).to_f32())
+	fx = along_x - column
+	fz = along_z - row
+	at = |dx, dz| match grid.heights.get((row.to_u64_wrap() + dz) * grid.columns + column.to_u64_wrap() + dx) {
+		Ok(height) => height
+		Err(OutOfBounds) => crash "Ground: a cell corner lies past the heights"
+	}
+	h00 = at(0, 0)
+	h10 = at(1, 0)
+	h01 = at(0, 1)
+	h11 = at(1, 1)
+	y = (h00 * (1.0 - fx) + h10 * fx) * (1.0 - fz) + (h01 * (1.0 - fx) + h11 * fx) * fz
+	slope_x = ((h10 - h00) * (1.0 - fz) + (h11 - h01) * fz) / grid.cell
+	slope_z = ((h01 - h00) * (1.0 - fx) + (h11 - h10) * fx) / grid.cell
+	Hit({ y, normal: V.normalize({ x: -slope_x, y: 1.0, z: -slope_z }) })
 }
 
 is_near : V.Vec3, V.Vec3 -> Bool
@@ -193,3 +261,74 @@ expect {
 
 ## A fall that stops above the platform does not reach it.
 expect Ground.sweep(shelf, { x: 0.3, z: 0.2, from: 2.0, to: 1.7 }) == Miss
+
+# Two 2 m squares at 1 m samples. The left tile's last column is 4 and the
+# right tile's first column is 9, so a query that read both tiles would blend
+# the two.
+left_tile : Ground.Grid
+left_tile = { origin: { x: 0.0, z: 0.0 }, cell: 1.0, columns: 3, rows: 3, heights: [0.0, 2.0, 4.0, 0.0, 2.0, 4.0, 0.0, 2.0, 4.0] }
+
+right_tile : Ground.Grid
+right_tile = { origin: { x: 2.0, z: 0.0 }, cell: 1.0, columns: 3, rows: 3, heights: [9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0] }
+
+two_squares : Ground.Tiled
+two_squares = Ground.tiles({
+	origin: { x: 0.0, z: 0.0 },
+	grid: { size: 2.0, squares: [{ column: 0, row: 0, tile: Tile }, { column: 1, row: 0, tile: Tile }] },
+	tiles: Dict.empty().insert({ column: 0, row: 0 }, left_tile).insert({ column: 1, row: 0 }, right_tile),
+})
+
+## A query reads the one tile of its square and never its neighbour.
+expect {
+	{ ground, .. } = two_squares
+	is_hit_at(ground(1.5, 1.0, 20.0), { y: 3.0, normal: V.normalize({ x: -2.0, y: 1.0, z: 0.0 }) }) and is_hit_at(ground(2.5, 1.0, 20.0), { y: 9.0, normal: up })
+}
+
+# A slope that rises 1 m for each metre along +x, cut into two tiles that
+# share the samples at x = 2.
+slope_tiles : Ground.Tiled
+slope_tiles = Ground.tiles({
+	origin: { x: 0.0, z: 0.0 },
+	grid: { size: 2.0, squares: [{ column: 0, row: 0, tile: Tile }, { column: 1, row: 0, tile: Tile }] },
+	tiles: Dict.empty()
+		.insert({ column: 0, row: 0 }, { origin: { x: 0.0, z: 0.0 }, cell: 1.0, columns: 3, rows: 3, heights: [0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0] })
+		.insert({ column: 1, row: 0 }, { origin: { x: 2.0, z: 0.0 }, cell: 1.0, columns: 3, rows: 3, heights: [2.0, 3.0, 4.0, 2.0, 3.0, 4.0, 2.0, 3.0, 4.0] }),
+})
+
+## A point on a shared edge gives the same height from either tile.
+expect {
+	{ ground, .. } = slope_tiles
+	slope = { y: 2.0, normal: V.normalize({ x: -1.0, y: 1.0, z: 0.0 }) }
+	is_hit_at(ground(2.0, 1.0, 20.0), slope) and is_hit_at(ground(1.99999, 1.0, 20.0), { ..slope, y: 1.99999 })
+}
+
+## A point on the far edge of a square belongs to the next square, so it misses while that square has no resident tile.
+expect {
+	{ ground, .. } = Ground.tiles({
+		origin: { x: 0.0, z: 0.0 },
+		grid: { size: 2.0, squares: [{ column: 0, row: 0, tile: Tile }] },
+		tiles: Dict.empty().insert({ column: 0, row: 0 }, left_tile),
+	})
+	ground(1.0, 2.0, 20.0) == Miss and is_hit_at(ground(1.0, 1.99999, 20.0), { y: 2.0, normal: V.normalize({ x: -2.0, y: 1.0, z: 0.0 }) })
+}
+
+## Squares at negative indices read their own tiles.
+expect {
+	{ ground, .. } = Ground.tiles({
+		origin: { x: 10.0, z: 10.0 },
+		grid: { size: 2.0, squares: [{ column: -1, row: -2, tile: Tile }] },
+		tiles: Dict.empty().insert({ column: -1, row: -2 }, { origin: { x: 8.0, z: 6.0 }, cell: 2.0, columns: 2, rows: 2, heights: [1.0, 1.0, 3.0, 3.0] }),
+	})
+	is_hit_at(ground(9.0, 7.0, 20.0), { y: 2.0, normal: V.normalize({ x: 0.0, y: 1.0, z: -1.0 }) }) and ground(11.0, 7.0, 20.0) == Miss
+}
+
+## covers is false at a square whose tile is pending, and true at a resident tile and at a square with no tile.
+expect {
+	{ ground, covers } = Ground.tiles({
+		origin: { x: 0.0, z: 0.0 },
+		grid: { size: 2.0, squares: [{ column: 0, row: 0, tile: Tile }, { column: 1, row: 0, tile: Tile }, { column: 0, row: 1, tile: NoTile }] },
+		tiles: Dict.empty().insert({ column: 0, row: 0 }, left_tile),
+	})
+	actual = [covers(1.0, 1.0), covers(3.0, 1.0), covers(1.0, 3.0), covers(-5.0, -5.0)]
+	actual == [Bool.True, Bool.False, Bool.True, Bool.True] and ground(3.0, 1.0, 20.0) == Miss
+}

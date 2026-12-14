@@ -249,6 +249,7 @@ api_packages = [
 	{ name: "camera", main: "packages/camera/main.roc" },
 	{ name: "collide", main: "packages/collide/main.roc" },
 	{ name: "controller", main: "packages/controller/main.roc" },
+	{ name: "stream", main: "packages/stream/main.roc" },
 ]
 
 api_docs_run : ApiPackage -> Run
@@ -1191,4 +1192,5 @@ expect
 			["docs", "packages/camera/main.roc", "--output=build/docs/camera"],
 			["docs", "packages/collide/main.roc", "--output=build/docs/collide"],
 			["docs", "packages/controller/main.roc", "--output=build/docs/controller"],
+			["docs", "packages/stream/main.roc", "--output=build/docs/stream"],
 		]
