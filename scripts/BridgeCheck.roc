@@ -30,8 +30,9 @@ BridgeCheck := [].{
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
-		\\                        its Chunks, and which crates draw, windowed and
-		\\                        Headless
+		\\                        its Chunks, which crates draw, the held player
+		\\                        at a pending tile, and the same Scenes with and
+		\\                        without Load workers, windowed and Headless
 		\\
 		\\It saves the first screenshot to <out.png>, by default in a temporary
 		\\folder, and each later one next to it with a suffix such as -walk. It
@@ -99,8 +100,8 @@ drive_games! = |{ out, suffix, tmp }| {
 	Checks.run_game!(io, { game: "pong", suffix, log_dir, drive!: drive_ui! })?
 	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
 	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
-	Checks.run_game!(io, { game: "streaming", suffix, log_dir, drive!: |bridge| drive_streaming!(bridge, Window(shot)) })?
-	Checks.run_game!(io, { game: "streaming", suffix, log_dir, env: [("ROCCO_HEADLESS", "1")], drive!: |bridge| drive_streaming!(bridge, Headless) })?
+	check_streaming!({ io, suffix, log_dir }, { headless: Bool.False, shots: Shots(shot) })?
+	check_streaming!({ io, suffix, log_dir }, { headless: Bool.True, shots: NoShots })?
 	Ok({})
 }
 
@@ -729,23 +730,25 @@ colour_at = |image, { camera, point }| {
 }
 
 # examples/streaming/main.roc. Its grid has columns -1 to 1 and rows -1 and
-# 0, and the game first keeps columns -1 and 0. Each square's crate answers
-# the Raycast in the slot of its square, in the grid's order.
+# 0. The policy keeps at most four Chunks within 10 m of the player, who
+# spawns at (-4, 2). Each square's crate answers the Raycast in the slot of
+# its square, in the grid's order.
 streaming_first_chunks : List(Str)
-streaming_first_chunks = ["chunk/world/-1_-1", "chunk/world/0_-1", "chunk/world/-1_0", "chunk/world/0_0"]
-
-streaming_east_chunks : List(Str)
-streaming_east_chunks = ["chunk/world/1_-1", "chunk/world/1_0"]
+streaming_first_chunks = ["chunk/world/-1_0", "chunk/world/-1_-1", "chunk/world/0_0", "chunk/world/0_-1"]
 
 streaming_west_slots : List(U64)
 streaming_west_slots = [0, 1, 3, 4]
 
-# Column -1 has unloaded and column 1 is still loading.
-streaming_loading_slots : List(U64)
-streaming_loading_slots = [1, 4]
-
+# Square (-1, -1) has unloaded and square (1, 0) has loaded.
 streaming_east_slots : List(U64)
-streaming_east_slots = [1, 2, 4, 5]
+streaming_east_slots = [1, 3, 4, 5]
+
+streaming_player_id : I64
+streaming_player_id = 3
+
+# The run with workers sets ROCCO_LOAD_WORKERS to this.
+streaming_workers : Str
+streaming_workers = "2"
 
 # The height of sample (2, 2) of each square's Heightfield tile, by slot,
 # from examples/streaming/assets/heightfields/world.png. The game puts a
@@ -757,35 +760,102 @@ streaming_tile_heights = [0.06, 0.14, 0.22, 0.22, 0.30, 0.38]
 streaming_crate_tops : List(Checks.Vec3)
 streaming_crate_tops = [-1.0, 0.0].join_map(|row| [-1.0, 0.0, 1.0].map(|column| { x: column * 8 + 4, y: 1.5, z: row * 8 + 4 }))
 
-# A Lockstep run windowed, and the same drive Headless, where no screenshot
-# is taken. Each Load's loaded fires in the step after the step that sent
-# it, and a Chunk that is still loading draws nothing.
-drive_streaming! = |bridge, run| {
-	hello = send!(bridge, Hello({}))?
-	headless = match run {
-		Headless => Bool.True
-		Window(_) => Bool.False
-	}
-	check!(Checks.field(hello, ["headless"])? == JsonValue.Bool(headless), "streaming: hello headless is ${Str.inspect(headless)}: ${hello.to_compact_str()}")?
-	first = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
-	check!(first == [JsonValue.String("world"), JsonValue.String("base")], "streaming: the World and the base Pack fire loaded in Load order: ${list_text(first)}")?
-	west = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
-	check!(west == streaming_first_chunks.map(|name| JsonValue.String(name)), "streaming: the Chunks of columns -1 and 0 fire loaded in Load order: ${list_text(west)}")?
-	check_crates!(bridge, run, { resident: streaming_west_slots, tag: "-streaming" })?
-	moving = Checks.items_at(send!(bridge, Step({ tap: ["D"] }))?, ["loaded"])?
-	check!(moving.is_empty(), "streaming: no loaded fires in the step that sends the Loads: ${list_text(moving)}")?
-	check_crates!(bridge, run, { resident: streaming_loading_slots, tag: "-streaming-loading" })?
-	east = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
-	check!(east == streaming_east_chunks.map(|name| JsonValue.String(name)), "streaming: the Chunks of column 1 fire loaded in the next step: ${list_text(east)}")?
-	check_crates!(bridge, run, { resident: streaming_east_slots, tag: "-streaming-east" })?
-	_ = send!(bridge, Quit)?
-	Ok({})
+# Runs the streaming example with ROCCO_LOAD_WORKERS=0 and again with
+# workers, and checks that both runs give the same Scenes.
+check_streaming! = |{ io, suffix, log_dir }, { headless, shots }| {
+	run! = |workers, run_shots| Checks.run!(
+		io,
+		{
+			label: "streaming with ROCCO_LOAD_WORKERS=${workers}${if (headless) ", Headless" else ""}",
+			binary: "examples/streaming/streaming${suffix}",
+			dir: "examples/streaming",
+			args: [],
+			env: List.join([[("ROCCO_LOAD_WORKERS", workers)], if (headless) [("ROCCO_HEADLESS", "1")] else []]),
+			log: "${log_dir}/streaming.log",
+			drive!: |bridge| drive_streaming!(bridge, { headless, shots: run_shots }),
+		},
+	)
+	none = run!("0", shots)?
+	workers = run!(streaming_workers, NoShots)?
+	first_change = none.map_with_index(|scene, index| { scene, index }).find_first(|{ scene, index }| workers.get(index) != Ok(scene)).map_ok(|{ index, .. }| index.to_str()) ?? "none"
+	check!(none == workers, "streaming: ${if (headless) "Headless" else "Lockstep"} gives the same ${none.len().to_str()} Scenes with ROCCO_LOAD_WORKERS=0 and ${streaming_workers}, first difference: ${first_change}")
 }
 
+# A Lockstep run, windowed or Headless. Each Load's loaded fires in the
+# step after the step that sent it. The player is held at spawn until its
+# tile arrives, and at the pending tile of square (1, 0) until a walk south
+# lets the policy unload square (-1, -1). It gives each Scene reply.
+drive_streaming! = |bridge, { headless, shots }| {
+	hello = send!(bridge, Hello({}))?
+	check!(Checks.field(hello, ["headless"])? == JsonValue.Bool(headless), "streaming: hello headless is ${Str.inspect(headless)}: ${hello.to_compact_str()}")?
+	first = Checks.items_at(send!(bridge, Step({ held: ["D"] }))?, ["loaded"])?
+	check!(first == [JsonValue.String("world"), JsonValue.String("base")], "streaming: the World and the base Pack fire loaded in Load order: ${list_text(first)}")?
+	spawn = send!(bridge, Scene)?
+	at_spawn = streaming_player(spawn)?
+	check!(at_spawn.held and at_spawn.pos.x == -4 and at_spawn.pos.z == 2, "streaming: the player is held at spawn while its tile is pending: ${streaming_player_text(at_spawn)}")?
+	chunks = Checks.items_at(send!(bridge, Step({ held: ["D"] }))?, ["loaded"])?
+	check!(chunks == streaming_first_chunks.map(|name| JsonValue.String(name)), "streaming: the policy's Chunks fire loaded in Load order, the player's square first: ${list_text(chunks)}")?
+	west = check_crates!(bridge, shots, { resident: streaming_west_slots, tag: "-streaming" })?
+	walking = streaming_player(west)?
+	check!(!walking.held and walking.pos.x > -4, "streaming: once its tile is resident, the player walks east: ${streaming_player_text(walking)}")?
+	var $scenes = [spawn, west]
+	var $east = walking
+	var $loaded = []
+	var $tries = 0
+	while !$east.held and $tries < 40 {
+		$loaded = $loaded.concat(Checks.items_at(send!(bridge, Step({ count: 20, held: ["D"] }))?, ["loaded"])?)
+		reply = send!(bridge, Scene)?
+		$scenes = $scenes.append(reply)
+		$east = streaming_player(reply)?
+		$tries = $tries + 1
+	}
+	check!($loaded.is_empty(), "streaming: no Chunk loads while four are resident within the load radius: ${list_text($loaded)}")?
+	check!($east.held and $east.pos.x > 7.9 and $east.pos.x < 8, "streaming: the player is held at the pending tile of square (1, 0): ${streaming_player_text($east)}")?
+	_ = send!(bridge, Step({ count: 10, held: ["D"] }))?
+	pending = check_crates!(bridge, shots, { resident: streaming_west_slots, tag: "-streaming-held" })?
+	still = streaming_player(pending)?
+	check!(still.held and still.pos == $east.pos, "streaming: the player stays held while D is down: ${streaming_player_text(still)}")?
+	var $arrived = []
+	var $south = 0
+	while $arrived.is_empty() and $south < 20 {
+		$arrived = Checks.items_at(send!(bridge, Step({ count: 20, held: ["S"] }))?, ["loaded"])?
+		$south = $south + 1
+	}
+	check!($arrived == [JsonValue.String("chunk/world/1_0")], "streaming: a walk south unloads square (-1, -1), and the Chunk of square (1, 0) fires loaded: ${list_text($arrived)}")?
+	east = check_crates!(bridge, shots, { resident: streaming_east_slots, tag: "-streaming-east" })?
+	$scenes = $scenes.concat([pending, east])
+	var $crossed = streaming_player(east)?
+	var $held_steps = 0
+	for _ in List.repeat({}, 12) {
+		_ = send!(bridge, Step({ count: 5, held: ["D"] }))?
+		reply = send!(bridge, Scene)?
+		$scenes = $scenes.append(reply)
+		$crossed = streaming_player(reply)?
+		if $crossed.held {
+			$held_steps = $held_steps + 1
+		}
+	}
+	check!($held_steps == 0 and $crossed.pos.x > 8.5 and $crossed.pos.y > 0.75, "streaming: with its tile resident, the player walks into square (1, 0) with no held step: ${streaming_player_text($crossed)}")?
+	_ = send!(bridge, Quit)?
+	Ok($scenes.map(|scene| scene.to_compact_str()))
+}
+
+# The player's Draw: its pos, half its height above the foot, and whether
+# its red tint shows a held step.
+streaming_player = |reply| {
+	draw = draw_with_id(reply, streaming_player_id)?
+	pos = Checks.vec3_of(Checks.field(draw, ["pos"])?)?
+	red = Checks.number_at(draw, ["tint", "r"])?
+	Ok({ pos, held: red > 0.5 })
+}
+
+streaming_player_text : { pos : Checks.Vec3, held : Bool } -> Str
+streaming_player_text = |{ pos, held }| "${vec3_text(pos)}${if (held) ", held" else ""}"
+
 # The Raycasts hit only the crates of resident Chunks, and the game keeps
-# only their tiles. In a window, the crate of each such square shows orange
-# and every other square shows the grey ground.
-check_crates! = |bridge, run, { resident, tag }| {
+# only their tiles. With shots, the crate of each such square shows orange
+# and every other square shows the grey ground. It gives the Scene reply.
+check_crates! = |bridge, shots, { resident, tag }| {
 	reply = send!(bridge, Scene)?
 	var $slots = []
 	for ray in Checks.items_at(reply, ["results", "rays"])? {
@@ -793,9 +863,9 @@ check_crates! = |bridge, run, { resident, tag }| {
 	}
 	check!($slots == resident.map(|slot| slot.to_f64()), "streaming: the rays hit the crates of slots ${Str.inspect(resident)}: ${Str.inspect($slots)}")?
 	check_tiles!(reply, resident)?
-	match run {
-		Headless => Ok({})
-		Window(out) => {
+	match shots {
+		NoShots => Ok(reply)
+		Shots(out) => {
 			shot = beside(out, tag)
 			_ = send!(bridge, Screenshot(shot))?
 			camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
@@ -805,7 +875,7 @@ check_crates! = |bridge, run, { resident, tag }| {
 				drawn = resident.contains(crate.slot)
 				check!(is_crate(rgb) == drawn, "streaming: the crate of slot ${crate.slot.to_str()} ${if (drawn) "draws" else "draws nothing"} at ${vec3_text(crate.point)}: ${rgb_text(rgb)}")?
 			}
-			Ok({})
+			Ok(reply)
 		}
 	}
 }

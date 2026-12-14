@@ -1,6 +1,9 @@
-app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0" }
+app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", collide: "../../packages/collide/main.roc", controller: "../../packages/controller/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0", stream: "../../packages/stream/main.roc" }
 
 import cam.Camera as Cam
+import collide.Ground
+import collide.Solids
+import controller.Controller
 import mesh.Mesh as Mesh
 import pf.Config
 import pf.Draw
@@ -13,14 +16,19 @@ import pf.Prefab
 import pf.Query
 import pf.QueryResults
 import pf.Scene
-import pf.Vocabulary exposing [Command, Manifest, WorldGrid]
+import pf.Vocabulary exposing [Command, Manifest, PrefabNode, Vec3, WorldGrid]
+import stream.Streaming
 
 # The guide pages copy the regions in this file. Run roc scripts/build.roc docs after a change.
 
-# The World loads by Chunk. The game keeps two columns of squares loaded,
-# focus - 1 and focus, and D and A move the focus by one column. It keeps
-# the Heightfield tile of each loaded Chunk.
-Model : { world : U32, grid : Try(WorldGrid, [Missing]), focus : I32, requested : List(Str), tiles : Dict(Square, Heightfield.Grid) }
+# The player walks the World on the Heightfield tiles of its loaded Chunks.
+# The Streaming policy picks the Chunks near the player. `held` is true after
+# a step that kept the player in place at a pending tile.
+Model : { world : U32, streaming : Try(World, [Missing]), tiles : Dict(Square, Heightfield.Grid), solids : Solids, player : Controller.Controller, held : Bool }
+
+# The World's grid and the policy that streams it. Both come from the
+# World's loaded.
+World : { grid : WorldGrid, stream : Streaming }
 
 Square : { column : I32, row : I32 }
 
@@ -32,6 +40,9 @@ ground_id = 1
 world_id : U64
 world_id = 2
 
+player_id : U64
+player_id = 3
+
 # The marker of the tile in grid slot s has the id tile_marker_id + s.
 tile_marker_id : U64
 tile_marker_id = 10
@@ -40,71 +51,121 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Streaming", width: 800, height: 600 } }
 
 # The base Pack holds the tree, which two squares share, so the tree stays
-# loaded while the game swaps their Chunks.
+# loaded while the policy swaps their Chunks.
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { world: 0, grid: Err(Missing), focus: 0, requested: [], tiles: Dict.empty() }
+	model = { world: 0, streaming: Err(Missing), tiles: Dict.empty(), solids: Solids.build([], 1.0), player: Controller.new(player_tuning, player_start), held: Bool.False }
 	{ model, commands: [Load({ pack: "world", assets: [world_name] }), Load({ pack: "base", assets: ["mesh/tree"] })] }
 }
 
-# A Chunk's entry gives its Heightfield tile.
+# region: loaded
+# The World's loaded starts the policy and builds the Solids of the whole
+# World. A Chunk's loaded marks it resident and keeps its Heightfield tile.
 loaded : Model, Str, Manifest -> Model
 loaded = |model, pack, manifest|
 	if pack == "world" {
-		{ ..model, world: Mesh.resolve(manifest, world_name), grid: Prefab.grid(manifest, world_name) }
+		match Prefab.grid(manifest, world_name) {
+			Ok(grid) => {
+				# At most four Chunks, so the east column waits until the
+				# player walks far enough from square (-1, -1) to unload it.
+				stream = Streaming.init({ load_radius: 10.0, max_chunks: 4 }, { world: world_name, grid })
+				solids = Solids.build(Prefab.world(manifest, { name: world_name, at: Prefab.identity }).keep_oks(solid_of), 2.0)
+				{ ..model, world: Mesh.resolve(manifest, world_name), streaming: Ok({ grid, stream }), solids }
+			}
+			Err(Missing) => model
+		}
 	} else {
-		match tile_of(model, { pack, manifest }) {
-			Ok((square, tile)) => { ..model, tiles: model.tiles.insert(square, tile) }
-			Err(_) => model
+		match model.streaming {
+			Ok({ grid, stream }) => {
+				tiles = match tile_of(grid, { pack, manifest }) {
+					Ok((square, tile)) => model.tiles.insert(square, tile)
+					Err(_) => model.tiles
+				}
+				{ ..model, streaming: Ok({ grid, stream: stream.loaded(pack) }), tiles }
+			}
+			Err(Missing) => model
 		}
 	}
 
-tile_of : Model, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
-tile_of = |model, { pack, manifest }| {
-	grid = model.grid?
+tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
+tile_of = |grid, { pack, manifest }| {
 	{ column, row, .. } = grid.squares.find_first(|square| chunk_name(square) == pack)?
 	field = Heightfield.find(manifest, pack)?
 	Ok(({ column, row }, Heightfield.grid(field)))
 }
 
+chunk_name : { column : I32, row : I32, .. } -> Str
+chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
+
+# The World's Colliders turn only about y.
+solid_of : Prefab.Placed -> Try(Solids.Solid, [NotSolid])
+solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
+	Collider(Box(half)) => Ok(Box({ center: pos, half_extents: { x: half.x * scale.x, y: half.y * scale.y, z: half.z * scale.z }, yaw: 2.0 * F32.atan2({ x: rot.w, y: rot.y }) }))
+	_ => Err(NotSolid)
+}
+
+# endregion
+
 # region: step
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
-# Loads.
+# Loads, and a Chunk's tile goes in the step that unloads it.
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, _results, _dt| {
-	focus = model.focus + press(input, D) - press(input, A)
-	match model.grid {
-		Err(Missing) => { model: { ..model, focus }, commands: [] }
-		Ok(grid) => {
-			wanted = grid.squares.keep_if(|square| square.column == focus or square.column == focus - 1).map(chunk_name)
-			unloads = model.requested.keep_if(|name| !wanted.contains(name))
-			loads = wanted.keep_if(|name| !model.requested.contains(name))
-			requested = List.join([model.requested.keep_if(|name| wanted.contains(name)), loads])
-			tiles = model.tiles.keep_if(|(square, _)| wanted.contains(chunk_name(square)))
-			commands = List.join([unloads.map(|name| Unload(name)), loads.map(|name| Load({ pack: name, assets: [name] }))])
-			{ model: { ..model, focus, requested, tiles }, commands }
+step = |model, input, _results, dt| match model.streaming {
+	Err(Missing) => { model, commands: [] }
+	Ok({ grid, stream }) => {
+		foot = model.player.pos
+		{ stream: next, unloads, loads } = stream.update({ x: foot.x, z: foot.z })
+		tiles = unloads.fold(model.tiles, |kept, chunk| kept.remove({ column: chunk.column, row: chunk.row }))
+		walked = walk(model.player, { input, grid, tiles, solids: model.solids, dt })
+		commands = List.join([unloads.map(|chunk| Unload(chunk.name)), loads.map(|chunk| Load({ pack: chunk.name, assets: [chunk.name] }))])
+		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, held: walked.held }, commands }
+	}
+}
+
+# Until the tile under the player arrives, the controller does not run. A
+# step into a square whose tile is pending keeps the old foot and stops the
+# player, as at a wall. The new heading stays, so the player can turn away.
+walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, held : Bool }
+walk = |player, { input, grid, tiles, solids, dt }| {
+	{ ground, covers } = Ground.tiles({ origin: { x: 0.0, z: 0.0 }, grid, tiles })
+	if !covers(player.pos.x, player.pos.z) {
+		{ player, held: Bool.True }
+	} else {
+		moved = Controller.step(player, walk_intent(input), Ground.highest(ground, Ground.tops(solids)), solids, dt)
+		if covers(moved.pos.x, moved.pos.z) {
+			{ player: moved, held: Bool.False }
+		} else {
+			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, held: Bool.True }
 		}
 	}
 }
 
-press : Vocabulary.Input, Key -> I32
-press = |input, key| if (Key.pressed(input, key)) 1 else 0
-
-chunk_name : { column : I32, row : I32, .. } -> Str
-chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
-
 # endregion
+
+# WASD walks on the x/z plane: D along +x and W along -z, away from the camera.
+walk_intent : Vocabulary.Input -> Controller.Intent
+walk_intent = |input| { move: { x: Key.axis(input, A, D), y: Key.axis(input, W, S) }, jump_pressed: Key.pressed(input, Space), jump_held: Key.held(input, Space) }
+
+player_tuning : Controller.Tuning
+player_tuning = { ..Controller.default_tuning, gallop: 4.0 }
+
+# Above square (-1, 0), south of its crate. The player falls onto the tile
+# once it arrives.
+player_start : Vec3
+player_start = { x: -4.0, y: 1.0, z: 2.0 }
 
 # One Raycast down onto the centre of each square, in the grid's order, so a
 # Driver sees which crates the host keeps. A marker sits on each kept tile.
+# The player shows red in a held step.
 view : Model -> Vocabulary.Scene
 view = |model| {
-	squares = match model.grid {
-		Ok(grid) => grid.squares.map(|square| { x: (square.column.to_f32() + 0.5) * grid.size, z: (square.row.to_f32() + 0.5) * grid.size })
+	grid = model.streaming.map_ok(|world| world.grid)
+	squares = match grid {
+		Ok({ size, squares: listed }) => listed.map(|square| { x: (square.column.to_f32() + 0.5) * size, z: (square.row.to_f32() + 0.5) * size })
 		Err(Missing) => []
 	}
-	markers = match model.grid {
-		Ok(grid) => grid.squares.map_with_index(|{ column, row, .. }, slot| model.tiles.get({ column, row }).map_ok(|tile| tile_marker(tile, slot))).keep_oks(|marker| marker)
+	markers = match grid {
+		Ok({ squares: listed, .. }) => listed.map_with_index(|{ column, row, .. }, slot| model.tiles.get({ column, row }).map_ok(|tile| tile_marker(tile, slot))).keep_oks(|marker| marker)
 		Err(Missing) => []
 	}
 	ground = { ..Draw.default, id: ground_id, mesh: Mesh.primitive(Plane), pos: { x: 4.0, y: 0.0, z: 0.0 }, scale: { x: 24.0, y: 1.0, z: 16.0 }, tint: { r: 0.45, g: 0.47, b: 0.5 } }
@@ -116,6 +177,7 @@ view = |model| {
 			[Light(Light.ambient({ r: 0.3, g: 0.3, b: 0.35 })), Light(Light.sun({ x: -0.3, y: -0.9, z: -0.3 }, { r: 3.0, g: 3.0, b: 3.0 })), Draw(ground)],
 			world,
 			markers,
+			[Draw(player_draw(model))],
 		]),
 		queries: squares.map_with_index(|{ x, z }, slot| Query.ray_slot(ground_id, slot.to_u32_wrap(), { x, y: 10.0, z }, { x: 0.0, y: -1.0, z: 0.0 }, 20.0)),
 	}
@@ -130,45 +192,94 @@ tile_marker = |tile, slot| {
 	Draw({ ..Draw.default, id: tile_marker_id + slot, mesh: Mesh.primitive(Sphere), pos, scale: { x: 0.3, y: 0.3, z: 0.3 }, tint: { r: 0.9, g: 0.9, b: 0.95 } })
 }
 
+# A cylinder the size of the player's capsule, standing on the foot.
+player_draw : Model -> Vocabulary.Draw
+player_draw = |model| {
+	tuning = model.player.tuning
+	pos = model.player.pos
+	tint = if (model.held) { r: 0.9, g: 0.1, b: 0.1 } else { r: 0.2, g: 0.55, b: 0.9 }
+	{ ..Draw.default, id: player_id, mesh: Mesh.primitive(Cylinder), pos: { ..pos, y: pos.y + tuning.height / 2.0 }, scale: { x: 2.0 * tuning.radius, y: tuning.height, z: 2.0 * tuning.radius }, tint }
+}
+
 fake_grid : WorldGrid
 fake_grid = { size: 8.0, squares: [-1, 0].join_map(|row| [-1, 0, 1].map(|column| { column, row, tile: Tile })) }
 
-# The tile of square (0, 0): 3 by 3 samples, 4 m apart.
-fake_tile : Vocabulary.Heightfield
-fake_tile = { columns: 3, rows: 3, cell: 4.0, scale: 0.5, origin: { x: 0.0, y: 1.0, z: 0.0 }, values: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
+# A crate's body in square (0, 0), outside the World file's Group.
+fake_crate : PrefabNode
+fake_crate = { path: [25], name: "Crate 0_0 body", tags: [], properties: [], pos: { x: 4.0, y: 0.75, z: 4.0 }, rot: { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, scale: { x: 1.0, y: 1.0, z: 1.0 }, kind: Collider(Box({ x: 0.75, y: 0.75, z: 0.75 })) }
 
-fake_chunk_manifest : Manifest
-fake_chunk_manifest = [{ name: "chunk/world/0_0", id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Heightfield(fake_tile) }]
+# A flat tile 0.5 m high on the square: 3 by 3 samples, 4 m apart.
+fake_tile : Square -> Vocabulary.Heightfield
+fake_tile = |{ column, row }| { columns: 3, rows: 3, cell: 4.0, scale: 1.0, origin: { x: column.to_f32() * 8.0, y: 0.5, z: row.to_f32() * 8.0 }, values: [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+
+fake_chunk : Square -> Manifest
+fake_chunk = |square| [{ name: chunk_name(square), id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Heightfield(fake_tile(square)) }]
 
 world_manifest : Manifest
-world_manifest = [{ name: world_name, id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: World({ nodes: [], grid: fake_grid }) }]
+world_manifest = [{ name: world_name, id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: World({ nodes: [fake_crate], grid: fake_grid }) }]
 
 ready : Model
 ready = loaded(init(Config.empty).model, "world", world_manifest)
 
+first_chunks : List(Str)
+first_chunks = ["chunk/world/-1_0", "chunk/world/-1_-1", "chunk/world/0_0", "chunk/world/0_-1"]
+
+# The model after the first step's Loads, with each Chunk's loaded.
+resident : Model
+resident = {
+	first = step(ready, Input.empty, QueryResults.empty, 0.01).model
+	[{ column: -1, row: 0 }, { column: -1, row: -1 }, { column: 0, row: 0 }, { column: 0, row: -1 }].fold(first, |model, square| loaded(model, chunk_name(square), fake_chunk(square)))
+}
+
+holding_d : Vocabulary.Input
+holding_d = { ..Input.empty, held: [Key.code(D)] }
+
+# Steps the model count times at dt 1/60.
+steps : Model, { input : Vocabulary.Input, count : U64 } -> Model
+steps = |model, { input, count }| List.repeat(input, count).fold(model, |so_far, held| step(so_far, held, QueryResults.empty, 1.0 / 60.0).model)
+
 expect init(Config.empty).commands == [Load({ pack: "world", assets: ["prefab/world"] }), Load({ pack: "base", assets: ["mesh/tree"] })]
 
 ## The World's loaded keeps its Prefab id and its grid.
-expect ready.world == 5 and ready.grid == Ok(fake_grid)
+expect ready.world == 5 and ready.streaming.map_ok(|world| world.grid) == Ok(fake_grid)
 
-## The first step loads the squares of columns -1 and 0, by row and then column.
-expect {
-	first = step(ready, Input.empty, QueryResults.empty, 0.01)
-	names = ["chunk/world/-1_-1", "chunk/world/0_-1", "chunk/world/-1_0", "chunk/world/0_0"]
-	first.commands == names.map(|name| Load({ pack: name, assets: [name] })) and first.model.requested == names
-}
+## The World's loaded builds Solids from its tree: the crate's top stands 1.5 m high.
+expect Ground.tops(ready.solids)(4.0, 4.0, 10.0) == Hit({ y: 1.5, normal: { x: 0.0, y: 1.0, z: 0.0 } })
 
-## D moves the focus to column 1: column -1 unloads, then column 1 loads.
-expect {
-	first = step(ready, Input.empty, QueryResults.empty, 0.01)
-	moved = step(first.model, { ..Input.empty, held: [Key.code(D)], pressed: [Key.code(D)] }, QueryResults.empty, 0.01)
-	moved.commands == [Unload("chunk/world/-1_-1"), Unload("chunk/world/-1_0"), Load({ pack: "chunk/world/1_-1", assets: ["chunk/world/1_-1"] }), Load({ pack: "chunk/world/1_0", assets: ["chunk/world/1_0"] })]
-}
+## The first step after the World's loaded sends the policy's Loads: the player's square first, then the nearest.
+expect step(ready, Input.empty, QueryResults.empty, 0.01).commands == first_chunks.map(|name| Load({ pack: name, assets: [name] }))
 
-## Before the World loads, the game sends no Load and places no World.
+## Before the World loads, the game sends no Load, places no World and does not move the player.
 expect {
 	model = init(Config.empty).model
-	step(model, Input.empty, QueryResults.empty, 0.01).commands.is_empty() and view(model).nodes.len() == 3
+	after = step(model, holding_d, QueryResults.empty, 0.01)
+	after.commands.is_empty() and after.model.player.pos == player_start and view(model).nodes.len() == 4
+}
+
+## Until the tile under the spawn arrives, the step skips the controller and the player is held.
+expect {
+	after = step(ready, holding_d, QueryResults.empty, 0.01).model
+	after.player.pos == player_start and after.held
+}
+
+## Once the tile under the spawn arrives, the player falls onto it and walks east.
+expect {
+	after = steps(resident, { input: holding_d, count: 60 })
+	after.player.pos.x > player_start.x and (after.player.pos.y - 0.5).abs() < 0.0001 and !after.held
+}
+
+## A step into a square whose tile is pending keeps the old foot.
+expect {
+	edge = { ..resident, player: { ..Controller.new(player_tuning, { x: 7.99, y: 0.5, z: 2.0 }), heading: F32.pi / 2.0, vel: { x: 4.0, y: 0.0, z: 0.0 } } }
+	after = step(edge, holding_d, QueryResults.empty, 0.01).model
+	after.player.pos.x == 7.99 and after.held
+}
+
+## Once that tile is resident, the same step walks into its square.
+expect {
+	edge = { ..loaded(resident, "chunk/world/1_0", fake_chunk({ column: 1, row: 0 })), player: { ..Controller.new(player_tuning, { x: 7.99, y: 0.5, z: 2.0 }), heading: F32.pi / 2.0, vel: { x: 4.0, y: 0.0, z: 0.0 } } }
+	after = step(edge, holding_d, QueryResults.empty, 0.01).model
+	after.player.pos.x > 8.0 and !after.held
 }
 
 ## view casts one ray per square.
@@ -177,19 +288,18 @@ expect view(ready).queries.len() == 6
 ## A Chunk's loaded keeps its tile, and view puts the tile's marker on
 ## sample (2, 2), in the slot of square (0, 0).
 expect {
-	kept = loaded(ready, "chunk/world/0_0", fake_chunk_manifest)
-	marker = view(kept).nodes.keep_oks(
+	marker = view(resident).nodes.keep_oks(
 		|node| match node {
 			Draw(draw) if draw.id == tile_marker_id + 4 => Ok(draw.pos)
 			_ => Err(NotMarker)
 		},
 	)
-	kept.tiles.len() == 1 and marker == [{ x: 8.0, y: 5.0, z: 8.0 }]
+	resident.tiles.len() == 4 and marker == [{ x: 8.0, y: 0.5, z: 8.0 }]
 }
 
-## A step that unloads a Chunk drops its tile.
+## A step that unloads a Chunk drops its tile and sends its Unload first.
 expect {
-	kept = loaded(step(ready, Input.empty, QueryResults.empty, 0.01).model, "chunk/world/0_0", fake_chunk_manifest)
-	left = step(kept, { ..Input.empty, held: [Key.code(A)], pressed: [Key.code(A)] }, QueryResults.empty, 0.01)
-	kept.tiles.len() == 1 and left.model.tiles.is_empty()
+	far = { ..resident, player: Controller.new(player_tuning, { x: 40.0, y: 0.5, z: 2.0 }) }
+	left = step(far, Input.empty, QueryResults.empty, 0.01)
+	left.model.tiles.is_empty() and left.commands.take_first(4) == first_chunks.map(|name| Unload(name))
 }
