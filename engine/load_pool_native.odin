@@ -5,13 +5,12 @@ import "base:runtime"
 import "core:mem"
 import "core:os"
 import "core:sync"
-import "core:thread"
 import "system"
 
 // The workers run read and decode jobs (ADR 0053). Requests and results each
 // have their own mutex. Only the main thread sends, cancels and takes.
 Load_Pool :: struct {
-	threads:       []^thread.Thread,
+	threads:       []Load_Thread,
 	request_lock:  sync.Mutex,
 	request_ready: sync.Cond,
 	requests:      Load_Queue,
@@ -37,12 +36,9 @@ load_pool_start :: proc(pool: ^Load_Pool, workers: int, allocator: mem.Allocator
 	if workers <= 0 {
 		return
 	}
-	pool.threads = make([]^thread.Thread, workers, allocator)
+	pool.threads = make([]Load_Thread, workers, allocator)
 	for &t in pool.threads {
-		t = thread.create(load_pool_work)
-		t.data = pool
-		t.init_context = load_pool_context()
-		thread.start(t)
+		t = load_thread_start(pool)
 	}
 }
 
@@ -92,8 +88,7 @@ load_pool_stop :: proc(pool: ^Load_Pool, allocator: mem.Allocator) {
 	}
 	for t in pool.threads {
 		if t == nil { continue }
-		thread.join(t)
-		thread.destroy(t)
+		load_thread_join(t)
 	}
 	delete(pool.threads, allocator)
 	for job := load_queue_pop(&pool.results); job != nil; job = load_queue_pop(&pool.results) {
@@ -104,7 +99,6 @@ load_pool_stop :: proc(pool: ^Load_Pool, allocator: mem.Allocator) {
 
 // A job allocates only from its own arena, so any other allocation on a
 // worker panics.
-@(private = "file")
 load_pool_context :: proc() -> runtime.Context {
 	ctx := runtime.default_context()
 	ctx.allocator = mem.panic_allocator()
@@ -112,9 +106,7 @@ load_pool_context :: proc() -> runtime.Context {
 	return ctx
 }
 
-@(private = "file")
-load_pool_work :: proc(t: ^thread.Thread) {
-	pool := (^Load_Pool)(t.data)
+load_pool_work :: proc(pool: ^Load_Pool) {
 	for {
 		sync.mutex_lock(&pool.request_lock)
 		for pool.requests.head == nil && !pool.quit {

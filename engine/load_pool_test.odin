@@ -1,13 +1,15 @@
 #+test
 package engine
 
+import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:sync"
 import "core:testing"
-import "core:thread"
 
 LOAD_POOL_TEST_WORKERS :: 4
+
+load_pool_test_cleaner_runs: int
 
 // Two meshes that share a texture, a Prefab that names more assets, and one
 // asset of each other kind, some of them broken.
@@ -82,7 +84,7 @@ test_loads_with_0_and_n_workers_give_equal_manifests_and_loaded_order :: proc(t:
 // The test plays the pool's one worker, so it picks when a job runs. The
 // worker's nil thread tells load_pool_stop that no thread is to join.
 load_pool_test_manual :: proc(f: ^Upload_Fixture) {
-	f.packs.uploads.pool.threads = make([]^thread.Thread, 1, context.allocator)
+	f.packs.uploads.pool.threads = make([]Load_Thread, 1, context.allocator)
 }
 
 load_pool_test_take_request :: proc(pool: ^Load_Pool) -> ^Load_Job {
@@ -161,6 +163,23 @@ test_packs_destroy_stops_the_workers_and_frees_every_job :: proc(t: ^testing.T) 
 	testing.expect_value(t, load_pool_workers(&f.packs.uploads.pool), 0)
 }
 
+// The Windows host links -no-thread-local, so there a thread-local cleaner
+// frees globals that every thread shares.
+@(test)
+test_load_workers_run_the_thread_local_cleaners_only_off_windows :: proc(t: ^testing.T) {
+	runtime.add_thread_local_cleaner(load_pool_test_count_cleaner)
+	before := sync.atomic_load(&load_pool_test_cleaner_runs)
+	pool: Load_Pool
+	load_pool_start(&pool, LOAD_POOL_TEST_WORKERS, context.allocator)
+	load_pool_stop(&pool, context.allocator)
+	runs := sync.atomic_load(&load_pool_test_cleaner_runs) - before
+	when ODIN_OS == .Windows {
+		testing.expect_value(t, runs, 0)
+	} else {
+		testing.expectf(t, runs >= LOAD_POOL_TEST_WORKERS, "%v cleaner runs, want at least %v", runs, LOAD_POOL_TEST_WORKERS)
+	}
+}
+
 @(test)
 test_load_workers_default_to_the_core_count_minus_2_from_1_to_6 :: proc(t: ^testing.T) {
 	Case :: struct {
@@ -185,4 +204,8 @@ test_load_workers_default_to_the_core_count_minus_2_from_1_to_6 :: proc(t: ^test
 		workers, ok := load_workers_parse(c.value, c.cores)
 		testing.expectf(t, workers == c.workers && ok == c.ok, "%q on %v cores gives %v %v", c.value, c.cores, workers, ok)
 	}
+}
+
+load_pool_test_count_cleaner :: proc "contextless" () {
+	sync.atomic_add(&load_pool_test_cleaner_runs, 1)
 }
