@@ -49,14 +49,13 @@ resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest,
 <!-- endregion -->
 
 You can send `Load({ pack, assets })` from `init` or from `step`. The host
-keeps the Load as pending and does it at the top of a later frame, before
-that frame's steps:
+runs the Load at the top of a later frame, before that frame's steps:
 
 1. The host loads each named asset that is not loaded yet.
 2. The host calls `loaded` with the pack name and the [Manifest].
 3. The next `step` gets the Model that `loaded` returned.
 
-The earliest `loaded` is the next frame. So the `view` of the step that
+`loaded` comes in the next frame at the earliest. So the `view` of the step that
 sent the `Load` never has its ids, and a `Load` from `init` is not done
 before the first `view`. Draw something without the assets until `loaded`
 arrives. If you send several Loads, their `loaded` calls come in the order
@@ -172,10 +171,11 @@ Each name has one id. So `loaded` finds every id in one Manifest, and
 `Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
 holds each asset of the closure, and `Unload` drops them with the Pack.
 
-The host spreads each `Load` over several frames. It reads and decodes
-one asset or one texture at a time, and uploads for about 4 ms in each
-frame, so a large closure no longer stops the window. One heavy texture
-can still make one long frame. Two Packs that use the same texture bytes
+The host spreads each `Load` over several frames. Worker threads read
+and decode each asset and each texture as a separate job. At the top of
+each frame, the main thread uploads their results for about 4 ms, so a
+large closure does not stop the window. One heavy texture can still make
+one long frame. Two Packs that use the same texture bytes
 decode them once. Lockstep and Headless runs wait for each `Load`, so a
 test sees the same frames on every machine.
 
@@ -253,13 +253,14 @@ entry then has `Plain`, so `Heightfield.find` gives `Err(Missing)`.
 
 ## Worlds and Chunks
 
-A large world does not fit in one Load. A World is a Prefab that the host
-loads in squares. Give the Prefab file a top-level `chunks` field with the
+A World is a Prefab that the host loads in squares, so a game loads only
+the part of a large world near the player. Give the Prefab file a top-level `chunks` field with the
 side of a square in metres, such as `"chunks": {"size": 64}`. Author the
 whole world in that one file.
 
-The host splits the World into a grid. Square (0, 0) spans x and z from 0
-to the size, from the World's own origin, and the indices can be negative.
+The host splits the World into a grid. Measured from the World's origin,
+square (0, 0) spans x and z from 0 to the size. The indices can be
+negative.
 The host puts each Draw, Light, Collider, Speaker and Marker in the square
 that holds its origin. A nested Prefab goes whole to the square of its own
 origin, even when its nodes reach into the next square. A Group belongs to
@@ -267,8 +268,8 @@ no square, so the host places each of its children on its own.
 
 A `Load` that names a World loads none of its assets. Its Manifest entry
 carries `World({ nodes, grid })`: the whole tree, as a Prefab entry carries
-it, and the grid. `Prefab.grid(manifest, name)` reads the grid: its `size`
-and its `squares`, each square with content by row and then column.
+it, and the grid. `Prefab.grid(manifest, name)` reads the grid: its `size`,
+and in `squares` each square with content, by row and then by column.
 `Prefab.nodes` and `Prefab.world` read the tree as they read a Prefab.
 
 Each square with content is a Chunk, with the asset name
@@ -404,12 +405,14 @@ solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
 ```
 <!-- endregion -->
 
-Each step sends the policy's Unloads and Loads and walks the player on the
-resident tiles. The example caps the policy at four Chunks, so the player
-stops at the east column until a walk south takes square (-1, -1) out of
-the load radius and the policy unloads it. The example's `step` runs
-`stream_step`, and its E and Q keys make the cases above that the host
-logs, for the Bridge check:
+The example caps the policy at four Chunks, so the player stops at the
+east column until a walk south takes square (-1, -1) out of the load
+radius and the policy unloads it. For the Bridge check, E loads an empty
+square twice in one step and Q unloads the World while its Chunks stay
+loaded, so the host logs three of the cases above.
+
+The example's `step` calls `stream_step`, which sends the policy's Unloads
+and Loads and walks the player on the resident tiles:
 
 <!-- region: examples/streaming/main.roc#step -->
 ```roc

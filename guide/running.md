@@ -110,8 +110,8 @@ Set a variable before the command, for example
 | `ROCCO_LOAD_WORKERS=N` | Sets the number of threads that read and decode assets for Loads, from 0 to 64. `0` does that work on the main thread. The default is the core count minus 2, from 1 to 6. A web build always uses 0. |
 
 The host checks the values of `ROCCO_SEED`, `ROCCO_EXIT_AFTER_FRAMES`,
-`ROCCO_LOCKSTEP`, `ROCCO_HEADLESS`, `ROCCO_BRIDGE` and `ROCCO_LOAD_WORKERS`. If one of them is not
-valid, the game prints the rule and exits with code 1. `ROCCO_DEBUG_CAMERA`,
+`ROCCO_LOCKSTEP`, `ROCCO_HEADLESS`, `ROCCO_BRIDGE` and `ROCCO_LOAD_WORKERS`.
+If one of them is not valid, the game prints the rule and exits with code 1. `ROCCO_DEBUG_CAMERA`,
 `ROCCO_NO_GAMEPADS` and `ROCCO_ALLOC_REPORT` are on only for the value `1`.
 
 `ROCCO_SPANS_CSV` is only for a host that an engine developer builds with

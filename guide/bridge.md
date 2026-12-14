@@ -34,8 +34,8 @@ ROCCO_BRIDGE=7878 roc main.roc
 
 The window opens and draws the first `view`. Pip's Pack loads at the top
 of the first step's frame, so the first `view` draws the fallback mesh in
-Pip's place. Nothing moves: the run waits for a Driver. In a second terminal, at the repository root, walk Pip
-forward for a quarter of a second with `roc scripts/tools.roc bridge`:
+Pip's place. Nothing moves: the run waits for a Driver. In a second
+terminal, at the repository root, walk Pip forward for a quarter of a second with `roc scripts/tools.roc bridge`:
 
 ```sh
 $ export ROCCO_BRIDGE=7878
@@ -198,8 +198,7 @@ request, and no step runs:
 
 The reply gives the step count after the last step, the Commands the game
 returned in these steps, the Packs whose `loaded` fired in these steps, and
-the Roc heap counts of the last step. The
-`alloc` fields are the same as on the `ROCCO_ALLOC_REPORT` line in
+the Roc heap counts of the last step. The `alloc` fields are the same as on the `ROCCO_ALLOC_REPORT` line in
 [Running and debugging](running.md).
 
 A Command is written with its Vocabulary tag. A tag with a payload is an
@@ -208,9 +207,9 @@ object with one key, and a tag with no payload is a string. So `Quit` is
 `{"Load":{"pack":"pip","assets":["mesh/pip"]}}`, and `Sound.play(3)` is
 `{"Play":{"sound":3,"gain":1,"pitch":1,"at":"Here"}}`.
 
-`loaded` lists the pack names in the order of their `loaded` calls. A
-`Load` from a step fires `loaded` at the top of the frame of the next step,
-before that step runs. A frame with no step loads nothing, so a `Load`
+`loaded` lists the pack names in the order of their `loaded` calls. For a
+`Load` from a step, the host calls `loaded` at the top of the next step's
+frame, before that step runs. A frame with no step loads nothing, so a `Load`
 from the last step of a request shows in the reply of the next `step`
 request. A `Load` from `init` shows in the reply of the first `step`. So
 a test can wait for a Pack: send `step` until `loaded` names it.
