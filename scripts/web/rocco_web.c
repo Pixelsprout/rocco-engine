@@ -1,8 +1,9 @@
 // The browser calls of the web host that are simpler in C than in Odin: the
-// Bridge's WebSocket, the page's location, the quit event and the WebGPU
-// read-back of the screenshot target.
+// Bridge's WebSocket, the page's location, the quit event, the asset fetch
+// and the WebGPU read-back of the screenshot target.
 #include <emscripten/em_js.h>
 #include <emscripten/websocket.h>
+#include <emscripten/wget.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,9 @@ enum { ROCCO_SOCKET_OPEN, ROCCO_SOCKET_MESSAGE, ROCCO_SOCKET_CLOSED };
 typedef void (*rocco_socket_event)(void *user, int socket, int kind, const uint8_t *data, uint32_t size);
 
 typedef void (*rocco_read_done)(void *user, const uint8_t *rgba, int width, int height, const char *error);
+
+// engine/platform_web.odin defines it. ok is 0 when the fetch failed.
+void rocco_web_fetch_done(const char *file, int ok);
 
 typedef struct rocco_socket {
 	void *user;
@@ -67,6 +71,37 @@ EM_JS(void, rocco_web_dispatch_quit, (void), {
 EM_JS(void, rocco_web_dispatch_ready, (void), {
 	window.dispatchEvent(new Event("rocco:ready"));
 });
+
+static void rocco_fetch_loaded(const char *file) {
+	rocco_web_fetch_done(file, 1);
+}
+
+static void rocco_fetch_failed(const char *file) {
+	rocco_web_fetch_done(file, 0);
+}
+
+// Fetches the page's file at path, relative to the page, into the same path
+// of the file system. rocco_web_fetch_done gets the absolute path between
+// Frames.
+void rocco_web_fetch(const char *path) {
+	static const char hex[] = "0123456789ABCDEF";
+	size_t size = strlen(path);
+	char *url = malloc(size * 3 + 1);
+	char *at = url;
+	for (size_t i = 0; i < size; i++) {
+		unsigned char c = (unsigned char)path[i];
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-._~/", c)) {
+			*at++ = (char)c;
+		} else {
+			*at++ = '%';
+			*at++ = hex[c >> 4];
+			*at++ = hex[c & 15];
+		}
+	}
+	*at = 0;
+	emscripten_async_wget(url, path, rocco_fetch_loaded, rocco_fetch_failed);
+	free(url);
+}
 
 static bool rocco_socket_on_open(int type, const EmscriptenWebSocketOpenEvent *e, void *data) {
 	rocco_socket *s = data;

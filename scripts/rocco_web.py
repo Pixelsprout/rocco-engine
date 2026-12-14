@@ -5,8 +5,10 @@
 Run it with no arguments in a game's folder. It writes build/web/ there.
 
 The script runs `roc build --target=wasm32`, then adds the loader, rocco.js and
-the Default page from the platform's targets/wasm32 folder. It packs
-<game dir>/assets into index.data and zips the page with index.html at the top.
+the Default page from the platform's targets/wasm32 folder. It packs the
+shaders, the Prefabs and the asset file list of <game dir>/assets into
+index.data, and copies every other asset file into assets/, where the page
+fetches it when a Load needs it. It zips the page with index.html at the top.
 If <game dir>/web exists, its files are copied over the Default page.
 
 It finds the platform through the platform string in <game dir>/main.roc: a
@@ -26,6 +28,10 @@ import zipfile
 KINDS = {0: 'func', 1: 'table', 2: 'memory', 3: 'global', 4: 'tag'}
 PAGE_FILES = ['index.html', 'rocco.js', 'index.js', 'index.wasm', 'index.data', 'index.data.js']
 BUILD_FILES = [file for file in PAGE_FILES if file != 'index.html']
+# The web host takes its names on disk from this file in index.data.
+FILE_LIST_PATH = '/asset-files.txt'
+# itch.io takes at most this many files in one upload.
+PAGE_FILE_LIMIT = 1000
 TARGET_FILES = ['index.html', 'rocco.js', 'index.js', 'reference.wasm']
 CANVAS_ID = re.compile(r'''(?<![\w-])id\s*=\s*["']canvas["']''')
 ROCCO_SCRIPT = re.compile(r'''<script\b[^>]*(?<![\w-])src\s*=\s*["'](\./)?rocco\.js([?#][^"']*)?["']''')
@@ -193,6 +199,7 @@ def game_page_files(web_dir):
 # Names compare in any case, because macOS and Windows file names do.
 def game_page_problems(web_dir, files):
     problems = [f'{web_dir}/{file} has a name that the build writes. Rename it.' for file in files if file.lower() in BUILD_FILES]
+    problems += [f'{web_dir}/{file} is in the folder of the asset files. Move it out of assets/.' for file in files if file.lower().startswith('assets/')]
     if 'index.html' not in files:
         return problems + [f'{web_dir}/index.html is missing. The Page needs it.']
     with open(os.path.join(web_dir, 'index.html'), encoding='utf-8', errors='replace') as f:
@@ -272,6 +279,25 @@ def asset_files(assets):
     return [('/', 'assets')] + dirs, files
 
 
+def packed_in_data(path):
+    """True when a Game page packs the file into index.data: the shaders and every
+    Prefab, so a World Load walks with no fetch. The page fetches every other file
+    when a Load needs it. The same rule as packed in scripts/WebData.roc."""
+    return path.startswith('/assets/shaders/') or path.startswith('/assets/prefabs/')
+
+
+def file_list(paths):
+    """The asset file list: each FS path below the page, without its first "/",
+    one per line."""
+    return ''.join(f'{path[1:]}\n' for path in paths)
+
+
+def file_count_problem(count):
+    if count > PAGE_FILE_LIMIT:
+        return f'the page has {count} files, but itch.io takes at most 1,000 in an upload. Use fewer asset files.'
+    return None
+
+
 def data_loader(dirs, entries, locate_file=False):
     """index.data.js: it fetches index.data at once, then fills the Emscripten FS in preRun,
     before main runs. index.js reads Module.preRun when it loads, after this script.
@@ -309,25 +335,37 @@ def data_loader(dirs, entries, locate_file=False):
 
 # A game with no assets folder gets no index.data, as a native game finds no
 # folder. The page always loads index.data.js, so that file is written empty.
+# Gives the loose asset files, as paths below page_dir.
 def pack_assets(game_dir, page_dir):
     assets = os.path.join(os.path.abspath(game_dir), 'assets')
     for file in ['index.data', 'index.data.js']:
         if os.path.exists(os.path.join(page_dir, file)):
             os.remove(os.path.join(page_dir, file))
+    shutil.rmtree(os.path.join(page_dir, 'assets'), ignore_errors=True)
     if not os.path.isdir(assets):
         open(os.path.join(page_dir, 'index.data.js'), 'w').close()
-        return
+        return []
     dirs, files = asset_files(assets)
-    entries, offset = [], 0
+    entries, offset, loose = [], 0, []
     with open(os.path.join(page_dir, 'index.data'), 'wb') as out:
         for path, source in files:
+            if not packed_in_data(path):
+                loose.append(path[1:])
+                target = os.path.join(page_dir, *path[1:].split('/'))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(source, target)
+                continue
             with open(source, 'rb') as f:
                 data = f.read()
             out.write(data)
             entries.append([path, offset, offset + len(data)])
             offset += len(data)
+        listed = file_list([path for path, _ in files]).encode()
+        out.write(listed)
+        entries.append([FILE_LIST_PATH, offset, offset + len(listed)])
     with open(os.path.join(page_dir, 'index.data.js'), 'w') as f:
         f.write(data_loader([list(dir) for dir in dirs], entries))
+    return loose
 
 
 # roc build exits with 2 when the game has warnings and still writes the wasm.
@@ -374,11 +412,15 @@ def package(game_dir, page_dir, target):
         f.write(js)
     copy_default_page(target, page_dir)
     copy_game_page(web_dir, page_dir, web_files)
-    pack_assets(game_dir, page_dir)
+    loose = pack_assets(game_dir, page_dir)
     zip_name = f'{os.path.basename(os.path.abspath(game_dir))}-web.zip'
     zip_path = os.path.join(page_dir, zip_name)
     # page_files already holds index.html, at the top of the zip.
-    write_zip(zip_path, page_dir, page_files(page_dir) + [file for file in web_files if file != 'index.html'])
+    files = page_files(page_dir) + [file for file in web_files if file != 'index.html'] + loose
+    problem = file_count_problem(len(files))
+    if problem:
+        raise BuildError(problem)
+    write_zip(zip_path, page_dir, files)
     return zip_path
 
 

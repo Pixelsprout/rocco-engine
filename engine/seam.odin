@@ -77,7 +77,9 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 // With loaded_json, it appends each pack name there, as a JSON string.
 // With block, the pass runs until every pending Load is complete, as
 // Lockstep and Headless need. Otherwise it stops after the Packs' budget.
-seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^Span_Sink = nil, block := true) {
+// fetching is true when a Load waits for a file on its way from the page,
+// which arrives only between Frames.
+seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^Span_Sink = nil, block := true) -> (fetching: bool) {
 	span := span_open()
 	finished, stats := pack_upload_pass(s.packs, context.temp_allocator, block, s.packs.uploads.budget)
 	span_close(spans, .Upload, span)
@@ -91,6 +93,7 @@ seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^
 			json_write_string(loaded_json, load.pack)
 		}
 	}
+	return stats.fetching
 }
 
 // The Spans split the work finer than step_time and view_time, which the

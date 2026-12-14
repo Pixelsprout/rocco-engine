@@ -186,7 +186,7 @@ Step : { name : Str, folders : List(WebData.Folder), files : List({ path : Str, 
 
 DataFile : { path : Str, bytes : List(U8), step : Str }
 
-# One index.data for every Tour step: the union of the Tutorial steps' assets folders.
+# One index.data for every Tour step: the union of the Tutorial steps' assets folders, and their file list.
 write_shared_data! : Path.Path => Try({}, _)
 write_shared_data! = |out| {
 	tutorial = Path.utf8("examples/tutorial")
@@ -207,7 +207,8 @@ write_shared_data! = |out| {
 		}
 	}
 	shared = shared_data($steps)?
-	packed = pack_data(shared.files)
+	listed = { path: WebData.file_list_path, bytes: WebData.file_list(shared.files.map(|file| file.path)).to_utf8(), step: "" }
+	packed = pack_data(shared.files.append(listed))
 	out.join("index.data").write_bytes!(packed.data)?
 	out.join("index.data.js").write_utf8!(WebData.data_loader({ folders: shared.folders, entries: packed.entries, page: Tour }))
 }

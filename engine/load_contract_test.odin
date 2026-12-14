@@ -227,3 +227,32 @@ test_lockstep_waits_at_the_upload_pass_and_real_clock_spreads_the_load :: proc(t
 		fake_host_destroy(&s)
 	}
 }
+
+// The page calls back between Frames, so a Lockstep Frame cannot wait for a
+// fetch. It runs no step, and loaded still fires before the next step.
+@(test)
+test_in_lockstep_a_frame_with_a_load_still_fetching_runs_no_step :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	dir := fetch_mesh_dir(t)
+	defer os.remove_all(dir)
+	s: State
+	fake_host_init(&s, mode = .Lockstep, assets_dir = dir)
+	defer fake_host_destroy(&s)
+	fake: Fetch_Fake
+	fetch_fake_attach(&s.packs, &fake, dir, {"meshes/a.glb"})
+	platform := fake_platform(s.clock.fixed_dt)
+
+	g_fake.next_commands = {fake_load("room", "mesh/a")}
+	frame_run(&s, platform)
+	frame_run(&s, platform)
+	frame_run(&s, platform)
+	testing.expect_value(t, g_fake.steps, 1)
+	testing.expect_value(t, g_fake.loadeds, 0)
+
+	fetch_fake_arrive(&s.packs, &fake, fake.started[0], true)
+	frame_run(&s, platform)
+	testing.expect_value(t, g_fake.steps, 2)
+	testing.expect_value(t, g_fake.loaded_at, Fake_Command_Run{steps = 1, views = 2})
+}

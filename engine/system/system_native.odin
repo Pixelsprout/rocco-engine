@@ -8,6 +8,7 @@ Error :: os.Error
 File :: os.File
 File_Flags :: os.File_Flags
 File_Info :: os.File_Info
+File_Type :: os.File_Type
 
 args := os.args
 
