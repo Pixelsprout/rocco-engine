@@ -1,6 +1,6 @@
 ---
 title: Assets and Packs
-summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, and the meshes that need no file.
+summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, Worlds and their Chunks, and the meshes that need no file.
 order: 5
 ---
 
@@ -251,6 +251,82 @@ If the sidecar is missing or bad, the PNG is in colour, or the grid is
 smaller than 2 by 2, the heightfield gets id 0 and the host logs once. Its
 entry then has `Plain`, so `Heightfield.find` gives `Err(Missing)`.
 
+## Worlds and Chunks
+
+A large world does not fit in one Load. A World is a Prefab that the host
+loads in squares. Give the Prefab file a top-level `chunks` field with the
+side of a square in metres, such as `"chunks": {"size": 64}`. Author the
+whole world in that one file.
+
+The host splits the World into a grid. Square (0, 0) spans x and z from 0
+to the size, from the World's own origin, and the indices can be negative.
+The host puts each Draw, Light, Collider, Speaker and Marker in the square
+that holds its origin. A nested Prefab goes whole to the square of its own
+origin, even when its nodes reach into the next square. A Group belongs to
+no square, so the host places each of its children on its own.
+
+A `Load` that names a World loads none of its assets. Its Manifest entry
+carries `World({ nodes, grid })`: the whole tree, as a Prefab entry carries
+it, and the grid. `Prefab.grid(manifest, name)` reads the grid: its `size`
+and its `squares`, each square with content by row and then column.
+`Prefab.nodes` and `Prefab.world` read the tree as they read a Prefab.
+
+Each square with content is a Chunk, with the asset name
+`chunk/<world>/<column>_<row>`, such as `chunk/world/-1_3`. A `Load` of a
+Chunk loads the assets of its square's nodes. Its Manifest starts with the
+Chunk, then lists each asset of the square as a Prefab lists its closure.
+Load each Chunk in a Pack of its own, so that it can unload alone.
+
+Place the World with one `Prefab` Node at the identity Pose. The host draws
+only the nodes of squares whose Chunk a loaded Pack holds. A node of any
+other square draws nothing and answers no Query. A Change still reaches it
+by its Path, and a `Replace` draws its replacement.
+
+Put the assets that several squares share in a base Pack that you load at
+the start. Then a shared mesh does not unload and load again when the
+player moves from one square to the next.
+
+`examples/streaming` loads its World and a base Pack with the tree that two
+squares share. It then keeps two columns of squares loaded, and D and A move
+them by one column:
+
+<!-- region: examples/streaming/main.roc#step -->
+```roc
+# Each Chunk loads in a Pack of its own name. The Unloads come before the
+# Loads.
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, _results, _dt| {
+	focus = model.focus + press(input, D) - press(input, A)
+	match model.grid {
+		Err(Missing) => { model: { ..model, focus }, commands: [] }
+		Ok(grid) => {
+			wanted = grid.squares.keep_if(|square| square.column == focus or square.column == focus - 1).map(chunk_name)
+			unloads = model.requested.keep_if(|name| !wanted.contains(name))
+			loads = wanted.keep_if(|name| !model.requested.contains(name))
+			requested = List.join([model.requested.keep_if(|name| wanted.contains(name)), loads])
+			commands = List.join([unloads.map(|name| Unload(name)), loads.map(|name| Load({ pack: name, assets: [name] }))])
+			{ model: { ..model, focus, requested }, commands }
+		}
+	}
+}
+
+press : Vocabulary.Input, Key -> I32
+press = |input, key| if (Key.pressed(input, key)) 1 else 0
+
+chunk_name : { column : I32, row : I32, .. } -> Str
+chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
+```
+<!-- endregion -->
+
+These cases log once:
+
+- A Chunk of a World that is not loaded, or of an empty square, gets id 0.
+  A later `Load` of the same name tries again.
+- A World inside another Prefab expands as a plain Prefab, with all of its
+  assets in that Pack.
+- An `Unload` of a World drops only its tree. A Pack that holds one of its
+  Chunks stays loaded, and its nodes draw nothing.
+
 ## Reference
 
 ### Where the host looks for assets
@@ -466,6 +542,8 @@ A Prefab file is one JSON object:
 ```
 
 - `rocco_prefab` is the file version. It must be 1.
+- `chunks` makes the Prefab a World. Its `size` is the side of a square in
+  metres, above 0. Leave it out for a plain Prefab.
 - `nodes` holds the root nodes. A Group holds its child nodes in
   `children`. No other kind has `children`.
 

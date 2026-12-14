@@ -38,12 +38,17 @@ Pack_Uploads :: struct {
 
 // What one loading Pack waits for. seen holds each name the Load and its
 // Prefabs reach. held holds one ref on each asset found or uploaded for it,
-// so no other Unload frees it before the Manifest.
+// so no other Unload frees it before the Manifest. nested holds each Prefab
+// that another Prefab or a Chunk reaches, and expanded each Prefab whose
+// names joined. chunks holds each Chunk whose World is not loaded yet.
 Load_Wait :: struct {
-	started: bool,
-	seen:    map[string]struct {},
-	assets:  [dynamic]^Asset_Load,
-	held:    [dynamic]Held_Asset,
+	started:  bool,
+	seen:     map[string]struct {},
+	nested:   map[string]struct {},
+	expanded: map[string]struct {},
+	chunks:   [dynamic]string,
+	assets:   [dynamic]^Asset_Load,
+	held:     [dynamic]Held_Asset,
 }
 
 // One asset that live Loads wait for, from its read job to its upload. Two
@@ -94,20 +99,27 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 			pack_load_start(p, &load)
 		}
 	}
+	done := make([dynamic]Finished_Load, allocator)
 	for {
-		over := !block && time.tick_since(start) >= budget
-		if (!over || stats.units == 0) && pack_upload_unit(p) {
-			stats.units += 1
-			continue
+		for {
+			over := !block && time.tick_since(start) >= budget
+			if (!over || stats.units == 0) && pack_upload_unit(p) {
+				stats.units += 1
+				continue
+			}
+			if (!over || stats.jobs == 0) && pack_run_job(p) {
+				stats.jobs += 1
+				continue
+			}
+			break
 		}
-		if (!over || stats.jobs == 0) && pack_run_job(p) {
-			stats.jobs += 1
-			continue
+		// A finished World can give a later Load the names of its Chunks.
+		if !pack_finish_loads(p, &done) || !block {
+			break
 		}
-		break
 	}
 	stats.peak_bytes = u.peak_bytes
-	return pack_finish_loads(p, allocator), stats
+	return done[:], stats
 }
 
 // Frees a Load's wait at its Manifest or its Unload. With release, it drops
@@ -150,10 +162,13 @@ pack_uploads_destroy :: proc(p: ^Packs) {
 @(private = "file")
 pack_load_start :: proc(p: ^Packs, load: ^Pending_Load) {
 	load.wait = {
-		started = true,
-		seen    = make(map[string]struct {}, p.allocator),
-		assets  = make([dynamic]^Asset_Load, p.allocator),
-		held    = make([dynamic]Held_Asset, p.allocator),
+		started  = true,
+		seen     = make(map[string]struct {}, p.allocator),
+		nested   = make(map[string]struct {}, p.allocator),
+		expanded = make(map[string]struct {}, p.allocator),
+		chunks   = make([dynamic]string, p.allocator),
+		assets   = make([dynamic]^Asset_Load, p.allocator),
+		held     = make([dynamic]Held_Asset, p.allocator),
 	}
 	for name in load.assets {
 		pack_load_want(p, load, name)
@@ -164,17 +179,31 @@ pack_load_start :: proc(p: ^Packs, load: ^Pending_Load) {
 // queues no job. The finished Load's Manifest logs it. A Sound loads there,
 // as before.
 @(private = "file")
-pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string) {
+pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := false) {
+	kind := pack_kind(name)
+	if nested && kind == .Prefab && name not_in load.wait.nested {
+		load.wait.nested[strings.clone(name, p.allocator)] = {}
+		if id, found := prefab_table_find(&p.prefabs, name); found && name in load.wait.seen {
+			pack_load_expand(p, load, name, id)
+		}
+	}
 	if name in load.wait.seen {
 		return
 	}
 	load.wait.seen[strings.clone(name, p.allocator)] = {}
-	kind := pack_kind(name)
 	if kind == .Unknown || kind == .Sound {
 		return
 	}
+	// A Chunk loads the names of its square. Its own slot comes with the
+	// Manifest.
+	if kind == .Chunk {
+		if !pack_load_chunk(p, load, name) {
+			append(&load.wait.chunks, strings.clone(name, p.allocator))
+		}
+		return
+	}
 	if id, found := pack_table_find(p, kind, name); found {
-		pack_load_hold(p, load, {kind, id})
+		pack_load_hold(p, load, {kind, id}, name)
 		return
 	}
 	u := &p.uploads
@@ -200,29 +229,56 @@ pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string) {
 
 // A Prefab's names join the Load once the Prefab is in its table.
 @(private = "file")
-pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset) {
+pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset, name: string) {
 	if pack_refcounted(asset) {
 		pack_refs(p, asset)^ += 1
 		append(&load.wait.held, asset)
 	}
-	if asset.kind != .Prefab {
+	if asset.kind == .Prefab {
+		pack_load_expand(p, load, name, asset.id)
+	}
+}
+
+// A World that the Load names directly loads no assets: its Chunks do. A
+// nested World expands as a plain Prefab.
+@(private = "file")
+pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) {
+	prefab, ok := prefab_lookup(&p.prefabs, id)
+	if !ok || name in load.wait.expanded || (prefab.chunk_size > 0 && name not_in load.wait.nested) {
 		return
 	}
-	prefab, ok := prefab_lookup(&p.prefabs, asset.id)
-	if !ok {
-		return
+	load.wait.expanded[strings.clone(name, p.allocator)] = {}
+	for each in prefab_asset_names(prefab^, context.temp_allocator) {
+		pack_load_want(p, load, each, nested = true)
 	}
-	for name in prefab_asset_names(prefab^, context.temp_allocator) {
-		pack_load_want(p, load, name)
+}
+
+// False while the Chunk's World is not loaded.
+@(private = "file")
+pack_load_chunk :: proc(p: ^Packs, load: ^Pending_Load, name: string) -> bool {
+	world_name, column, row, parsed := chunk_name_parse(name)
+	if !parsed {
+		return true
 	}
+	_, square := world_square(p, world_name, column, row) or_return
+	for each in square.names {
+		pack_load_want(p, load, each, nested = true)
+	}
+	return true
 }
 
 @(private = "file")
 pack_load_wait_delete :: proc(p: ^Packs, load: ^Pending_Load) {
-	for name in load.wait.seen {
+	for set in ([]^map[string]struct {}{&load.wait.seen, &load.wait.nested, &load.wait.expanded}) {
+		for name in set {
+			delete(name, p.allocator)
+		}
+		delete(set^)
+	}
+	for name in load.wait.chunks {
 		delete(name, p.allocator)
 	}
-	delete(load.wait.seen)
+	delete(load.wait.chunks)
 	delete(load.wait.assets)
 	delete(load.wait.held)
 	load.wait = {}
@@ -401,7 +457,7 @@ pack_asset_settle :: proc(p: ^Packs, a: ^Asset_Load, id: u32, reason: string, ou
 		}
 		ordered_remove(&load.wait.assets, i)
 		if outcome == .Added {
-			pack_load_hold(p, &load, {a.kind, id})
+			pack_load_hold(p, &load, {a.kind, id}, a.name)
 		}
 	}
 	pack_asset_free(p, a)
@@ -458,32 +514,40 @@ pack_job_release :: proc(p: ^Packs, job: ^^Load_Job) {
 
 // The front Loads whose waits are empty build their Manifests, in Load order.
 // Every asset they reach is in its table or has failed, so pack_load loads
-// nothing.
+// nothing. It gives true when a Chunk whose World just loaded gave the next
+// Load more work.
 @(private = "file")
-pack_finish_loads :: proc(p: ^Packs, allocator: mem.Allocator) -> []Finished_Load {
-	n := 0
-	for n < len(p.pending) && p.pending[n].wait.started && len(p.pending[n].wait.assets) == 0 {
-		n += 1
-	}
-	if n == 0 {
-		return nil
-	}
-	finished := make([]Finished_Load, n, allocator)
-	for i in 0 ..< n {
-		load := &p.pending[i]
+pack_finish_loads :: proc(p: ^Packs, done: ^[dynamic]Finished_Load) -> (more: bool) {
+	for len(p.pending) > 0 {
+		load := &p.pending[0]
+		if !load.wait.started {
+			return false
+		}
+		for i := 0; i < len(load.wait.chunks); {
+			name := load.wait.chunks[i]
+			if pack_load_chunk(p, load, name) {
+				delete(name, p.allocator)
+				ordered_remove(&load.wait.chunks, i)
+			} else {
+				i += 1
+			}
+		}
+		if len(load.wait.assets) > 0 {
+			return len(p.uploads.jobs) > 0
+		}
 		p.uploads.prepared = true
-		lines, _ := pack_load(p, load.pack, load.assets, allocator)
+		lines, _ := pack_load(p, load.pack, load.assets, done.allocator)
 		p.uploads.prepared = false
 		// The first lines name the pending strings, which go next.
 		for &line in lines {
-			line.name = strings.clone(line.name, allocator)
+			line.name = strings.clone(line.name, done.allocator)
 		}
-		finished[i] = {pack = strings.clone(load.pack, allocator), lines = lines}
+		append(done, Finished_Load{pack = strings.clone(load.pack, done.allocator), lines = lines})
 		pack_load_wait_free(p, load)
 		pending_load_delete(p, load)
+		ordered_remove(&p.pending, 0)
 	}
-	remove_range(&p.pending, 0, n)
-	return finished
+	return false
 }
 
 // Moves the job's output into the tables. A full table is not a failure: the
@@ -593,6 +657,8 @@ pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, 
 		return prefab_table_find(&p.prefabs, name)
 	case .Heightfield:
 		return heightfield_table_find(&p.heightfields, name)
+	case .Chunk:
+		return chunk_find(p, name)
 	case .Unknown:
 	}
 	return 0, false
@@ -615,7 +681,7 @@ pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 		return prefab_table_full(&p.prefabs)
 	case .Heightfield:
 		return heightfield_table_full(&p.heightfields)
-	case .Unknown:
+	case .Chunk, .Unknown:
 	}
 	return true
 }
@@ -637,7 +703,7 @@ pack_dir :: proc(p: ^Packs, kind: Asset_Kind) -> string {
 		return p.prefab_dir
 	case .Heightfield:
 		return p.heightfield_dir
-	case .Unknown:
+	case .Chunk, .Unknown:
 	}
 	return ""
 }

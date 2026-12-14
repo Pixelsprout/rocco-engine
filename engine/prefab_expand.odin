@@ -8,11 +8,14 @@ import "system"
 
 PREFAB_SCALE_ONE :: [3]f32{1, 1, 1}
 
-// A Prefab id holds its generation, so a Prefab loaded again misses.
+// A Prefab id holds its generation, so a Prefab loaded again misses. A
+// World's entry also keys on the world revision, so a Chunk that loads or
+// unloads builds a new entry.
 Prefab_Cache_Key :: struct {
-	placed: u64,
-	prefab: u32,
-	scale:  [3]f32,
+	placed:   u64,
+	prefab:   u32,
+	scale:    [3]f32,
+	revision: u64,
 }
 
 // leaves hold the Poses relative to the placed Group and never change after
@@ -64,12 +67,15 @@ Prefab_Space :: struct {
 	scale: [3]f32,
 }
 
+// hidden is true while the build is inside a World node whose Chunk is not
+// loaded: the node keeps its place in tree but adds no leaves.
 Prefab_Build :: struct {
 	cache:  ^Prefab_Cache,
 	packs:  ^Packs,
 	leaves: [dynamic]Node,
 	tree:   [dynamic]Prefab_Tree_Node,
 	chain:  [dynamic]string,
+	hidden: bool,
 }
 
 Prefab_Cut :: struct {
@@ -205,10 +211,11 @@ prefab_expand_placed :: proc(p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cach
 		cache.logged_unplaced = true
 		system.eprintfln("a Prefab Node of %q has id 0, so its node ids match every other placement with id 0", asset.name)
 	}
-	key := Prefab_Cache_Key{p.id, p.prefab, vec3_array(p.scale)}
+	world, is_world := world_lookup(packs, p.prefab)
+	key := Prefab_Cache_Key{p.id, p.prefab, vec3_array(p.scale), packs.world_revision if is_world else 0}
 	entry, found := cache.entries[key]
 	if !found {
-		entry = prefab_build(cache, packs, asset, key)
+		entry = prefab_build(cache, packs, asset, key, world)
 		cache.entries[key] = entry
 	}
 	if entry.used != cache.step {
@@ -249,7 +256,7 @@ prefab_entry_destroy :: proc(cache: ^Prefab_Cache, entry: ^Prefab_Cache_Entry) {
 }
 
 @(private = "file")
-prefab_build :: proc(cache: ^Prefab_Cache, packs: ^Packs, asset: ^Prefab_Asset, key: Prefab_Cache_Key) -> ^Prefab_Cache_Entry {
+prefab_build :: proc(cache: ^Prefab_Cache, packs: ^Packs, asset: ^Prefab_Asset, key: Prefab_Cache_Key, world: ^World) -> ^Prefab_Cache_Entry {
 	b := Prefab_Build {
 		cache  = cache,
 		packs  = packs,
@@ -257,7 +264,7 @@ prefab_build :: proc(cache: ^Prefab_Cache, packs: ^Packs, asset: ^Prefab_Asset, 
 		tree   = make([dynamic]Prefab_Tree_Node, 0, len(asset.nodes), cache.allocator),
 		chain  = make([dynamic]string, 0, 4, context.temp_allocator),
 	}
-	prefab_build_asset(&b, asset, {rot = 1, scale = key.scale}, prefab_hash_start(key.placed))
+	prefab_build_asset(&b, asset, {rot = 1, scale = key.scale}, prefab_hash_start(key.placed), world)
 	entry := new(Prefab_Cache_Entry, cache.allocator)
 	entry.leaves = b.leaves[:]
 	entry.tree = b.tree[:]
@@ -267,15 +274,27 @@ prefab_build :: proc(cache: ^Prefab_Cache, packs: ^Packs, asset: ^Prefab_Asset, 
 
 // The nodes come in pre-order, so a node's parent is open when it arrives,
 // and a subtree closes when a node with an earlier parent arrives. A nested
-// Prefab builds in place, inside its node's subtree.
+// Prefab builds in place, inside its node's subtree. With a World, each node
+// of a square whose Chunk is not loaded adds no leaves.
 @(private = "file")
-prefab_build_asset :: proc(b: ^Prefab_Build, asset: ^Prefab_Asset, outer: Prefab_Space, outer_hash: u64) {
+prefab_build_asset :: proc(b: ^Prefab_Build, asset: ^Prefab_Asset, outer: Prefab_Space, outer_hash: u64, world: ^World = nil) {
 	append(&b.chain, asset.name)
 	defer pop(&b.chain)
 	spaces := make([]Prefab_Space, len(asset.nodes), context.temp_allocator)
 	hashes := make([]u64, len(asset.nodes), context.temp_allocator)
 	open := make([dynamic]Prefab_Open, 0, 8, context.temp_allocator)
+	resident: []bool
+	if world != nil {
+		resident = world_resident(b.packs, world)
+	}
+	defer if world != nil {
+		b.hidden = false
+	}
 	for &node, i in asset.nodes {
+		if world != nil {
+			square := world.square_of[i]
+			b.hidden = square >= 0 && !resident[square]
+		}
 		for len(open) > 0 && open[len(open) - 1].node != node.parent {
 			prefab_close(b, pop(&open).tree)
 		}
@@ -304,9 +323,9 @@ prefab_build_asset :: proc(b: ^Prefab_Build, asset: ^Prefab_Asset, outer: Prefab
 				glow         = prefab_rgb(k.glow),
 				casts_shadow = k.casts_shadow,
 			}
-			append(&b.leaves, Node{tag = .Draw, payload = {draw = draw}})
+			prefab_leaf(b, {tag = .Draw, payload = {draw = draw}})
 		case Prefab_File_Light:
-			append(&b.leaves, Node{tag = .Light, payload = {light = prefab_light(k, space)}})
+			prefab_leaf(b, {tag = .Light, payload = {light = prefab_light(k, space)}})
 		case Prefab_File_Collider:
 			collider := Collider {
 				id    = id,
@@ -314,7 +333,7 @@ prefab_build_asset :: proc(b: ^Prefab_Build, asset: ^Prefab_Asset, outer: Prefab
 				rot   = to_quat(space.rot),
 				shape = prefab_shape(k, space.scale),
 			}
-			append(&b.leaves, Node{tag = .Collider, payload = {collider = collider}})
+			prefab_leaf(b, {tag = .Collider, payload = {collider = collider}})
 		case Prefab_File_Speaker:
 			speaker := Speaker {
 				id     = id,
@@ -324,13 +343,20 @@ prefab_build_asset :: proc(b: ^Prefab_Build, asset: ^Prefab_Asset, outer: Prefab
 				at     = {tag = .At, payload = {at = {pos = to_vec3(space.pos), range = k.range}}},
 				repeat = .Loop if k.repeat == .Loop else .Once,
 			}
-			append(&b.leaves, Node{tag = .Speaker, payload = {speaker = speaker}})
+			prefab_leaf(b, {tag = .Speaker, payload = {speaker = speaker}})
 		case Prefab_File_Instance:
 			prefab_build_nested(b, k.prefab, space, hash)
 		}
 	}
 	for len(open) > 0 {
 		prefab_close(b, pop(&open).tree)
+	}
+}
+
+@(private = "file")
+prefab_leaf :: proc(b: ^Prefab_Build, node: Node) {
+	if !b.hidden {
+		append(&b.leaves, node)
 	}
 }
 
