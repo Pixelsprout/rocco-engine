@@ -158,6 +158,29 @@ test_nested_world_expands_as_a_plain_prefab_with_one_log_line :: proc(t: ^testin
 	testing.expect(t, slice.equal(world_test_meshes(leaves), []string{"mesh/x", "mesh/z", "mesh/z"}))
 }
 
+// Holder places the World, so the walk reaches it nested before its own line.
+@(test)
+test_a_world_named_directly_stays_a_world_when_another_named_prefab_places_it :: proc(t: ^testing.T) {
+	dir := world_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+
+	lines := fake_step_with(&s, fake_load("both", "prefab/holder", "prefab/world"))
+
+	testing.expect(t, slice.equal(prefab_test_names(lines), []string{"prefab/holder", "prefab/world"}))
+	testing.expect_value(t, g_fake.loaded_contents[1], Manifest_Content_Tag.World)
+	_, is_world := world_lookup(&g_fake.packs, lines[1].id)
+	testing.expect(t, is_world)
+	_, has_x := mesh_table_find(&g_fake.meshes, "mesh/x")
+	_, has_shed := prefab_table_find(&g_fake.packs.prefabs, "prefab/shed")
+	testing.expect(t, !has_x && !has_shed)
+	testing.expect_value(t, len(g_fake.packs.logged_worlds), 0)
+}
+
 @(test)
 test_world_node_draws_only_its_resident_chunks :: proc(t: ^testing.T) {
 	dir := world_test_dir(t)

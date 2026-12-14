@@ -302,22 +302,29 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 		l.listed[name] = {}
 	}
 	// The walk appends to l.lines, which can move it, so index it each time.
-	// A World named here loads no assets: its Chunks do.
+	// A World named here loads no assets: its Chunks do. Each one is a World
+	// before the walk, so a Prefab of this Load that places it does not
+	// expand it.
+	for i in 0 ..< len(assets) {
+		line := l.lines[i]
+		if pack_kind(line.name) != .Prefab || line.name in l.walked {
+			continue
+		}
+		if asset, live := prefab_lookup(&p.prefabs, line.id); live && asset.chunk_size > 0 {
+			l.walked[line.name] = {}
+			world_add(p, line.id, asset)
+			if whole, has_whole := world_whole_line(p, line.id); has_whole && whole.name not_in l.listed {
+				whole.name = strings.clone(whole.name, allocator)
+				append(&l.lines, whole)
+				l.listed[whole.name] = {}
+			}
+		}
+	}
 	for i in 0 ..< len(assets) {
 		line := l.lines[i]
 		#partial switch pack_kind(line.name) {
 		case .Prefab:
 			if line.name in l.walked {
-				continue
-			}
-			if asset, live := prefab_lookup(&p.prefabs, line.id); live && asset.chunk_size > 0 {
-				l.walked[line.name] = {}
-				world_add(p, line.id, asset)
-				if whole, has_whole := world_whole_line(p, line.id); has_whole && whole.name not_in l.listed {
-					whole.name = strings.clone(whole.name, allocator)
-					append(&l.lines, whole)
-					l.listed[whole.name] = {}
-				}
 				continue
 			}
 			chain := []string{line.name}

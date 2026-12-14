@@ -47,13 +47,12 @@ Pack_Uploads :: struct {
 
 // What one loading Pack waits for. seen holds each name the Load and its
 // Prefabs reach. held holds one ref on each asset found or uploaded for it,
-// so no other Unload frees it before the Manifest. nested holds each Prefab
-// that another Prefab or a Chunk reaches, and expanded each Prefab whose
-// names joined. chunks holds each Chunk whose World is not loaded yet.
+// so no other Unload frees it before the Manifest. expanded holds each
+// Prefab whose names joined. chunks holds each Chunk whose World is not
+// loaded yet.
 Load_Wait :: struct {
 	started:  bool,
 	seen:     map[string]struct {},
-	nested:   map[string]struct {},
 	expanded: map[string]struct {},
 	chunks:   [dynamic]string,
 	assets:   [dynamic]^Asset_Load,
@@ -186,7 +185,6 @@ pack_load_start :: proc(p: ^Packs, load: ^Pending_Load) {
 	load.wait = {
 		started  = true,
 		seen     = make(map[string]struct {}, p.allocator),
-		nested   = make(map[string]struct {}, p.allocator),
 		expanded = make(map[string]struct {}, p.allocator),
 		chunks   = make([dynamic]string, p.allocator),
 		assets   = make([dynamic]^Asset_Load, p.allocator),
@@ -201,14 +199,8 @@ pack_load_start :: proc(p: ^Packs, load: ^Pending_Load) {
 // queues no job. The finished Load's Manifest logs it. A Sound loads there,
 // as before, so it waits here only for a fetch.
 @(private = "file")
-pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := false) {
+pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string) {
 	kind := pack_kind(name)
-	if nested && kind == .Prefab && name not_in load.wait.nested {
-		load.wait.nested[strings.clone(name, p.allocator)] = {}
-		if id, found := prefab_table_find(&p.prefabs, name); found && name in load.wait.seen {
-			pack_load_expand(p, load, name, id)
-		}
-	}
 	if name in load.wait.seen {
 		return
 	}
@@ -270,16 +262,16 @@ pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset, name: 
 	}
 }
 
-// A World that the Load names directly loads only its heightfield, which
-// world_add reads when the Load finishes: its Chunks load the rest. A nested
-// World expands as a plain Prefab.
+// A World that the Load names directly loads only its heightfield: its
+// Chunks load the rest. It stays a World when another Prefab of the Load
+// places it. A World that the Load only reaches expands as a plain Prefab.
 @(private = "file")
 pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) {
 	prefab, ok := prefab_lookup(&p.prefabs, id)
 	if !ok || name in load.wait.expanded {
 		return
 	}
-	if prefab.chunk_size > 0 && name not_in load.wait.nested {
+	if prefab.chunk_size > 0 && slice.contains(load.assets, name) {
 		if prefab.heightfield != "" {
 			pack_load_want(p, load, prefab.heightfield)
 		}
@@ -287,7 +279,7 @@ pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) 
 	}
 	load.wait.expanded[strings.clone(name, p.allocator)] = {}
 	for each in prefab_asset_names(prefab^, context.temp_allocator) {
-		pack_load_want(p, load, each, nested = true)
+		pack_load_want(p, load, each)
 	}
 }
 
@@ -300,14 +292,14 @@ pack_load_chunk :: proc(p: ^Packs, load: ^Pending_Load, name: string) -> bool {
 	}
 	_, square := world_square(p, world_name, column, row) or_return
 	for each in square.names {
-		pack_load_want(p, load, each, nested = true)
+		pack_load_want(p, load, each)
 	}
 	return true
 }
 
 @(private = "file")
 pack_load_wait_delete :: proc(p: ^Packs, load: ^Pending_Load) {
-	for set in ([]^map[string]struct {}{&load.wait.seen, &load.wait.nested, &load.wait.expanded}) {
+	for set in ([]^map[string]struct {}{&load.wait.seen, &load.wait.expanded}) {
 		for name in set {
 			delete(name, p.allocator)
 		}
