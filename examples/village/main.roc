@@ -395,9 +395,9 @@ expect {
 ready : Model -> Bool
 ready = |model| requests(model).all(|request| model.loaded_packs.contains(request.pack)) and expected_assets.all(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)) and model.manifest.all(|entry| entry.id != 0)
 
-# The host runs each Load whole, and a Prefab Load loads its whole closure.
-# One Pack per mesh, one at a time, keeps each Frame short; the village Pack
-# then finds its meshes loaded.
+# A Load's loaded fires once its whole closure is in, and the host gives no
+# progress. One Pack per mesh, one at a time, lets the loading screen count
+# the meshes; the village Pack then finds its meshes loaded.
 requests : Model -> List({ pack : Str, assets : List(Str) })
 requests = |model| List.join([model.meshes.map(|asset| { pack: asset, assets: [asset] }), [{ pack: village_pack, assets: [village_name] }, { pack: "lighting", assets: Lighting.assets }, { pack: "village-vegetation", assets: Vegetation.assets }, { pack: "effects", assets: Effects.assets }]])
 

@@ -295,8 +295,9 @@ names.
 
 Place the World with one `Prefab` Node at the identity Pose. The host draws
 only the nodes of squares whose Chunk a loaded Pack holds. A node of any
-other square draws nothing and answers no Query. A Change still reaches it
-by its Path, and a `Replace` draws its replacement.
+other square draws nothing, lights nothing, collides with nothing and plays
+nothing, so it answers no Query. A Change still reaches it by its Path, and
+a `Replace` draws its replacement.
 
 Put the assets that several squares share in a base Pack that you load at
 the start. Then a shared mesh does not unload and load again when the
@@ -308,8 +309,8 @@ These cases log once:
   A later `Load` of the same name tries again.
 - A World inside another Prefab expands as a plain Prefab, with all of its
   assets in that Pack.
-- An `Unload` of a World drops only its tree. A Pack that holds one of its
-  Chunks stays loaded, and its nodes draw nothing.
+- An `Unload` of a World drops only its node list and heightfield. A Pack
+  that holds one of its Chunks stays loaded, and its nodes draw nothing.
 
 ### Stream a World
 
