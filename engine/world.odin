@@ -380,22 +380,23 @@ world_heightfield :: proc(p: ^Packs, asset: ^Prefab_Asset) -> u32 {
 	if name in p.logged_assets {
 		return 0
 	}
-	reason := fmt.tprintf("which is not in %v", p.heightfield_dir)
+	// The read job of the World's Load failed, such as a fetch on the web.
 	if name in p.uploads.failed {
 		failed_name, failed_reason := delete_key(&p.uploads.failed, name)
-		reason = fmt.tprintf("which did not load: %v", failed_reason)
-		delete(failed_name, p.allocator)
+		p.logged_assets[failed_name] = {}
+		system.eprintfln("World %q names %q, which did not load: %v; its Chunks get no Heightfield tiles", asset.name, name, failed_reason)
 		delete(failed_reason, p.allocator)
-	} else if slice.contains(p.on_disk, name) {
-		// A finished Load reads only what its jobs loaded. A heightfield they
-		// did not load found its table full.
-		if heightfield_table_full(&p.heightfields) || p.uploads.prepared {
-			if name not_in p.logged_full {
-				p.logged_full[strings.clone(name, p.allocator)] = {}
-				system.eprintfln("World %q names %q, but %v; its Chunks get no Heightfield tiles", asset.name, name, heightfield_table_full_reason())
-			}
-			return 0
+		return 0
+	}
+	if heightfield_table_full(&p.heightfields) {
+		if name not_in p.logged_full {
+			p.logged_full[strings.clone(name, p.allocator)] = {}
+			system.eprintfln("World %q names %q, but %v; its Chunks get no Heightfield tiles", asset.name, name, heightfield_table_full_reason())
 		}
+		return 0
+	}
+	reason := fmt.tprintf("which is not in %v", p.heightfield_dir)
+	if slice.contains(p.on_disk, name) {
 		id, load_reason, ok := heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
 		if ok {
 			return id

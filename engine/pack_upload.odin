@@ -248,19 +248,12 @@ pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset, name: 
 	}
 }
 
-// A World that the Load names directly loads only its heightfield, so
-// world_add finds it in its table. Its Chunks load the rest. A nested World
-// expands as a plain Prefab.
+// A World that the Load names directly loads no assets: its Chunks do. A
+// nested World expands as a plain Prefab.
 @(private = "file")
 pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) {
 	prefab, ok := prefab_lookup(&p.prefabs, id)
-	if !ok || name in load.wait.expanded {
-		return
-	}
-	if prefab.chunk_size > 0 && name not_in load.wait.nested {
-		if prefab.heightfield != "" {
-			pack_load_want(p, load, prefab.heightfield)
-		}
+	if !ok || name in load.wait.expanded || (prefab.chunk_size > 0 && name not_in load.wait.nested) {
 		return
 	}
 	load.wait.expanded[strings.clone(name, p.allocator)] = {}
