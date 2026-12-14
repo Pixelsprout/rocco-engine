@@ -41,8 +41,8 @@ The script builds `main.roc` with `roc build --target=wasm32`, then writes
 The page starts with `index.data` only, so a large game does not wait for
 every asset before its first frame. When a Load names an asset that the
 page does not hold yet, the engine fetches its file from `assets/`. A
-Load of a World or a Prefab needs no fetch, because `index.data` holds every
-Prefab. Two Loads that need one file fetch it once. After the engine reads a
+Load walks a World or a Prefab with no fetch, because `index.data` holds
+every Prefab. A World's Load fetches only the World's heightfield. Two Loads that need one file fetch it once. After the engine reads a
 fetched file, it deletes the file from the page's memory, so an asset that
 unloads and loads again is fetched again. The browser's cache usually holds
 it.
