@@ -454,12 +454,18 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 	m.textures = make([]Mesh_Texture, len(m.data.textures), t.allocator)
 	m.ordinary_textures = make([]Mesh_Texture, len(m.data.textures), t.allocator)
 	for tex, i in m.data.textures {
+		// A texture whose decode failed binds none, as one with no slot does.
+		if tex.key.digest == {} && len(tex.levels) == 0 { continue }
 		ok: bool
 		m.textures[i], ok = texture_cache_acquire(&t.texture_cache, tex)
 		if !ok { return false }
 		if tex.alpha_cutoff > 0 {
-			base := tex.levels[0]
-			ordinary := texture_build(base.width, base.height, base.pixels, tex.sampler, tex.srgb, context.temp_allocator)
+			// A Load uploaded the ordinary image under its own key.
+			ordinary := Texture{sampler = tex.sampler, srgb = tex.srgb}
+			if len(tex.levels) > 0 {
+				base := tex.levels[0]
+				ordinary = texture_build(base.width, base.height, base.pixels, tex.sampler, tex.srgb, context.temp_allocator)
+			}
 			ordinary.key = tex.key
 			ordinary.key.cutoff_bits = 0
 			ordinary_ok: bool

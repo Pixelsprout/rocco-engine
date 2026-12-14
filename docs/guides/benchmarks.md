@@ -344,8 +344,9 @@ define `ROCCO_SPANS`, the Span calls compile to nothing.
 
 The host writes the Spans to the CSV file in `ROCCO_SPANS_CSV` at exit. The
 first row is a header. Then each Frame has one row: the Frame number, the
-fixed steps in the Frame, one column per Span in microseconds and
-`span_cost_us`.
+fixed steps in the Frame, one column per Span in microseconds,
+`span_cost_us` and `upload_peak_bytes`, the most Load job memory that
+waited for its upload in the Frame.
 
 A Spans host stops at startup with exit code 1 if `ROCCO_SPANS_CSV` or
 `ROCCO_EXIT_AFTER_FRAMES` is not set. The host reserves one row per Frame of
@@ -354,6 +355,7 @@ write, the host exits with code 1.
 
 | Span | Runs | Measures |
 |---|---|---|
+| `upload` | per Frame | the upload pass: Load jobs with 0 workers, and the uploads |
 | `input` | per fixed step | the copy of Input into Roc |
 | `step` | per fixed step | the game's `step` |
 | `commands` | per fixed step | Command execution and the decref of the Commands |

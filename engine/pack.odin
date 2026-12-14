@@ -39,6 +39,7 @@ Held_Asset :: struct {
 Pending_Load :: struct {
 	pack:   string,
 	assets: []string,
+	wait:   Load_Wait,
 }
 
 // A Load the upload pass finished, for its loaded call. The names live in the
@@ -103,6 +104,7 @@ Packs :: struct {
 	logged_stems:   map[string]struct {},
 	// Each Prefab cycle, logged once, by prefab_cycle_key.
 	logged_cycles:  map[string]struct {},
+	uploads:        Pack_Uploads,
 	// The Worlds a Load named directly, and the Chunks that loaded Packs
 	// hold. world_revision changes whenever a square's residency can change.
 	worlds:         [dynamic]World,
@@ -166,6 +168,7 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		logged_full    = make(map[string]struct {}, allocator),
 		logged_stems   = logged_stems,
 		logged_cycles  = make(map[string]struct {}, allocator),
+		uploads        = {budget = UPLOAD_BUDGET},
 		worlds         = make([dynamic]World, allocator),
 		chunks         = make([dynamic]Chunk_Slot, allocator),
 		logged_chunks  = make(map[string]struct {}, allocator),
@@ -209,6 +212,7 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(ids, p.allocator)
 	}
 	delete(p.loaded)
+	pack_uploads_destroy(p)
 	for &load in p.pending {
 		pending_load_delete(p, &load)
 	}
@@ -263,26 +267,6 @@ pack_request :: proc(p: ^Packs, pack: string, assets: []string) -> (ok: bool) {
 	}
 	append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = names})
 	return true
-}
-
-// The upload pass: it finishes the pending Loads, oldest first, and gives
-// them in Load order for their loaded calls. Each Load runs whole.
-pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator) -> []Finished_Load {
-	if len(p.pending) == 0 {
-		return nil
-	}
-	finished := make([]Finished_Load, len(p.pending), allocator)
-	for &load, i in p.pending {
-		lines, _ := pack_load(p, load.pack, load.assets, allocator)
-		// The first lines name the pending strings, which go next.
-		for &line in lines {
-			line.name = strings.clone(line.name, allocator)
-		}
-		finished[i] = {pack = strings.clone(load.pack, allocator), lines = lines}
-		pending_load_delete(p, &load)
-	}
-	clear(&p.pending)
-	return finished
 }
 
 // Loads each named asset that is not loaded yet, and every asset a named
@@ -404,6 +388,7 @@ pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
 // ok = false.
 pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	if i := pack_pending_index(p, pack); i >= 0 {
+		pack_load_wait_free(p, &p.pending[i])
 		pending_load_delete(p, &p.pending[i])
 		ordered_remove(&p.pending, i)
 		return true
@@ -417,31 +402,7 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 		return false
 	}
 	for asset in held {
-		refs := pack_refs(p, asset)
-		refs^ -= 1
-		if refs^ > 0 {
-			continue
-		}
-		switch asset.kind {
-		case .Mesh:
-			mesh_table_remove(p.meshes, mesh_slot(asset.id))
-		case .Sky:
-			sky_table_remove(p.skies, sky_slot(asset.id))
-		case .Sound:
-			audio_sound_remove(p.audio, sound_slot(asset.id))
-		case .Image:
-			image_table_remove(p.images, image_slot(asset.id))
-		case .Shader:
-			shader_table_remove(&p.shaders, mesh_slot(asset.id))
-		case .Prefab:
-			world_drop(p, asset.id)
-			prefab_table_remove(&p.prefabs, prefab_slot(asset.id))
-		case .Heightfield:
-			heightfield_table_remove(&p.heightfields, heightfield_slot(asset.id))
-		case .Chunk:
-			chunk_remove(p, asset.id)
-		case .Unknown:
-		}
+		pack_asset_release(p, asset)
 	}
 	for request_pack, names in p.shader_requests {
 		if request_pack != pack { continue }
@@ -454,6 +415,35 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	delete(name, p.allocator)
 	delete(held, p.allocator)
 	return true
+}
+
+// Drops one ref, and unloads the asset when no Pack holds it.
+pack_asset_release :: proc(p: ^Packs, asset: Held_Asset) {
+	refs := pack_refs(p, asset)
+	refs^ -= 1
+	if refs^ > 0 {
+		return
+	}
+	switch asset.kind {
+	case .Mesh:
+		mesh_table_remove(p.meshes, mesh_slot(asset.id))
+	case .Sky:
+		sky_table_remove(p.skies, sky_slot(asset.id))
+	case .Sound:
+		audio_sound_remove(p.audio, sound_slot(asset.id))
+	case .Image:
+		image_table_remove(p.images, image_slot(asset.id))
+	case .Shader:
+		shader_table_remove(&p.shaders, mesh_slot(asset.id))
+	case .Prefab:
+		world_drop(p, asset.id)
+		prefab_table_remove(&p.prefabs, prefab_slot(asset.id))
+	case .Heightfield:
+		heightfield_table_remove(&p.heightfields, heightfield_slot(asset.id))
+	case .Chunk:
+		chunk_remove(p, asset.id)
+	case .Unknown:
+	}
 }
 
 // Resolves one name and holds its asset once for the pack.
@@ -544,7 +534,6 @@ pack_pending_index :: proc(p: ^Packs, pack: string) -> int {
 	return -1
 }
 
-@(private = "file")
 pending_load_delete :: proc(p: ^Packs, load: ^Pending_Load) {
 	for name in load.assets {
 		delete(name, p.allocator)
@@ -573,7 +562,6 @@ pack_take :: proc(p: ^Packs, pack: string) -> (name: string, held: []Held_Asset,
 
 // Id 0 is the fallback mesh, no sky, no Sound or no Image, and a primitive
 // never unloads.
-@(private = "file")
 pack_refcounted :: proc(asset: Held_Asset) -> bool {
 	switch asset.kind {
 	case .Mesh:
@@ -586,7 +574,6 @@ pack_refcounted :: proc(asset: Held_Asset) -> bool {
 	unreachable()
 }
 
-@(private = "file")
 pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 	switch asset.kind {
 	case .Mesh:
@@ -666,7 +653,16 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		pack_log_asset(p, name, fmt.tprintf("%v names %q, which is not in %v", who, name, dir))
 		return {kind, 0}
 	}
-	if full {
+	if name in p.uploads.failed {
+		failed_name, failed_reason := delete_key(&p.uploads.failed, name)
+		pack_log_asset(p, name, fmt.tprintf("%v names %q, which did not load: %v", who, name, failed_reason))
+		delete(failed_name, p.allocator)
+		delete(failed_reason, p.allocator)
+		return {kind, 0}
+	}
+	// A finished Load reads only what its jobs loaded. A name they did not
+	// load found its table full.
+	if full || (p.uploads.prepared && kind != .Sound) {
 		if name not_in p.logged_full {
 			p.logged_full[strings.clone(name, p.allocator)] = {}
 			switch kind {

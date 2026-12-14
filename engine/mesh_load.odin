@@ -53,3 +53,21 @@ mesh_load_file :: proc(t: ^Mesh_Table, dir, name: string) -> (id: u32, reason: s
 	if !added { return 0, "GPU texture upload failed", false }
 	return mesh_id(t, slot), "", true
 }
+
+// A copy of everything but the textures, which the caller fills.
+mesh_data_clone :: proc(data: Mesh_Data, allocator: mem.Allocator) -> Mesh_Data {
+	slots := slice.clone(data.material_slots, allocator)
+	for &s in slots {
+		s.name = strings.clone(s.name, allocator)
+	}
+	return {
+		vertices         = slice.clone(data.vertices, allocator),
+		influences       = slice.clone(data.influences, allocator),
+		indices          = slice.clone(data.indices, allocator),
+		parts            = slice.clone(data.parts, allocator),
+		material_slots   = slots,
+		vertex_colors    = slice.clone(data.vertex_colors, allocator),
+		vertex_materials = slice.clone(data.vertex_materials, allocator),
+		skin             = skin_clone(data.skin, allocator),
+	}
+}

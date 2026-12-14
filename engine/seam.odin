@@ -75,8 +75,14 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 // The upload pass runs at the top of a Frame, before its steps, so loaded
 // never reaches the game before the view of the step that sent the Load.
 // With loaded_json, it appends each pack name there, as a JSON string.
-seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil) {
-	for load in pack_upload_pass(s.packs, context.temp_allocator) {
+// With block, the pass runs until every pending Load is complete, as
+// Lockstep and Headless need. Otherwise it stops after the Packs' budget.
+seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^Span_Sink = nil, block := true) {
+	span := span_open()
+	finished, stats := pack_upload_pass(s.packs, context.temp_allocator, block, s.packs.uploads.budget)
+	span_close(spans, .Upload, span)
+	span_upload_peak(spans, stats.peak_bytes)
+	for load in finished {
 		seam_loaded(s, load)
 		if loaded_json != nil {
 			if strings.builder_len(loaded_json^) > 0 {

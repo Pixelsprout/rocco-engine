@@ -482,7 +482,7 @@ test_frame_run_closes_every_span_once_per_frame_and_per_step :: proc(t: ^testing
 	when SPANS {
 		testing.expect_value(t, len(rows), 3)
 		for row in rows {
-			testing.expect_value(t, row.closes, [Span]int{.Input ..= .Commit = 1})
+			testing.expect_value(t, row.closes, [Span]int{.Upload ..= .Commit = 1})
 			for us, span in row.us {
 				testing.expectf(t, us >= 0, "frame %v span %v is %v", row.frame, span, us)
 			}
@@ -506,7 +506,7 @@ test_headless_rows_leave_the_render_spans_at_zero :: proc(t: ^testing.T) {
 		rows := span_rows(&s.spans)
 		testing.expect_value(t, len(rows), 3)
 		for row in rows {
-			testing.expect_value(t, row.closes, #partial [Span]int{.Input ..= .Ui_Layout = 1})
+			testing.expect_value(t, row.closes, #partial [Span]int{.Upload ..= .Ui_Layout = 1})
 			testing.expect_value(t, row.us[.Render_Submit], 0)
 			testing.expect_value(t, row.us[.Commit], 0)
 		}

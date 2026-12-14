@@ -580,16 +580,36 @@ fails to load, gets id 0 and one log line.
 `Config.assets` lists the names on disk, with no ids, so a game can check
 its names in `init`.
 
-The upload pass runs each `Load` whole, with no time budget. A Prefab
-`Load` loads its whole closure in one pass. A game can spread the work by
-loading smaller Packs first, one per Frame. The Prefab `Load` then finds
-those assets loaded and only reads the Prefab files. The village loads
-each mesh as its own Pack, then the village Prefab.
+The upload pass splits each `Load` into jobs (ADR 0053). A read job reads
+and parses one asset. A mesh's read job gives each texture with a key from
+its PNG bytes, before any decode. The pass looks up each key in the
+texture cache and queues one decode job per miss, so two `Load`s that need
+one key decode it once. A Prefab joins its names to the `Load` when it
+arrives, so the closure loads over several Frames. Sounds still load
+whole when the `Load` completes.
+
+The pass then uploads units, from the oldest `Load` first. A unit is one
+texture image with its mip chain, or the buffers of one mesh, or one
+Image, sky, heightfield, Prefab or Shader into its table. With 0 workers,
+the pass runs the jobs itself, one whole job at a time. In real time the
+pass stops after 4 ms, but it runs at least one job and one unit in each
+Frame. So a heavy job still makes one long Frame. Lockstep and Headless
+have no budget: the pass runs until every pending `Load` is complete. A
+release village run spreads its Loads over about 170 Frames, with no
+Frame 1 freeze ([evidence](evidence/load-jobs-village-2026-12-14.md)).
+
+An asset fails in its job, but the `Load`'s Manifest logs it, with the
+line a synchronous `Load` gave. The upload pass has its own Span,
+`upload`, and the Spans CSV records the most job bytes that waited for
+an upload during the pass.
 
 A Pack is loading from its `Load` until its `loaded` or its `Unload`. A
 game tracks the Packs it has requested and sends each `Load` once. An
 `Unload` of a loading Pack cancels its `Load`, and `loaded` never fires
-for it. A later `Load` of the same name starts again.
+for it. The host frees the results of its jobs and releases each asset it
+uploaded. A decode belongs to its texture key, so another loading Pack
+that needs the key still gets it. A later `Load` of the same name starts
+again.
 
 The game sends `Unload(pack)` when it is done with a pack. Packs are
 independent. Any number can be loaded at once, and each unloads by name in

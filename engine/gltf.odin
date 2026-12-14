@@ -246,6 +246,8 @@ Glb_Loader :: struct {
 	notes:            Glb_Notes,
 	skinned:          bool,
 	rigid:            bool,
+	// Without decode, each PNG texture keeps its bytes and key for a decode job.
+	decode:           bool,
 }
 
 // Named source materials cannot merge, even when their values match.
@@ -292,7 +294,7 @@ Glb_View :: struct {
 
 // Returned data must outlive parse scratch. Failed parses leave no retained allocations.
 // Skinned mesh nodes merge in bind-pose space with their Skin and Clips.
-glb_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (data: Mesh_Data, notes: Glb_Notes, err: Glb_Error) {
+glb_parse :: proc(bytes: []byte, allocator: mem.Allocator, decode := true) -> (data: Mesh_Data, notes: Glb_Notes, err: Glb_Error) {
 	// Keep allocator unchanged when the caller passes context.temp_allocator.
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
@@ -308,6 +310,7 @@ glb_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (data: Mesh_Data, 
 		runs         = make([dynamic]Glb_Material_Run, context.temp_allocator),
 		textures     = make([dynamic]Texture, context.temp_allocator),
 		texture_keys = make([dynamic]Glb_Texture_Key, context.temp_allocator),
+		decode       = decode,
 	}
 	if json.unmarshal(json_chunk, &l.gltf, allocator = context.temp_allocator) != nil {
 		return {}, {}, .Bad_Json
@@ -926,6 +929,17 @@ glb_texture :: proc(l: ^Glb_Loader, index: int, srgb: bool, allocator: mem.Alloc
 	switch img.mime_type {
 	case "image/png":
 		key := texture_key(bytes, .Srgb if srgb else .Linear, sampler.mipmaps, alpha_cutoff)
+		if !l.decode {
+			width, height, sized := png_size(bytes)
+			if !sized {
+				l.notes += {.Bad_Png}
+				return nil, .None
+			}
+			// texture_build keeps a cutoff only on a texture with more than one level.
+			levels := sampler.mipmaps && (width > 1 || height > 1)
+			cutoff := alpha_cutoff if levels && alpha_cutoff > 0 && alpha_cutoff <= 1 else 0
+			return Texture{key = key, sampler = sampler, srgb = srgb, alpha_cutoff = cutoff, png = bytes}, .None
+		}
 		// Each PNG releases its decoder scratch after retained pixels are copied.
 		scratch: arenas.Arena
 		defer arenas.destroy(&scratch)
