@@ -32,10 +32,25 @@ The script builds `main.roc` with `roc build --target=wasm32`, then writes
 | `index.html` | The page. A game without a `web/` folder gets the default page. A game can have [its own page](#your-own-page). |
 | `rocco.js` | The engine's start-up code. It checks for WebGPU, then loads the two scripts below. |
 | `index.data.js` | The loader for `index.data`. |
-| `index.data` | Every file in the game's `assets/` folder. A game with no `assets/` folder has no `index.data`. |
+| `index.data` | The shaders and every Prefab from the game's `assets/` folder, and the list of all its asset files. A game with no `assets/` folder has no `index.data`. |
+| `assets/` | Every other asset file, such as meshes, skies, Images and Sounds. The page fetches each file when a Load needs it. |
 | `index.js` | emscripten's loader for the wasm. |
 | `index.wasm` | The engine and your game. |
 | `<folder>-web.zip` | The files above, with `index.html` at the top. `<folder>` is the name of the game's folder. |
+
+The page starts with `index.data` only, so a large game does not wait for
+every asset before its first frame. When a Load names an asset that the
+page does not hold yet, the engine fetches its file from `assets/`. A
+Load walks a World or a Prefab with no fetch, because `index.data` holds
+every Prefab. A World's Load fetches only the World's heightfield. Two Loads that need one file fetch it once. After the engine reads a
+fetched file, it deletes the file from the page's memory, so an asset that
+unloads and loads again is fetched again. The browser's cache usually holds
+it.
+
+If a fetch fails, the engine tries once more. If the second try fails too,
+the asset gets id 0, the console gets one line that names the file, and
+`loaded` still arrives. This is the same as an asset that did not load in a
+native build.
 
 The script finds the web host through the `platform` URL in the header of
 `main.roc`. Roc keeps each bundle in its cache, and the platform bundle holds
@@ -56,8 +71,8 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory build/web
 Then open http://127.0.0.1:8000. A browser gives WebGPU only to a page from
 `localhost`, `127.0.0.1` or an `https://` address. Without `--bind`, the
 server prints `http://[::]:8000/`, and that address gets no WebGPU. A page
-opened from a `file://` URL cannot load `index.data`, so it needs a server
-too.
+opened from a `file://` URL cannot load `index.data` or fetch its assets, so
+it needs a server too.
 
 ### In a rocco checkout
 
@@ -87,6 +102,11 @@ sh scripts/toolchain.sh run roc scripts/build.roc web tutorial/08-sound
 Run `web-host` again after you change the engine.
 
 ## Upload to itch.io
+
+itch.io takes at most 1,000 files in one upload. The zip holds the page
+files, your own page's files and one file for each asset outside
+`index.data`. If the zip would hold more than 1,000 files, the build stops
+and says how many it has.
 
 1. Create a new project and set its kind to **HTML**.
 2. Upload the zip, and tick **This file will be played in the browser**.
@@ -140,6 +160,8 @@ things, or the build stops with an error that names the missing one:
 The build also writes `index.js`, `index.wasm`, `index.data` and
 `index.data.js`. If a file at the top of `web/` has one of these names, or
 `rocco.js`, the build stops. Upper and lower case count as the same name.
+The build writes the asset files into `assets/`, so it also stops if `web/`
+has an `assets/` folder.
 
 ### Start the game
 
@@ -260,6 +282,12 @@ Then open http://127.0.0.1:8000/index.html?bridge=7878 in Chrome, and
 send requests with `roc scripts/tools.roc bridge --port 7878 hello` and the
 other commands. Each command is its own connection, and the page keeps its
 place between them. The Relay exits after it passes on the reply to `quit`.
+
+A Bridge run is Lockstep, and a native Lockstep run finishes each Load
+before the next step. A page gets a fetched file only between frames, so
+while a Load waits for a fetch, a frame takes no step, and a `step` reply
+waits. Each `loaded` still arrives before the first step after its Load, so
+the steps and Scenes match a native run.
 
 The page reads `?bridge` only when it was served from `localhost` or
 `127.0.0.1`. On itch.io or any other host, the page ignores it and opens

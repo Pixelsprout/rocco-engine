@@ -18,6 +18,8 @@ Upload_Pass_Stats :: struct {
 	jobs:       int,
 	units:      int,
 	peak_bytes: int,
+	// True when the pass ends while a live Load waits for a file on its way.
+	fetching:   bool,
 }
 
 // The Load jobs and what they wait for. Only the main thread touches it,
@@ -25,9 +27,13 @@ Upload_Pass_Stats :: struct {
 // the pass has not taken. With workers, each of them is out on the pool. The
 // pass takes results in this order, so N workers load as 0 do. failed holds
 // the reason of each asset that failed, until a finished Load logs it.
+// fetches holds each file on its way from the page, by path. Only the web
+// fetches, and it has 0 workers.
 Pack_Uploads :: struct {
 	jobs:          [dynamic]^Load_Job,
 	pool:          Load_Pool,
+	fetcher:       Pack_Fetcher,
+	fetches:       map[string]^File_Fetch,
 	assets:        map[string]^Asset_Load,
 	textures:      map[Texture_Key]^Texture_Wait,
 	failed:        map[string]string,
@@ -57,11 +63,14 @@ Load_Wait :: struct {
 // One asset that live Loads wait for, from its read job to its upload. Two
 // Loads that name it share it. A mesh has one texture wait per texture of its
 // data, nil where it has none, and one per alpha cutoff texture for its
-// ordinary image. A Pack Image has one.
+// ordinary image. A Pack Image has one. Its read job waits for its fetches.
+// A Sound has no job: it waits here only for its fetch, and loads with the
+// Manifest.
 Asset_Load :: struct {
 	name:     string,
 	kind:     Asset_Kind,
 	job:      ^Load_Job,
+	fetches:  [dynamic]^File_Fetch,
 	ran:      bool,
 	waiters:  int,
 	textures: []^Texture_Wait,
@@ -102,6 +111,8 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 	if load_pool_workers(&u.pool) > 0 {
 		pack_take_results(p, wait = false)
 	}
+	pack_fetch_poll(p)
+	pack_sounds_fetched(p)
 	for &load in p.pending {
 		if !load.wait.started {
 			pack_load_start(p, &load)
@@ -115,7 +126,7 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 				stats.units += 1
 				continue
 			}
-			if (!over || stats.jobs == 0) && pack_run_job(p, wait = block) {
+			if (!over || stats.jobs == 0) && pack_run_job(p, block) {
 				stats.jobs += 1
 				continue
 			}
@@ -127,6 +138,7 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 		}
 	}
 	stats.peak_bytes = u.peak_bytes
+	stats.fetching = pack_fetch_waiting(p)
 	return done[:], stats
 }
 
@@ -158,6 +170,7 @@ pack_uploads_destroy :: proc(p: ^Packs) {
 	}
 	assert(len(u.assets) == 0 && len(u.textures) == 0 && len(u.jobs) == 0)
 	load_pool_stop(&u.pool, p.allocator)
+	pack_fetches_destroy(p)
 	delete(u.jobs)
 	delete(u.assets)
 	delete(u.textures)
@@ -186,7 +199,7 @@ pack_load_start :: proc(p: ^Packs, load: ^Pending_Load) {
 
 // The checks follow pack_asset_id, so a name that it would log or give id 0
 // queues no job. The finished Load's Manifest logs it. A Sound loads there,
-// as before.
+// as before, so it waits here only for a fetch.
 @(private = "file")
 pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := false) {
 	kind := pack_kind(name)
@@ -200,7 +213,7 @@ pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := f
 		return
 	}
 	load.wait.seen[strings.clone(name, p.allocator)] = {}
-	if kind == .Unknown || kind == .Sound {
+	if kind == .Unknown {
 		return
 	}
 	// A Chunk loads the names of its square. Its own slot comes with the
@@ -212,7 +225,9 @@ pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := f
 		return
 	}
 	if id, found := pack_table_find(p, kind, name); found {
-		pack_load_hold(p, load, {kind, id}, name)
+		if kind != .Sound {
+			pack_load_hold(p, load, {kind, id}, name)
+		}
 		return
 	}
 	u := &p.uploads
@@ -228,10 +243,17 @@ pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string, nested := f
 		return
 	}
 	a := new(Asset_Load, p.allocator)
-	a^ = {name = strings.clone(name, p.allocator), kind = kind, waiters = 1}
-	a.job = load_job_new(.Read, kind, pack_dir(p, kind), name, nil, p.allocator)
-	a.job.owner = a
-	pack_job_queue(p, a.job)
+	a^ = {name = strings.clone(name, p.allocator), kind = kind, waiters = 1, fetches = make([dynamic]^File_Fetch, p.allocator)}
+	pack_fetch_want(p, a)
+	if kind == .Sound && len(a.fetches) == 0 {
+		pack_asset_free(p, a)
+		return
+	}
+	if kind != .Sound {
+		a.job = load_job_new(.Read, kind, pack_dir(p, kind), name, nil, p.allocator)
+		a.job.owner = a
+		pack_job_queue(p, a.job)
+	}
 	u.assets[a.name] = a
 	append(&load.wait.assets, a)
 }
@@ -248,12 +270,19 @@ pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset, name: 
 	}
 }
 
-// A World that the Load names directly loads no assets: its Chunks do. A
-// nested World expands as a plain Prefab.
+// A World that the Load names directly loads only its heightfield, which
+// world_add reads when the Load finishes: its Chunks load the rest. A nested
+// World expands as a plain Prefab.
 @(private = "file")
 pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) {
 	prefab, ok := prefab_lookup(&p.prefabs, id)
-	if !ok || name in load.wait.expanded || (prefab.chunk_size > 0 && name not_in load.wait.nested) {
+	if !ok || name in load.wait.expanded {
+		return
+	}
+	if prefab.chunk_size > 0 && name not_in load.wait.nested {
+		if prefab.heightfield != "" {
+			pack_load_want(p, load, prefab.heightfield)
+		}
 		return
 	}
 	load.wait.expanded[strings.clone(name, p.allocator)] = {}
@@ -301,25 +330,49 @@ pack_job_queue :: proc(p: ^Packs, job: ^Load_Job) {
 	}
 }
 
-// Takes the oldest job's result. With 0 workers it runs the job inline, and a
-// job is never split. With workers and wait, it waits for the result.
+// Takes the oldest job's result. With workers, it waits for the result when
+// block is true. With 0 workers, it runs the oldest job whose files are all
+// in the page, inline. A job is never split. A read whose fetch failed does
+// not run: it fails.
 @(private = "file")
-pack_run_job :: proc(p: ^Packs, wait: bool) -> bool {
+pack_run_job :: proc(p: ^Packs, block: bool) -> bool {
+	if load_pool_workers(&p.uploads.pool) > 0 {
+		return pack_take_job(p, block)
+	}
+	u := &p.uploads
+	i := pack_job_next(p, block)
+	if i < 0 {
+		return false
+	}
+	job := u.jobs[i]
+	ordered_remove(&u.jobs, i)
+	reason: string
+	if a, read := job.owner.(^Asset_Load); read {
+		_, reason = pack_fetch_state(a)
+	}
+	if reason == "" {
+		load_job_run(job)
+	} else {
+		job.reason = strings.clone(reason, arenas.allocator(&job.arena))
+	}
+	pack_job_done(p, job)
+	return true
+}
+
+// Takes the oldest job once a worker gives its result.
+@(private = "file")
+pack_take_job :: proc(p: ^Packs, wait: bool) -> bool {
 	u := &p.uploads
 	if len(u.jobs) == 0 {
 		return false
 	}
 	job := u.jobs[0]
-	if load_pool_workers(&u.pool) == 0 {
-		load_job_run(job)
-	} else {
-		pack_take_results(p, wait = false)
-		for wait && !job.done {
-			pack_take_results(p, wait = true)
-		}
-		if !job.done {
-			return false
-		}
+	pack_take_results(p, wait = false)
+	for wait && !job.done {
+		pack_take_results(p, wait = true)
+	}
+	if !job.done {
+		return false
 	}
 	ordered_remove(&u.jobs, 0)
 	pack_job_done(p, job)
@@ -338,6 +391,45 @@ pack_take_results :: proc(p: ^Packs, wait: bool) {
 	}
 }
 
+// The index of the next job to run, or -1. A blocking pass keeps the order
+// of a native run, so a job waits behind a fetch there.
+@(private = "file")
+pack_job_next :: proc(p: ^Packs, block: bool) -> int {
+	for job, i in p.uploads.jobs {
+		if a, read := job.owner.(^Asset_Load); read {
+			if state, _ := pack_fetch_state(a); state == .Fetching {
+				if block {
+					return -1
+				}
+				continue
+			}
+		}
+		return i
+	}
+	return -1
+}
+
+// A Sound whose file arrived is ready for the Manifest. One whose fetch
+// failed fails.
+@(private = "file")
+pack_sounds_fetched :: proc(p: ^Packs) {
+	sounds := make([dynamic]^Asset_Load, context.temp_allocator)
+	for _, a in p.uploads.assets {
+		if a.kind == .Sound && !a.ran {
+			append(&sounds, a)
+		}
+	}
+	for a in sounds {
+		switch state, reason := pack_fetch_state(a); state {
+		case .Arrived:
+			a.ran = true
+		case .Failed:
+			pack_asset_settle(p, a, 0, reason, .Failed)
+		case .Fetching:
+		}
+	}
+}
+
 @(private = "file")
 pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 	u := &p.uploads
@@ -346,6 +438,7 @@ pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 	switch owner in job.owner {
 	case ^Asset_Load:
 		owner.ran = true
+		pack_fetch_release(p, owner)
 		if job.reason != "" {
 			pack_asset_settle(p, owner, 0, job.reason, .Failed)
 			return
@@ -418,7 +511,7 @@ pack_texture_want :: proc(p: ^Packs, name: string, tex: Texture, image: bool, hi
 pack_upload_unit :: proc(p: ^Packs) -> bool {
 	for &load in p.pending {
 		for a in load.wait.assets {
-			if !a.ran {
+			if !a.ran || a.kind == .Sound {
 				continue
 			}
 			for w in a.textures {
@@ -510,6 +603,7 @@ pack_asset_free :: proc(p: ^Packs, a: ^Asset_Load) {
 		delete_key(&u.assets, a.name)
 	}
 	pack_job_release(p, &a.job)
+	pack_fetch_release(p, a)
 	for w in a.textures {
 		pack_texture_detach(p, w)
 	}
@@ -580,8 +674,10 @@ pack_finish_loads :: proc(p: ^Packs, done: ^[dynamic]Finished_Load) -> (more: bo
 				i += 1
 			}
 		}
-		if len(load.wait.assets) > 0 {
-			return len(p.uploads.jobs) > 0
+		for a in load.wait.assets {
+			if a.kind != .Sound || !a.ran {
+				return pack_job_next(p, block = true) >= 0
+			}
 		}
 		p.uploads.prepared = true
 		lines, _ := pack_load(p, load.pack, load.assets, done.allocator)

@@ -28,8 +28,14 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	s.use_debug_camera = options.debug_camera
 	s.alloc_report = options.alloc_report
 	s.read_gamepads = options.read_gamepads
+	when ODIN_OS == .Freestanding {
+		fetcher := web_fetcher(&s.packs)
+	}
 	packs_init(&s.packs, options.assets_dir, context.allocator)
 	load_pool_start(&s.packs.uploads.pool, options.load_workers, context.allocator)
+	when ODIN_OS == .Freestanding {
+		s.packs.uploads.fetcher = fetcher
+	}
 	s.launch = seam_launch(&s.seam, calls, host_config(s, options))
 	field, rule, ok = launch_check(s.launch)
 	if !ok {

@@ -149,6 +149,25 @@ test_world_tile_cut_says_why_a_heightfield_does_not_cut :: proc(t: ^testing.T) {
 	testing.expect_value(t, reason, "its origin (-128, 200) does not lie on a corner of the 128 m squares")
 }
 
+@(test)
+test_a_world_reads_its_heightfield_on_a_worker :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := world_tile_test_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir, workers = LOAD_POOL_TEST_WORKERS)
+	defer upload_fixture_destroy(&f)
+
+	pack_request(&f.packs, "land", {"prefab/land"})
+	finished, stats := pack_upload_pass(&f.packs, context.temp_allocator)
+
+	testing.expect_value(t, len(finished), 1)
+	// The Prefab's read job and the heightfield's.
+	testing.expect_value(t, stats.jobs, 2)
+	world, ok := pack_line_world(&f.packs, finished[0].lines[0])
+	testing.expect(t, ok && world.heightfield != 0)
+}
+
 World_Tile_Run :: struct {
 	lines:   [][]Manifest_Line,
 	squares: []World_Grid_Square,
