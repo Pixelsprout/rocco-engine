@@ -1,4 +1,4 @@
-{"rocco_prefab": 1, "chunks": {"size": 8}, "nodes": [
+{"rocco_prefab": 1, "chunks": {"size": 8, "heightfield": "heightfield/world"}, "nodes": [
   {"id": "0000000000000001", "name": "Crates", "group": {}, "children": [
     {"id": "0000000000000010", "name": "Crate -1_-1", "pos": [-4, 0.75, -4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
     {"id": "0000000000000011", "name": "Crate -1_-1 body", "pos": [-4, 0.75, -4], "collider": {"box": [0.75, 0.75, 0.75]}},

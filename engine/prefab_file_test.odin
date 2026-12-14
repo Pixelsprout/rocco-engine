@@ -289,3 +289,15 @@ test_prefab_file_rejects_a_bad_chunk_size :: proc(t: ^testing.T) {
 	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "chunks": { "size": 8, "depth": 2 }, "nodes": [] }`, "depth")
 	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "chunks": 8, "nodes": [] }`, "chunks")
 }
+
+@(test)
+test_prefab_file_reads_the_heightfield_of_a_world :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	asset, err := prefab_file_parse(`{ "rocco_prefab": 1, "chunks": { "size": 32, "heightfield": "heightfield/land" }, "nodes": [] }`)
+	defer prefab_asset_destroy(asset)
+	testing.expect_value(t, err, "")
+	testing.expect_value(t, asset.heightfield, "heightfield/land")
+	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "chunks": { "size": 8, "heightfield": "image/land" }, "nodes": [] }`, "chunks.heightfield")
+	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "chunks": { "size": 8, "heightfield": "heightfield/" }, "nodes": [] }`, "chunks.heightfield")
+	expect_prefab_file_error(t, `{ "rocco_prefab": 1, "chunks": { "size": 8, "heightfield": 3 }, "nodes": [] }`, "chunks.heightfield")
+}
