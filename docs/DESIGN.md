@@ -588,10 +588,12 @@ one key decode it once. A Prefab joins its names to the `Load` when it
 arrives, so the closure loads over several Frames. Sounds still load
 whole when the `Load` completes.
 
-The pass then uploads units, from the oldest `Load` first. A unit is one
-texture image with its mip chain, or the buffers of one mesh, or one
-Image, sky, heightfield, Prefab or Shader into its table. With 0 workers,
-the pass runs the jobs itself, one whole job at a time. In real time the
+The pass then uploads units, from the oldest `Load` first. One unit is one
+image with its mip chain, or one buffer. A Pack Image has two images and a
+sky four, and a mesh has three buffers. A mesh goes into its table with its
+last buffer. Any other asset goes into its table as one more unit, once its
+images are in the texture cache. With 0 workers, the pass runs the jobs
+itself, one whole job at a time. In real time the
 pass stops after 4 ms, but it runs at least one job and one unit in each
 Frame. So a heavy job still makes one long Frame. Lockstep and Headless
 have no budget: the pass runs until every pending `Load` is complete. A

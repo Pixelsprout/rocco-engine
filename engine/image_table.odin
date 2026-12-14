@@ -228,14 +228,20 @@ image_load_file :: proc(t: ^Image_Table, dir, name: string) -> (id: u32, reason:
 	return image_id(t, slot), "", true
 }
 
+// An Image's sRGB copy, then its linear copy. With no linear pixels, both
+// copies come from pixels.
+image_descs :: proc(width, height: int, pixels, linear_pixels: []byte) -> [2]sg.Image_Desc {
+	linear := linear_pixels if linear_pixels != nil else pixels
+	return {
+		{width = i32(width), height = i32(height), num_mipmaps = 1, pixel_format = .SRGB8A8, data = {ptr = raw_data(pixels), size = uint(len(pixels))}, label = "image"},
+		{width = i32(width), height = i32(height), num_mipmaps = 1, pixel_format = .RGBA8, data = {ptr = raw_data(linear), size = uint(len(linear))}, label = "image-linear"},
+	}
+}
+
 // The pixels are scratch once the GPU has them. An Image has one level.
 @(private = "file")
 image_upload :: proc(t: ^Image_Table, image: ^Image) {
-	linear_pixels := image.linear_pixels if image.linear_pixels != nil else image.pixels
-	descs := [2]sg.Image_Desc {
-		{width = i32(image.width), height = i32(image.height), num_mipmaps = 1, pixel_format = .SRGB8A8, data = {ptr = raw_data(image.pixels), size = uint(len(image.pixels))}, label = "image"},
-		{width = i32(image.width), height = i32(image.height), num_mipmaps = 1, pixel_format = .RGBA8, data = {ptr = raw_data(linear_pixels), size = uint(len(linear_pixels))}, label = "image-linear"},
-	}
+	descs := image_descs(image.width, image.height, image.pixels, image.linear_pixels)
 	if entry, ok := texture_cache_acquire_copies(t.textures, image.key, descs[:]); ok {
 		image.shared = entry
 		image.image, image.view = entry.images[0], entry.views[0]

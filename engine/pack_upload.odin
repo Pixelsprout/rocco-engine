@@ -1,5 +1,6 @@
 package engine
 
+import sg "../sokol-odin/sokol/gfx"
 import "arenas"
 import "core:fmt"
 import "core:mem"
@@ -66,21 +67,24 @@ Load_Wait :: struct {
 // A Sound has no job: it waits here only for its fetch, and loads with the
 // Manifest.
 Asset_Load :: struct {
-	name:     string,
-	kind:     Asset_Kind,
-	job:      ^Load_Job,
-	fetches:  [dynamic]^File_Fetch,
-	ran:      bool,
-	waiters:  int,
-	textures: []^Texture_Wait,
-	ordinary: []^Texture_Wait,
+	name:         string,
+	kind:         Asset_Kind,
+	job:          ^Load_Job,
+	fetches:      [dynamic]^File_Fetch,
+	ran:          bool,
+	waiters:      int,
+	textures:     []^Texture_Wait,
+	ordinary:     []^Texture_Wait,
+	// A mesh's buffers, one per upload unit, until its table takes them.
+	buffers:      Mesh_Buffers,
+	buffers_made: int,
 }
 
 // One texture key that assets wait for. A key the cache holds needs no
 // decode: the wait holds a ref on its images. Otherwise one decode job runs,
-// and the result belongs to the key, not to the Load that queued it. A mesh
-// texture uploads alone; a Pack Image or sky key uploads with its asset.
-// reason says why the decode failed.
+// and the result belongs to the key, not to the Load that queued it. Each
+// GPU copy of the key uploads as one unit into staged, and the cache takes
+// them with the last copy. reason says why the decode failed.
 Texture_Wait :: struct {
 	key:           Texture_Key,
 	use:           Texture_Use,
@@ -89,6 +93,7 @@ Texture_Wait :: struct {
 	failed:        bool,
 	upload_failed: bool,
 	reason:        string,
+	staged:        Texture_Image,
 	entry:         ^Texture_Image,
 	waiters:       int,
 }
@@ -515,18 +520,9 @@ pack_texture_want :: proc(p: ^Packs, key: Texture_Key, use: Texture_Use, hit := 
 		return found, false
 	}
 	w = new(Texture_Wait, p.allocator)
-	w^ = {key = key, use = use, waiters = 1}
+	w^ = {key = key, use = use, waiters = 1, staged = {key = key}}
 	u.textures[key] = w
-	uploaded: bool
-	switch use {
-	case .Mesh:
-		uploaded = p.meshes.uploaded
-	case .Image:
-		uploaded = p.images.uploaded
-	case .Sky:
-		uploaded = p.skies.uploaded
-	}
-	if uploaded && hit {
+	if pack_texture_gpu(p, use) && hit {
 		if entry, held := texture_cache_hold(&p.meshes.texture_cache, key); held {
 			w.entry = entry
 			w.ran = true
@@ -536,6 +532,20 @@ pack_texture_want :: proc(p: ^Packs, key: Texture_Key, use: Texture_Use, hit := 
 	return w, true
 }
 
+// False without a GPU: then the asset keeps the decoded pixels.
+@(private = "file")
+pack_texture_gpu :: proc(p: ^Packs, use: Texture_Use) -> bool {
+	switch use {
+	case .Mesh:
+		return p.meshes.uploaded
+	case .Image:
+		return p.images.uploaded
+	case .Sky:
+		return p.skies.uploaded
+	}
+	return false
+}
+
 @(private = "file")
 pack_texture_decode :: proc(p: ^Packs, w: ^Texture_Wait, job: ^Load_Job) {
 	w.job = job
@@ -543,8 +553,9 @@ pack_texture_decode :: proc(p: ^Packs, w: ^Texture_Wait, job: ^Load_Job) {
 	pack_job_queue(p, job)
 }
 
-// Picks the next upload unit from the oldest Load first: a texture image, or
-// an asset whose textures are all ready.
+// Picks the next upload unit from the oldest Load first: one image with its
+// mip chain, or one mesh buffer. An asset whose images and buffers are all
+// made goes into its table; a mesh does so with its last buffer.
 @(private = "file")
 pack_upload_unit :: proc(p: ^Packs) -> bool {
 	for &load in p.pending {
@@ -564,11 +575,21 @@ pack_upload_unit :: proc(p: ^Packs) -> bool {
 					return true
 				}
 			}
-			if pack_asset_ready(p, a) {
-				id, reason, outcome := pack_asset_add(p, a)
-				pack_asset_settle(p, a, id, reason, outcome)
-				return true
+			if !pack_asset_ready(p, a) {
+				continue
 			}
+			if a.kind == .Mesh && p.meshes.uploaded && a.buffers_made < len(Mesh_Buffer) && !pack_table_full(p, .Mesh) {
+				which := Mesh_Buffer(a.buffers_made)
+				data := a.job.output.(Mesh_Data)
+				a.buffers[which] = mesh_buffer_make(p.meshes, data, data.vertex_colors, which)
+				a.buffers_made += 1
+				if a.buffers_made < len(Mesh_Buffer) {
+					return true
+				}
+			}
+			id, reason, outcome := pack_asset_add(p, a)
+			pack_asset_settle(p, a, id, reason, outcome)
+			return true
 		}
 	}
 	return false
@@ -576,26 +597,45 @@ pack_upload_unit :: proc(p: ^Packs) -> bool {
 
 @(private = "file")
 pack_texture_uploadable :: proc(p: ^Packs, w: ^Texture_Wait) -> bool {
-	return w != nil && w.use == .Mesh && w.ran && !w.failed && !w.upload_failed && w.entry == nil && p.meshes.uploaded
+	return w != nil && w.ran && !w.failed && !w.upload_failed && w.entry == nil && pack_texture_gpu(p, w.use)
 }
 
-// One image with its mip chain. The wait holds the image's ref.
+// One GPU copy of the key: one image with its mip chain. With the last copy,
+// the cache takes the key and the wait holds its ref. A mesh texture needs
+// its decode no more; a Pack Image or sky reads its size there.
 @(private = "file")
 pack_texture_upload :: proc(p: ^Packs, w: ^Texture_Wait) {
-	tex := w.job.output.(Texture)
-	entry, ok := texture_cache_acquire_copies(&p.meshes.texture_cache, w.key, {texture_image_desc(tex)})
-	if ok {
-		w.entry = entry
-	} else {
-		w.upload_failed = true
+	descs: [TEXTURE_COPIES_MAX]sg.Image_Desc
+	copies: int
+	#partial switch out in w.job.output {
+	case Texture:
+		descs[0], copies = texture_image_desc(out), 1
+	case Decoded_Image:
+		image := image_descs(out.width, out.height, out.pixels, out.linear)
+		copy(descs[:], image[:])
+		copies = len(image)
+	case Sky_Decoded:
+		descs, copies = sky_descs(out.side, out.pixels, out.lighting), TEXTURE_COPIES_MAX
 	}
-	pack_job_release(p, &w.job)
+	cache := &p.meshes.texture_cache
+	if !texture_cache_stage(cache, &w.staged, descs[w.staged.copies]) {
+		w.upload_failed = true
+		pack_job_release(p, &w.job)
+		return
+	}
+	if w.staged.copies < copies {
+		return
+	}
+	w.entry = texture_cache_insert(cache, &w.staged)
+	if w.use == .Mesh {
+		pack_job_release(p, &w.job)
+	}
 }
 
-// Without a GPU, a decoded texture is ready: the mesh keeps its pixels.
+// Without a GPU, a decoded texture is ready: the asset keeps its pixels.
 @(private = "file")
 pack_texture_ready :: proc(p: ^Packs, w: ^Texture_Wait) -> bool {
-	return w == nil || w.failed || w.upload_failed || w.entry != nil || (w.ran && (w.use != .Mesh || !p.meshes.uploaded))
+	return w == nil || w.failed || w.upload_failed || w.entry != nil || (w.ran && !pack_texture_gpu(p, w.use))
 }
 
 @(private = "file")
@@ -642,6 +682,11 @@ pack_asset_free :: proc(p: ^Packs, a: ^Asset_Load) {
 	}
 	pack_job_release(p, &a.job)
 	pack_fetch_release(p, a)
+	for buffer in a.buffers {
+		if buffer.id != 0 {
+			p.meshes.gpu.destroy_buffer(p.meshes.gpu.ctx, buffer)
+		}
+	}
 	for w in a.textures {
 		pack_texture_detach(p, w)
 	}
@@ -664,6 +709,7 @@ pack_texture_detach :: proc(p: ^Packs, w: ^Texture_Wait) {
 		return
 	}
 	delete_key(&p.uploads.textures, w.key)
+	texture_cache_unstage(&p.meshes.texture_cache, &w.staged)
 	texture_cache_release_copies(&p.meshes.texture_cache, w.entry)
 	pack_job_release(p, &w.job)
 	delete(w.reason, p.allocator)
@@ -752,12 +798,17 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 		if w.failed {
 			return 0, fmt.tprintf("%v/%v.png is not a PNG it can read", p.image_dir, strings.trim_prefix(a.name, IMAGE_PREFIX)), .Failed
 		}
+		if w.upload_failed {
+			return 0, "GPU texture upload failed", .Failed
+		}
 		width, height := read.width, read.height
 		pixels, linear: []byte
 		if w.job != nil {
 			decoded := w.job.output.(Decoded_Image)
 			width, height = decoded.width, decoded.height
-			pixels, linear = slice.clone(decoded.pixels, t.allocator), slice.clone(decoded.linear, t.allocator)
+			if w.entry == nil {
+				pixels, linear = slice.clone(decoded.pixels, t.allocator), slice.clone(decoded.linear, t.allocator)
+			}
 		}
 		slot, _ := image_table_add(t, strings.clone(a.name, t.allocator), width, height, pixels, linear, read.key)
 		id = image_id(t, slot)
@@ -768,13 +819,18 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 		if w.failed {
 			return 0, w.reason, .Failed
 		}
+		if w.upload_failed {
+			return 0, "GPU texture upload failed", .Failed
+		}
 		side := read.side
 		pixels: []byte
 		lighting: Sky_Lighting
 		if w.job != nil {
 			decoded := w.job.output.(Sky_Decoded)
 			side = decoded.side
-			pixels, lighting = slice.clone(decoded.pixels, t.allocator), sky_lighting_clone(decoded.lighting, t.allocator)
+			if w.entry == nil {
+				pixels, lighting = slice.clone(decoded.pixels, t.allocator), sky_lighting_clone(decoded.lighting, t.allocator)
+			}
 		}
 		slot, _ := sky_table_add(t, strings.clone(a.name, t.allocator), side, pixels, read.key, lighting)
 		id = sky_id(t, slot)
@@ -799,8 +855,8 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 	return id, reason, .Added if ok else .Failed
 }
 
-// The mesh's buffers, as one unit. Its textures are in the cache, or without
-// a GPU, the mesh keeps a copy of each decode.
+// The mesh takes the buffers the units made. Its textures are in the cache,
+// or without a GPU, the mesh keeps a copy of each decode.
 @(private = "file")
 pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok: bool) {
 	t := p.meshes
@@ -828,7 +884,8 @@ pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok
 	for note in notes {
 		system.eprintfln("%v loaded, but %v", path, GLB_NOTE_REASONS[note])
 	}
-	slot, added := mesh_table_add(t, strings.clone(a.name, t.allocator), data)
+	slot, added := mesh_table_add(t, strings.clone(a.name, t.allocator), data, a.buffers)
+	a.buffers = {}
 	if !added {
 		return 0, "GPU texture upload failed", false
 	}

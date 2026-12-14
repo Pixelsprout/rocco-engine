@@ -322,22 +322,24 @@ sky_decode :: proc(dir, name: string, files: [len(SKY_FACES)][]byte, allocator: 
 	return out, "", true
 }
 
+// The sRGB cube, the linear cube, then the diffuse and specular lighting
+// cubes. A sky whose key the cache holds has no lighting, and a hit does not
+// read the descs.
+sky_descs :: proc(side: int, pixels: []byte, lighting: Sky_Lighting) -> (descs: [TEXTURE_COPIES_MAX]sg.Image_Desc) {
+	data := sg.Range{ptr = raw_data(pixels), size = uint(len(pixels))}
+	descs[0] = {type = .CUBE, width = i32(side), height = i32(side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .SRGB8A8, data = data, label = "sky"}
+	descs[1] = {type = .CUBE, width = i32(side), height = i32(side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .RGBA8, data = data, label = "sky-linear"}
+	if len(lighting.specular.levels) > 0 {
+		descs[2] = sky_lighting_desc(lighting.diffuse)
+		descs[3] = sky_lighting_desc(lighting.specular)
+	}
+	return descs
+}
+
 // The background keeps source resolution. Lighting uses separate filtered cubes.
 @(private = "file")
 sky_upload :: proc(t: ^Sky_Table, sky: ^Sky) {
-	data := sg.Range{ptr = raw_data(sky.pixels), size = uint(len(sky.pixels))}
-	descs := [TEXTURE_COPIES_MAX]sg.Image_Desc {
-		{type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .SRGB8A8, data = data, label = "sky"},
-		{type = .CUBE, width = i32(sky.side), height = i32(sky.side), num_slices = len(SKY_FACES), num_mipmaps = 1, pixel_format = .RGBA8, data = data, label = "sky-linear"},
-		{},
-		{},
-	}
-	// A sky whose key the cache holds has no lighting, and a hit does not
-	// read the descs.
-	if len(sky.lighting.specular.levels) > 0 {
-		descs[2] = sky_lighting_desc(sky.lighting.diffuse)
-		descs[3] = sky_lighting_desc(sky.lighting.specular)
-	}
+	descs := sky_descs(sky.side, sky.pixels, sky.lighting)
 	if entry, ok := texture_cache_acquire_copies(t.textures, sky.key, descs[:]); ok {
 		sky.shared = entry
 		sky.texture = {image = entry.images[0], view = entry.views[0], sampler = t.sampler}

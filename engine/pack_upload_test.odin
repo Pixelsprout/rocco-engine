@@ -16,6 +16,7 @@ Upload_Fixture :: struct {
 	gpu:     Texture_Fake_GPU,
 	packs:   Packs,
 	buffers: int,
+	live_buffers: int,
 }
 
 upload_fixture_init :: proc(f: ^Upload_Fixture, dir: string, meshes := 16, workers := 0) {
@@ -46,10 +47,14 @@ upload_fixture_destroy :: proc(f: ^Upload_Fixture) {
 upload_fake_buffer :: proc(ctx: rawptr, _: sg.Buffer_Desc) -> sg.Buffer {
 	f := (^Upload_Fixture)(ctx)
 	f.buffers += 1
+	f.live_buffers += 1
 	return {id = u32(f.buffers)}
 }
 
-upload_fake_buffer_destroy :: proc(_: rawptr, _: sg.Buffer) {}
+upload_fake_buffer_destroy :: proc(ctx: rawptr, _: sg.Buffer) {
+	f := (^Upload_Fixture)(ctx)
+	f.live_buffers -= 1
+}
 
 // A real-clock pass with no time left: one job and one upload unit.
 upload_pass_tight :: proc(f: ^Upload_Fixture) -> ([]Finished_Load, Upload_Pass_Stats) {
@@ -84,15 +89,84 @@ test_a_tight_pass_runs_one_job_and_one_upload_unit_until_the_load_completes :: p
 	testing.expect_value(t, stats.units, 1)
 	testing.expect_value(t, len(f.gpu.live_images), 1)
 
-	finished, stats = upload_pass_tight(&f)
-	testing.expect_value(t, stats.jobs, 0)
-	testing.expect_value(t, stats.units, 1)
+	// One buffer per pass. The mesh goes into its table with the last one.
+	for buffer in 1 ..= len(Mesh_Buffer) {
+		finished, stats = upload_pass_tight(&f)
+		testing.expect_value(t, stats.jobs, 0)
+		testing.expect_value(t, stats.units, 1)
+		testing.expect_value(t, f.buffers, buffer)
+		testing.expect_value(t, upload_has_mesh(&f, "mesh/a"), buffer == len(Mesh_Buffer))
+	}
 	testing.expect_value(t, len(finished), 1)
+	if len(finished) == 0 { return }
 	testing.expect_value(t, finished[0].pack, "room")
 	mesh, ok := pack_line_mesh(&f.packs, finished[0].lines[0])
 	testing.expect(t, ok)
 	testing.expect(t, mesh.parts[0].texture.image.id != 0)
-	testing.expect(t, f.buffers > 0)
+}
+
+// A Pack Image has two GPU copies and a sky four: one per pass, then the
+// asset goes into its table.
+@(test)
+test_a_tight_pass_uploads_one_image_of_a_pack_image_or_a_sky :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	files := make(map[string][]byte, context.temp_allocator)
+	files["images/coin.png"] = upload_png(3)
+	face := png_make(2, 2, PNG_RGBA, make([]byte, 2 * 2 * 4, context.temp_allocator))
+	for name in SKY_FACES {
+		files[fmt.tprintf("sky/clear/%v.png", name)] = face
+	}
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	Case :: struct {
+		name:   string,
+		copies: int,
+	}
+	for c in ([]Case{{"image/coin", 2}, {"sky/clear", TEXTURE_COPIES_MAX}}) {
+		before := len(f.gpu.live_images)
+		pack_request(&f.packs, c.name, {c.name})
+		upload_pass_tight(&f) // read
+		// The first of these passes also runs the decode.
+		for copies in 1 ..= c.copies {
+			_, stats := upload_pass_tight(&f)
+			testing.expect_value(t, stats.units, 1)
+			testing.expect_value(t, len(f.gpu.live_images) - before, copies)
+		}
+		finished, stats := upload_pass_tight(&f)
+		testing.expect_value(t, stats.units, 1)
+		testing.expect_value(t, len(finished), 1)
+		testing.expect_value(t, len(f.gpu.live_images) - before, c.copies)
+		if len(finished) == 1 {
+			testing.expectf(t, finished[0].lines[0].id != 0, "%v has id 0", c.name)
+		}
+	}
+}
+
+// The mesh has two of its buffers when its Pack unloads.
+@(test)
+test_an_unload_of_a_loading_pack_destroys_the_buffers_of_its_mesh :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	files := make(map[string][]byte, context.temp_allocator)
+	files["meshes/plain.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+	live := f.live_buffers
+
+	pack_request(&f.packs, "room", {"mesh/plain"})
+	upload_pass_tight(&f) // read, a buffer
+	upload_pass_tight(&f) // a buffer
+	testing.expect_value(t, f.live_buffers - live, 2)
+	testing.expect(t, !upload_has_mesh(&f, "mesh/plain"))
+
+	testing.expect(t, pack_unload(&f.packs, "room"))
+	testing.expect_value(t, f.live_buffers, live)
 }
 
 // Two meshes whose glb files differ but whose PNG is the same.
@@ -229,15 +303,24 @@ test_upload_units_come_from_the_oldest_load_first :: proc(t: ^testing.T) {
 	testing.expect_value(t, stats.units, 1)
 	testing.expect(t, !upload_has_mesh(&f, "mesh/a") && !upload_has_mesh(&f, "mesh/b"))
 
-	finished, _ := upload_pass_tight(&f)
+	finished: []Finished_Load
+	for _ in Mesh_Buffer {
+		finished, _ = upload_pass_tight(&f)
+	}
 	testing.expect(t, upload_has_mesh(&f, "mesh/a"))
 	testing.expect(t, !upload_has_mesh(&f, "mesh/b"))
 	testing.expect_value(t, len(finished), 1)
-	testing.expect_value(t, finished[0].pack, "A")
+	if len(finished) == 1 {
+		testing.expect_value(t, finished[0].pack, "A")
+	}
 
-	finished, _ = upload_pass_tight(&f)
+	for _ in Mesh_Buffer {
+		finished, _ = upload_pass_tight(&f)
+	}
 	testing.expect_value(t, len(finished), 1)
-	testing.expect_value(t, finished[0].pack, "B")
+	if len(finished) == 1 {
+		testing.expect_value(t, finished[0].pack, "B")
+	}
 }
 
 // A complete Load waits for an older one that is not.
@@ -302,8 +385,10 @@ test_an_unload_of_a_loading_pack_releases_each_asset_it_uploaded :: proc(t: ^tes
 
 	pack_request(&f.packs, "room", {"mesh/plain", "mesh/textured"})
 	upload_pass_tight(&f) // read plain
-	upload_pass_tight(&f) // plain's buffers, read textured
-	upload_pass_tight(&f) // decode, the texture image
+	upload_pass_tight(&f) // a buffer of plain, read textured
+	upload_pass_tight(&f) // a buffer of plain, decode
+	upload_pass_tight(&f) // the last buffer of plain
+	upload_pass_tight(&f) // the texture image
 	testing.expect(t, upload_has_mesh(&f, "mesh/plain"))
 	testing.expect_value(t, len(f.gpu.live_images), 1)
 
