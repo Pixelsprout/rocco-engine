@@ -109,10 +109,12 @@ Packs :: struct {
 	chunks:         [dynamic]Chunk_Slot,
 	world_revision: u64,
 	// A bad Chunk name and a nested World log once by name. An Unload of a
-	// World whose Chunk Packs stay logs once by World name.
+	// World whose Chunk Packs stay logs once by World name, and so does a
+	// World whose heightfield gives no Heightfield tiles.
 	logged_chunks:  map[string]struct {},
 	logged_worlds:  map[string]struct {},
 	logged_world_unloads: map[string]struct {},
+	logged_tiles:   map[string]struct {},
 	allocator:      mem.Allocator,
 	perm:           mem.Allocator,
 }
@@ -171,6 +173,7 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		logged_chunks  = make(map[string]struct {}, allocator),
 		logged_worlds  = make(map[string]struct {}, allocator),
 		logged_world_unloads = make(map[string]struct {}, allocator),
+		logged_tiles   = make(map[string]struct {}, allocator),
 		allocator      = allocator,
 	}
 	prefab_table_init(&p.prefabs, allocator)
@@ -226,7 +229,7 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(slot.name, p.allocator)
 	}
 	delete(p.chunks)
-	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_loading, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles, &p.logged_chunks, &p.logged_worlds, &p.logged_world_unloads}) {
+	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_loading, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles, &p.logged_chunks, &p.logged_worlds, &p.logged_world_unloads, &p.logged_tiles}) {
 		for name in set {
 			delete(name, p.allocator)
 		}
@@ -326,6 +329,11 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 			if asset, live := prefab_lookup(&p.prefabs, line.id); live && asset.chunk_size > 0 {
 				l.walked[line.name] = {}
 				world_add(p, line.id, asset)
+				if whole, has_whole := world_whole_line(p, line.id); has_whole && whole.name not_in l.listed {
+					whole.name = strings.clone(whole.name, allocator)
+					append(&l.lines, whole)
+					l.listed[whole.name] = {}
+				}
 				continue
 			}
 			chain := []string{line.name}

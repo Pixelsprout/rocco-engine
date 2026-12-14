@@ -664,6 +664,13 @@ Files sit on disk by type, not by pack, so one file serves many packs:
   Chunk. The host draws a World node only while a loaded Pack holds its
   Chunk. A Chunk of an empty square or of a World that is not loaded gets
   id 0 and one log line. ADR 0052 records the decision.
+- A World can name one heightfield in `chunks.heightfield`. The World holds
+  it on the CPU and cuts it into one Heightfield tile per square that it
+  covers whole, with shared edge samples. A Chunk's Manifest entry carries
+  its tile as `Heightfield`, and the World's grid marks the squares with a
+  tile. If the size is not a whole number of cells or the origin is off a
+  square corner, the host logs once and the World's Manifest lists the
+  whole grid. ADR 0052 and ADR 0055 record the decision.
 
 Each asset table uses the slot-and-generation id of the mesh table and
 reuses freed slots through a free list. The mesh table has 64 slots. The

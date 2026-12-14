@@ -8,16 +8,24 @@ import "core:strings"
 import "system"
 
 CHUNK_PREFIX :: "chunk/"
+// The slack in a whole number of cells or squares, for f32 sidecars.
+WORLD_WHOLE_SLACK :: 1e-3
 
 // A Prefab with a chunks field that a Load named directly (ADR 0052). It
 // lives while its Prefab is loaded. squares runs by row, then column, and
 // square_of gives the square of each node of the Prefab, or -1 for a Group.
+// The World holds one ref on its heightfield, or has 0. With tile_step above
+// 0 it cuts into tiles of tile_step cells a side, and sample (0, 0) is the
+// corner of square tile_corner.
 World :: struct {
-	prefab:    u32,
-	name:      string,
-	size:      f32,
-	squares:   []World_Square,
-	square_of: []i32,
+	prefab:      u32,
+	name:        string,
+	size:        f32,
+	squares:     []World_Square,
+	square_of:   []i32,
+	heightfield: u32,
+	tile_step:   int,
+	tile_corner: [2]i32,
 }
 
 // names are the asset names of the square's nodes, once each. They belong to
@@ -27,6 +35,7 @@ World_Square :: struct {
 	row:    i32,
 	chunk:  string,
 	names:  []string,
+	tile:   bool,
 }
 
 // A Chunk that a loaded Pack holds. An empty name marks a free slot. The id
@@ -44,12 +53,29 @@ Square_Cell :: struct {
 
 // Groups the World's nodes into squares by the origin of each node, with the
 // World at the identity pose. A nested Prefab goes whole to its origin's
-// square. A World already in the list stays as it is.
+// square. A square that holds a whole Heightfield tile has content too. A
+// World already in the list stays as it is.
 world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 	if _, found := world_lookup(p, prefab); found {
 		return
 	}
 	size := asset.chunk_size
+	field_id := world_heightfield(p, asset)
+	tile_step: int
+	tile_corner: [2]i32
+	tiles: [2]i32
+	if field, has_field := heightfield_lookup(&p.heightfields, field_id); has_field {
+		p.heightfields.refs[heightfield_slot(field_id)] += 1
+		reason: string
+		tile_step, tile_corner, reason = world_tile_cut(size, field)
+		if reason != "" && asset.name not_in p.logged_tiles {
+			p.logged_tiles[strings.clone(asset.name, p.allocator)] = {}
+			system.eprintfln("World %q cannot cut %q into Heightfield tiles: %v; its loaded gives the whole grid", asset.name, field.name, reason)
+		}
+		if tile_step > 0 {
+			tiles = {i32((field.columns - 1) / tile_step), i32((field.rows - 1) / tile_step)}
+		}
+	}
 	spaces := make([]Prefab_Space, len(asset.nodes), context.temp_allocator)
 	cells := make([]Square_Cell, len(asset.nodes), context.temp_allocator)
 	found := make(map[Square_Cell]struct {}, context.temp_allocator)
@@ -66,6 +92,11 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 		cells[i] = {column = i32(math.floor(spaces[i].pos.x / size)), row = i32(math.floor(spaces[i].pos.z / size))}
 		found[cells[i]] = {}
 	}
+	for row in 0 ..< tiles.y {
+		for column in 0 ..< tiles.x {
+			found[{column = tile_corner.x + column, row = tile_corner.y + row}] = {}
+		}
+	}
 	order := make([dynamic]Square_Cell, 0, len(found), context.temp_allocator)
 	for cell in found {
 		append(&order, cell)
@@ -74,15 +105,24 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 
 	name := strings.trim_prefix(asset.name, PREFAB_PREFIX)
 	world := World {
-		prefab    = prefab,
-		name      = strings.clone(name, p.allocator),
-		size      = size,
-		squares   = make([]World_Square, len(order), p.allocator),
-		square_of = make([]i32, len(asset.nodes), p.allocator),
+		prefab      = prefab,
+		name        = strings.clone(name, p.allocator),
+		size        = size,
+		squares     = make([]World_Square, len(order), p.allocator),
+		square_of   = make([]i32, len(asset.nodes), p.allocator),
+		heightfield = field_id,
+		tile_step   = tile_step,
+		tile_corner = tile_corner,
 	}
 	names := make([][dynamic]string, len(order), context.temp_allocator)
 	for cell, i in order {
-		world.squares[i] = {column = cell.column, row = cell.row, chunk = fmt.aprintf("%v%v/%v_%v", CHUNK_PREFIX, name, cell.column, cell.row, allocator = p.allocator)}
+		tile := [2]i32{cell.column, cell.row} - tile_corner
+		world.squares[i] = {
+			column = cell.column,
+			row    = cell.row,
+			chunk  = fmt.aprintf("%v%v/%v_%v", CHUNK_PREFIX, name, cell.column, cell.row, allocator = p.allocator),
+			tile   = tile.x >= 0 && tile.x < tiles.x && tile.y >= 0 && tile.y < tiles.y,
+		}
 		names[i] = make([dynamic]string, context.temp_allocator)
 	}
 	for node, i in asset.nodes {
@@ -141,6 +181,13 @@ world_drop :: proc(p: ^Packs, prefab: u32) {
 			}
 			break
 		}
+		if world.heightfield != 0 {
+			slot := heightfield_slot(world.heightfield)
+			p.heightfields.refs[slot] -= 1
+			if p.heightfields.refs[slot] == 0 {
+				heightfield_table_remove(&p.heightfields, slot)
+			}
+		}
 		world_destroy(p, &world)
 		ordered_remove(&p.worlds, i)
 		p.world_revision += 1
@@ -175,6 +222,68 @@ world_chunk_square :: proc(p: ^Packs, id: u32) -> (world: ^World, square: ^World
 	}
 	world_name, column, row := chunk_name_parse(p.chunks[id - 1].name) or_return
 	return world_square(p, world_name, column, row)
+}
+
+// The heightfield of a World that could not cut it into tiles, for a line of
+// the World's Manifest. The name belongs to the heightfield.
+world_whole_line :: proc(p: ^Packs, prefab: u32) -> (line: Manifest_Line, ok: bool) {
+	world := world_lookup(p, prefab) or_return
+	if world.tile_step > 0 {
+		return
+	}
+	field := heightfield_lookup(&p.heightfields, world.heightfield) or_return
+	return {name = field.name, id = world.heightfield}, true
+}
+
+// The Heightfield tile of a Manifest line that names a Chunk, with its values
+// in the temp allocator.
+world_line_tile :: proc(p: ^Packs, line: Manifest_Line) -> (tile: Heightfield, ok: bool) {
+	if pack_kind(line.name) != .Chunk {
+		return
+	}
+	world, square := world_chunk_square(p, line.id) or_return
+	if !square.tile {
+		return
+	}
+	field := heightfield_lookup(&p.heightfields, world.heightfield) or_return
+	return world_tile(field, world, square^), true
+}
+
+// The tile shares its edge samples with each neighbour, so a query inside
+// the square reads this tile alone. Its values live in the temp allocator.
+world_tile :: proc(field: ^Heightfield, world: ^World, square: World_Square) -> Heightfield {
+	side := world.tile_step + 1
+	first_column := int(square.column - world.tile_corner.x) * world.tile_step
+	first_row := int(square.row - world.tile_corner.y) * world.tile_step
+	values := make([]u16, side * side, context.temp_allocator)
+	for row in 0 ..< side {
+		start := (first_row + row) * field.columns + first_column
+		copy(values[row * side:][:side], field.values[start:][:side])
+	}
+	return {
+		name    = square.chunk,
+		columns = side,
+		rows    = side,
+		cell    = field.cell,
+		scale   = field.scale,
+		origin  = {f32(square.column) * world.size, field.origin.y, f32(square.row) * world.size},
+		values  = values,
+	}
+}
+
+// A heightfield cuts into tiles only when a square holds a whole number of
+// cells and the origin lies on a square corner. reason, in the temp
+// allocator, says why it does not.
+world_tile_cut :: proc(size: f32, field: ^Heightfield) -> (step: int, corner: [2]i32, reason: string) {
+	cells := size / field.cell
+	if cells < 0.5 || !world_whole(cells) {
+		return 0, {}, fmt.tprintf("chunks.size %v m is not a whole number of cells of %v m", size, field.cell)
+	}
+	at := [2]f32{field.origin.x / size, field.origin.z / size}
+	if !world_whole(at.x) || !world_whole(at.y) {
+		return 0, {}, fmt.tprintf("its origin (%v, %v) does not lie on a corner of the %v m squares", field.origin.x, field.origin.z, size)
+	}
+	return int(math.round(cells)), {i32(math.round(at.x)), i32(math.round(at.y))}, ""
 }
 
 chunk_find :: proc(p: ^Packs, name: string) -> (id: u32, found: bool) {
@@ -250,6 +359,45 @@ chunk_name_parse :: proc(name: string) -> (world: string, column, row: i32, ok: 
 		return
 	}
 	return world, i32(c), i32(r), true
+}
+
+@(private = "file")
+world_whole :: proc(x: f32) -> bool {
+	return abs(x - math.round(x)) <= WORLD_WHOLE_SLACK
+}
+
+// The id of the heightfield that a World names, loaded if no Pack holds it.
+// A name that cannot load logs once and gives 0, as an asset does.
+@(private = "file")
+world_heightfield :: proc(p: ^Packs, asset: ^Prefab_Asset) -> u32 {
+	name := asset.heightfield
+	if name == "" {
+		return 0
+	}
+	if id, found := heightfield_table_find(&p.heightfields, name); found {
+		return id
+	}
+	if name in p.logged_assets {
+		return 0
+	}
+	if heightfield_table_full(&p.heightfields) {
+		if name not_in p.logged_full {
+			p.logged_full[strings.clone(name, p.allocator)] = {}
+			system.eprintfln("World %q names %q, but %v; its Chunks get no Heightfield tiles", asset.name, name, heightfield_table_full_reason())
+		}
+		return 0
+	}
+	reason := fmt.tprintf("which is not in %v", p.heightfield_dir)
+	if slice.contains(p.on_disk, name) {
+		id, load_reason, ok := heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
+		if ok {
+			return id
+		}
+		reason = fmt.tprintf("which did not load: %v", load_reason)
+	}
+	p.logged_assets[strings.clone(name, p.allocator)] = {}
+	system.eprintfln("World %q names %q, %v; its Chunks get no Heightfield tiles", asset.name, name, reason)
+	return 0
 }
 
 @(private = "file")

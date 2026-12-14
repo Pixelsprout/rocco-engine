@@ -285,6 +285,9 @@ seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
 		if field, is_field := pack_line_heightfield(s.packs, line); is_field {
 			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(field)}}
 		}
+		if tile, is_tile := world_line_tile(s.packs, line); is_tile {
+			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(&tile)}}
+		}
 		mesh := pack_line_mesh(s.packs, line) or_continue
 		clips := make([]Manifest_Clip, len(mesh.skin.clips), context.temp_allocator)
 		for clip, c in mesh.skin.clips {
@@ -326,12 +329,13 @@ seam_prefab_nodes :: proc(asset: ^Prefab_Asset) -> Roc_List(Prefab_Node_Entry) {
 	return roc_list_from_slice(entries)
 }
 
-// Only the squares with content, by row and then column.
+// Only the squares with content, by row and then column. A square whose
+// Chunk gives a Heightfield tile is marked Tile.
 @(private = "file")
 seam_world_grid :: proc(world: ^World) -> Roc_Loaded_Arg2_Content_World_Grid {
 	squares := make([]World_Grid_Square, len(world.squares), context.temp_allocator)
 	for square, i in world.squares {
-		squares[i] = {column = square.column, row = square.row, tile = .NoTile}
+		squares[i] = {column = square.column, row = square.row, tile = .Tile if square.tile else .NoTile}
 	}
 	return {size = world.size, squares = roc_list_from_slice(squares)}
 }
