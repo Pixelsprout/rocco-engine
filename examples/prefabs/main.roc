@@ -1,15 +1,20 @@
-app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", collide: "../../packages/collide/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0" }
+app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", collide: "../../packages/collide/main.roc", controller: "../../packages/controller/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0" }
 
 import cam.Camera as Cam
 import collide.Ground
+import collide.Solids
+import controller.Controller
 import mesh.Mesh as Mesh
 import pf.Config
 import pf.Draw
 import pf.Heightfield
 import pf.Id
+import pf.Input
+import pf.Key
 import pf.Launch
 import pf.Light
 import pf.Prefab
+import pf.QueryResults
 import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest, PrefabNode, Quat, Vec3]
 
@@ -17,7 +22,7 @@ import pf.Vocabulary exposing [Command, Manifest, PrefabNode, Quat, Vec3]
 
 Change : [Replace(List(U64), Vocabulary.Node), Hide(List(U64))]
 
-Model : { ids : Id.Ids, placed : U64, yard : U32, changes : List(Change), on_spawns : List(Vocabulary.Draw), terrain : List(Vocabulary.Draw) }
+Model : { ids : Id.Ids, placed : U64, yard : U32, changes : List(Change), on_spawns : List(Vocabulary.Draw), terrain : List(Vocabulary.Draw), mound : Try(Heightfield.Grid, [Missing]), walker : Controller.Controller, walker_id : U64 }
 
 yard_name = "prefab/yard"
 
@@ -31,15 +36,18 @@ launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title:
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	(ids, placed) = Id.empty.fresh()
-	{ model: { ids, placed, yard: 0, changes: [], on_spawns: [], terrain: [] }, commands: [Load({ pack: "yard", assets: [yard_name] })] }
+	(placed_ids, placed) = Id.empty.fresh()
+	(ids, walker_id) = placed_ids.fresh()
+	model = { ids, placed, yard: 0, changes: [], on_spawns: [], terrain: [], mound: Err(Missing), walker: { ..Controller.new(walker_tuning, walker_start), heading: F32.pi / 2.0 }, walker_id }
+	{ model, commands: [Load({ pack: "yard", assets: [yard_name] })] }
 }
 
 # region: loaded
 # loaded reads the yard once. The Primitives stand on each spawn Marker, on
 # the mound where it lies under one, and the Changes stay the same for every
 # step. The yard's Ground node names the mound in an asset property, so the
-# Load of the yard loads the mound too.
+# Load of the yard loads the mound too. The mound's grid stays in the Model
+# for step.
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
 	mound = Heightfield.find(manifest, mound_name).map_ok(Heightfield.grid)
@@ -67,7 +75,7 @@ loaded = |model, _pack, manifest| {
 	}
 	spawned = with_ids(model.ids, balls)
 	terrain = with_ids(spawned.ids, blocks)
-	{ ..model, ids: terrain.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws, terrain: terrain.draws }
+	{ ..model, mound, ids: terrain.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws, terrain: terrain.draws }
 }
 
 # Gives each Draw the next id from `ids`, in order.
@@ -130,8 +138,47 @@ tint_at = |height| {
 	{ r: 0.35 + 0.35 * t, g: 0.45 + 0.25 * t, b: 0.3 + 0.1 * t }
 }
 
+# region: step
+# The grid crosses the seam in loaded only, so step builds the Ground from the
+# grid in the Model.
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, _input, _results, _dt| { model, commands: [] }
+step = |model, input, _results, dt| {
+	walker = Controller.step(model.walker, walk_intent(input), walk_ground(model.mound), no_solids, dt)
+	{ model: { ..model, walker }, commands: [] }
+}
+
+# The yard's plane is at height 0 and the mound rises from it.
+walk_ground : Try(Heightfield.Grid, [Missing]) -> Ground.Ground
+walk_ground = |mound| match mound {
+	Ok(grid) => Ground.highest(Ground.heights(grid), Ground.flat(0.0))
+	Err(Missing) => Ground.flat(0.0)
+}
+
+# endregion
+
+# WASD walks on the x/z plane: D along +x and W along -z, away from the camera.
+walk_intent : Vocabulary.Input -> Controller.Intent
+walk_intent = |input| { move: { x: Key.axis(input, A, D), y: Key.axis(input, W, S) }, jump_pressed: Key.pressed(input, Space), jump_held: Key.held(input, Space) }
+
+no_solids : Solids
+no_solids = Solids.build([], 1.0)
+
+# A walker sized to the mound, which is 1 m high at its top.
+walker_tuning : Controller.Tuning
+walker_tuning = { ..Controller.default_tuning, walk: 1.2, gallop: 2.0, radius: 0.18, height: 0.6, step_up: 0.15, jump: 0.6 }
+
+# West of the mound, facing +x on a line that crosses both of its tops in
+# front of the spawn cubes.
+walker_start : Vec3
+walker_start = { x: -0.8, y: 0.0, z: 2.25 }
+
+# A cylinder the size of the walker's capsule.
+walker_draw : Model -> Vocabulary.Draw
+walker_draw = |model| {
+	tuning = model.walker.tuning
+	pos = model.walker.pos
+	{ ..Draw.default, id: model.walker_id, mesh: Mesh.primitive(Cylinder), pos: { ..pos, y: pos.y + tuning.height / 2.0 }, scale: { x: 2.0 * tuning.radius, y: tuning.height, z: 2.0 * tuning.radius }, tint: { r: 0.9, g: 0.45, b: 0.15 } }
+}
 
 # region: view
 view : Model -> Vocabulary.Scene
@@ -143,6 +190,7 @@ view = |model| {
 		[Prefab({ id: model.placed, prefab: model.yard, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: model.changes })],
 		model.on_spawns.map(|ball| Draw(ball)),
 		model.terrain.map(|block| Draw(block)),
+		[Draw(walker_draw(model))],
 	]),
 }
 # endregion
@@ -180,15 +228,16 @@ expect {
 	model = loaded(init(Config.empty).model, "yard", fake_manifest)
 	blocks = model.terrain.map(|draw| { id: draw.id, x: draw.pos.x, z: draw.pos.z, top: draw.pos.y + draw.scale.y / 2.0 })
 	match blocks {
-		[block] => block.id == 3 and (block.x - 2.45).abs() < 0.0001 and (block.z - 2.05).abs() < 0.0001 and (block.top - 0.35).abs() < 0.0001
+		[block] => block.id == 4 and (block.x - 2.45).abs() < 0.0001 and (block.z - 2.05).abs() < 0.0001 and (block.top - 0.35).abs() < 0.0001
 		_ => Bool.False
 	}
 }
 
-## The ball's id comes from the game's own Ids, after the placed id.
+## The ball's id comes from the game's own Ids, after the placed id and the
+## walker's id.
 expect {
 	model = loaded(init(Config.empty).model, "yard", fake_manifest)
-	model.on_spawns.map(|draw| draw.id) == [2] and model.placed == 1
+	model.on_spawns.map(|draw| draw.id) == [3] and model.placed == 1 and model.walker_id == 2
 }
 
 ## view places the yard once with the Prefab id from the Manifest.
@@ -203,7 +252,7 @@ expect {
 	placed == [{ id: 1, prefab: 21, pos: placement.pos }]
 }
 
-## view draws the ball and the terrain block after the yard.
+## view draws the ball, the terrain block and then the walker after the yard.
 expect {
 	model = loaded(init(Config.empty).model, "yard", fake_manifest)
 	ids = view(model).nodes.keep_oks(
@@ -212,7 +261,7 @@ expect {
 			_ => Err(NotADraw)
 		},
 	)
-	ids == [2, 3]
+	ids == [3, 4, 2]
 }
 
 ## The Young tree is hidden, and the Big tree's Crown is red at its Pose in
@@ -254,6 +303,10 @@ plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [],
 unit : Vec3
 unit = { x: 1.0, y: 1.0, z: 1.0 }
 
+# Steps the game `count` times with the same Input.
+steps : Model, { input : Vocabulary.Input, count : U64 } -> Model
+steps = |model, { input, count }| List.repeat(input, count).fold(model, |so_far, held| step(so_far, held, QueryResults.empty, 1.0 / 60.0).model)
+
 # The yard, tree and mound of assets, cut down and with short ids. Its
 # numbers differ from yard.json and mound.png on purpose: the expected values
 # in the expects come from these numbers by hand. The mound's first corner
@@ -286,3 +339,37 @@ fake_manifest = [
 		content: Heightfield({ columns: 2, rows: 2, cell: 0.5, scale: 0.05, origin: { x: 2.2, y: 0.1, z: 1.8 }, values: [2, 4, 6, 8] }),
 	},
 ]
+
+## A walker above the mound falls onto it and stands at the height under it.
+## At (2.3, 2.0) the fake mound's corners 0.2, 0.3, 0.4 and 0.5 blend to 0.3.
+expect {
+	model = loaded(init(Config.empty).model, "yard", fake_manifest)
+	landed = steps({ ..model, walker: Controller.new(walker_tuning, { x: 2.3, y: 1.0, z: 2.0 }) }, { input: Input.empty, count: 60 })
+	(landed.walker.pos.y - 0.3).abs() < 0.0001 and landed.walker.motion == Ground
+}
+
+## Holding D for half a second walks the walker east from the yard's plane up
+## onto the mound, where it stands on the height under its foot.
+expect {
+	model = loaded(init(Config.empty).model, "yard", fake_manifest)
+	walked = steps({ ..model, walker: Controller.new(walker_tuning, { x: 1.9, y: 0.0, z: 2.0 }) }, { input: { ..Input.empty, held: [Key.code(D)] }, count: 30 })
+	pos = walked.walker.pos
+	mound = Ground.heights({ origin: { x: 2.2, z: 1.8 }, cell: 0.5, columns: 2, rows: 2, heights: [0.2, 0.3, 0.4, 0.5] })
+	match mound(pos.x, pos.z, 1.0) {
+		Hit(surface) => pos.x > 2.2 and (pos.y - surface.y).abs() < 0.0001 and walked.walker.motion == Ground
+		Miss => Bool.False
+	}
+}
+
+## Before the mound loads, or with no mound, the walker walks on the yard's
+## plane at height 0.
+expect {
+	walked = steps(init(Config.empty).model, { input: { ..Input.empty, held: [Key.code(D)] }, count: 30 })
+	walked.walker.pos.x > walker_start.x and walked.walker.pos.y == 0.0 and walked.walker.motion == Ground
+}
+
+## W walks the walker away from the camera, along -z.
+expect {
+	walked = steps(init(Config.empty).model, { input: { ..Input.empty, held: [Key.code(W)] }, count: 30 })
+	walked.walker.pos.z < walker_start.z
+}

@@ -316,7 +316,8 @@ place of the crown of another:
 # loaded reads the yard once. The Primitives stand on each spawn Marker, on
 # the mound where it lies under one, and the Changes stay the same for every
 # step. The yard's Ground node names the mound in an asset property, so the
-# Load of the yard loads the mound too.
+# Load of the yard loads the mound too. The mound's grid stays in the Model
+# for step.
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| {
 	mound = Heightfield.find(manifest, mound_name).map_ok(Heightfield.grid)
@@ -344,7 +345,7 @@ loaded = |model, _pack, manifest| {
 	}
 	spawned = with_ids(model.ids, balls)
 	terrain = with_ids(spawned.ids, blocks)
-	{ ..model, ids: terrain.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws, terrain: terrain.draws }
+	{ ..model, mound, ids: terrain.ids, yard: Mesh.resolve(manifest, yard_name), changes: changes(manifest), on_spawns: spawned.draws, terrain: terrain.draws }
 }
 
 # Gives each Draw the next id from `ids`, in order.
@@ -379,7 +380,8 @@ changes = |manifest| {
 ```
 <!-- endregion -->
 
-`view` sends the Prefab with its Changes, the cubes and the terrain:
+`view` sends the Prefab with its Changes, the cubes, the terrain and the
+walking character:
 
 <!-- region: examples/prefabs/main.roc#view -->
 ```roc
@@ -392,6 +394,7 @@ view = |model| {
 		[Prefab({ id: model.placed, prefab: model.yard, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: model.changes })],
 		model.on_spawns.map(|ball| Draw(ball)),
 		model.terrain.map(|block| Draw(block)),
+		[Draw(walker_draw(model))],
 	]),
 }
 ```
