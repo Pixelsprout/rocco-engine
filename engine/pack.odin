@@ -125,6 +125,33 @@ Packs :: struct {
 // under assets_dir and loads none of them.
 // A Load needs packs_attach first. The allocator must free, because packs
 // unload in any order.
+// The file that an asset's read opens, in the temp allocator. A sky's is its
+// folder of faces, and a heightfield also opens heightfield_sidecar_path.
+asset_path :: proc(kind: Asset_Kind, dir, name: string) -> string {
+	stem := name[strings.index_byte(name, '/') + 1:]
+	#partial switch kind {
+	case .Mesh:
+		return fmt.tprintf("%v/%v.glb", dir, stem)
+	case .Image, .Heightfield:
+		return fmt.tprintf("%v/%v.png", dir, stem)
+	case .Prefab:
+		return fmt.tprintf("%v/%v.json", dir, stem)
+	case .Shader:
+		return fmt.tprintf("%v/%v.shaderpack", dir, stem)
+	case .Sky:
+		return fmt.tprintf("%v/%v/", dir, stem)
+	}
+	return ""
+}
+
+heightfield_sidecar_path :: proc(dir, name: string) -> string {
+	return fmt.tprintf("%v/%v.json", dir, strings.trim_prefix(name, HEIGHTFIELD_PREFIX))
+}
+
+sky_face_path :: proc(dir, name, face: string) -> string {
+	return fmt.tprintf("%v%v.png", asset_path(.Sky, dir, name), face)
+}
+
 packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	mesh_dir := fmt.aprintf("%v/meshes", assets_dir, allocator = allocator)
 	sky_dir := fmt.aprintf("%v/sky", assets_dir, allocator = allocator)

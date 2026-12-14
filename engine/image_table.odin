@@ -212,7 +212,7 @@ image_load_file :: proc(t: ^Image_Table, dir, name: string) -> (id: u32, reason:
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
-	path := fmt.tprintf("%v/%v.png", dir, strings.trim_prefix(name, IMAGE_PREFIX))
+	path := asset_path(.Image, dir, name)
 	bytes, read_err := system.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
 		return 0, strings.clone(fmt.tprintf("%v: %v", path, system.error_string(read_err)), caller_temp), false

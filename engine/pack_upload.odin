@@ -802,7 +802,7 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 		read := job.output.(Image_Read)
 		w := a.textures[0]
 		if w.failed {
-			return 0, fmt.tprintf("%v/%v.png is not a PNG it can read", p.image_dir, strings.trim_prefix(a.name, IMAGE_PREFIX)), .Failed
+			return 0, fmt.tprintf("%v is not a PNG it can read", asset_path(.Image, p.image_dir, a.name)), .Failed
 		}
 		if w.upload_failed {
 			return 0, "GPU texture upload failed", .Failed
@@ -847,7 +847,7 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 		field.values = slice.clone(field.values, t.allocator)
 		id = heightfield_table_add(t, field)
 	case .Prefab:
-		path := fmt.tprintf("%v/%v.json", p.prefab_dir, strings.trim_prefix(a.name, PREFAB_PREFIX))
+		path := asset_path(.Prefab, p.prefab_dir, a.name)
 		id, reason, ok = prefab_add_file(&p.prefabs, path, a.name, ([]byte)(job.output.(File_Read)))
 	case .Shader:
 		t := &p.shaders
@@ -886,7 +886,7 @@ pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok
 			data.textures[i].sampler = tex.sampler
 		}
 	}
-	path := fmt.tprintf("%v/%v.glb", p.mesh_dir, strings.trim_prefix(a.name, MESH_PREFIX))
+	path := asset_path(.Mesh, p.mesh_dir, a.name)
 	for note in notes {
 		system.eprintfln("%v loaded, but %v", path, GLB_NOTE_REASONS[note])
 	}

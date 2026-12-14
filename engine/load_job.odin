@@ -126,7 +126,7 @@ load_job_run :: proc(job: ^Load_Job) {
 	case .Decode_Image:
 		width, height, rgba, ok := png_decode(job.pngs[0])
 		if !ok {
-			reason = fmt.tprintf("%v/%v.png is not a PNG it can read", job.dir, strings.trim_prefix(job.name, IMAGE_PREFIX))
+			reason = fmt.tprintf("%v is not a PNG it can read", asset_path(.Image, job.dir, job.name))
 			break
 		}
 		linear := slice.clone(rgba, arena)
@@ -153,7 +153,7 @@ load_job_read :: proc(kind: Asset_Kind, dir, name: string, allocator: mem.Alloca
 	ok: bool
 	#partial switch kind {
 	case .Mesh:
-		path := fmt.tprintf("%v/%v.glb", dir, strings.trim_prefix(name, MESH_PREFIX))
+		path := asset_path(kind, dir, name)
 		// The textures keep slices of the file, so it stays in the arena.
 		bytes, read_err := system.read_entire_file(path, allocator)
 		if read_err != nil {
@@ -165,7 +165,7 @@ load_job_read :: proc(kind: Asset_Kind, dir, name: string, allocator: mem.Alloca
 		}
 		return data, glb_notes, ""
 	case .Image:
-		path := fmt.tprintf("%v/%v.png", dir, strings.trim_prefix(name, IMAGE_PREFIX))
+		path := asset_path(kind, dir, name)
 		bytes, read_err := system.read_entire_file(path, allocator)
 		if read_err != nil {
 			return nil, {}, fmt.tprintf("%v: %v", path, system.error_string(read_err))
@@ -184,7 +184,7 @@ load_job_read :: proc(kind: Asset_Kind, dir, name: string, allocator: mem.Alloca
 		if !ok { return nil, {}, reason }
 		return field, {}, ""
 	case .Prefab:
-		path := fmt.tprintf("%v/%v.json", dir, strings.trim_prefix(name, PREFAB_PREFIX))
+		path := asset_path(kind, dir, name)
 		bytes, read_err := system.read_entire_file(path, allocator)
 		if read_err != nil {
 			return nil, {}, fmt.tprintf("%v: %v", path, system.error_string(read_err))

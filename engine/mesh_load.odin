@@ -1,7 +1,6 @@
 package engine
 
 import "arenas"
-import "core:fmt"
 import "core:mem"
 import "core:slice"
 import "core:strings"
@@ -37,7 +36,7 @@ mesh_load_file :: proc(t: ^Mesh_Table, dir, name: string) -> (id: u32, reason: s
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
-	path := fmt.tprintf("%v/%v.glb", dir, strings.trim_prefix(name, MESH_PREFIX))
+	path := asset_path(.Mesh, dir, name)
 	bytes, read_err := system.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
 		return 0, strings.clone(system.error_string(read_err), caller_temp), false

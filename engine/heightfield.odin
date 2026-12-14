@@ -172,8 +172,7 @@ heightfield_load_file :: proc(t: ^Heightfield_Table, dir, name: string) -> (id: 
 // Reads and decodes the heightfield into allocator. It touches no table, so
 // a Load job can run it. reason lives in the temp allocator.
 heightfield_read :: proc(dir, name: string, allocator: mem.Allocator) -> (field: Heightfield, reason: string, ok: bool) {
-	stem := strings.trim_prefix(name, HEIGHTFIELD_PREFIX)
-	sidecar_path := fmt.tprintf("%v/%v.json", dir, stem)
+	sidecar_path := heightfield_sidecar_path(dir, name)
 	sidecar_bytes, sidecar_err := system.read_entire_file(sidecar_path, context.temp_allocator)
 	if sidecar_err != nil {
 		return {}, fmt.tprintf("%v: %v", sidecar_path, system.error_string(sidecar_err)), false
@@ -182,7 +181,7 @@ heightfield_read :: proc(dir, name: string, allocator: mem.Allocator) -> (field:
 	if err != "" {
 		return {}, fmt.tprintf("%v: %v", sidecar_path, err), false
 	}
-	png_path := fmt.tprintf("%v/%v.png", dir, stem)
+	png_path := asset_path(.Heightfield, dir, name)
 	png_bytes, png_err := system.read_entire_file(png_path, context.temp_allocator)
 	if png_err != nil {
 		return {}, fmt.tprintf("%v: %v", png_path, system.error_string(png_err)), false

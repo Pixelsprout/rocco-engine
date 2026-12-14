@@ -270,9 +270,8 @@ sky_load_dir :: proc(t: ^Sky_Table, dir, name: string) -> (id: u32, reason: stri
 // Reads the six faces into allocator and keys them. It touches no table, so
 // a Load job can run it. reason lives in the temp allocator.
 sky_files_read :: proc(dir, name: string, allocator: mem.Allocator) -> (read: Sky_Read, reason: string, ok: bool) {
-	stem := strings.trim_prefix(name, SKY_PREFIX)
 	for face, i in SKY_FACES {
-		path := fmt.tprintf("%v/%v/%v.png", dir, stem, face)
+		path := sky_face_path(dir, name, face)
 		read_err: system.Error
 		read.files[i], read_err = system.read_entire_file(path, allocator)
 		if read_err != nil {
@@ -291,11 +290,10 @@ sky_files_read :: proc(dir, name: string, allocator: mem.Allocator) -> (read: Sk
 // lighting is true. It touches no table, so a Load job can run it. reason
 // lives in the temp allocator.
 sky_decode :: proc(dir, name: string, files: [len(SKY_FACES)][]byte, allocator: mem.Allocator, lighting: bool) -> (out: Sky_Decoded, reason: string, ok: bool) {
-	stem := strings.trim_prefix(name, SKY_PREFIX)
 	side := 0
 	faces: [len(SKY_FACES)][]byte
 	for face, i in SKY_FACES {
-		path := fmt.tprintf("%v/%v/%v.png", dir, stem, face)
+		path := sky_face_path(dir, name, face)
 		width, height, rgba, decoded := png_decode(files[i])
 		if !decoded {
 			return {}, fmt.tprintf("%v is not a PNG it can read", path), false
