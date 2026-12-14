@@ -145,8 +145,9 @@ Model and a list of Commands, called once per Fixed step.
 _Avoid_: tick, simulate, advance, update (the game's Stage pipeline)
 
 **loaded**:
-The game's function from Model, a pack name and a Manifest to Model. It is the
-only promise that ids exist.
+The game's function from Model, a pack name and a Manifest to Model. The host
+calls it once per Load, in a later Frame and in Load order. It is the only
+promise that ids exist. See ADR 0054.
 _Avoid_: on_load, ready, callback
 
 **view**:
@@ -407,8 +408,19 @@ _Avoid_: texture id, image handle
 
 **Pack**:
 A named list of assets that load and unload together. An asset lives from the
-first loaded Pack that names it to the unload of the last. See ADR 0003.
-_Avoid_: level, bundle, asset group, scene, chunk (a game's word for what a pack can hold)
+first loaded Pack that names it to the unload of the last. A Pack is loading
+from its Load until its `loaded` or its Unload. See ADR 0003.
+_Avoid_: level, bundle, asset group, scene, chunk (a square whose assets load as one Pack)
+
+**Chunk**:
+A square of a World's grid, named by its column and row, whose assets load
+as one Pack. See ADR 0052.
+_Avoid_: cell (the heightfield sample spacing), tile, sector
+
+**World**:
+A Prefab whose file gives a chunk size, so the host loads its assets by
+Chunk. See ADR 0052.
+_Avoid_: level, map, terrain
 
 **Asset name**:
 The name of one asset: its kind, a `/`, then its file stem, such as
@@ -454,6 +466,18 @@ A grey PNG Pack asset with a sidecar, named with a `heightfield/` prefix,
 whose grid of 16-bit heights the game gets in `loaded` to build a Ground.
 See ADR 0051.
 _Avoid_: heightmap, height image, terrain (a game's word), data map
+
+**Heightfield tile**:
+The piece of a World's heightfield that covers one Chunk. Neighbouring
+tiles share their edge samples. See ADR 0052 and ADR 0055.
+_Avoid_: tile (on its own), chunk heightfield, height patch
+
+**Streaming policy**:
+The rule that picks which Chunks of a World a game wants loaded, from the
+player's position. It wants a Chunk within the load radius, nearest first,
+and drops it past the larger unload radius. `packages/stream` holds the
+engine's policy.
+_Avoid_: streamer, chunk manager, loader
 
 **Render**:
 An Image that the host draws from a Scene, rather than one a Pack loads.
@@ -555,11 +579,13 @@ A value that says do this once, for what a Description cannot say: `Quit`,
 _Avoid_: description, effect, action, message, event
 
 **Load**:
-The Command that loads a Pack's assets, after which the host calls `loaded`.
+The Command that starts loading a Pack's assets. The host calls `loaded` in a
+later Frame, once every asset is ready.
 _Avoid_: open, import, preload
 
 **Unload**:
-The Command that drops a Pack.
+The Command that drops a Pack. An Unload of a loading Pack cancels its Load,
+and `loaded` never fires for it.
 _Avoid_: close, free, release
 
 **Log**:
