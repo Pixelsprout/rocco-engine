@@ -91,7 +91,7 @@ loaded = |model, pack, manifest|
 
 tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
 tile_of = |grid, { pack, manifest }| {
-	{ column, row, .. } = grid.squares.find_first(|{ column, row, .. }| Streaming.chunk_name({ world: world_name, column, row }) == pack)?
+	{ column, row, .. } = grid.squares.find_first(|square| Streaming.chunk_name({ world: world_name, column: square.column, row: square.row }) == pack)?
 	field = Heightfield.find(manifest, pack)?
 	Ok(({ column, row }, Heightfield.grid(field)))
 }
