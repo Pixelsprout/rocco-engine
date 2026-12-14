@@ -344,3 +344,56 @@ test_a_listed_folder_gives_its_files_and_subfolders_once_each :: proc(t: ^testin
 	_, missing := system.listed_dir(files, "assets/sound", context.temp_allocator)
 	testing.expect(t, missing != nil)
 }
+
+// A World reads its heightfield when its Load finishes, so the Load fetches
+// the heightfield's files first.
+@(test)
+test_a_world_load_fetches_the_heightfield_of_the_world :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := world_tile_test_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+	fake: Fetch_Fake
+	fetch_fake_attach(&f.packs, &fake, dir, {"prefabs/land.json", "heightfields/land.png", "heightfields/land.json"}, "prefabs/land.json")
+
+	pack_request(&f.packs, "land", {"prefab/land"})
+	finished, _ := pack_upload_pass(&f.packs, context.temp_allocator)
+	testing.expect_value(t, len(finished), 0)
+	testing.expect_value(t, len(fake.started), 2)
+	for path in slice.clone(fake.started[:], context.temp_allocator) {
+		fetch_fake_arrive(&f.packs, &fake, path, true)
+	}
+	finished, _ = pack_upload_pass(&f.packs, context.temp_allocator)
+	testing.expect_value(t, len(finished), 1)
+	world, ok := pack_line_world(&f.packs, finished[0].lines[0])
+	testing.expect(t, ok)
+	testing.expect(t, ok && world.heightfield != 0)
+	testing.expect_value(t, len(fake.removed), 2)
+}
+
+@(test)
+test_a_world_whose_heightfield_fetch_fails_loads_with_no_heightfield :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := world_tile_test_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+	fake: Fetch_Fake
+	fetch_fake_attach(&f.packs, &fake, dir, {"prefabs/land.json", "heightfields/land.png", "heightfields/land.json"}, "prefabs/land.json", "heightfields/land.json")
+	path := fmt.tprintf("%v/heightfields/land.png", dir)
+
+	pack_request(&f.packs, "land", {"prefab/land"})
+	pack_upload_pass(&f.packs, context.temp_allocator)
+	fetch_fake_arrive(&f.packs, &fake, path, false)
+	pack_upload_pass(&f.packs, context.temp_allocator)
+	fetch_fake_arrive(&f.packs, &fake, path, false)
+	finished, _ := pack_upload_pass(&f.packs, context.temp_allocator)
+	testing.expect_value(t, len(finished), 1)
+	world, ok := pack_line_world(&f.packs, finished[0].lines[0])
+	testing.expect(t, ok && world.heightfield == 0)
+	testing.expect(t, "heightfield/land" in f.packs.logged_assets)
+	testing.expect_value(t, len(f.packs.uploads.failed), 0)
+}

@@ -380,6 +380,14 @@ world_heightfield :: proc(p: ^Packs, asset: ^Prefab_Asset) -> u32 {
 	if name in p.logged_assets {
 		return 0
 	}
+	// The read job of the World's Load failed, such as a fetch on the web.
+	if name in p.uploads.failed {
+		failed_name, failed_reason := delete_key(&p.uploads.failed, name)
+		p.logged_assets[failed_name] = {}
+		system.eprintfln("World %q names %q, which did not load: %v; its Chunks get no Heightfield tiles", asset.name, name, failed_reason)
+		delete(failed_reason, p.allocator)
+		return 0
+	}
 	if heightfield_table_full(&p.heightfields) {
 		if name not_in p.logged_full {
 			p.logged_full[strings.clone(name, p.allocator)] = {}
