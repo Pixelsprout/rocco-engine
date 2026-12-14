@@ -42,6 +42,15 @@ def execute(command, cwd, log=None, success=True):
     return result
 
 
+def step_until_loaded(driver, pack, reply, limit=10):
+    # loaded fires in a later Frame than the step that sends the Load.
+    for _ in range(limit):
+        if pack in reply.get('loaded', []):
+            return
+        reply = driver.step(1)
+    raise AssertionError("timeout: " + pack + " loaded")
+
+
 def wait_for(condition, label, timeout=90):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -221,7 +230,7 @@ class Proof:
             check(green(pixels(unloaded)) == 0, 'Shader Pack unload omits the leaf part')
             check(patch(base, scene['camera'], (0, .4, .13)) == patch(unloaded, scene['camera'], (0, .4, .13)),
                   'Shader Pack unload preserves the separate Mesh Pack and Bark slot')
-            driver.step(1, tap=['U'])
+            step_until_loaded(driver, 'shaders', driver.step(1, tap=['U']))
             check(pixels(base) == pixels(self.shot(driver, 'pack-restored')), 'Shader Pack reload restores the frame')
         solid = self.frame('material-solid', arguments + ['--solid'])
         check(changed(pixels(base), pixels(solid)) > 100, 'imported alpha texture supplies colour and shadow holes')
