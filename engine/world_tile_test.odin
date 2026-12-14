@@ -148,3 +148,97 @@ test_world_tile_cut_says_why_a_heightfield_does_not_cut :: proc(t: ^testing.T) {
 	_, _, reason = world_tile_cut(128, &field)
 	testing.expect_value(t, reason, "its origin (-128, 200) does not lie on a corner of the 128 m squares")
 }
+
+// The World's heightfield reads and decodes in a Load job, as any asset does.
+@(test)
+test_a_world_load_reads_its_heightfield_in_a_load_job :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := world_tile_test_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	pack_request(&f.packs, "land", {"prefab/land"})
+	finished, stats := pack_upload_pass(&f.packs, context.temp_allocator)
+
+	testing.expect_value(t, len(finished), 1)
+	// The Prefab's read job and the heightfield's.
+	testing.expect_value(t, stats.jobs, 2)
+	_, held := heightfield_table_find(&f.packs.heightfields, "heightfield/land")
+	testing.expect(t, held)
+}
+
+// The job's failure is the one the World logs. No read runs again.
+@(test)
+test_a_world_logs_the_failure_of_its_heightfield_job :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	files := make(map[string][]byte, context.temp_allocator)
+	files["prefabs/land.json"] = transmute([]byte)string(WORLD_TILE_TEST)
+	files["heightfields/land.png"] = transmute([]byte)string("not a png")
+	files["heightfields/land.json"] = transmute([]byte)string(WORLD_TILE_TEST_SIDECAR)
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	pack_request(&f.packs, "land", {"prefab/land"})
+	finished, _ := pack_upload_pass(&f.packs, context.temp_allocator)
+
+	testing.expect_value(t, len(finished), 1)
+	testing.expect(t, "heightfield/land" in f.packs.logged_assets)
+	testing.expect_value(t, len(f.packs.uploads.failed), 0)
+}
+
+World_Tile_Run :: struct {
+	lines:   [][]Manifest_Line,
+	squares: []World_Grid_Square,
+	tiles:   []Fake_Heightfield,
+}
+
+// Loads the World, then each Chunk, through the Seam.
+world_tile_test_run :: proc(dir: string, workers: int) -> (run: World_Tile_Run) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, workers = workers)
+	defer fake_seam_shutdown(&s)
+	lines := make([dynamic][]Manifest_Line, context.temp_allocator)
+	tiles := make([dynamic]Fake_Heightfield, context.temp_allocator)
+
+	append(&lines, slice.clone(fake_step_with(&s, fake_load("land", "prefab/land")), context.temp_allocator))
+	run.squares = g_fake.loaded_worlds[0].squares
+	for square in ([]string{"chunk/land/-1_0", "chunk/land/0_0", "chunk/land/1_0"}) {
+		append(&lines, slice.clone(fake_step_with(&s, fake_load(square, square)), context.temp_allocator))
+		append(&tiles, g_fake.loaded_heightfields[0])
+	}
+	run.lines, run.tiles = lines[:], tiles[:]
+	return
+}
+
+@(test)
+test_a_world_with_a_heightfield_gives_equal_manifests_and_tiles_with_0_and_n_workers :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := world_tile_test_dir(t)
+	defer os.remove_all(dir)
+
+	want := world_tile_test_run(dir, workers = 0)
+	got := world_tile_test_run(dir, workers = LOAD_POOL_TEST_WORKERS)
+
+	testing.expect_value(t, len(want.lines), 4)
+	testing.expect_value(t, len(got.lines), len(want.lines))
+	for lines, i in want.lines {
+		if i >= len(got.lines) { break }
+		testing.expectf(t, slice.equal(got.lines[i], lines), "Load %v gives %v, want %v", i, got.lines[i], lines)
+	}
+	testing.expectf(t, slice.equal(got.squares, want.squares), "squares %v, want %v", got.squares, want.squares)
+	testing.expect_value(t, len(got.tiles), len(want.tiles))
+	for tile, i in want.tiles {
+		if i >= len(got.tiles) { break }
+		testing.expect_value(t, got.tiles[i].columns, tile.columns)
+		testing.expect_value(t, got.tiles[i].origin, tile.origin)
+		testing.expectf(t, slice.equal(got.tiles[i].values, tile.values), "tile %v gives %v, want %v", i, got.tiles[i].values, tile.values)
+	}
+	testing.expect_value(t, want.tiles[0].columns, 3)
+}

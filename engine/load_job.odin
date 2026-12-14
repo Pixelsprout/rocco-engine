@@ -47,7 +47,9 @@ Load_Output :: union {
 // A job reads and writes only its own memory: the input the main thread
 // copied into its arena, and the output it builds there. It never logs, never
 // calls Roc and touches no table, so a worker thread can run it. The main
-// thread owns owner and frees the arena with the job.
+// thread owns owner and done, and frees the arena with the job. A job with
+// no owner was cancelled while out on a worker. next links the pool's queues,
+// under their mutexes.
 Load_Job :: struct {
 	arena:   arenas.Arena,
 	kind:    Load_Job_Kind,
@@ -65,6 +67,8 @@ Load_Job :: struct {
 	end:     time.Tick,
 	bytes:   int,
 	owner:   Load_Job_Owner,
+	done:    bool,
+	next:    ^Load_Job,
 }
 
 Load_Job_Owner :: union {

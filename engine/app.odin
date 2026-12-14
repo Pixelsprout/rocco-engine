@@ -103,6 +103,7 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		alloc_report = alloc_report_from_env(),
 		read_gamepads = !no_gamepads_from_env(),
 		audio_device = mode != .Headless,
+		load_workers = load_workers_from_env(),
 	}
 }
 

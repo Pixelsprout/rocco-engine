@@ -541,9 +541,10 @@ fake_run_command :: proc(command: Command) {
 	g_fake.runs_len += 1
 }
 
-fake_seam_init :: proc(s: ^Seam, seed: u64 = 0, colliders: []Collider = nil, queries: []Query = nil, assets_dir := NO_ASSETS_DIR, init_commands: []Command = nil, args: []string = nil, ui: []Element = nil) {
+fake_seam_init :: proc(s: ^Seam, seed: u64 = 0, colliders: []Collider = nil, queries: []Query = nil, assets_dir := NO_ASSETS_DIR, init_commands: []Command = nil, args: []string = nil, ui: []Element = nil, workers := 0) {
 	g_fake = {colliders = colliders, queries = queries, init_commands = init_commands, ui = ui, environment = ENVIRONMENT_DEFAULT}
 	packs_init(&g_fake.packs, assets_dir, context.allocator)
+	load_pool_start(&g_fake.packs.uploads.pool, workers, context.allocator)
 	g_fake.launch_out = seam_launch(s, FAKE_GAME, config_make(seed, g_fake.packs.on_disk, args))
 	audio_init(&g_fake.audio, device = false)
 	small := Capacity {

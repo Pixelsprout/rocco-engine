@@ -18,7 +18,7 @@ Upload_Fixture :: struct {
 	buffers: int,
 }
 
-upload_fixture_init :: proc(f: ^Upload_Fixture, dir: string, meshes := 16) {
+upload_fixture_init :: proc(f: ^Upload_Fixture, dir: string, meshes := 16, workers := 0) {
 	mesh_table_init(&f.meshes, meshes, context.allocator, context.allocator)
 	texture_fake_init(&f.meshes.texture_cache, &f.gpu)
 	f.meshes.gpu = {ctx = f, create_buffer = upload_fake_buffer, destroy_buffer = upload_fake_buffer_destroy}
@@ -30,6 +30,7 @@ upload_fixture_init :: proc(f: ^Upload_Fixture, dir: string, meshes := 16) {
 	audio_init(&f.audio, device = false)
 	audio_tables_init(&f.audio, 4, 4, context.allocator, context.allocator)
 	packs_init(&f.packs, dir, context.allocator)
+	load_pool_start(&f.packs.uploads.pool, workers, context.allocator)
 	packs_attach(&f.packs, &f.meshes, &f.skies, &f.images, &f.audio, context.allocator)
 }
 
