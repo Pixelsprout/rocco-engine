@@ -467,6 +467,11 @@ whose grid of 16-bit heights the game gets in `loaded` to build a Ground.
 See ADR 0051.
 _Avoid_: heightmap, height image, terrain (a game's word), data map
 
+**Heightfield tile**:
+The piece of a World's heightfield that covers one Chunk. Neighbouring
+tiles share their edge samples. See ADR 0052 and ADR 0055.
+_Avoid_: tile (on its own), chunk heightfield, height patch
+
 **Render**:
 An Image that the host draws from a Scene, rather than one a Pack loads.
 _Avoid_: render target, canvas, framebuffer, viewport
