@@ -27,6 +27,16 @@ sky_lighting_delete :: proc(lighting: Sky_Lighting, allocator: mem.Allocator) {
 	}
 }
 
+sky_lighting_clone :: proc(lighting: Sky_Lighting, allocator: mem.Allocator) -> Sky_Lighting {
+	clone :: proc(tex: Sky_Lighting_Texture, allocator: mem.Allocator) -> Sky_Lighting_Texture {
+		if len(tex.levels) == 0 { return {} }
+		out := sky_lighting_texture(tex.levels[0].width, len(tex.levels) > 1, allocator)
+		copy(out.pixels, tex.pixels)
+		return out
+	}
+	return {diffuse = clone(lighting.diffuse, allocator), specular = clone(lighting.specular, allocator)}
+}
+
 sky_lighting_build :: proc(side: int, pixels: []byte, allocator: mem.Allocator) -> Sky_Lighting {
 	lighting := Sky_Lighting {
 		diffuse = sky_lighting_texture(SKY_DIFFUSE_SIDE, false, allocator),

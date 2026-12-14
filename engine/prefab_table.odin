@@ -153,6 +153,12 @@ prefab_load_file :: proc(t: ^Prefab_Table, dir, name: string) -> (id: u32, reaso
 	if read_err != nil {
 		return 0, fmt.tprintf("%v: %v", path, system.error_string(read_err)), false
 	}
+	return prefab_add_file(t, path, name, bytes)
+}
+
+// Parses the bytes of the file at path into the next free slot. The table
+// must have room.
+prefab_add_file :: proc(t: ^Prefab_Table, path, name: string, bytes: []byte) -> (id: u32, reason: string, ok: bool) {
 	asset, err := prefab_file_parse(string(bytes), t.allocator)
 	if err != "" {
 		return 0, fmt.tprintf("%v: %v", path, err), false
