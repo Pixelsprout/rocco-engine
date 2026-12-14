@@ -278,6 +278,9 @@ seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
 		entries[i] = {name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
 		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
 			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
+			if world, is_world := pack_line_world(s.packs, line); is_world {
+				entries[i].content = {tag = .World, payload = {world = {nodes = entries[i].content.payload.prefab, grid = seam_world_grid(world)}}}
+			}
 		}
 		if field, is_field := pack_line_heightfield(s.packs, line); is_field {
 			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(field)}}
@@ -321,6 +324,16 @@ seam_prefab_nodes :: proc(asset: ^Prefab_Asset) -> Roc_List(Prefab_Node_Entry) {
 		}
 	}
 	return roc_list_from_slice(entries)
+}
+
+// Only the squares with content, by row and then column.
+@(private = "file")
+seam_world_grid :: proc(world: ^World) -> Roc_Loaded_Arg2_Content_World_Grid {
+	squares := make([]World_Grid_Square, len(world.squares), context.temp_allocator)
+	for square, i in world.squares {
+		squares[i] = {column = square.column, row = square.row, tile = .NoTile}
+	}
+	return {size = world.size, squares = roc_list_from_slice(squares)}
 }
 
 // Each loaded gets its own copy of the values, because Roc owns the list.

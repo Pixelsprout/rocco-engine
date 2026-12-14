@@ -38,6 +38,8 @@ Prefab_Kind :: Roc_Loaded_Arg2_Content_Prefab_Kind
 Prefab_Kind_Tag :: Roc_Loaded_Arg2_Content_Prefab_Kind_Tag
 Prefab_Property_Entry :: Roc_Loaded_Arg2_Content_Prefab_Properties
 Heightfield_Grid :: Roc_Loaded_Arg2_Content_Heightfield
+World_Content :: Roc_Loaded_Arg2_Content_World
+World_Grid_Square :: Roc_Loaded_Arg2_Content_World_Grid_Squares
 Query_Results :: Roc_Step_Arg2
 Contact :: Roc_Step_Arg2_Contacts
 Ray_Hit :: Roc_Step_Arg2_Rays

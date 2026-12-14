@@ -25,6 +25,7 @@ Asset_Kind :: enum {
 	Shader,
 	Prefab,
 	Heightfield,
+	Chunk,
 	Unknown,
 }
 
@@ -102,6 +103,16 @@ Packs :: struct {
 	logged_stems:   map[string]struct {},
 	// Each Prefab cycle, logged once, by prefab_cycle_key.
 	logged_cycles:  map[string]struct {},
+	// The Worlds a Load named directly, and the Chunks that loaded Packs
+	// hold. world_revision changes whenever a square's residency can change.
+	worlds:         [dynamic]World,
+	chunks:         [dynamic]Chunk_Slot,
+	world_revision: u64,
+	// A bad Chunk name and a nested World log once by name. An Unload of a
+	// World whose Chunk Packs stay logs once by World name.
+	logged_chunks:  map[string]struct {},
+	logged_worlds:  map[string]struct {},
+	logged_world_unloads: map[string]struct {},
 	allocator:      mem.Allocator,
 	perm:           mem.Allocator,
 }
@@ -155,6 +166,11 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		logged_full    = make(map[string]struct {}, allocator),
 		logged_stems   = logged_stems,
 		logged_cycles  = make(map[string]struct {}, allocator),
+		worlds         = make([dynamic]World, allocator),
+		chunks         = make([dynamic]Chunk_Slot, allocator),
+		logged_chunks  = make(map[string]struct {}, allocator),
+		logged_worlds  = make(map[string]struct {}, allocator),
+		logged_world_unloads = make(map[string]struct {}, allocator),
 		allocator      = allocator,
 	}
 	prefab_table_init(&p.prefabs, allocator)
@@ -202,7 +218,15 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(file, p.allocator)
 	}
 	delete(p.sound_files)
-	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_loading, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles}) {
+	for &world in p.worlds {
+		world_destroy(p, &world)
+	}
+	delete(p.worlds)
+	for slot in p.chunks {
+		delete(slot.name, p.allocator)
+	}
+	delete(p.chunks)
+	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_loading, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles, &p.logged_chunks, &p.logged_worlds, &p.logged_world_unloads}) {
 		for name in set {
 			delete(name, p.allocator)
 		}
@@ -291,11 +315,23 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 		l.listed[name] = {}
 	}
 	// The walk appends to l.lines, which can move it, so index it each time.
+	// A World named here loads no assets: its Chunks do.
 	for i in 0 ..< len(assets) {
 		line := l.lines[i]
-		if pack_kind(line.name) == .Prefab && line.name not_in l.walked {
+		#partial switch pack_kind(line.name) {
+		case .Prefab:
+			if line.name in l.walked {
+				continue
+			}
+			if asset, live := prefab_lookup(&p.prefabs, line.id); live && asset.chunk_size > 0 {
+				l.walked[line.name] = {}
+				world_add(p, line.id, asset)
+				continue
+			}
 			chain := []string{line.name}
 			pack_loader_walk(&l, line.id, chain)
+		case .Chunk:
+			pack_loader_walk_chunk(&l, line.id)
 		}
 	}
 	p.loaded[strings.clone(pack, p.allocator)] = l.held[:]
@@ -303,6 +339,14 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 	p.shader_requests[strings.clone(pack, p.allocator)] = l.requests[:]
 	if len(l.requests) > 0 { p.shader_revision_set = false }
 	return l.lines[:], true
+}
+
+// The World a Manifest line names, if the line names a loaded World.
+pack_line_world :: proc(p: ^Packs, line: Manifest_Line) -> (world: ^World, ok: bool) {
+	if pack_kind(line.name) != .Prefab {
+		return nil, false
+	}
+	return world_lookup(p, line.id)
 }
 
 // The Prefab a Manifest line names, if the line names a loaded Prefab.
@@ -390,9 +434,12 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 		case .Shader:
 			shader_table_remove(&p.shaders, mesh_slot(asset.id))
 		case .Prefab:
+			world_drop(p, asset.id)
 			prefab_table_remove(&p.prefabs, prefab_slot(asset.id))
 		case .Heightfield:
 			heightfield_table_remove(&p.heightfields, heightfield_slot(asset.id))
+		case .Chunk:
+			chunk_remove(p, asset.id)
 		case .Unknown:
 		}
 	}
@@ -416,7 +463,11 @@ pack_loader_add :: proc(l: ^Pack_Loader, who, name: string) -> Held_Asset {
 	asset := pack_asset_id(l.p, who, name)
 	if pack_refcounted(asset) && !slice.contains(l.held[:], asset) {
 		append(&l.held, asset)
-		pack_refs(l.p, asset)^ += 1
+		refs := pack_refs(l.p, asset)
+		refs^ += 1
+		if asset.kind == .Chunk && refs^ == 1 {
+			l.p.world_revision += 1
+		}
 	}
 	return asset
 }
@@ -432,30 +483,55 @@ pack_loader_walk :: proc(l: ^Pack_Loader, id: u32, chain: []string) {
 		return
 	}
 	who := fmt.tprintf("Prefab %q in pack %q", prefab, l.pack)
-	names := prefab_asset_names(asset^, context.temp_allocator)
-	for name in names {
-		if name not_in l.listed {
-			found := pack_loader_add(l, who, name)
-			line := Manifest_Line{name = strings.clone(name, l.lines.allocator), id = found.id}
-			append(&l.lines, line)
-			l.listed[line.name] = {}
-		}
-		if pack_kind(name) != .Prefab {
-			continue
-		}
-		if slice.contains(chain, name) {
-			if key := prefab_cycle_key(chain, name, context.temp_allocator); key not_in l.p.logged_cycles {
-				l.p.logged_cycles[strings.clone(key, l.p.allocator)] = {}
-				system.eprintfln("%v places %q, which places it again; it expands only to the first repeat", who, name)
-			}
-			continue
-		}
-		if name in l.walked {
-			continue
-		}
-		next, _ := prefab_table_find(&l.p.prefabs, name)
-		pack_loader_walk(l, next, slice.concatenate([][]string{chain, {name}}, context.temp_allocator))
+	if asset.chunk_size > 0 && len(chain) > 1 && prefab not_in l.p.logged_worlds {
+		l.p.logged_worlds[strings.clone(prefab, l.p.allocator)] = {}
+		system.eprintfln("Prefab %q places the World %q, which expands as a plain Prefab", chain[len(chain) - 2], prefab)
 	}
+	for name in prefab_asset_names(asset^, context.temp_allocator) {
+		pack_loader_visit(l, who, name, chain)
+	}
+}
+
+// Lists the names of a Chunk's square and walks each Prefab among them. A
+// Chunk of a World that is not loaded lists nothing.
+@(private = "file")
+pack_loader_walk_chunk :: proc(l: ^Pack_Loader, id: u32) {
+	world, square, ok := world_chunk_square(l.p, id)
+	if !ok {
+		return
+	}
+	who := fmt.tprintf("Chunk %q in pack %q", square.chunk, l.pack)
+	chain := []string{fmt.tprintf("%v%v", PREFAB_PREFIX, world.name)}
+	for name in square.names {
+		pack_loader_visit(l, who, name, chain)
+	}
+}
+
+// Lists one name that the last Prefab of chain names, and walks it if it is
+// a Prefab.
+@(private = "file")
+pack_loader_visit :: proc(l: ^Pack_Loader, who, name: string, chain: []string) {
+	if name not_in l.listed {
+		found := pack_loader_add(l, who, name)
+		line := Manifest_Line{name = strings.clone(name, l.lines.allocator), id = found.id}
+		append(&l.lines, line)
+		l.listed[line.name] = {}
+	}
+	if pack_kind(name) != .Prefab {
+		return
+	}
+	if slice.contains(chain, name) {
+		if key := prefab_cycle_key(chain, name, context.temp_allocator); key not_in l.p.logged_cycles {
+			l.p.logged_cycles[strings.clone(key, l.p.allocator)] = {}
+			system.eprintfln("%v places %q, which places it again; it expands only to the first repeat", who, name)
+		}
+		return
+	}
+	if name in l.walked {
+		return
+	}
+	next, _ := prefab_table_find(&l.p.prefabs, name)
+	pack_loader_walk(l, next, slice.concatenate([][]string{chain, {name}}, context.temp_allocator))
 }
 
 @(private = "file")
@@ -502,7 +578,7 @@ pack_refcounted :: proc(asset: Held_Asset) -> bool {
 	switch asset.kind {
 	case .Mesh:
 		return mesh_slot(asset.id) >= len(Primitive)
-	case .Sky, .Sound, .Image, .Shader, .Prefab, .Heightfield:
+	case .Sky, .Sound, .Image, .Shader, .Prefab, .Heightfield, .Chunk:
 		return asset.id != 0
 	case .Unknown:
 		return false
@@ -527,6 +603,8 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 		return &p.prefabs.refs[prefab_slot(asset.id)]
 	case .Heightfield:
 		return &p.heightfields.refs[heightfield_slot(asset.id)]
+	case .Chunk:
+		return &p.chunks[asset.id - 1].refs
 	case .Unknown:
 	}
 	unreachable()
@@ -545,13 +623,16 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		}
 		return {kind, 0}
 	}
+	if kind == .Chunk {
+		return chunk_asset_id(p, who, name)
+	}
 	found_id: u32
 	found: bool
 	dir: string
 	full: bool
 	full_reason: string
 	switch kind {
-	case .Unknown:
+	case .Unknown, .Chunk:
 		unreachable()
 	case .Mesh:
 		found_id, found = mesh_table_find(p.meshes, name)
@@ -603,7 +684,7 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 				full_reason = fmt.tprintf("the Prefab table is full at %v Prefabs", SLOT_LIMIT - 1)
 			case .Heightfield:
 				full_reason = heightfield_table_full_reason()
-			case .Unknown:
+			case .Unknown, .Chunk:
 				unreachable()
 			}
 			system.eprintfln("%v names %q, but %v; its id is 0", who, name, full_reason)
@@ -628,7 +709,7 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		id, reason, ok = prefab_load_file(&p.prefabs, p.prefab_dir, name)
 	case .Heightfield:
 		id, reason, ok = heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
-	case .Unknown:
+	case .Unknown, .Chunk:
 		unreachable()
 	}
 	if !ok {
@@ -655,6 +736,8 @@ pack_kind :: proc(name: string) -> Asset_Kind {
 		return .Prefab
 	case strings.has_prefix(name, HEIGHTFIELD_PREFIX):
 		return .Heightfield
+	case strings.has_prefix(name, CHUNK_PREFIX):
+		return .Chunk
 	}
 	return .Unknown
 }
@@ -680,6 +763,7 @@ pack_asset_lookup :: proc(p: ^Packs, pack, name: string) -> (Held_Asset, bool) {
  case .Shader: id, found = shader_table_find(&p.shaders, name)
  case .Prefab: id, found = prefab_table_find(&p.prefabs, name)
  case .Heightfield: id, found = heightfield_table_find(&p.heightfields, name)
+ case .Chunk: id, found = chunk_find(p, name)
  case .Unknown: return {}, false
  }
  asset := Held_Asset{kind, id}

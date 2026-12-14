@@ -1,0 +1,18 @@
+{"rocco_prefab": 1, "chunks": {"size": 8}, "nodes": [
+  {"id": "0000000000000001", "name": "Crates", "group": {}, "children": [
+    {"id": "0000000000000010", "name": "Crate -1_-1", "pos": [-4, 0.75, -4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
+    {"id": "0000000000000011", "name": "Crate -1_-1 body", "pos": [-4, 0.75, -4], "collider": {"box": [0.75, 0.75, 0.75]}},
+    {"id": "0000000000000012", "name": "Crate 0_-1", "pos": [4, 0.75, -4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
+    {"id": "0000000000000013", "name": "Crate 0_-1 body", "pos": [4, 0.75, -4], "collider": {"box": [0.75, 0.75, 0.75]}},
+    {"id": "0000000000000014", "name": "Crate 1_-1", "pos": [12, 0.75, -4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
+    {"id": "0000000000000015", "name": "Crate 1_-1 body", "pos": [12, 0.75, -4], "collider": {"box": [0.75, 0.75, 0.75]}},
+    {"id": "0000000000000016", "name": "Crate -1_0", "pos": [-4, 0.75, 4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
+    {"id": "0000000000000017", "name": "Crate -1_0 body", "pos": [-4, 0.75, 4], "collider": {"box": [0.75, 0.75, 0.75]}},
+    {"id": "0000000000000018", "name": "Crate 0_0", "pos": [4, 0.75, 4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
+    {"id": "0000000000000019", "name": "Crate 0_0 body", "pos": [4, 0.75, 4], "collider": {"box": [0.75, 0.75, 0.75]}},
+    {"id": "000000000000001a", "name": "Crate 1_0", "pos": [12, 0.75, 4], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.95, 0.35, 0.1]}},
+    {"id": "000000000000001b", "name": "Crate 1_0 body", "pos": [12, 0.75, 4], "collider": {"box": [0.75, 0.75, 0.75]}}
+  ]},
+  {"id": "0000000000000002", "name": "Tree west", "pos": [-6, 0, -2], "draw": {"mesh": "mesh/tree"}},
+  {"id": "0000000000000003", "name": "Tree east", "pos": [14, 0, 6], "draw": {"mesh": "mesh/tree"}}
+]}

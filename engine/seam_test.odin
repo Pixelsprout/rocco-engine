@@ -102,6 +102,13 @@ Fake_Heightfield :: struct {
 	values:  []u16,
 }
 
+// A World entry's nodes and grid, copied out of Roc.
+Fake_World :: struct {
+	nodes:   []Fake_Prefab_Node,
+	size:    f32,
+	squares: []World_Grid_Square,
+}
+
 Fake_Game :: struct {
 	launches:         int,
 	// inits when launch ran, so 0 means launch came first.
@@ -186,6 +193,8 @@ Fake_Game :: struct {
 	loaded_prefabs:   [][]Fake_Prefab_Node,
 	// The grid of each Heightfield entry; values is nil for every other entry.
 	loaded_heightfields: []Fake_Heightfield,
+	// The nodes and grid of each World entry; nodes is nil for every other entry.
+	loaded_worlds:    []Fake_World,
 	loaded_clips:     []Fake_Clip,
 	// The pack of each loaded call, in call order.
 	loaded_order:     [FAKE_STEPS_MAX]string,
@@ -359,6 +368,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 	g_fake.loaded_contents = make([]Manifest_Content_Tag, manifest.length, context.temp_allocator)
 	g_fake.loaded_prefabs = make([][]Fake_Prefab_Node, manifest.length, context.temp_allocator)
 	g_fake.loaded_heightfields = make([]Fake_Heightfield, manifest.length, context.temp_allocator)
+	g_fake.loaded_worlds = make([]Fake_World, manifest.length, context.temp_allocator)
 	clips := make([dynamic]Fake_Clip, context.temp_allocator)
 	for &entry, i in manifest.elements[:manifest.length] {
 		mesh := strings.clone(roc_str_string(&entry.name), context.temp_allocator)
@@ -368,6 +378,14 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 		g_fake.loaded_contents[i] = entry.content.tag
 		if entry.content.tag == .Prefab {
 			g_fake.loaded_prefabs[i] = fake_prefab_nodes(entry.content.payload.prefab)
+		}
+		if entry.content.tag == .World {
+			world := entry.content.payload.world
+			g_fake.loaded_worlds[i] = {
+				nodes   = fake_prefab_nodes(world.nodes),
+				size    = world.grid.size,
+				squares = slice.clone(world.grid.squares.elements[:world.grid.squares.length], context.temp_allocator),
+			}
 		}
 		if entry.content.tag == .Heightfield {
 			grid := entry.content.payload.heightfield
