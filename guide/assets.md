@@ -295,8 +295,9 @@ names.
 
 Place the World with one `Prefab` Node at the identity Pose. The host draws
 only the nodes of squares whose Chunk a loaded Pack holds. A node of any
-other square draws nothing and answers no Query. A Change still reaches it
-by its Path, and a `Replace` draws its replacement.
+other square draws nothing, lights nothing, collides with nothing and plays
+nothing, so it answers no Query. A Change still reaches it by its Path, and
+a `Replace` draws its replacement.
 
 Put the assets that several squares share in a base Pack that you load at
 the start. Then a shared mesh does not unload and load again when the
@@ -308,8 +309,8 @@ These cases log once:
   A later `Load` of the same name tries again.
 - A World inside another Prefab expands as a plain Prefab, with all of its
   assets in that Pack.
-- An `Unload` of a World drops only its tree. A Pack that holds one of its
-  Chunks stays loaded, and its nodes draw nothing.
+- An `Unload` of a World drops only its node list and heightfield. A Pack
+  that holds one of its Chunks stays loaded, and its nodes draw nothing.
 
 ### Stream a World
 
@@ -389,13 +390,10 @@ loaded = |model, pack, manifest|
 
 tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
 tile_of = |grid, { pack, manifest }| {
-	{ column, row, .. } = grid.squares.find_first(|square| chunk_name(square) == pack)?
+	{ column, row, .. } = grid.squares.find_first(|square| Streaming.chunk_name({ world: world_name, column: square.column, row: square.row }) == pack)?
 	field = Heightfield.find(manifest, pack)?
 	Ok(({ column, row }, Heightfield.grid(field)))
 }
-
-chunk_name : { column : I32, row : I32, .. } -> Str
-chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
 
 # The World's Colliders turn only about y.
 solid_of : Prefab.Placed -> Try(Solids.Solid, [NotSolid])
@@ -409,14 +407,16 @@ solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
 Each step sends the policy's Unloads and Loads and walks the player on the
 resident tiles. The example caps the policy at four Chunks, so the player
 stops at the east column until a walk south takes square (-1, -1) out of
-the load radius and the policy unloads it:
+the load radius and the policy unloads it. The example's `step` runs
+`stream_step`, and its E and Q keys make the cases above that the host
+logs, for the Bridge check:
 
 <!-- region: examples/streaming/main.roc#step -->
 ```roc
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
 # Loads, and a Chunk's tile goes in the step that unloads it.
-step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, _results, dt| match model.streaming {
+stream_step : Model, { input : Vocabulary.Input, dt : F32 } -> { model : Model, commands : List(Command) }
+stream_step = |model, { input, dt }| match model.streaming {
 	Err(Missing) => { model, commands: [] }
 	Ok({ grid, stream }) => {
 		foot = model.player.pos
@@ -424,24 +424,24 @@ step = |model, input, _results, dt| match model.streaming {
 		tiles = unloads.fold(model.tiles, |kept, chunk| kept.remove({ column: chunk.column, row: chunk.row }))
 		walked = walk(model.player, { input, grid, tiles, solids: model.solids, dt })
 		commands = List.join([unloads.map(|chunk| Unload(chunk.name)), loads.map(|chunk| Load({ pack: chunk.name, assets: [chunk.name] }))])
-		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, held: walked.held }, commands }
+		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, footing: walked.footing }, commands }
 	}
 }
 
 # Until the tile under the player arrives, the controller does not run. A
 # step into a square whose tile is pending keeps the old foot and stops the
 # player, as at a wall. The new heading stays, so the player can turn away.
-walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, held : Bool }
+walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, footing : Footing }
 walk = |player, { input, grid, tiles, solids, dt }| {
 	{ ground, covers } = Ground.tiles({ origin: { x: 0.0, z: 0.0 }, grid, tiles })
 	if !covers(player.pos.x, player.pos.z) {
-		{ player, held: Bool.True }
+		{ player, footing: Held }
 	} else {
 		moved = Controller.step(player, walk_intent(input), Ground.highest(ground, Ground.tops(solids)), solids, dt)
 		if covers(moved.pos.x, moved.pos.z) {
-			{ player: moved, held: Bool.False }
+			{ player: moved, footing: Free }
 		} else {
-			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, held: Bool.True }
+			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, footing: Held }
 		}
 	}
 }

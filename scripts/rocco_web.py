@@ -282,7 +282,7 @@ def asset_files(assets):
 def packed_in_data(path):
     """True when a Game page packs the file into index.data: the shaders and every
     Prefab, so a World Load walks with no fetch. The page fetches every other file
-    when a Load needs it. The same rule as packed in scripts/WebData.roc."""
+    when a Load needs it. A Tour page packs every file."""
     return path.startswith('/assets/shaders/') or path.startswith('/assets/prefabs/')
 
 
@@ -294,7 +294,7 @@ def file_list(paths):
 
 def file_count_problem(count):
     if count > PAGE_FILE_LIMIT:
-        return f'the page has {count} files, but itch.io takes at most 1,000 in an upload. Use fewer asset files.'
+        return f'the page has {count} files, but itch.io takes at most {PAGE_FILE_LIMIT:,} in an upload. Use fewer asset files.'
     return None
 
 

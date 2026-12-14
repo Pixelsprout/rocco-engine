@@ -222,6 +222,7 @@ test_lockstep_waits_at_the_upload_pass_and_real_clock_spreads_the_load :: proc(t
 			rows := span_rows(&s.spans)
 			testing.expect_value(t, rows[0].upload_peak_bytes, 0)
 			testing.expect(t, rows[1].upload_peak_bytes > 0)
+			testing.expect(t, rows[1].load_jobs_us > 0)
 			testing.expect_value(t, rows[1].closes[.Upload], 1)
 		}
 		fake_host_destroy(&s)

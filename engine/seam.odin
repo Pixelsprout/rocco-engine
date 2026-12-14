@@ -84,6 +84,7 @@ seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^
 	finished, stats := pack_upload_pass(s.packs, context.temp_allocator, block, s.packs.uploads.budget)
 	span_close(spans, .Upload, span)
 	span_upload_peak(spans, stats.peak_bytes)
+	span_load_jobs(spans, stats.job_time)
 	for load in finished {
 		seam_loaded(s, load)
 		if loaded_json != nil {

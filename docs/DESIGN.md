@@ -581,27 +581,34 @@ fails to load, gets id 0 and one log line.
 its names in `init`.
 
 The upload pass splits each `Load` into jobs (ADR 0053). A read job reads
-and parses one asset. A mesh's read job gives each texture with a key from
-its PNG bytes, before any decode. The pass looks up each key in the
+and parses one asset. The read job of a mesh, Image or sky gives each
+texture with a key from its PNG bytes, before any decode. The pass looks up each key in the
 texture cache and queues one decode job per miss, so two `Load`s that need
 one key decode it once. A Prefab joins its names to the `Load` when it
 arrives, so the closure loads over several Frames. Sounds still load
 whole when the `Load` completes.
 
-The pass then uploads units, from the oldest `Load` first. A unit is one
-texture image with its mip chain, or the buffers of one mesh, or one
-Image, sky, heightfield, Prefab or Shader into its table. With 0 workers,
-the pass runs the jobs itself, one whole job at a time. In real time the
+The pass then uploads units, from the oldest `Load` first. One unit is one
+image with its mip chain, or one buffer. A Pack Image has two images and a
+sky four, and a mesh has three buffers. A mesh goes into its table with its
+last buffer. Any other asset goes into its table as one more unit, once its
+images are in the texture cache. With 0 workers, the pass runs the jobs
+itself, one whole job at a time. In real time the
 pass stops after 4 ms, but it runs at least one job and one unit in each
 Frame. So a heavy job still makes one long Frame. Lockstep and Headless
 have no budget: the pass runs until every pending `Load` is complete. A
-release village run spreads its Loads over about 170 Frames, with no
-Frame 1 freeze ([evidence](evidence/load-jobs-village-2026-12-14.md)).
+release village run with 0 workers spreads its Loads over about 170
+Frames, with no Frame 1 freeze
+([evidence](evidence/load-jobs-village-2026-12-14.md)). With workers, no
+decode runs on the main thread, and no Frame of the run is over 33 ms
+([evidence](evidence/load-workers-village-2026-12-14.md)).
 
 An asset fails in its job, but the `Load`'s Manifest logs it, with the
 line a synchronous `Load` gave. The upload pass has its own Span,
 `upload`, and the Spans CSV records the most job bytes that waited for
-an upload during the pass.
+an upload during the pass. Each job result carries its Span ticks, so the
+CSV also records how long the jobs ran whose results the pass took, apart
+from the Frame's own time.
 
 A Pack is loading from its `Load` until its `loaded` or its `Unload`. A
 game tracks the Packs it has requested and sends each `Load` once. An

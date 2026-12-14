@@ -38,7 +38,7 @@ def summarise(csv_text, game, warmup):
     if len(rows) <= warmup:
         raise ValueError(f"the CSV has {len(rows)} Frames, not more than the {warmup} warmup Frames")
     rows = rows[warmup:]
-    span_names = [name for name in rows[0] if name.endswith("_us") and name != analyse.SPAN_COST]
+    span_names = [name for name in rows[0] if name.endswith("_us") and name not in analyse.NOT_SPANS]
     steps = {}
     for row in rows:
         steps[row["steps"]] = steps.get(row["steps"], 0) + 1
@@ -51,6 +51,7 @@ def summarise(csv_text, game, warmup):
         "steps_per_frame": dict(sorted(steps.items(), key=lambda item: int(item[0]))),
         "frame_cpu_us": stats([sum(float(row[name]) for name in span_names) for row in rows]),
         "spans": {name: stats([float(row[name]) for row in rows]) for name in span_names},
+        "load_jobs_us": stats([float(row[analyse.LOAD_JOBS]) for row in rows]) if analyse.LOAD_JOBS in rows[0] else None,
     }
 
 

@@ -3,7 +3,6 @@ package engine
 import sg "../sokol-odin/sokol/gfx"
 import "arenas"
 import "core:encoding/json"
-import "core:fmt"
 import "core:mem"
 import "core:slice"
 import "core:strings"
@@ -101,7 +100,7 @@ shader_load_file_scoped :: proc(t: ^Shader_Table, dir, name: string) -> (id: u32
 // Reads the Shader asset file into allocator. It touches no table, so a Load
 // job can run it.
 shader_read_asset :: proc(dir, name: string, allocator: mem.Allocator) -> (bytes: []byte, reason: string, ok: bool) {
-	file, err := shader_open_file(fmt.tprintf("%v/%v.shaderpack", dir, strings.trim_prefix(name, SHADER_PREFIX)))
+	file, err := shader_open_file(asset_path(.Shader, dir, name))
  if err != nil { return nil, "cannot open Shader asset", false }
  defer system.close(file)
  size, size_error := system.file_size(file)

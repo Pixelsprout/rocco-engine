@@ -121,27 +121,58 @@ texture_cache_acquire_copies :: proc(c: ^Texture_Cache, key: Texture_Key, descs:
 	entry, found = c.entries[key]
 	if found {
 		c.hits += 1
-	} else {
-		created: Texture_Image = {key = key, copies = len(descs)}
-		for desc, i in descs {
-			image_ok: bool
-			created.images[i], created.views[i], image_ok = c.gpu.create_image(c.gpu.ctx, desc)
-			if !image_ok {
-				for j in 0 ..< i { c.gpu.destroy_image(c.gpu.ctx, created.images[j], created.views[j]) }
-				return nil, false
-			}
-			created.payload_bytes += u64(desc.data.size)
-		}
-		entry = new(Texture_Image, c.allocator)
-		entry^ = created
-		if c.entries == nil { c.entries = make(map[Texture_Key]^Texture_Image, c.allocator) }
-		c.entries[key] = entry
-		c.unique_payload_bytes += entry.payload_bytes
+		entry.refs += 1
+		c.references += 1
+		c.referenced_payload_bytes += entry.payload_bytes
+		return entry, true
 	}
-	entry.refs += 1
+	staged := Texture_Image{key = key}
+	for desc in descs {
+		texture_cache_stage(c, &staged, desc) or_return
+	}
+	return texture_cache_insert(c, &staged), true
+}
+
+// Makes one more GPU copy of a key that the cache does not hold yet, so a
+// caller can make the copies of one key over several Frames. On a failure
+// it destroys every copy staged holds.
+texture_cache_stage :: proc(c: ^Texture_Cache, staged: ^Texture_Image, desc: sg.Image_Desc) -> bool {
+	assert(staged.copies < TEXTURE_COPIES_MAX)
+	i := staged.copies
+	image_ok: bool
+	staged.images[i], staged.views[i], image_ok = c.gpu.create_image(c.gpu.ctx, desc)
+	if !image_ok {
+		texture_cache_unstage(c, staged)
+		return false
+	}
+	staged.copies += 1
+	staged.payload_bytes += u64(desc.data.size)
+	return true
+}
+
+texture_cache_unstage :: proc(c: ^Texture_Cache, staged: ^Texture_Image) {
+	for i in 0 ..< staged.copies { c.gpu.destroy_image(c.gpu.ctx, staged.images[i], staged.views[i]) }
+	staged^ = {key = staged.key}
+}
+
+// Puts a staged key's copies in the cache, with one reference for the
+// caller, and empties staged. If the cache holds the key by now, the staged
+// copies go and the caller gets a reference to the cache's.
+texture_cache_insert :: proc(c: ^Texture_Cache, staged: ^Texture_Image) -> ^Texture_Image {
+	if held, found := texture_cache_hold(c, staged.key); found {
+		texture_cache_unstage(c, staged)
+		return held
+	}
+	entry := new(Texture_Image, c.allocator)
+	entry^ = staged^
+	staged^ = {key = staged.key}
+	entry.refs = 1
+	if c.entries == nil { c.entries = make(map[Texture_Key]^Texture_Image, c.allocator) }
+	c.entries[entry.key] = entry
+	c.unique_payload_bytes += entry.payload_bytes
 	c.references += 1
 	c.referenced_payload_bytes += entry.payload_bytes
-	return entry, true
+	return entry
 }
 
 // One more reference to the images of a key the cache holds. It is not a

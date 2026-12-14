@@ -4,7 +4,10 @@ import lib.Text
 
 ## The data file of a Web page: index.data holds the asset bytes, and
 ## index.data.js puts them into the Emscripten FS before main runs.
-## rocco_web.py writes the same files for a game's Web build.
+## rocco_web.py writes the same files for a game's Web build. A Tour page
+## packs every file, so the split between index.data and loose files and
+## the file limit of a Game page live only in rocco_web.py, which game
+## authors run without a rocco checkout.
 WebData := [].{
 
 	## A folder that the page creates in the FS: its parent path and its name.
@@ -79,28 +82,6 @@ loader_body =
 	\\	});
 	\\})();
 	\\
-
-## itch.io takes at most this many files in one upload.
-page_file_limit : U64
-page_file_limit = 1000
-
-## True when the file goes into index.data. A Game page packs the shaders
-## and every Prefab, so a World Load walks with no fetch, and the host
-## fetches each other file when a Load needs it. A Tour page packs every
-## file.
-packed : { path : Str, page : [Game, Tour] } -> Bool
-packed = |{ path, page }| match page {
-	Game => path.starts_with("/assets/shaders/") or path.starts_with("/assets/prefabs/")
-	Tour => True
-}
-
-## An error when the page has more files than itch.io takes.
-file_count_problem : U64 -> Try({}, [TooManyFiles(Str)])
-file_count_problem = |count|
-	if (count > page_file_limit)
-		Err(TooManyFiles("the page has ${count.to_str()} files, but itch.io takes at most 1,000 in an upload. Use fewer asset files."))
-	else
-		Ok({})
 
 walk! : { dir : Path.Path, fs_path : Str } => Try({ folders : List(WebData.Folder), files : List(WebData.AssetFile) }, _)
 walk! = |{ dir, fs_path }| {
@@ -189,20 +170,8 @@ expect {
 	actual == [["a.sources", "meshes", "sound"], ["packs"], ["Pip.glb", "pip.glb"]]
 }
 
-## A Game page packs the shaders and the Prefabs. A Tour page packs every file.
-expect {
-	paths = ["/assets/shaders/wind.shaderpack", "/assets/prefabs/world.json", "/assets/meshes/tree.glb", "/assets/sound/blip.wav", "/assets/prefabs.txt"]
-	game = paths.keep_if(|path| packed({ path, page: Game }))
-	tour = paths.keep_if(|path| packed({ path, page: Tour }))
-	game == ["/assets/shaders/wind.shaderpack", "/assets/prefabs/world.json"] and tour == paths
-}
-
 ## The file list names each file below the page, one per line.
 expect WebData.file_list(["/assets/meshes/tree.glb", "/assets/sky/clear/px.png"]) == "assets/meshes/tree.glb\nassets/sky/clear/px.png\n"
 
+## No files give an empty list.
 expect WebData.file_list([]) == ""
-
-## A page of 1,000 files uploads. One more file stops the build.
-expect file_count_problem(1000) == Ok({})
-
-expect file_count_problem(1001) == Err(TooManyFiles("the page has 1001 files, but itch.io takes at most 1,000 in an upload. Use fewer asset files."))

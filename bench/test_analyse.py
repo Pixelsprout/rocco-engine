@@ -157,7 +157,7 @@ class HeapCountersTest(unittest.TestCase):
 
 class SummaryShapeTest(unittest.TestCase):
     def test_has_the_run_fields_spans_and_heap_counters(self):
-        self.assertEqual(sorted(summary()), sorted(analyse.RUN_FIELDS + ["span_cost_us", "spans", "frame_budget_steps", "frame_budget_us", "roc_heap_counters"]))
+        self.assertEqual(sorted(summary()), sorted(analyse.RUN_FIELDS + ["span_cost_us", "load_jobs_us", "spans", "frame_budget_steps", "frame_budget_us", "roc_heap_counters"]))
 
     def test_each_span_has_the_same_statistics(self):
         for stats in summary()["spans"].values():
@@ -236,6 +236,20 @@ class SpanCostTest(unittest.TestCase):
 
     def test_is_null_for_a_csv_without_it(self):
         self.assertIsNone(summary()["span_cost_us"])
+
+
+class LoadJobsTest(unittest.TestCase):
+    def test_records_the_load_jobs_apart_from_the_spans_and_the_budget(self):
+        add_jobs = lambda text: "".join(
+            line + (",load_jobs_us\n" if i == 0 else ",5000.000\n") for i, line in enumerate(text.splitlines())
+        )
+        s = analyse.summarise([add_jobs(CSV_A), add_jobs(CSV_B)], META, HEAP_LOG)
+        self.assertEqual(sorted(s["spans"]), ["step_us", "view_us"])
+        self.assertEqual(s["load_jobs_us"]["max"], 5000.0)
+        self.assertEqual(s["frame_budget_us"], summary()["frame_budget_us"])
+
+    def test_is_null_for_a_csv_without_it(self):
+        self.assertIsNone(summary()["load_jobs_us"])
 
 
 class DebugTest(unittest.TestCase):

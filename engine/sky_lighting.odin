@@ -40,7 +40,7 @@ sky_lighting_clone :: proc(lighting: Sky_Lighting, allocator: mem.Allocator) -> 
 sky_lighting_build :: proc(side: int, pixels: []byte, allocator: mem.Allocator) -> Sky_Lighting {
 	lighting := Sky_Lighting {
 		diffuse = sky_lighting_texture(SKY_DIFFUSE_SIDE, false, allocator),
-		specular = sky_lighting_texture(min(side, SKY_SPECULAR_SIDE), true, allocator),
+		specular = sky_lighting_texture(sky_specular_side(side), true, allocator),
 	}
 	linear: [256]f32
 	for &v, i in linear { v = srgb_to_linear(f32(i) / 255) }
@@ -52,14 +52,27 @@ sky_lighting_build :: proc(side: int, pixels: []byte, allocator: mem.Allocator) 
 	return lighting
 }
 
-sky_lighting_texture :: proc(side: int, mipmaps: bool, allocator: mem.Allocator) -> Sky_Lighting_Texture {
-	count, total, size := 1, side * side * 6 * 8, side
+sky_specular_side :: proc(side: int) -> int {
+	return min(side, SKY_SPECULAR_SIDE)
+}
+
+// One level, or a full mip chain down to 1 texel.
+sky_lighting_levels :: proc(side: int, mipmaps: bool) -> int {
+	count, size := 1, side
 	if mipmaps {
 		for size > 1 {
 			size = max(size / 2, 1)
-			total += size * size * 6 * 8
 			count += 1
 		}
+	}
+	return count
+}
+
+sky_lighting_texture :: proc(side: int, mipmaps: bool, allocator: mem.Allocator) -> Sky_Lighting_Texture {
+	count, total, size := sky_lighting_levels(side, mipmaps), 0, side
+	for _ in 0 ..< count {
+		total += size * size * 6 * 8
+		size = max(size / 2, 1)
 	}
 	tex := Sky_Lighting_Texture {levels = make([]Image_Level, count, allocator), pixels = make([]byte, total, allocator)}
 	offset := 0

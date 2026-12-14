@@ -31,8 +31,10 @@ BridgeCheck := [].{
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
 		\\                        its Chunks, which crates draw, the held player
-		\\                        at a pending tile, and the same Scenes with and
-		\\                        without Load workers, windowed and Headless
+		\\                        at a pending tile, the same Scenes with and
+		\\                        without Load workers, windowed and Headless,
+		\\                        and the log lines of a Load of a loading Pack,
+		\\                        an empty square and an Unload of the World
 		\\
 		\\It saves the first screenshot to <out.png>, by default in a temporary
 		\\folder, and each later one next to it with a suffix such as -walk. It
@@ -100,8 +102,8 @@ drive_games! = |{ out, suffix, tmp }| {
 	Checks.run_game!(io, { game: "pong", suffix, log_dir, drive!: drive_ui! })?
 	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
 	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
-	check_streaming!({ io, suffix, log_dir }, { headless: Bool.False, shots: Shots(shot) })?
-	check_streaming!({ io, suffix, log_dir }, { headless: Bool.True, shots: NoShots })?
+	check_streaming!({ io, suffix, log_dir }, { window: Windowed, shots: Shots(shot) })?
+	check_streaming!({ io, suffix, log_dir }, { window: Headless, shots: NoShots })?
 	Ok({})
 }
 
@@ -752,41 +754,67 @@ streaming_workers = "2"
 
 # The height of sample (2, 2) of each square's Heightfield tile, by slot,
 # from examples/streaming/assets/heightfields/world.png. The game puts a
-# marker with the id 10 + slot there for each tile it keeps.
+# marker with the id streaming_tile_marker_id + slot there for each tile it
+# keeps.
 streaming_tile_heights : List(F64)
 streaming_tile_heights = [0.06, 0.14, 0.22, 0.22, 0.30, 0.38]
+
+streaming_tile_marker_id : I64
+streaming_tile_marker_id = 10
 
 # The top of each square's crate, by slot.
 streaming_crate_tops : List(Checks.Vec3)
 streaming_crate_tops = [-1.0, 0.0].join_map(|row| [-1.0, 0.0, 1.0].map(|column| { x: column * 8 + 4, y: 1.5, z: row * 8 + 4 }))
 
+# The lines that the host logs once in a streaming run, after the drive's
+# E and Q: a Load of a loading Pack, a Load of an empty square, and an
+# Unload of the World while a Chunk Pack stays.
+streaming_log_lines : List(Str)
+streaming_log_lines = [
+	"pack \"chunk/world/3_3\" is loading; ignoring the Load",
+	"pack \"chunk/world/3_3\" names \"chunk/world/3_3\", but square (3, 3) of World \"prefab/world\" is empty; its id is 0",
+	"World \"prefab/world\" unloads while a Pack holds its Chunk \"chunk/world/",
+]
+
 # Runs the streaming example with ROCCO_LOAD_WORKERS=0 and again with
-# workers, and checks that both runs give the same Scenes.
-check_streaming! = |{ io, suffix, log_dir }, { headless, shots }| {
-	run! = |workers, run_shots| Checks.run!(
-		io,
-		{
-			label: "streaming with ROCCO_LOAD_WORKERS=${workers}${if (headless) ", Headless" else ""}",
-			binary: "examples/streaming/streaming${suffix}",
-			dir: "examples/streaming",
-			args: [],
-			env: List.join([[("ROCCO_LOAD_WORKERS", workers)], if (headless) [("ROCCO_HEADLESS", "1")] else []]),
-			log: "${log_dir}/streaming.log",
-			drive!: |bridge| drive_streaming!(bridge, { headless, shots: run_shots }),
-		},
-	)
+# workers, and checks that both runs give the same Scenes. Each run's log
+# holds each line of streaming_log_lines once.
+check_streaming! = |{ io, suffix, log_dir }, { window, shots }| {
+	log = "${log_dir}/streaming.log"
+	run! = |workers, run_shots| {
+		label = "streaming with ROCCO_LOAD_WORKERS=${workers}${if (window == Headless) ", Headless" else ""}"
+		scenes = Checks.run!(
+			io,
+			{
+				label,
+				binary: "examples/streaming/streaming${suffix}",
+				dir: "examples/streaming",
+				args: [],
+				env: List.join([[{ name: "ROCCO_LOAD_WORKERS", value: workers }], if (window == Headless) [{ name: "ROCCO_HEADLESS", value: "1" }] else []]),
+				log,
+				drive!: |bridge| drive_streaming!(bridge, { window, shots: run_shots }),
+			},
+		)?
+		text = (io.read_text!)(log) ? |ReadFailed(why)| CheckFailed("streaming: cannot read ${log}: ${why}")
+		for line in streaming_log_lines {
+			count = text.split_on(line).len() - 1
+			check!(count == 1, "streaming: ${label} logs once: ${line}... (${count.to_str()} times)")?
+		}
+		Ok(scenes)
+	}
 	none = run!("0", shots)?
 	workers = run!(streaming_workers, NoShots)?
 	first_change = none.map_with_index(|scene, index| { scene, index }).find_first(|{ scene, index }| workers.get(index) != Ok(scene)).map_ok(|{ index, .. }| index.to_str()) ?? "none"
-	check!(none == workers, "streaming: ${if (headless) "Headless" else "Lockstep"} gives the same ${none.len().to_str()} Scenes with ROCCO_LOAD_WORKERS=0 and ${streaming_workers}, first difference: ${first_change}")
+	check!(none == workers, "streaming: ${if (window == Headless) "Headless" else "Lockstep"} gives the same ${none.len().to_str()} Scenes with ROCCO_LOAD_WORKERS=0 and ${streaming_workers}, first difference: ${first_change}")
 }
 
 # A Lockstep run, windowed or Headless. Each Load's loaded fires in the
 # step after the step that sent it. The player is held at spawn until its
 # tile arrives, and at the pending tile of square (1, 0) until a walk south
 # lets the policy unload square (-1, -1). It gives each Scene reply.
-drive_streaming! = |bridge, { headless, shots }| {
+drive_streaming! = |bridge, { window, shots }| {
 	hello = send!(bridge, Hello({}))?
+	headless = window == Headless
 	check!(Checks.field(hello, ["headless"])? == JsonValue.Bool(headless), "streaming: hello headless is ${Str.inspect(headless)}: ${hello.to_compact_str()}")?
 	first = Checks.items_at(send!(bridge, Step({ held: ["D"] }))?, ["loaded"])?
 	check!(first == [JsonValue.String("world"), JsonValue.String("base")], "streaming: the World and the base Pack fire loaded in Load order: ${list_text(first)}")?
@@ -836,6 +864,10 @@ drive_streaming! = |bridge, { headless, shots }| {
 		}
 	}
 	check!($held_steps == 0 and $crossed.pos.x > 8.5 and $crossed.pos.y > 0.75, "streaming: with its tile resident, the player walks into square (1, 0) with no held step: ${streaming_player_text($crossed)}")?
+	_ = send!(bridge, Step({ tap: ["E"] }))?
+	empty = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
+	check!(empty == [JsonValue.String("chunk/world/3_3")], "streaming: the Load of the empty square fires loaded once: ${list_text(empty)}")?
+	_ = send!(bridge, Step({ tap: ["Q"] }))?
 	_ = send!(bridge, Quit)?
 	Ok($scenes.map(|scene| scene.to_compact_str()))
 }
@@ -884,15 +916,11 @@ check_crates! = |bridge, shots, { resident, tag }| {
 # sits at the tile's height, and no other slot has a marker.
 check_tiles! = |reply, resident| {
 	draws = Checks.items_at(reply, ["scene", "nodes"])?.keep_oks(|node| node.get("Draw"))
-	var $marked = []
-	for slot in [0, 1, 2, 3, 4, 5] {
-		if draws.any(|draw| has_id(draw, 10 + slot)) {
-			$marked = $marked.append(slot.to_u64_wrap())
-		}
-	}
-	check!($marked == resident, "streaming: the game keeps the tiles of slots ${Str.inspect(resident)}: ${Str.inspect($marked)}")?
+	slots = streaming_tile_heights.map_with_index(|_, slot| slot)
+	marked = slots.keep_if(|slot| draws.any(|draw| has_id(draw, streaming_tile_marker_id + slot.to_i64_wrap())))
+	check!(marked == resident, "streaming: the game keeps the tiles of slots ${Str.inspect(resident)}: ${Str.inspect(marked)}")?
 	for slot in resident {
-		pos = Checks.vec3_of(Checks.field(draw_with_id(reply, 10 + slot.to_i64_wrap())?, ["pos"])?)?
+		pos = Checks.vec3_of(Checks.field(draw_with_id(reply, streaming_tile_marker_id + slot.to_i64_wrap())?, ["pos"])?)?
 		height = streaming_tile_heights.get(slot) ?? 0.0
 		check!((pos.y - height).abs() < 0.0001, "streaming: the tile of slot ${slot.to_str()} gives the height ${height.to_str()} at its marker: ${vec3_text(pos)}")?
 	}

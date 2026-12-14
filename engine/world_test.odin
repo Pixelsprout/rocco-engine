@@ -5,9 +5,8 @@ import "core:os"
 import "core:slice"
 import "core:testing"
 
-// Squares of 10 m. Home and Shed sit in (0, 0); Shed's Roof lies in (1, 0)
-// but goes with Shed. Row is a Group, so Lamp goes to (1, 0) and Wall to
-// (0, -1). West is in (-1, 1), Hum in (0, 1) and Far in (2, 2).
+// Shed's Roof lies in another square but goes with Shed. Row is a Group, so
+// its children go to their own squares.
 WORLD_TEST :: `{"rocco_prefab": 1, "chunks": {"size": 10}, "nodes": [
   {"id": "0000000000000001", "name": "Home", "pos": [5, 0, 5], "draw": {"mesh": "mesh/x"}},
   {"id": "0000000000000002", "name": "West", "pos": [-3, 0, 12], "draw": {"mesh": "mesh/z"}},
@@ -156,6 +155,29 @@ test_nested_world_expands_as_a_plain_prefab_with_one_log_line :: proc(t: ^testin
 	holder := expand_test_id(t, g_fake.loaded_manifest, "prefab/holder")
 	leaves := expand_leaves(t, &cache, expand_placed(40, holder))
 	testing.expect(t, slice.equal(world_test_meshes(leaves), []string{"mesh/x", "mesh/z", "mesh/z"}))
+}
+
+// Holder places the World, so the walk reaches it nested before its own line.
+@(test)
+test_a_world_named_directly_stays_a_world_when_another_named_prefab_places_it :: proc(t: ^testing.T) {
+	dir := world_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+
+	lines := fake_step_with(&s, fake_load("both", "prefab/holder", "prefab/world"))
+
+	testing.expect(t, slice.equal(prefab_test_names(lines), []string{"prefab/holder", "prefab/world"}))
+	testing.expect_value(t, g_fake.loaded_contents[1], Manifest_Content_Tag.World)
+	_, is_world := world_lookup(&g_fake.packs, lines[1].id)
+	testing.expect(t, is_world)
+	_, has_x := mesh_table_find(&g_fake.meshes, "mesh/x")
+	_, has_shed := prefab_table_find(&g_fake.packs.prefabs, "prefab/shed")
+	testing.expect(t, !has_x && !has_shed)
+	testing.expect_value(t, len(g_fake.packs.logged_worlds), 0)
 }
 
 @(test)

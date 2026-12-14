@@ -143,24 +143,23 @@ pack_fetches_destroy :: proc(p: ^Packs) {
 
 // The listed files that the asset's read opens.
 pack_asset_paths :: proc(p: ^Packs, kind: Asset_Kind, name: string, allocator := context.allocator) -> []string {
-	stem := name[strings.index_byte(name, '/') + 1:]
 	exact: []string
 	folder: string
 	#partial switch kind {
 	case .Mesh:
-		exact = {fmt.tprintf("%v/%v.glb", p.mesh_dir, stem)}
+		exact = {asset_path(kind, p.mesh_dir, name)}
 	case .Image:
-		exact = {fmt.tprintf("%v/%v.png", p.image_dir, stem)}
+		exact = {asset_path(kind, p.image_dir, name)}
 	case .Prefab:
-		exact = {fmt.tprintf("%v/%v.json", p.prefab_dir, stem)}
+		exact = {asset_path(kind, p.prefab_dir, name)}
 	case .Shader:
-		exact = {fmt.tprintf("%v/%v.shaderpack", p.shader_dir, stem)}
+		exact = {asset_path(kind, p.shader_dir, name)}
 	case .Heightfield:
-		exact = {fmt.tprintf("%v/%v.png", p.heightfield_dir, stem), fmt.tprintf("%v/%v.json", p.heightfield_dir, stem)}
+		exact = {asset_path(kind, p.heightfield_dir, name), heightfield_sidecar_path(p.heightfield_dir, name)}
 	case .Sound:
 		exact = {fmt.tprintf("%v/%v", p.sound_dir, p.sound_files[name])}
 	case .Sky:
-		folder = fmt.tprintf("%v/%v/", p.sky_dir, stem)
+		folder = asset_path(kind, p.sky_dir, name)
 	}
 	paths := make([dynamic]string, allocator)
 	for file in p.uploads.fetcher.files {

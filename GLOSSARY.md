@@ -415,8 +415,9 @@ _Avoid_: level, bundle, asset group, scene, chunk (a square whose assets load as
 **Chunk**:
 A square of a World's grid, named by its column and row, whose assets load
 as one Pack. Its asset name is `chunk/<world>/<column>_<row>`, such as
-`chunk/world/-1_3`. A World node draws only while its Chunk is loaded. See
-ADR 0052.
+`chunk/world/-1_3`. A World node of a Chunk that is not loaded draws
+nothing, lights nothing, collides with nothing and plays nothing. See ADR
+0052.
 _Avoid_: cell (the heightfield sample spacing), tile, sector
 
 **World**:

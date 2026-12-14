@@ -66,7 +66,7 @@ start_game! = |{ prefix, binary, args, env, dir, port, log }| {
 		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game], game_args]))
 		[] => Cmd.new(game).args(game_args)
 	}
-	child = env.fold(command, |cmd, (name, value)| cmd.env(OsStr.from_str(name), OsStr.from_str(value)))
+	child = env.fold(command, |cmd, { name, value }| cmd.env(OsStr.from_str(name), OsStr.from_str(value)))
 		.cwd(under_root(dir))
 		.env("ROCCO_BRIDGE", "${port.to_str()}")
 		.stdout(File(path_of(log), Truncate, {}))
