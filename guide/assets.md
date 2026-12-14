@@ -409,14 +409,16 @@ solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
 Each step sends the policy's Unloads and Loads and walks the player on the
 resident tiles. The example caps the policy at four Chunks, so the player
 stops at the east column until a walk south takes square (-1, -1) out of
-the load radius and the policy unloads it:
+the load radius and the policy unloads it. The example's `step` runs
+`stream_step`, and its E and Q keys make the cases above that the host
+logs, for the Bridge check:
 
 <!-- region: examples/streaming/main.roc#step -->
 ```roc
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
 # Loads, and a Chunk's tile goes in the step that unloads it.
-step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, _results, dt| match model.streaming {
+stream_step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+stream_step = |model, input, _results, dt| match model.streaming {
 	Err(Missing) => { model, commands: [] }
 	Ok({ grid, stream }) => {
 		foot = model.player.pos

@@ -31,8 +31,10 @@ BridgeCheck := [].{
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
 		\\                        its Chunks, which crates draw, the held player
-		\\                        at a pending tile, and the same Scenes with and
-		\\                        without Load workers, windowed and Headless
+		\\                        at a pending tile, the same Scenes with and
+		\\                        without Load workers, windowed and Headless,
+		\\                        and the log lines of a Load of a loading Pack,
+		\\                        an empty square and an Unload of the World
 		\\
 		\\It saves the first screenshot to <out.png>, by default in a temporary
 		\\folder, and each later one next to it with a suffix such as -walk. It
@@ -760,21 +762,42 @@ streaming_tile_heights = [0.06, 0.14, 0.22, 0.22, 0.30, 0.38]
 streaming_crate_tops : List(Checks.Vec3)
 streaming_crate_tops = [-1.0, 0.0].join_map(|row| [-1.0, 0.0, 1.0].map(|column| { x: column * 8 + 4, y: 1.5, z: row * 8 + 4 }))
 
+# The lines that the host logs once in a streaming run, after the drive's
+# E and Q: a Load of a loading Pack, a Load of an empty square, and an
+# Unload of the World while a Chunk Pack stays.
+streaming_log_lines : List(Str)
+streaming_log_lines = [
+	"pack \"chunk/world/3_3\" is loading; ignoring the Load",
+	"pack \"chunk/world/3_3\" names \"chunk/world/3_3\", but square (3, 3) of World \"prefab/world\" is empty; its id is 0",
+	"World \"prefab/world\" unloads while a Pack holds its Chunk \"chunk/world/",
+]
+
 # Runs the streaming example with ROCCO_LOAD_WORKERS=0 and again with
-# workers, and checks that both runs give the same Scenes.
+# workers, and checks that both runs give the same Scenes. Each run's log
+# holds each line of streaming_log_lines once.
 check_streaming! = |{ io, suffix, log_dir }, { headless, shots }| {
-	run! = |workers, run_shots| Checks.run!(
-		io,
-		{
-			label: "streaming with ROCCO_LOAD_WORKERS=${workers}${if (headless) ", Headless" else ""}",
-			binary: "examples/streaming/streaming${suffix}",
-			dir: "examples/streaming",
-			args: [],
-			env: List.join([[("ROCCO_LOAD_WORKERS", workers)], if (headless) [("ROCCO_HEADLESS", "1")] else []]),
-			log: "${log_dir}/streaming.log",
-			drive!: |bridge| drive_streaming!(bridge, { headless, shots: run_shots }),
-		},
-	)
+	log = "${log_dir}/streaming.log"
+	run! = |workers, run_shots| {
+		label = "streaming with ROCCO_LOAD_WORKERS=${workers}${if (headless) ", Headless" else ""}"
+		scenes = Checks.run!(
+			io,
+			{
+				label,
+				binary: "examples/streaming/streaming${suffix}",
+				dir: "examples/streaming",
+				args: [],
+				env: List.join([[("ROCCO_LOAD_WORKERS", workers)], if (headless) [("ROCCO_HEADLESS", "1")] else []]),
+				log,
+				drive!: |bridge| drive_streaming!(bridge, { headless, shots: run_shots }),
+			},
+		)?
+		text = (io.read_text!)(log) ? |ReadFailed(why)| CheckFailed("streaming: cannot read ${log}: ${why}")
+		for line in streaming_log_lines {
+			count = text.split_on(line).len() - 1
+			check!(count == 1, "streaming: ${label} logs once: ${line}... (${count.to_str()} times)")?
+		}
+		Ok(scenes)
+	}
 	none = run!("0", shots)?
 	workers = run!(streaming_workers, NoShots)?
 	first_change = none.map_with_index(|scene, index| { scene, index }).find_first(|{ scene, index }| workers.get(index) != Ok(scene)).map_ok(|{ index, .. }| index.to_str()) ?? "none"
@@ -836,6 +859,10 @@ drive_streaming! = |bridge, { headless, shots }| {
 		}
 	}
 	check!($held_steps == 0 and $crossed.pos.x > 8.5 and $crossed.pos.y > 0.75, "streaming: with its tile resident, the player walks into square (1, 0) with no held step: ${streaming_player_text($crossed)}")?
+	_ = send!(bridge, Step({ tap: ["E"] }))?
+	empty = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
+	check!(empty == [JsonValue.String("chunk/world/3_3")], "streaming: the Load of the empty square fires loaded once: ${list_text(empty)}")?
+	_ = send!(bridge, Step({ tap: ["Q"] }))?
 	_ = send!(bridge, Quit)?
 	Ok($scenes.map(|scene| scene.to_compact_str()))
 }

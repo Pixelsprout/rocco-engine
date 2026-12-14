@@ -106,11 +106,30 @@ solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
 
 # endregion
 
+# E and Q make three cases that the host logs once, for the Bridge check. E
+# loads the empty square (3, 3) twice in one step, so the second Load names
+# a loading Pack. Q unloads the World while its Chunk Packs stay loaded.
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, results, dt| {
+	streamed = stream_step(model, input, results, dt)
+	if Key.pressed(input, Q) {
+		{ model: { ..streamed.model, world: 0, streaming: Err(Missing) }, commands: streamed.commands.append(Unload("world")) }
+	} else if Key.pressed(input, E) {
+		empty = Load({ pack: empty_chunk, assets: [empty_chunk] })
+		{ ..streamed, commands: List.join([streamed.commands, [empty, empty]]) }
+	} else {
+		streamed
+	}
+}
+
+empty_chunk : Str
+empty_chunk = chunk_name({ column: 3, row: 3 })
+
 # region: step
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
 # Loads, and a Chunk's tile goes in the step that unloads it.
-step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, _results, dt| match model.streaming {
+stream_step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+stream_step = |model, input, _results, dt| match model.streaming {
 	Err(Missing) => { model, commands: [] }
 	Ok({ grid, stream }) => {
 		foot = model.player.pos
@@ -280,6 +299,20 @@ expect {
 	edge = { ..loaded(resident, "chunk/world/1_0", fake_chunk({ column: 1, row: 0 })), player: { ..Controller.new(player_tuning, { x: 7.99, y: 0.5, z: 2.0 }), heading: F32.pi / 2.0, vel: { x: 4.0, y: 0.0, z: 0.0 } } }
 	after = step(edge, holding_d, QueryResults.empty, 0.01).model
 	after.player.pos.x > 8.0 and !after.held
+}
+
+## E loads the empty square twice in one step, after the policy's Loads.
+expect {
+	tap_e = { ..Input.empty, pressed: [Key.code(E)] }
+	commands = step(ready, tap_e, QueryResults.empty, 0.01).commands
+	commands.drop_first(4) == [Load({ pack: "chunk/world/3_3", assets: ["chunk/world/3_3"] }), Load({ pack: "chunk/world/3_3", assets: ["chunk/world/3_3"] })]
+}
+
+## Q unloads the World, keeps the Chunks, and forgets the World.
+expect {
+	tap_q = { ..Input.empty, pressed: [Key.code(Q)] }
+	after = step(resident, tap_q, QueryResults.empty, 0.01)
+	after.commands == [Unload("world")] and after.model.world == 0 and after.model.streaming.is_err()
 }
 
 ## view casts one ray per square.
