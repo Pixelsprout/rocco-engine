@@ -597,8 +597,11 @@ itself, one whole job at a time. In real time the
 pass stops after 4 ms, but it runs at least one job and one unit in each
 Frame. So a heavy job still makes one long Frame. Lockstep and Headless
 have no budget: the pass runs until every pending `Load` is complete. A
-release village run spreads its Loads over about 170 Frames, with no
-Frame 1 freeze ([evidence](evidence/load-jobs-village-2026-12-14.md)).
+release village run with 0 workers spreads its Loads over about 170
+Frames, with no Frame 1 freeze
+([evidence](evidence/load-jobs-village-2026-12-14.md)). With workers, no
+decode runs on the main thread, and no Frame of the run is over 33 ms
+([evidence](evidence/load-workers-village-2026-12-14.md)).
 
 An asset fails in its job, but the `Load`'s Manifest logs it, with the
 line a synchronous `Load` gave. The upload pass has its own Span,
