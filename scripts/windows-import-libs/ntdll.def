@@ -1,0 +1,6 @@
+; The ntdll.dll functions that core:sync calls for its futex wait.
+; Names from mingw-w64-crt/lib-common/ntdll.def.in.
+LIBRARY "ntdll.dll"
+EXPORTS
+RtlNtStatusToDosError
+RtlWaitOnAddress

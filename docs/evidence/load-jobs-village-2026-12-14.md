@@ -1,4 +1,4 @@
-# Village Loads as jobs under a 4 ms upload budget, with 0 workers
+# Village Loads as jobs under a 4 ms upload budget, with 0 workers and with workers
 
 ## Question
 
@@ -26,6 +26,31 @@ No Frame freezes. Frame 1 takes under 0.5 ms. The Loads spread over about 170 Fr
 - Round 1 has four Frames over 100 ms near its end (Frames 168 to 173). Rounds 2 and 3 have at most one, at 101.9 ms. Other worktrees ran builds and tests on the machine during the runs, which is the likely cause of the spread.
 - The texture cache report is the same as before the change: 65 live images (53 ordinary, 7 cutoff, 4 Pack Images, 1 sky).
 - A Bridge screenshot of the village after the Loads (debug host, Lockstep, 400 steps) shows every mesh with its textures.
+
+## With workers
+
+Commit `f219ee8` on branch `ws/idhb5jzp` (idhb5jzp) runs the jobs on 6 workers, the default for 10 cores. The same machine and commands ran three rounds with workers and one control round with `ROCCO_LOAD_WORKERS=0`, one after the other.
+
+| | Workers 1 | Workers 2 | Workers 3 | 0 workers, control |
+| --- | ---: | ---: | ---: | ---: |
+| Frame 1, all Spans (ms) | 0.31 | 0.29 | 0.27 | 0.35 |
+| Last Frame with upload work | 405 | 415 | 393 | 172 |
+| Fixed steps up to that Frame | 407 | 449 | 433 | 501 |
+| Longest Frame, all Spans (ms) | 17.0 | 19.4 | 15.5 | 93.9 |
+| Longest `upload` Span (ms) | 8.2 | 6.8 | 6.4 | 93.8 |
+| Median `upload` Span while loading (ms) | 0.01 | 0.01 | 0.01 | 6.2 |
+| p95 `upload` Span while loading (ms) | 3.3 | 3.5 | 3.6 | 75.1 |
+| Frames over 33 ms | 0 | 0 | 0 | 45 |
+| Frames over 100 ms | 0 | 0 | 0 | 0 |
+| All `upload` Spans (s) | 0.17 | 0.18 | 0.18 | 3.52 |
+| Peak job bytes that wait for upload | 50 072 117 | 50 072 117 | 50 072 117 | 50 072 117 |
+
+- With workers, no Frame is over 33 ms. The longest `upload` Span falls from about 94 ms to under 9 ms, because no decode runs on the main thread.
+- The main thread spends about 0.18 s in the upload pass, against 3.5 s with 0 workers.
+- The Loads end at about Frame 400, not Frame 170, but sooner in time. The game steps at 120 Hz, so the Loads end after about 3.4 s to 3.7 s with workers and 4.2 s with 0 workers.
+- The village sends its next Load only after `loaded`. With workers, a small Load takes two Frames: the pass that sends its read job does not wait for the result. With 0 workers, the pass runs the job at once.
+- The texture cache report is the same in every round: 65 live images.
+- Raw logs, Spans CSVs and `summary.json`: `docs/evidence/raw/world-streaming/load-workers/` (not in git).
 
 ## Method
 

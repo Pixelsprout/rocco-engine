@@ -355,7 +355,7 @@ write, the host exits with code 1.
 
 | Span | Runs | Measures |
 |---|---|---|
-| `upload` | per Frame | the upload pass: Load jobs with 0 workers, and the uploads |
+| `upload` | per Frame | the upload pass: the uploads, and the Load jobs when `ROCCO_LOAD_WORKERS=0` |
 | `input` | per fixed step | the copy of Input into Roc |
 | `step` | per fixed step | the game's `step` |
 | `commands` | per fixed step | Command execution and the decref of the Commands |

@@ -2169,6 +2169,18 @@
           ]
         },
         {
+          "name": "_getrlimit",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/getrlimit.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-14T05:23:13+00:00",
+              "response_sha256": "ed649c015263b8708d4b2f42d516691ffd20fc77fe81f449304db9f5b86be3db"
+            }
+          ]
+        },
+        {
           "name": "_isatty",
           "sources": [
             {
@@ -2559,6 +2571,20 @@
           ]
         },
         {
+          "name": "_pthread_attr_getschedpolicy",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_attr_getschedpolicy",
+              "line": 246,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:10+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
+            }
+          ]
+        },
+        {
           "name": "_pthread_attr_init",
           "sources": [
             {
@@ -2567,6 +2593,20 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-10-22T00:28:02+00:00",
               "response_sha256": "08b6c83acc5d5afacb143b405a394d140c1798ab5c8a0e69184edfe2d746ae1a"
+            }
+          ]
+        },
+        {
+          "name": "_pthread_attr_setdetachstate",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_attr_setdetachstate",
+              "line": 266,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:11+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
             }
           ]
         },
@@ -2679,6 +2719,34 @@
           ]
         },
         {
+          "name": "_pthread_detach",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_detach",
+              "line": 349,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:11+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
+            }
+          ]
+        },
+        {
+          "name": "_pthread_equal",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_equal",
+              "line": 352,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:11+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
+            }
+          ]
+        },
+        {
           "name": "_pthread_join",
           "sources": [
             {
@@ -2735,6 +2803,62 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-10-22T00:28:09+00:00",
               "response_sha256": "2ceda2b7f2fbdadc92f3ea8c4aa1136bb76031e9ff036d14c92a97bef3b90581"
+            }
+          ]
+        },
+        {
+          "name": "_pthread_self",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_self",
+              "line": 119,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:06+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
+            }
+          ]
+        },
+        {
+          "name": "_pthread_setcancelstate",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_setcancelstate",
+              "line": 498,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:11+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
+            }
+          ]
+        },
+        {
+          "name": "_pthread_setcanceltype",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_setcanceltype",
+              "line": 503,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:12+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
+            }
+          ]
+        },
+        {
+          "name": "_pthread_setname_np",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1f4f5265b319111142f1bf3a27d4484ef5a98314/include/pthread/pthread.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "pthread_setname_np",
+              "line": 535,
+              "revision": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+              "retrieved_at": "2026-12-14T05:23:12+00:00",
+              "response_sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca"
             }
           ]
         },
