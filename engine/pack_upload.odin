@@ -26,19 +26,18 @@ Upload_Pass_Stats :: struct {
 }
 
 // The Load jobs and what they wait for. Only the main thread touches it,
-// except the pool's queues. jobs holds, oldest first, each job whose result
-// the pass has not taken. With workers, each of them is out on the pool. The
-// pass takes results in this order, so N workers load as 0 do. failed holds
-// the reason of each asset that failed, until a finished Load logs it.
-// fetches holds each file on its way from the page, by path. Only the web
-// fetches, and it has 0 workers.
+// except the pool's queues.
 Pack_Uploads :: struct {
+	// Oldest first, each job whose result the pass has not taken. The pass
+	// takes results in this order, so N workers load as 0 do.
 	jobs:          [dynamic]^Load_Job,
 	pool:          Load_Pool,
 	fetcher:       Pack_Fetcher,
+	// By path. Only the web fetches, and it has 0 workers.
 	fetches:       map[string]^File_Fetch,
 	assets:        map[string]^Asset_Load,
 	textures:      map[Texture_Key]^Texture_Wait,
+	// A failed asset's reason waits here until a finished Load logs it.
 	failed:        map[string]string,
 	// A real-clock pass stops after this. Tests set 0.
 	budget:        time.Duration,
@@ -49,17 +48,18 @@ Pack_Uploads :: struct {
 	job_time:      time.Duration,
 }
 
-// What one loading Pack waits for. seen holds each name the Load and its
-// Prefabs reach. held holds one ref on each asset found or uploaded for it,
-// so no other Unload frees it before the Manifest. expanded holds each
-// Prefab whose names joined. chunks holds each Chunk whose World is not
-// loaded yet.
+// What one loading Pack waits for.
 Load_Wait :: struct {
 	started:  bool,
+	// Each name the Load and its Prefabs reach.
 	seen:     map[string]struct {},
+	// Each Prefab whose names joined the Load.
 	expanded: map[string]struct {},
+	// Each Chunk whose World is not loaded yet.
 	chunks:   [dynamic]string,
 	assets:   [dynamic]^Asset_Load,
+	// One ref on each asset found or uploaded for the Load, so no other
+	// Unload frees it before the Manifest.
 	held:     [dynamic]Held_Asset,
 }
 

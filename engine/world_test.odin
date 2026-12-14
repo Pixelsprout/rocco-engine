@@ -5,9 +5,8 @@ import "core:os"
 import "core:slice"
 import "core:testing"
 
-// Squares of 10 m. Home and Shed sit in (0, 0); Shed's Roof lies in (1, 0)
-// but goes with Shed. Row is a Group, so Lamp goes to (1, 0) and Wall to
-// (0, -1). West is in (-1, 1), Hum in (0, 1) and Far in (2, 2).
+// Shed's Roof lies in another square but goes with Shed. Row is a Group, so
+// its children go to their own squares.
 WORLD_TEST :: `{"rocco_prefab": 1, "chunks": {"size": 10}, "nodes": [
   {"id": "0000000000000001", "name": "Home", "pos": [5, 0, 5], "draw": {"mesh": "mesh/x"}},
   {"id": "0000000000000002", "name": "West", "pos": [-3, 0, 12], "draw": {"mesh": "mesh/z"}},

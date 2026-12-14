@@ -5,9 +5,7 @@ import "core:os"
 import "core:slice"
 import "core:testing"
 
-// Squares of 2 m over a heightfield of 6 by 3 samples at 1 m from x = -2.
-// Squares (-1, 0) and (0, 0) lie inside it. Square (1, 0) needs a seventh
-// column, and Shed's square (2, 0) lies outside it.
+// The heightfield covers squares (-1, 0) and (0, 0) whole, and no other.
 WORLD_TILE_TEST :: `{"rocco_prefab": 1, "chunks": {"size": 2, "heightfield": "heightfield/land"}, "nodes": [
   {"id": "0000000000000001", "name": "Home", "pos": [1, 0, 1], "draw": {"mesh": "mesh/x"}},
   {"id": "0000000000000002", "name": "Post", "pos": [3, 0, 1], "draw": {"mesh": "mesh/x"}},
@@ -16,7 +14,6 @@ WORLD_TILE_TEST :: `{"rocco_prefab": 1, "chunks": {"size": 2, "heightfield": "he
 
 WORLD_TILE_TEST_SIDECAR :: `{"cell": 1, "scale": 0.5, "origin": [-2, 3, 0]}`
 
-// Each sample's value is 10 * row + column.
 world_tile_test_png :: proc() -> []byte {
 	pixels := make([dynamic]byte, context.temp_allocator)
 	for row in 0 ..< 3 {
