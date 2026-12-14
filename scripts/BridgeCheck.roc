@@ -786,7 +786,7 @@ check_streaming! = |{ io, suffix, log_dir }, { headless, shots }| {
 				binary: "examples/streaming/streaming${suffix}",
 				dir: "examples/streaming",
 				args: [],
-				env: List.join([[("ROCCO_LOAD_WORKERS", workers)], if (headless) [("ROCCO_HEADLESS", "1")] else []]),
+				env: List.join([[{ name: "ROCCO_LOAD_WORKERS", value: workers }], if (headless) [{ name: "ROCCO_HEADLESS", value: "1" }] else []]),
 				log,
 				drive!: |bridge| drive_streaming!(bridge, { headless, shots: run_shots }),
 			},

@@ -25,7 +25,10 @@ Checks := [].{
 	## ROCCO_BRIDGE set to port, after the words of prefix and with args after
 	## the binary, and its stdout and stderr go to the file log. env holds
 	## more variables for the game, such as ROCCO_HEADLESS.
-	Launch : { prefix : List(Str), binary : Str, args : List(Str), env : List((Str, Str)), dir : Str, port : U16, log : Str }
+	Launch : { prefix : List(Str), binary : Str, args : List(Str), env : List(EnvVar), dir : Str, port : U16, log : Str }
+
+	## One environment variable for a game, such as ROCCO_HEADLESS=1.
+	EnvVar : { name : Str, value : Str }
 
 	## A started game. stop! kills it if it still runs, and waits for it.
 	Game : { poll! : () => [Running, Exited(I32), Lost(Str)], stop! : () => {} }
@@ -34,11 +37,11 @@ Checks := [].{
 	## gets args on its command line and env in its environment. Its log goes
 	## to <log_dir>/<name>.log. drive! gets the Bridge once it connects, and
 	## must end the run, such as with Quit.
-	Run(conn, err) := { game : Str, suffix : Str, args : List(Str) ?? [], env : List((Str, Str)) ?? [], log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
+	Run(conn, err) := { game : Str, suffix : Str, args : List(Str) ?? [], env : List(EnvVar) ?? [], log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
 
 	## One run of any game binary, as Launch gives binary, dir and args. The
 	## run prints label first, and gives what drive! gives.
-	Start(conn, a, err) : { label : Str, binary : Str, dir : Str, args : List(Str), env : List((Str, Str)), log : Str, drive! : Driver.Bridge(conn) => Try(a, [..err]) }
+	Start(conn, a, err) : { label : Str, binary : Str, dir : Str, args : List(Str), env : List(EnvVar), log : Str, drive! : Driver.Bridge(conn) => Try(a, [..err]) }
 
 	Vec3 : { x : F64, y : F64, z : F64 }
 
