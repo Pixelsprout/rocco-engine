@@ -145,8 +145,9 @@ Model and a list of Commands, called once per Fixed step.
 _Avoid_: tick, simulate, advance, update (the game's Stage pipeline)
 
 **loaded**:
-The game's function from Model, a pack name and a Manifest to Model. It is the
-only promise that ids exist.
+The game's function from Model, a pack name and a Manifest to Model. The host
+calls it once per Load, in a later Frame and in Load order. It is the only
+promise that ids exist. See ADR 0054.
 _Avoid_: on_load, ready, callback
 
 **view**:
@@ -407,7 +408,8 @@ _Avoid_: texture id, image handle
 
 **Pack**:
 A named list of assets that load and unload together. An asset lives from the
-first loaded Pack that names it to the unload of the last. See ADR 0003.
+first loaded Pack that names it to the unload of the last. A Pack is loading
+from its Load until its `loaded` or its Unload. See ADR 0003.
 _Avoid_: level, bundle, asset group, scene, chunk (a square whose assets load as one Pack)
 
 **Chunk**:
@@ -565,11 +567,13 @@ A value that says do this once, for what a Description cannot say: `Quit`,
 _Avoid_: description, effect, action, message, event
 
 **Load**:
-The Command that loads a Pack's assets, after which the host calls `loaded`.
+The Command that starts loading a Pack's assets. The host calls `loaded` in a
+later Frame, once every asset is ready.
 _Avoid_: open, import, preload
 
 **Unload**:
-The Command that drops a Pack.
+The Command that drops a Pack. An Unload of a loading Pack cancels its Load,
+and `loaded` never fires for it.
 _Avoid_: close, free, release
 
 **Log**:

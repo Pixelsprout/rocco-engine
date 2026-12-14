@@ -1,6 +1,8 @@
 # 0003: Packs own asset lifetimes
 
 Status: accepted, 2026-10-14.
+Amended by: ADR 0054 (`loaded` fires in a later Frame, and Lockstep waits
+for it), for when `loaded` fires.
 
 ## Context
 
