@@ -445,6 +445,28 @@ test_the_pass_records_the_peak_bytes_that_wait_for_upload :: proc(t: ^testing.T)
 	testing.expect_value(t, after.peak_bytes, 0)
 }
 
+// The pass sums the Span ticks of each job result it takes.
+@(test)
+test_the_pass_records_how_long_the_jobs_it_takes_ran :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := upload_shared_texture_dir(t)
+	defer os.remove_all(dir)
+	f: Upload_Fixture
+	upload_fixture_init(&f, dir)
+	defer upload_fixture_destroy(&f)
+
+	_, idle := pack_upload_pass(&f.packs, context.temp_allocator)
+	testing.expect_value(t, idle.job_time, 0)
+	pack_request(&f.packs, "A", {"mesh/a"})
+	_, read := upload_pass_tight(&f)
+	testing.expect_value(t, read.jobs, 1)
+	testing.expect(t, read.job_time > 0)
+	_, after := pack_upload_pass(&f.packs, context.temp_allocator)
+	testing.expect(t, after.job_time > 0)
+	_, done := pack_upload_pass(&f.packs, context.temp_allocator)
+	testing.expect_value(t, done.job_time, 0)
+}
+
 // Prefabs, Images, skies and heightfields, and a Prefab's names, all come
 // through jobs, with the Manifest of the synchronous Load.
 @(test)

@@ -14,11 +14,13 @@ import "system"
 UPLOAD_BUDGET :: 4 * time.Millisecond
 
 // What one upload pass did. peak_bytes is the most job memory that waited
-// for its upload at once during the pass.
+// for its upload at once during the pass. job_time sums the Span ticks of
+// each job result the pass took, so with workers it is not time of the pass.
 Upload_Pass_Stats :: struct {
 	jobs:       int,
 	units:      int,
 	peak_bytes: int,
+	job_time:   time.Duration,
 	// True when the pass ends while a live Load waits for a file on its way.
 	fetching:   bool,
 }
@@ -44,6 +46,7 @@ Pack_Uploads :: struct {
 	prepared:      bool,
 	waiting_bytes: int,
 	peak_bytes:    int,
+	job_time:      time.Duration,
 }
 
 // What one loading Pack waits for. seen holds each name the Load and its
@@ -119,6 +122,7 @@ Asset_Outcome :: enum u8 {
 pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, budget := UPLOAD_BUDGET) -> (finished: []Finished_Load, stats: Upload_Pass_Stats) {
 	u := &p.uploads
 	u.peak_bytes = u.waiting_bytes
+	u.job_time = 0
 	start := time.tick_now()
 	if load_pool_workers(&u.pool) > 0 {
 		pack_take_results(p, wait = false)
@@ -150,6 +154,7 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 		}
 	}
 	stats.peak_bytes = u.peak_bytes
+	stats.job_time = u.job_time
 	stats.fetching = pack_fetch_waiting(p)
 	return done[:], stats
 }
@@ -440,6 +445,7 @@ pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 	u := &p.uploads
 	u.waiting_bytes += job.bytes
 	u.peak_bytes = max(u.peak_bytes, u.waiting_bytes)
+	u.job_time += time.tick_diff(job.start, job.end)
 	switch owner in job.owner {
 	case ^Asset_Load:
 		owner.ran = true

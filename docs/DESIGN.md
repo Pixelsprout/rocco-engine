@@ -603,7 +603,9 @@ Frame 1 freeze ([evidence](evidence/load-jobs-village-2026-12-14.md)).
 An asset fails in its job, but the `Load`'s Manifest logs it, with the
 line a synchronous `Load` gave. The upload pass has its own Span,
 `upload`, and the Spans CSV records the most job bytes that waited for
-an upload during the pass.
+an upload during the pass. Each job result carries its Span ticks, so the
+CSV also records how long the jobs ran whose results the pass took, apart
+from the Frame's own time.
 
 A Pack is loading from its `Load` until its `loaded` or its `Unload`. A
 game tracks the Packs it has requested and sends each `Load` once. An

@@ -46,6 +46,12 @@ RUN_FIELDS = [
 # The engine repeats the timer cost of one Span on every row. It is not a Span.
 SPAN_COST = "span_cost_us"
 
+# How long the Load jobs that a Frame's upload pass took ran: on workers, or
+# with 0 workers inside upload_us. It is not a Span, so no Frame total adds it.
+LOAD_JOBS = "load_jobs_us"
+
+NOT_SPANS = {SPAN_COST, LOAD_JOBS}
+
 # The headline budget is for this many fixed steps per Frame. A Lockstep Frame
 # runs one fixed step, so the budget scales the per-step Spans to it.
 BUDGET_STEPS = 2
@@ -138,12 +144,13 @@ def summarise(process_csvs, meta, heap_log):
     processes = [measured_rows(text, warmup, measured) for text in process_csvs]
 
     columns = processes[0][0]
-    span_names = [name for name in columns if name.endswith("_us") and name != SPAN_COST]
+    span_names = [name for name in columns if name.endswith("_us") and name not in NOT_SPANS]
     spans = {name: stats_of([[float(row[name]) for row in rows] for rows in processes]) for name in span_names}
     budget = stats_of([[frame_budget(row, span_names) for row in rows] for rows in processes])
 
     summary = {key: meta[key] for key in RUN_FIELDS}
     summary["span_cost_us"] = float(columns[SPAN_COST]) if SPAN_COST in columns else None
+    summary["load_jobs_us"] = stats_of([[float(row[LOAD_JOBS]) for row in rows] for rows in processes]) if LOAD_JOBS in columns else None
     summary["spans"] = spans
     summary["frame_budget_steps"] = BUDGET_STEPS
     summary["frame_budget_us"] = budget
