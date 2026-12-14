@@ -17,7 +17,8 @@ import "core:strings"
 // 10: the scene reply moved sky and clear into environment.
 // 11: hello gained web.
 // 12: the scene reply gained the Prefab Node, as the game sent it.
-BRIDGE_PROTOCOL :: 12
+// 13: the step reply gained loaded.
+BRIDGE_PROTOCOL :: 13
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -161,6 +162,8 @@ bridge_step_reply :: proc(s: ^State, request: json.Object, reply: ^strings.Build
 	bridge_reply_field(reply, "steps", s.steps)
 	strings.write_string(reply, `,"commands":[`)
 	strings.write_string(reply, strings.to_string(s.bridge.commands))
+	strings.write_string(reply, `],"loaded":[`)
+	strings.write_string(reply, strings.to_string(s.bridge.loaded))
 	strings.write_string(reply, `],"alloc":{`)
 	alloc_report_write(reply, s.bridge.alloc, `"%v":%v`, ",")
 	strings.write_byte(reply, '}')

@@ -32,6 +32,11 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	if s.capture.on { capture_frame_begin(&s.capture, s.frame_count+1, s.steps, platform.frame_duration, platform.window, platform.capture_start) }
 	s.input.pointer.locked = platform.mouse_locked
 	frame_time := platform.frame_duration if s.mode == .Real_Clock else s.clock.fixed_dt
+	// A paused Bridge Frame runs no step, so it runs no upload pass either:
+	// the Model changes only in the steps that a Driver asks for.
+	if !bridge_paused(&s.bridge) {
+		seam_upload_pass(&s.seam, &s.bridge.loaded if s.bridge.on else nil)
+	}
 	clock_add_frame(&s.clock, bridge_clock_time(&s.bridge, frame_time))
 	steps := 0
 	for dt in clock_next_step(&s.clock) {

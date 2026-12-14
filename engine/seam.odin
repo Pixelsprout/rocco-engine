@@ -14,8 +14,8 @@ Game_Calls :: struct {
 	drop_model: proc(model: rawptr),
 }
 
-// Runs Quit. The Seam runs Load and Unload itself, because loaded must reach
-// the game before the next view.
+// Runs Quit. The Seam runs Load and Unload itself, because they change the
+// Packs that the upload pass reads.
 Command_Runner :: #type proc(command: Command)
 
 Seam :: struct {
@@ -70,6 +70,21 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 	seam_expand(s)
 	seam_sound(s, plays)
 	particles_step(s.particles, seam_nodes(s), seam_meshes(s), 0)
+}
+
+// The upload pass runs at the top of a Frame, before its steps, so loaded
+// never reaches the game before the view of the step that sent the Load.
+// With loaded_json, it appends each pack name there, as a JSON string.
+seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil) {
+	for load in pack_upload_pass(s.packs, context.temp_allocator) {
+		seam_loaded(s, load)
+		if loaded_json != nil {
+			if strings.builder_len(loaded_json^) > 0 {
+				strings.write_byte(loaded_json, ',')
+			}
+			json_write_string(loaded_json, load.pack)
+		}
+	}
 }
 
 // The Spans split the work finer than step_time and view_time, which the
@@ -212,7 +227,7 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
-			seam_load(s, &command.payload.load)
+			seam_request(s, &command.payload.load)
 		case .Unload:
 			pack_unload(s.packs, roc_str_string(&command.payload.unload))
 		case .Quit:
@@ -244,19 +259,19 @@ seam_sound :: proc(s: ^Seam, plays: []Play_Command) {
 	audio_speakers(s.audio, seam_nodes(s), seam_meshes(s))
 }
 
-// loaded consumes the box, the pack name and the manifest, as step does.
 @(private = "file")
-seam_load :: proc(s: ^Seam, load: ^Load_Command) {
-	pack := roc_str_string(&load.pack)
+seam_request :: proc(s: ^Seam, load: ^Load_Command) {
 	assets := make([]string, load.assets.length, context.temp_allocator)
 	for &name, i in load.assets.elements[:load.assets.length] {
 		assets[i] = roc_str_string(&name)
 	}
-	lines, ok := pack_load(s.packs, pack, assets, context.temp_allocator)
-	if !ok {
-		return
-	}
+	pack_request(s.packs, roc_str_string(&load.pack), assets)
+}
 
+// loaded consumes the box, the pack name and the manifest, as step does.
+@(private = "file")
+seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
+	pack, lines := load.pack, load.lines
 	entries := make([]Manifest_Entry, len(lines), context.temp_allocator)
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)

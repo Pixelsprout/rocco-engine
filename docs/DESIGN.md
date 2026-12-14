@@ -39,7 +39,7 @@ launch : Config -> Launch
 init : Config -> { model : Model, commands : List(Command) }
 # once per fixed step, at the Launch's step_hz
 step : Model, Input, QueryResults, F32 -> { model : Model, commands : List(Command) }
-# once per Load, before the next view
+# once per Load, at the top of a later Frame, before its steps
 loaded : Model, Str, Manifest -> Model
 # once per fixed step, after step
 view : Model -> Scene
@@ -65,7 +65,8 @@ frees the list. The list does not stay in the Seam. A command means do this
 once, and `view` runs again from the same `Model`. So commands come from
 `step`, not from `Scene`. `Quit` asks sokol to quit, and the current frame
 finishes. The Commands from `init` run the same way, before the first
-`view`. A `Load` calls `loaded` before the next `view`. A `Play` starts
+`view`. A `Load` calls `loaded` in a later Frame, never before the next
+`view`. A `Play` starts
 after `view`, once the Listener has moved to the new Camera, because a
 device can mix a voice as soon as it starts. Decision.
 
@@ -554,12 +555,20 @@ names the assets of each pack in Roc. "Level" is a game word. The engine
 has no level. `docs/adr/0003-packs-own-asset-lifetimes.md` records the
 options. Decision, built in Milestone 12.
 
-The game sends `Load({ pack, assets })` from `init` or `step`. The host runs
-it after the call that returned it. It loads each named asset that is not
-loaded yet, synchronously. Then it calls `loaded` with the pack name and the
-Manifest, in the same frame and before the next `view`. `loaded` is the only
-promise that ids exist. A later background loader can call `loaded` frames
-later, and no game changes.
+The game sends `Load({ pack, assets })` from `init` or `step`. The host
+keeps it as pending. At the top of a later Frame, before the fixed steps,
+the upload pass loads each named asset that is not loaded yet. Then it
+calls `loaded` with the pack name and the Manifest. The earliest is the
+next Frame, so the `view` of the step that sent the `Load` never has its
+ids. This holds in every run mode, Headless included, and for a `Load`
+from `init`: the first `view` draws without its assets. `loaded` calls
+fire in Load order. `loaded` is the only promise that ids exist. ADR 0054
+records the contract.
+
+A Lockstep run waits at the upload pass for every pending `Load`, so each
+`loaded` fires before the first step after its `Load`'s step. A Bridge
+Frame that runs no step runs no upload pass. The Bridge `step` reply lists
+the packs whose `loaded` fired in its steps, in order.
 
 The Manifest holds every name the `Load` asked for, in the order asked.
 Then it holds each asset and Prefab that a Prefab of the `Load` names,
@@ -571,11 +580,16 @@ fails to load, gets id 0 and one log line.
 `Config.assets` lists the names on disk, with no ids, so a game can check
 its names in `init`.
 
-A `Load` runs in the step that sends it, with no time budget. A Prefab
-`Load` loads its whole closure in that step. A game can spread the work by
-loading smaller Packs first, one per step. The Prefab `Load` then finds
+The upload pass runs each `Load` whole, with no time budget. A Prefab
+`Load` loads its whole closure in one pass. A game can spread the work by
+loading smaller Packs first, one per Frame. The Prefab `Load` then finds
 those assets loaded and only reads the Prefab files. The village loads
 each mesh as its own Pack, then the village Prefab.
+
+A Pack is loading from its `Load` until its `loaded` or its `Unload`. A
+game tracks the Packs it has requested and sends each `Load` once. An
+`Unload` of a loading Pack cancels its `Load`, and `loaded` never fires
+for it. A later `Load` of the same name starts again.
 
 The game sends `Unload(pack)` when it is done with a pack. Packs are
 independent. Any number can be loaded at once, and each unloads by name in
@@ -589,8 +603,8 @@ The new ids exist before the old ones go, so no frame draws a stale id.
 These Commands do nothing and log once per pack name:
 
 - a `Load` for a pack that is loaded,
-- a second `Load` of one pack in one step,
-- an `Unload` for a pack that is not loaded.
+- a `Load` for a pack that is loading,
+- an `Unload` for a pack that is not loaded or loading.
 
 The primitives load at startup, before `init`. They belong to no pack and
 never unload, so a game can draw them before any `Load`. Their ids are
@@ -976,9 +990,10 @@ After `init`, the host runs steps 3 and 4 once. The first frame then has a
 
 `loaded` follows the rule of step 2. Roc consumes `m` and returns `m'`, and
 the host keeps only `m'`. The host allocates the pack name and the Manifest
-at refcount 1 and passes them in, and Roc consumes them. The host runs each
-`Load` from `init` or a step, and calls `loaded` for it, before step 3.
-Decision, built in Milestone 12.
+at refcount 1 and passes them in, and Roc consumes them. The host calls
+`loaded` in the upload pass of a later Frame, before step 2 of that
+Frame's first step. Decision, built in Milestone 12. ADR 0054 moved
+`loaded` to a later Frame.
 
 The host allocates the `Input` lists and the `Config` names with
 `roc_alloc` at refcount 1, through glue helpers. An empty list allocates

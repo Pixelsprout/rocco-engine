@@ -33,6 +33,20 @@ Held_Asset :: struct {
 	id:   u32,
 }
 
+// A Load from its Command until its loaded or its Unload. The Packs own the
+// names, because the Command's strings die with the step.
+Pending_Load :: struct {
+	pack:   string,
+	assets: []string,
+}
+
+// A Load the upload pass finished, for its loaded call. The names live in the
+// pass's allocator.
+Finished_Load :: struct {
+	pack:  string,
+	lines: []Manifest_Line,
+}
+
 // One Load in progress. listed holds each name with a Manifest line, and
 // walked each Prefab whose names are listed.
 Pack_Loader :: struct {
@@ -69,6 +83,8 @@ Packs :: struct {
 	on_disk:        []string,
 	sound_files:    map[string]string,
 	loaded:         map[string][]Held_Asset,
+	// The loading Packs, oldest first. The upload pass finishes them in order.
+	pending:        [dynamic]Pending_Load,
 	shader_requests: map[string][]string,
 	shader_revision: [32]byte,
 	shader_revision_set: bool,
@@ -79,6 +95,7 @@ Packs :: struct {
 	sound_refs:     []int,
 	image_refs:     []int,
 	logged_packs:   map[string]struct {},
+	logged_loading: map[string]struct {},
 	logged_unloads: map[string]struct {},
 	logged_assets:  map[string]struct {},
 	logged_full:    map[string]struct {},
@@ -129,8 +146,10 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		on_disk        = slice.concatenate([][]string{mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
 		sound_files    = sound_files,
 		loaded         = make(map[string][]Held_Asset, allocator),
+		pending        = make([dynamic]Pending_Load, allocator),
 		shader_requests = make(map[string][]string, allocator),
 		logged_packs   = make(map[string]struct {}, allocator),
+		logged_loading = make(map[string]struct {}, allocator),
 		logged_unloads = make(map[string]struct {}, allocator),
 		logged_assets  = make(map[string]struct {}, allocator),
 		logged_full    = make(map[string]struct {}, allocator),
@@ -174,12 +193,16 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(ids, p.allocator)
 	}
 	delete(p.loaded)
+	for &load in p.pending {
+		pending_load_delete(p, &load)
+	}
+	delete(p.pending)
 	for name, file in p.sound_files {
 		delete(name, p.allocator)
 		delete(file, p.allocator)
 	}
 	delete(p.sound_files)
-	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles}) {
+	for set in ([]^map[string]struct {}{&p.logged_packs, &p.logged_loading, &p.logged_unloads, &p.logged_assets, &p.logged_full, &p.logged_stems, &p.logged_cycles}) {
 		for name in set {
 			delete(name, p.allocator)
 		}
@@ -197,6 +220,45 @@ packs_destroy :: proc(p: ^Packs) {
 	delete(p.sky_refs, p.perm)
 	delete(p.sound_refs, p.perm)
 	delete(p.image_refs, p.perm)
+}
+
+// Queues a Load for the upload pass. A Load of a loaded or loading Pack is
+// ignored and logged once, and gives ok = false.
+pack_request :: proc(p: ^Packs, pack: string, assets: []string) -> (ok: bool) {
+	if pack in p.loaded {
+		pack_log_repeat(p, &p.logged_packs, pack, "pack %q is already loaded; ignoring the Load")
+		return false
+	}
+	if pack_pending_index(p, pack) >= 0 {
+		pack_log_repeat(p, &p.logged_loading, pack, "pack %q is loading; ignoring the Load")
+		return false
+	}
+	names := make([]string, len(assets), p.allocator)
+	for name, i in assets {
+		names[i] = strings.clone(name, p.allocator)
+	}
+	append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = names})
+	return true
+}
+
+// The upload pass: it finishes the pending Loads, oldest first, and gives
+// them in Load order for their loaded calls. Each Load runs whole.
+pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator) -> []Finished_Load {
+	if len(p.pending) == 0 {
+		return nil
+	}
+	finished := make([]Finished_Load, len(p.pending), allocator)
+	for &load, i in p.pending {
+		lines, _ := pack_load(p, load.pack, load.assets, allocator)
+		// The first lines name the pending strings, which go next.
+		for &line in lines {
+			line.name = strings.clone(line.name, allocator)
+		}
+		finished[i] = {pack = strings.clone(load.pack, allocator), lines = lines}
+		pending_load_delete(p, &load)
+	}
+	clear(&p.pending)
+	return finished
 }
 
 // Loads each named asset that is not loaded yet, and every asset a named
@@ -293,9 +355,15 @@ pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
 	return u32(image.width), u32(image.height)
 }
 
-// Unloads each asset no other loaded pack holds. An unknown pack gives
+// Unloads each asset no other loaded pack holds. An Unload of a loading
+// pack cancels its Load, so loaded never fires for it. An unknown pack gives
 // ok = false.
 pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
+	if i := pack_pending_index(p, pack); i >= 0 {
+		pending_load_delete(p, &p.pending[i])
+		ordered_remove(&p.pending, i)
+		return true
+	}
 	name, held, found := pack_take(p, pack)
 	if !found {
 		if pack not_in p.logged_unloads {
@@ -388,6 +456,34 @@ pack_loader_walk :: proc(l: ^Pack_Loader, id: u32, chain: []string) {
 		next, _ := prefab_table_find(&l.p.prefabs, name)
 		pack_loader_walk(l, next, slice.concatenate([][]string{chain, {name}}, context.temp_allocator))
 	}
+}
+
+@(private = "file")
+pack_pending_index :: proc(p: ^Packs, pack: string) -> int {
+	for load, i in p.pending {
+		if load.pack == pack {
+			return i
+		}
+	}
+	return -1
+}
+
+@(private = "file")
+pending_load_delete :: proc(p: ^Packs, load: ^Pending_Load) {
+	for name in load.assets {
+		delete(name, p.allocator)
+	}
+	delete(load.assets, p.allocator)
+	delete(load.pack, p.allocator)
+}
+
+@(private = "file")
+pack_log_repeat :: proc(p: ^Packs, logged: ^map[string]struct {}, pack: string, format: string) {
+	if pack in logged {
+		return
+	}
+	logged[strings.clone(pack, p.allocator)] = {}
+	system.eprintfln(format, pack)
 }
 
 @(private = "file")
