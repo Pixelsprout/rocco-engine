@@ -482,7 +482,7 @@ test_frame_run_closes_every_span_once_per_frame_and_per_step :: proc(t: ^testing
 	when SPANS {
 		testing.expect_value(t, len(rows), 3)
 		for row in rows {
-			testing.expect_value(t, row.closes, [Span]int{.Input ..= .Commit = 1})
+			testing.expect_value(t, row.closes, [Span]int{.Upload ..= .Commit = 1})
 			for us, span in row.us {
 				testing.expectf(t, us >= 0, "frame %v span %v is %v", row.frame, span, us)
 			}
@@ -506,7 +506,7 @@ test_headless_rows_leave_the_render_spans_at_zero :: proc(t: ^testing.T) {
 		rows := span_rows(&s.spans)
 		testing.expect_value(t, len(rows), 3)
 		for row in rows {
-			testing.expect_value(t, row.closes, #partial [Span]int{.Input ..= .Ui_Layout = 1})
+			testing.expect_value(t, row.closes, #partial [Span]int{.Upload ..= .Ui_Layout = 1})
 			testing.expect_value(t, row.us[.Render_Submit], 0)
 			testing.expect_value(t, row.us[.Commit], 0)
 		}
@@ -642,6 +642,10 @@ test_frame_draws_the_mesh_that_init_loaded :: proc(t: ^testing.T) {
 	fake_host_init(&s, mode = .Lockstep, assets_dir = dir, init_commands = {fake_load("A", "mesh/a")}, submits = recorder_submits(&rec))
 	defer fake_host_destroy(&s)
 	g_fake.camera = {eye = {0, 0, 5}, up = {y = 1}, fov_y = 1}
+	frame_run(&s, fake_platform(s.clock.fixed_dt))
+	if len(g_fake.loaded_manifest) != 1 {
+		testing.fail_now(t, "the first Frame did not fire init's loaded")
+	}
 	g_fake.draws = []Draw{{id = 1, mesh = g_fake.loaded_manifest[0].id}}
 
 	frame_run(&s, fake_platform(s.clock.fixed_dt))

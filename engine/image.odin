@@ -22,13 +22,18 @@ Image_Level :: struct {
 }
 
 // RGBA8, level 0 first. Every level's pixels sit in one allocation. Base
-// colour is sRGB; a data texture such as metallic-roughness is linear.
+// colour is sRGB; a data texture such as metallic-roughness is linear. The
+// texture cache shares one GPU image among the textures with one key.
 Texture :: struct {
+	key:     Texture_Key,
 	levels:  []Image_Level,
 	pixels:  []byte,
 	sampler: Texture_Sampler,
 	srgb:    bool,
 	alpha_cutoff: f32,
+	// The encoded PNG of a texture that waits for its decode job. It has no
+	// levels until the decode.
+	png:     []byte,
 }
 
 // Gives each fully transparent pixel the average colour of the nearest
@@ -256,4 +261,34 @@ texture_preserve_alpha :: proc(tex: Texture, cutoff: f32) {
 			level.pixels[i] = byte(clamp(math.round(f32(level.pixels[i]) * scale), 0, 255))
 		}
 	}
+}
+
+// The size from a PNG's IHDR chunk, with no decode. ok is false for bytes
+// that do not start as a PNG, or a side that png_decode refuses.
+png_size :: proc(bytes: []byte) -> (width, height: int, ok: bool) {
+	SIGNATURE :: [8]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	signature := SIGNATURE
+	if len(bytes) < 24 || string(bytes[:8]) != string(signature[:]) || string(bytes[12:16]) != "IHDR" {
+		return 0, 0, false
+	}
+	read :: proc(b: []byte) -> int { return int(b[0]) << 24 | int(b[1]) << 16 | int(b[2]) << 8 | int(b[3]) }
+	width, height = read(bytes[16:]), read(bytes[20:])
+	if width <= 0 || height <= 0 || width > IMAGE_MAX_SIDE || height > IMAGE_MAX_SIDE {
+		return 0, 0, false
+	}
+	return width, height, true
+}
+
+// The levels of the copy point into its own pixels.
+texture_clone :: proc(tex: Texture, allocator: mem.Allocator) -> Texture {
+	out := tex
+	out.png = nil
+	out.pixels = make([]byte, len(tex.pixels), allocator)
+	copy(out.pixels, tex.pixels)
+	out.levels = make([]Image_Level, len(tex.levels), allocator)
+	for level, i in tex.levels {
+		offset := int(uintptr(raw_data(level.pixels)) - uintptr(raw_data(tex.pixels)))
+		out.levels[i] = {width = level.width, height = level.height, pixels = out.pixels[offset:][:len(level.pixels)]}
+	}
+	return out
 }

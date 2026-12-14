@@ -414,12 +414,18 @@ _Avoid_: level, bundle, asset group, scene, chunk (a square whose assets load as
 
 **Chunk**:
 A square of a World's grid, named by its column and row, whose assets load
-as one Pack. See ADR 0052.
+as one Pack. Its asset name is `chunk/<world>/<column>_<row>`, such as
+`chunk/world/-1_3`. A World node of a Chunk that is not loaded draws
+nothing, lights nothing, collides with nothing and plays nothing. See ADR
+0052.
 _Avoid_: cell (the heightfield sample spacing), tile, sector
 
 **World**:
 A Prefab whose file gives a chunk size, so the host loads its assets by
-Chunk. See ADR 0052.
+Chunk. A Load that names it directly loads no assets, and its `loaded`
+gives the tree and the World's grid: the size and the squares with content.
+A World placed inside another Prefab expands as a plain Prefab. See ADR
+0052.
 _Avoid_: level, map, terrain
 
 **Asset name**:

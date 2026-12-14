@@ -1,6 +1,6 @@
 ---
 title: Assets and Packs
-summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, and the meshes that need no file.
+summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, Worlds and their Chunks, how a game streams a World, and the meshes that need no file.
 order: 5
 ---
 
@@ -49,14 +49,22 @@ resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest,
 <!-- endregion -->
 
 You can send `Load({ pack, assets })` from `init` or from `step`. The host
-runs it right after the call that returned it:
+runs the Load at the top of a later frame, before that frame's steps:
 
 1. The host loads each named asset that is not loaded yet.
 2. The host calls `loaded` with the pack name and the [Manifest].
-3. The host calls `view` with the Model that `loaded` returned.
+3. The next `step` gets the Model that `loaded` returned.
 
-All of this happens in the same frame, so a `Load` from `init` is done
-before the first `view`.
+`loaded` comes in the next frame at the earliest. So the `view` of the step that
+sent the `Load` never has its ids, and a `Load` from `init` is not done
+before the first `view`. Draw something without the assets until `loaded`
+arrives. If you send several Loads, their `loaded` calls come in the order
+you sent them.
+
+A Pack is loading from its `Load` until its `loaded`. Keep a list of the
+Packs you have asked for, and send each `Load` once. If you send an
+`Unload` for a loading Pack, the host cancels the Load, and `loaded` never
+comes for it. A later `Load` of the same name starts again.
 
 The Manifest holds each name that the `Load` asked for, in the order asked,
 with its id. If the `Load` names a Prefab, the Manifest then holds each
@@ -163,12 +171,13 @@ Each name has one id. So `loaded` finds every id in one Manifest, and
 `Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
 holds each asset of the closure, and `Unload` drops them with the Pack.
 
-A `Load` runs in the step that sends it. A Prefab `Load` loads its whole
-closure in that step, so a large closure can stop the window for many
-seconds. Your game can spread the work: load smaller Packs first, one per
-step. The Prefab `Load` then finds those assets loaded, with the same ids,
-and only reads the Prefab files. `examples/village` loads each mesh as its
-own Pack before it loads the village Prefab.
+The host spreads each `Load` over several frames. Worker threads read
+and decode each asset and each texture as a separate job. At the top of
+each frame, the main thread uploads their results for about 4 ms, so a
+large closure does not stop the window. One heavy texture can still make
+one long frame. Two Packs that use the same texture bytes
+decode them once. Lockstep and Headless runs wait for each `Load`, so a
+test sees the same frames on every machine.
 
 The Manifest entry of a Prefab carries its nodes in `content`, as
 `Prefab(nodes)`. Every other entry has `Plain`. The nodes are in pre-order.
@@ -215,11 +224,232 @@ ground = match Heightfield.find(manifest, "heightfield/mound") {
 The values cross the seam in `loaded` only. Keep the grid in your Model, so
 that `step` can build the same Ground. `examples/prefabs` loads
 `heightfield/mound` through its yard Prefab, stands each spawn cube on it,
-and draws it as one cube for each cell of the grid.
+and draws it as one cube for each cell of the grid. Its `loaded` keeps the
+grid in the Model, and its `step` walks a character over the mound with the
+controller package. Hold WASD to walk it:
+
+<!-- region: examples/prefabs/main.roc#step -->
+```roc
+# The grid crosses the seam in loaded only, so step builds the Ground from the
+# grid in the Model.
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, _results, dt| {
+	walker = Controller.step(model.walker, walk_intent(input), walk_ground(model.mound), no_solids, dt)
+	{ model: { ..model, walker }, commands: [] }
+}
+
+# The yard's plane is at height 0 and the mound rises from it.
+walk_ground : Try(Heightfield.Grid, [Missing]) -> Ground.Ground
+walk_ground = |mound| match mound {
+	Ok(grid) => Ground.highest(Ground.heights(grid), Ground.flat(0.0))
+	Err(Missing) => Ground.flat(0.0)
+}
+```
+<!-- endregion -->
 
 If the sidecar is missing or bad, the PNG is in colour, or the grid is
 smaller than 2 by 2, the heightfield gets id 0 and the host logs once. Its
 entry then has `Plain`, so `Heightfield.find` gives `Err(Missing)`.
+
+## Worlds and Chunks
+
+A World is a Prefab that the host loads in squares, so a game loads only
+the part of a large world near the player. Give the Prefab file a top-level `chunks` field with the
+side of a square in metres, such as `"chunks": {"size": 64}`. Author the
+whole world in that one file.
+
+The host splits the World into a grid. Measured from the World's origin,
+square (0, 0) spans x and z from 0 to the size. The indices can be
+negative.
+The host puts each Draw, Light, Collider, Speaker and Marker in the square
+that holds its origin. A nested Prefab goes whole to the square of its own
+origin, even when its nodes reach into the next square. A Group belongs to
+no square, so the host places each of its children on its own.
+
+A `Load` that names a World loads none of its assets. Its Manifest entry
+carries `World({ nodes, grid })`: the whole tree, as a Prefab entry carries
+it, and the grid. `Prefab.grid(manifest, name)` reads the grid: its `size`,
+and in `squares` each square with content, by row and then by column.
+`Prefab.nodes` and `Prefab.world` read the tree as they read a Prefab.
+
+Each square with content is a Chunk, with the asset name
+`chunk/<world>/<column>_<row>`, such as `chunk/world/-1_3`. A `Load` of a
+Chunk loads the assets of its square's nodes. Its Manifest starts with the
+Chunk, then lists each asset of the square as a Prefab lists its closure.
+Load each Chunk in a Pack of its own, so that it can unload alone.
+
+A World can name one heightfield in its `chunks` field, such as
+`"chunks": {"size": 128, "heightfield": "heightfield/world"}`. The host
+loads it with the World and cuts it into one Heightfield tile per square.
+Neighbouring tiles share their edge samples, so a point inside a square
+reads one tile. A square that the heightfield covers whole gets a tile,
+even with no nodes in it. The grid marks each such square with `tile: Tile`,
+and every other square has `NoTile`. The Chunk's Manifest entry carries its
+tile as `Heightfield(...)`, so `Heightfield.find(manifest, chunk)` reads it
+as it reads a heightfield. The tile's origin is the square's corner.
+
+The host cuts tiles only when the size is a whole number of `cell`s and
+the sidecar's `origin` lies on a square corner. Otherwise it logs once,
+the grid marks no tile, and the World's Manifest lists the heightfield
+after the World with the whole grid, as for a heightfield that a Load
+names.
+
+Place the World with one `Prefab` Node at the identity Pose. The host draws
+only the nodes of squares whose Chunk a loaded Pack holds. A node of any
+other square draws nothing, lights nothing, collides with nothing and plays
+nothing, so it answers no Query. A Change still reaches it by its Path, and
+a `Replace` draws its replacement.
+
+Put the assets that several squares share in a base Pack that you load at
+the start. Then a shared mesh does not unload and load again when the
+player moves from one square to the next.
+
+These cases log once:
+
+- A Chunk of a World that is not loaded, or of an empty square, gets id 0.
+  A later `Load` of the same name tries again.
+- A World inside another Prefab expands as a plain Prefab, with all of its
+  assets in that Pack.
+- An `Unload` of a World drops only its node list and heightfield. A Pack
+  that holds one of its Chunks stays loaded, and its nodes draw nothing.
+
+### Stream a World
+
+`packages/stream` picks the Chunks to load from the player's position. It
+is pure Roc, so a game tests its streaming with `expect` and no host.
+Import it as `import stream.Streaming` and keep one Streaming state in the
+Model. Make it in the World's `loaded` with
+`Streaming.init(config, { world, grid })`, where `grid` is the World's
+`Prefab.grid`. The config sets:
+
+- `load_radius`: the policy wants a Chunk when the nearest point of its
+  square lies within this many metres of the player. Set it to the end of
+  your fog, so that the edge of the loaded ring stays hidden.
+- `unload_radius`: the policy drops a Chunk past this radius. It defaults
+  to the load radius plus half a Chunk, so a Chunk at the edge does not
+  load and unload again as the player moves to and fro.
+- `max_requests`: the most Chunk Loads in flight, 4 by default.
+- `max_chunks`: the most Chunks that are requested or resident at once.
+  At the cap, the policy first unloads the farthest resident Chunk beyond
+  the load radius. If there is none, it waits.
+
+Each step, `stream.update({ x, z })` gives the new state, the `unloads` and
+the `loads`, each a list of `{ name, column, row }` records. Send each
+Unload, then each Load, so that an Unload frees its slots before a Load in
+the same step. Load each Chunk in a Pack of its own name. The policy loads
+the player's own square first, then the nearest. Pass every Pack name that
+`loaded` gets to `stream.loaded(pack)`. When the player leaves the World,
+`Streaming.clear(stream)` gives an Unload for every Chunk.
+
+Size `capacity.meshes` for the cap: the meshes of the base Pack, plus
+`max_chunks` times the most unique meshes in one Chunk.
+
+A Chunk's Heightfield tile is resident exactly while its Pack is loaded.
+Convert it once, in `loaded`, and drop it in the step that unloads its
+Chunk. Each step, `Ground.tiles` in `packages/collide` builds the Ground
+from the resident tiles. It also gives `covers(x, z)`, which is false on a
+square whose tile is still pending. There the Ground misses, so keep the
+player off it: skip the controller until the tile under the spawn arrives,
+and keep the old foot when the next foot lands on a pending tile, as at a
+wall. Build the Solids once, from the World's tree, and not Chunk by Chunk.
+Ask the Ground only where `covers` is true. A far object takes its height
+from its pose in the World's tree.
+
+`examples/streaming` loads its World and a base Pack with the tree that two
+squares share. The World's `loaded` starts the policy and builds the
+Solids, and each Chunk's `loaded` keeps the Chunk's tile:
+
+<!-- region: examples/streaming/main.roc#loaded -->
+```roc
+# The World's loaded starts the policy and builds the Solids of the whole
+# World. A Chunk's loaded marks it resident and keeps its Heightfield tile.
+loaded : Model, Str, Manifest -> Model
+loaded = |model, pack, manifest|
+	if pack == "world" {
+		match Prefab.grid(manifest, world_name) {
+			Ok(grid) => {
+				# At most four Chunks, so the east column waits until the
+				# player walks far enough from square (-1, -1) to unload it.
+				stream = Streaming.init({ load_radius: 10.0, max_chunks: 4 }, { world: world_name, grid })
+				solids = Solids.build(Prefab.world(manifest, { name: world_name, at: Prefab.identity }).keep_oks(solid_of), 2.0)
+				{ ..model, world: Mesh.resolve(manifest, world_name), streaming: Ok({ grid, stream }), solids }
+			}
+			Err(Missing) => model
+		}
+	} else {
+		match model.streaming {
+			Ok({ grid, stream }) => {
+				tiles = match tile_of(grid, { pack, manifest }) {
+					Ok((square, tile)) => model.tiles.insert(square, tile)
+					Err(_) => model.tiles
+				}
+				{ ..model, streaming: Ok({ grid, stream: stream.loaded(pack) }), tiles }
+			}
+			Err(Missing) => model
+		}
+	}
+
+tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
+tile_of = |grid, { pack, manifest }| {
+	{ column, row, .. } = grid.squares.find_first(|square| Streaming.chunk_name({ world: world_name, column: square.column, row: square.row }) == pack)?
+	field = Heightfield.find(manifest, pack)?
+	Ok(({ column, row }, Heightfield.grid(field)))
+}
+
+# The World's Colliders turn only about y.
+solid_of : Prefab.Placed -> Try(Solids.Solid, [NotSolid])
+solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
+	Collider(Box(half)) => Ok(Box({ center: pos, half_extents: { x: half.x * scale.x, y: half.y * scale.y, z: half.z * scale.z }, yaw: 2.0 * F32.atan2({ x: rot.w, y: rot.y }) }))
+	_ => Err(NotSolid)
+}
+```
+<!-- endregion -->
+
+The example caps the policy at four Chunks, so the player stops at the
+east column until a walk south takes square (-1, -1) out of the load
+radius and the policy unloads it. For the Bridge check, E loads an empty
+square twice in one step and Q unloads the World while its Chunks stay
+loaded, so the host logs three of the cases above.
+
+The example's `step` calls `stream_step`, which sends the policy's Unloads
+and Loads and walks the player on the resident tiles:
+
+<!-- region: examples/streaming/main.roc#step -->
+```roc
+# Each Chunk loads in a Pack of its own name. The Unloads come before the
+# Loads, and a Chunk's tile goes in the step that unloads it.
+stream_step : Model, { input : Vocabulary.Input, dt : F32 } -> { model : Model, commands : List(Command) }
+stream_step = |model, { input, dt }| match model.streaming {
+	Err(Missing) => { model, commands: [] }
+	Ok({ grid, stream }) => {
+		foot = model.player.pos
+		{ stream: next, unloads, loads } = stream.update({ x: foot.x, z: foot.z })
+		tiles = unloads.fold(model.tiles, |kept, chunk| kept.remove({ column: chunk.column, row: chunk.row }))
+		walked = walk(model.player, { input, grid, tiles, solids: model.solids, dt })
+		commands = List.join([unloads.map(|chunk| Unload(chunk.name)), loads.map(|chunk| Load({ pack: chunk.name, assets: [chunk.name] }))])
+		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, footing: walked.footing }, commands }
+	}
+}
+
+# Until the tile under the player arrives, the controller does not run. A
+# step into a square whose tile is pending keeps the old foot and stops the
+# player, as at a wall. The new heading stays, so the player can turn away.
+walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, footing : Footing }
+walk = |player, { input, grid, tiles, solids, dt }| {
+	{ ground, covers } = Ground.tiles({ origin: { x: 0.0, z: 0.0 }, grid, tiles })
+	if !covers(player.pos.x, player.pos.z) {
+		{ player, footing: Held }
+	} else {
+		moved = Controller.step(player, walk_intent(input), Ground.highest(ground, Ground.tops(solids)), solids, dt)
+		if covers(moved.pos.x, moved.pos.z) {
+			{ player: moved, footing: Free }
+		} else {
+			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, footing: Held }
+		}
+	}
+}
+```
+<!-- endregion -->
 
 ## Reference
 
@@ -240,8 +470,8 @@ The variable `ROCCO_ASSETS` gives a different path for the `assets` folder.
 The host ignores these Commands, and logs each one once:
 
 - a `Load` for a Pack that is already loaded,
-- a second `Load` of one Pack in one step,
-- an `Unload` for a Pack that is not loaded.
+- a `Load` for a Pack that is loading,
+- an `Unload` for a Pack that is not loaded or loading.
 
 ### Meshes from glTF
 
@@ -436,6 +666,8 @@ A Prefab file is one JSON object:
 ```
 
 - `rocco_prefab` is the file version. It must be 1.
+- `chunks` makes the Prefab a World. Its `size` is the side of a square in
+  metres, above 0. Leave it out for a plain Prefab.
 - `nodes` holds the root nodes. A Group holds its child nodes in
   `children`. No other kind has `children`.
 

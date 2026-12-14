@@ -1,7 +1,6 @@
 package engine
 
 import "arenas"
-import "core:fmt"
 import "core:mem"
 import "core:slice"
 import "core:strings"
@@ -37,7 +36,7 @@ mesh_load_file :: proc(t: ^Mesh_Table, dir, name: string) -> (id: u32, reason: s
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
-	path := fmt.tprintf("%v/%v.glb", dir, strings.trim_prefix(name, MESH_PREFIX))
+	path := asset_path(.Mesh, dir, name)
 	bytes, read_err := system.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
 		return 0, strings.clone(system.error_string(read_err), caller_temp), false
@@ -52,4 +51,22 @@ mesh_load_file :: proc(t: ^Mesh_Table, dir, name: string) -> (id: u32, reason: s
 	slot, added := mesh_table_add(t, strings.clone(name, t.allocator), data)
 	if !added { return 0, "GPU texture upload failed", false }
 	return mesh_id(t, slot), "", true
+}
+
+// A copy of everything but the textures, which the caller fills.
+mesh_data_clone :: proc(data: Mesh_Data, allocator: mem.Allocator) -> Mesh_Data {
+	slots := slice.clone(data.material_slots, allocator)
+	for &s in slots {
+		s.name = strings.clone(s.name, allocator)
+	}
+	return {
+		vertices         = slice.clone(data.vertices, allocator),
+		influences       = slice.clone(data.influences, allocator),
+		indices          = slice.clone(data.indices, allocator),
+		parts            = slice.clone(data.parts, allocator),
+		material_slots   = slots,
+		vertex_colors    = slice.clone(data.vertex_colors, allocator),
+		vertex_materials = slice.clone(data.vertex_materials, allocator),
+		skin             = skin_clone(data.skin, allocator),
+	}
 }

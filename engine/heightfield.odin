@@ -161,31 +161,41 @@ heightfield_load_file :: proc(t: ^Heightfield_Table, dir, name: string) -> (id: 
 	if heightfield_table_full(t) {
 		return 0, heightfield_table_full_reason(), false
 	}
-	stem := strings.trim_prefix(name, HEIGHTFIELD_PREFIX)
-	sidecar_path := fmt.tprintf("%v/%v.json", dir, stem)
+	field: Heightfield
+	field, reason, ok = heightfield_read(dir, name, t.allocator)
+	if !ok {
+		return 0, reason, false
+	}
+	return heightfield_table_add(t, field), "", true
+}
+
+// Reads and decodes the heightfield into allocator. It touches no table, so
+// a Load job can run it. reason lives in the temp allocator.
+heightfield_read :: proc(dir, name: string, allocator: mem.Allocator) -> (field: Heightfield, reason: string, ok: bool) {
+	sidecar_path := heightfield_sidecar_path(dir, name)
 	sidecar_bytes, sidecar_err := system.read_entire_file(sidecar_path, context.temp_allocator)
 	if sidecar_err != nil {
-		return 0, fmt.tprintf("%v: %v", sidecar_path, system.error_string(sidecar_err)), false
+		return {}, fmt.tprintf("%v: %v", sidecar_path, system.error_string(sidecar_err)), false
 	}
 	sidecar, err := heightfield_sidecar_parse(string(sidecar_bytes))
 	if err != "" {
-		return 0, fmt.tprintf("%v: %v", sidecar_path, err), false
+		return {}, fmt.tprintf("%v: %v", sidecar_path, err), false
 	}
-	png_path := fmt.tprintf("%v/%v.png", dir, stem)
+	png_path := asset_path(.Heightfield, dir, name)
 	png_bytes, png_err := system.read_entire_file(png_path, context.temp_allocator)
 	if png_err != nil {
-		return 0, fmt.tprintf("%v: %v", png_path, system.error_string(png_err)), false
+		return {}, fmt.tprintf("%v: %v", png_path, system.error_string(png_err)), false
 	}
-	width, height, values, decode_err := png_decode_grey16(png_bytes, t.allocator)
+	width, height, values, decode_err := png_decode_grey16(png_bytes, allocator)
 	if decode_err != "" {
-		return 0, fmt.tprintf("%v: %v", png_path, decode_err), false
+		return {}, fmt.tprintf("%v: %v", png_path, decode_err), false
 	}
 	if width < 2 || height < 2 {
-		delete(values, t.allocator)
-		return 0, fmt.tprintf("%v: the grid is %v by %v; a heightfield needs at least 2 by 2", png_path, width, height), false
+		delete(values, allocator)
+		return {}, fmt.tprintf("%v: the grid is %v by %v; a heightfield needs at least 2 by 2", png_path, width, height), false
 	}
-	field := Heightfield {
-		name    = strings.clone(name, t.allocator),
+	field = Heightfield {
+		name    = strings.clone(name, allocator),
 		columns = width,
 		rows    = height,
 		cell    = sidecar.cell,
@@ -193,7 +203,7 @@ heightfield_load_file :: proc(t: ^Heightfield_Table, dir, name: string) -> (id: 
 		origin  = sidecar.origin,
 		values  = values,
 	}
-	return heightfield_table_add(t, field), "", true
+	return field, "", true
 }
 
 // A sidecar holds exactly cell, scale and origin. cell and scale must be

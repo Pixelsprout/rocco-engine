@@ -39,7 +39,7 @@ launch : Config -> Launch
 init : Config -> { model : Model, commands : List(Command) }
 # once per fixed step, at the Launch's step_hz
 step : Model, Input, QueryResults, F32 -> { model : Model, commands : List(Command) }
-# once per Load, before the next view
+# once per Load, at the top of a later Frame, before its steps
 loaded : Model, Str, Manifest -> Model
 # once per fixed step, after step
 view : Model -> Scene
@@ -65,7 +65,8 @@ frees the list. The list does not stay in the Seam. A command means do this
 once, and `view` runs again from the same `Model`. So commands come from
 `step`, not from `Scene`. `Quit` asks sokol to quit, and the current frame
 finishes. The Commands from `init` run the same way, before the first
-`view`. A `Load` calls `loaded` before the next `view`. A `Play` starts
+`view`. A `Load` calls `loaded` in a later Frame, never before the next
+`view`. A `Play` starts
 after `view`, once the Listener has moved to the new Camera, because a
 device can mix a voice as soon as it starts. Decision.
 
@@ -161,7 +162,7 @@ purpose.
 |---|---|---|
 | `Config` | a seed; the asset names found on disk, with no ids; the Args | how many pickups a round has; an id |
 | `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities | anything that changes after the window opens |
-| `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
+| `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values; for a World, its nodes and the column and row of each square with content | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
 | `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel | a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
 | `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
 | `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
@@ -554,12 +555,20 @@ names the assets of each pack in Roc. "Level" is a game word. The engine
 has no level. `docs/adr/0003-packs-own-asset-lifetimes.md` records the
 options. Decision, built in Milestone 12.
 
-The game sends `Load({ pack, assets })` from `init` or `step`. The host runs
-it after the call that returned it. It loads each named asset that is not
-loaded yet, synchronously. Then it calls `loaded` with the pack name and the
-Manifest, in the same frame and before the next `view`. `loaded` is the only
-promise that ids exist. A later background loader can call `loaded` frames
-later, and no game changes.
+The game sends `Load({ pack, assets })` from `init` or `step`. The host
+keeps it as pending. At the top of a later Frame, before the fixed steps,
+the upload pass loads each named asset that is not loaded yet. Then it
+calls `loaded` with the pack name and the Manifest. The earliest is the
+next Frame, so the `view` of the step that sent the `Load` never has its
+ids. This holds in every run mode, Headless included, and for a `Load`
+from `init`: the first `view` draws without its assets. `loaded` calls
+fire in Load order. `loaded` is the only promise that ids exist. ADR 0054
+records the contract.
+
+A Lockstep run waits at the upload pass for every pending `Load`, so each
+`loaded` fires before the first step after its `Load`'s step. A Bridge
+Frame that runs no step runs no upload pass. The Bridge `step` reply lists
+the packs whose `loaded` fired in its steps, in order.
 
 The Manifest holds every name the `Load` asked for, in the order asked.
 Then it holds each asset and Prefab that a Prefab of the `Load` names,
@@ -571,11 +580,43 @@ fails to load, gets id 0 and one log line.
 `Config.assets` lists the names on disk, with no ids, so a game can check
 its names in `init`.
 
-A `Load` runs in the step that sends it, with no time budget. A Prefab
-`Load` loads its whole closure in that step. A game can spread the work by
-loading smaller Packs first, one per step. The Prefab `Load` then finds
-those assets loaded and only reads the Prefab files. The village loads
-each mesh as its own Pack, then the village Prefab.
+The upload pass splits each `Load` into jobs (ADR 0053). A read job reads
+and parses one asset. The read job of a mesh, Image or sky gives each
+texture with a key from its PNG bytes, before any decode. The pass looks up each key in the
+texture cache and queues one decode job per miss, so two `Load`s that need
+one key decode it once. A Prefab joins its names to the `Load` when it
+arrives, so the closure loads over several Frames. Sounds still load
+whole when the `Load` completes.
+
+The pass then uploads units, from the oldest `Load` first. One unit is one
+image with its mip chain, or one buffer. A Pack Image has two images and a
+sky four, and a mesh has three buffers. A mesh goes into its table with its
+last buffer. Any other asset goes into its table as one more unit, once its
+images are in the texture cache. With 0 workers, the pass runs the jobs
+itself, one whole job at a time. In real time the
+pass stops after 4 ms, but it runs at least one job and one unit in each
+Frame. So a heavy job still makes one long Frame. Lockstep and Headless
+have no budget: the pass runs until every pending `Load` is complete. A
+release village run with 0 workers spreads its Loads over about 170
+Frames, with no Frame 1 freeze
+([evidence](evidence/load-jobs-village-2026-12-14.md)). With workers, no
+decode runs on the main thread, and no Frame of the run is over 33 ms
+([evidence](evidence/load-workers-village-2026-12-14.md)).
+
+An asset fails in its job, but the `Load`'s Manifest logs it, with the
+line a synchronous `Load` gave. The upload pass has its own Span,
+`upload`, and the Spans CSV records the most job bytes that waited for
+an upload during the pass. Each job result carries its Span ticks, so the
+CSV also records how long the jobs ran whose results the pass took, apart
+from the Frame's own time.
+
+A Pack is loading from its `Load` until its `loaded` or its `Unload`. A
+game tracks the Packs it has requested and sends each `Load` once. An
+`Unload` of a loading Pack cancels its `Load`, and `loaded` never fires
+for it. The host frees the results of its jobs and releases each asset it
+uploaded. A decode belongs to its texture key, so another loading Pack
+that needs the key still gets it. A later `Load` of the same name starts
+again.
 
 The game sends `Unload(pack)` when it is done with a pack. Packs are
 independent. Any number can be loaded at once, and each unloads by name in
@@ -589,8 +630,8 @@ The new ids exist before the old ones go, so no frame draws a stale id.
 These Commands do nothing and log once per pack name:
 
 - a `Load` for a pack that is loaded,
-- a second `Load` of one pack in one step,
-- an `Unload` for a pack that is not loaded.
+- a `Load` for a pack that is loading,
+- an `Unload` for a pack that is not loaded or loading.
 
 The primitives load at startup, before `init`. They belong to no pack and
 never unload, so a game can draw them before any `Load`. Their ids are
@@ -641,6 +682,22 @@ Files sit on disk by type, not by pack, so one file serves many packs:
   turns it into the record that `Ground.heights` takes, with each height
   `origin.y + value * scale`. The heightfield table has no capacity. ADR
   0051 records the decision, Milestone 47.
+- A World is a Prefab with a top-level `"chunks": { "size": <metres> }`
+  field, when a `Load` names it directly. The host groups its nodes into
+  squares by the origin of each node and loads none of its assets. Its
+  Manifest entry carries the tree and the grid of squares with content. A
+  Chunk is the name `chunk/<world>/<column>_<row>`: its `Load` loads the
+  assets of that square's nodes, and its Manifest lists them after the
+  Chunk. The host draws a World node only while a loaded Pack holds its
+  Chunk. A Chunk of an empty square or of a World that is not loaded gets
+  id 0 and one log line. ADR 0052 records the decision.
+- A World can name one heightfield in `chunks.heightfield`. The World holds
+  it on the CPU and cuts it into one Heightfield tile per square that it
+  covers whole, with shared edge samples. A Chunk's Manifest entry carries
+  its tile as `Heightfield`, and the World's grid marks the squares with a
+  tile. If the size is not a whole number of cells or the origin is off a
+  square corner, the host logs once and the World's Manifest lists the
+  whole grid. ADR 0052 and ADR 0055 record the decision.
 
 Each asset table uses the slot-and-generation id of the mesh table and
 reuses freed slots through a free list. The mesh table has 64 slots. The
@@ -976,9 +1033,10 @@ After `init`, the host runs steps 3 and 4 once. The first frame then has a
 
 `loaded` follows the rule of step 2. Roc consumes `m` and returns `m'`, and
 the host keeps only `m'`. The host allocates the pack name and the Manifest
-at refcount 1 and passes them in, and Roc consumes them. The host runs each
-`Load` from `init` or a step, and calls `loaded` for it, before step 3.
-Decision, built in Milestone 12.
+at refcount 1 and passes them in, and Roc consumes them. The host calls
+`loaded` in the upload pass of a later Frame, before step 2 of that
+Frame's first step. Decision, built in Milestone 12. ADR 0054 moved
+`loaded` to a later Frame.
 
 The host allocates the `Input` lists and the `Config` names with
 `roc_alloc` at refcount 1, through glue helpers. An empty list allocates

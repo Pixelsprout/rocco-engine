@@ -228,6 +228,15 @@ Mesh_Table :: struct {
 	perm:         mem.Allocator,
 }
 
+// A mesh's GPU buffers, in the order a Load makes them.
+Mesh_Buffer :: enum u8 {
+	Vertices,
+	Surface_Vertices,
+	Indices,
+}
+
+Mesh_Buffers :: [Mesh_Buffer]sg.Buffer
+
 // Tests swap these to upload with no graphics device.
 Mesh_GPU :: struct {
 	ctx:            rawptr,
@@ -310,7 +319,6 @@ mesh_table_init :: proc(t: ^Mesh_Table, capacity: int, perm, allocator: mem.Allo
 
 // Mesh texture references release before the graphics device shuts down.
 mesh_table_destroy :: proc(t: ^Mesh_Table) {
-	texture_cache_report(&t.texture_cache)
 	for &m in t.meshes[:len(Primitive)] {
 		delete(m.parts, t.allocator)
 		delete(m.surface_parts, t.allocator)
@@ -355,8 +363,9 @@ mesh_table_find :: proc(t: ^Mesh_Table, name: string) -> (id: u32, found: bool) 
 }
 
 // Keeps the slot's generation, so a mesh in a reused slot gets a new id.
-// name and data must come from t.allocator.
-mesh_table_add :: proc(t: ^Mesh_Table, name: string, data: Mesh_Data) -> (slot: int, ok: bool) {
+// name and data must come from t.allocator. A Load gives the buffers it
+// made from data; the mesh owns them, and destroys them if the add fails.
+mesh_table_add :: proc(t: ^Mesh_Table, name: string, data: Mesh_Data, buffers: Mesh_Buffers = {}) -> (slot: int, ok: bool) {
 	if mesh_table_full(t) {
 		return 0, false
 	}
@@ -384,6 +393,9 @@ mesh_table_add :: proc(t: ^Mesh_Table, name: string, data: Mesh_Data) -> (slot: 
 		skin        = data.skin,
 		first_clip  = t.next_clip,
 		generation  = t.meshes[slot].generation,
+		vertices    = buffers[.Vertices],
+		surface_vertices = buffers[.Surface_Vertices],
+		indices     = buffers[.Indices],
 	}
 	t.meshes[slot].surface_parts = mesh_surface_parts(&t.meshes[slot], data, t.allocator)
 	t.meshes[slot].data.skin = {}
@@ -455,12 +467,20 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 	m.textures = make([]Mesh_Texture, len(m.data.textures), t.allocator)
 	m.ordinary_textures = make([]Mesh_Texture, len(m.data.textures), t.allocator)
 	for tex, i in m.data.textures {
+		// A texture whose decode failed binds none, as one with no slot does.
+		if tex.key.digest == {} && len(tex.levels) == 0 { continue }
 		ok: bool
 		m.textures[i], ok = texture_cache_acquire(&t.texture_cache, tex)
 		if !ok { return false }
 		if tex.alpha_cutoff > 0 {
-			base := tex.levels[0]
-			ordinary := texture_build(base.width, base.height, base.pixels, tex.sampler, tex.srgb, context.temp_allocator)
+			// A Load uploaded the ordinary image under its own key.
+			ordinary := Texture{sampler = tex.sampler, srgb = tex.srgb}
+			if len(tex.levels) > 0 {
+				base := tex.levels[0]
+				ordinary = texture_build(base.width, base.height, base.pixels, tex.sampler, tex.srgb, context.temp_allocator)
+			}
+			ordinary.key = tex.key
+			ordinary.key.cutoff_bits = 0
 			ordinary_ok: bool
 			m.ordinary_textures[i], ordinary_ok = texture_cache_acquire(&t.texture_cache, ordinary)
 			if !ordinary_ok { return false }
@@ -491,7 +511,9 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 @(private = "file")
 mesh_upload_loaded :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 	if !mesh_textures_upload(t, m) { return false }
-	mesh_upload(t, m, m.data)
+	if m.vertices.id == 0 {
+		mesh_upload(t, m, m.data)
+	}
 	mesh_data_delete(t, m.data)
 	m.data = {}
 	return true
@@ -559,38 +581,45 @@ mesh_textures_release :: proc(t: ^Mesh_Table, m: ^Mesh) {
 	for tex in m.ordinary_textures { texture_cache_release(&t.texture_cache, tex) }
 }
 
-// A skinned mesh uploads Skinned_Vertex, for the skinned pipelines. sokol
-// copies the data, so the vertex copies are scratch. Each upload frees its
-// own scratch: the first frame can upload more meshes than the frame arena holds.
 mesh_upload :: proc(t: ^Mesh_Table, m: ^Mesh, data: Mesh_Data) {
+	m.vertices = mesh_buffer_make(t, data, m.vertex_colors, .Vertices)
+	m.surface_vertices = mesh_buffer_make(t, data, m.vertex_colors, .Surface_Vertices)
+	m.indices = mesh_buffer_make(t, data, m.vertex_colors, .Indices)
+}
+
+// A skinned mesh uploads Skinned_Vertex, for the skinned pipelines. The
+// surface vertices hold the raw vertex colours. sokol copies the data, so the
+// vertex copies are scratch. Each buffer frees its own scratch: the first
+// frame can upload more meshes than the frame arena holds.
+mesh_buffer_make :: proc(t: ^Mesh_Table, data: Mesh_Data, vertex_colors: [][4]f32, which: Mesh_Buffer) -> sg.Buffer {
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
-	vertices := sg.Range{raw_data(data.vertices), uint(len(data.vertices) * size_of(Vertex))}
-	if len(data.influences) > 0 {
-		skinned := skinned_vertices(data.vertices, data.influences, context.temp_allocator)
-		vertices = {raw_data(skinned), uint(len(skinned) * size_of(Skinned_Vertex))}
+	switch which {
+	case .Vertices:
+		vertices := sg.Range{raw_data(data.vertices), uint(len(data.vertices) * size_of(Vertex))}
+		if len(data.influences) > 0 {
+			skinned := skinned_vertices(data.vertices, data.influences, context.temp_allocator)
+			vertices = {raw_data(skinned), uint(len(skinned) * size_of(Skinned_Vertex))}
+		}
+		return t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-vertices", data = vertices})
+	case .Surface_Vertices:
+		raw := make([]Vertex, len(data.vertices), context.temp_allocator)
+		copy(raw, data.vertices)
+		for &vertex, i in raw {
+			vertex.color = vertex_colors[i] if len(vertex_colors) == len(raw) else {1, 1, 1, 1}
+		}
+		raw_range := sg.Range{raw_data(raw), uint(len(raw) * size_of(Vertex))}
+		if len(data.influences) > 0 {
+			skinned := skinned_vertices(raw, data.influences, context.temp_allocator)
+			raw_range = {raw_data(skinned), uint(len(skinned) * size_of(Skinned_Vertex))}
+		}
+		return t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-raw-colours", data = raw_range})
+	case .Indices:
+		indices := sg.Range{raw_data(data.indices), uint(len(data.indices) * size_of(u16))}
+		return t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-indices", data = indices, usage = {index_buffer = true}})
 	}
-	m.vertices = t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-vertices", data = vertices})
-	raw := make([]Vertex, len(data.vertices), context.temp_allocator)
-	copy(raw, data.vertices)
-	for &vertex, i in raw {
-		vertex.color = m.vertex_colors[i] if len(m.vertex_colors) == len(raw) else {1, 1, 1, 1}
-	}
-	raw_range := sg.Range{raw_data(raw), uint(len(raw) * size_of(Vertex))}
-	if len(data.influences) > 0 {
-		skinned := skinned_vertices(raw, data.influences, context.temp_allocator)
-		raw_range = {raw_data(skinned), uint(len(skinned) * size_of(Skinned_Vertex))}
-	}
-	m.surface_vertices = t.gpu.create_buffer(t.gpu.ctx, {label = "mesh-raw-colours", data = raw_range})
-	m.indices = t.gpu.create_buffer(
-		t.gpu.ctx,
-		{
-			label = "mesh-indices",
-			data = {ptr = raw_data(data.indices), size = uint(len(data.indices) * size_of(u16))},
-			usage = {index_buffer = true},
-		},
-	)
+	return {}
 }
 
 mesh_gpu_create_buffer :: proc(_: rawptr, desc: sg.Buffer_Desc) -> sg.Buffer { return sg.make_buffer(desc) }

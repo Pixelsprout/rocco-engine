@@ -16,6 +16,7 @@ _ :: time
 
 // The CSV columns follow this order, which is the order of a Frame.
 SPAN_NAMES :: [Span]string {
+	.Upload        = "upload",
 	.Input         = "input",
 	.Step          = "step",
 	.Commands      = "commands",
@@ -32,6 +33,7 @@ SPAN_NAMES :: [Span]string {
 
 // Input to Query_Results run once per fixed step. The rest run once per Frame.
 Span :: enum u8 {
+	Upload,
 	Input,
 	Step,
 	Commands,
@@ -48,11 +50,17 @@ Span :: enum u8 {
 
 // One Frame. A Span sums over the fixed steps of the Frame. closes is not in
 // the CSV; it shows which Spans the Frame ran.
+// upload_peak_bytes is the most Load job memory that waited for its upload
+// during the Frame's upload pass. load_jobs_us is how long the Load jobs
+// whose results the pass took ran: on workers, or with 0 workers inside the
+// upload Span. So it is not a Span, and no Frame total adds it.
 Span_Row :: struct {
 	frame:  int,
 	steps:  int,
 	us:     [Span]f64,
 	closes: [Span]int,
+	upload_peak_bytes: int,
+	load_jobs_us: f64,
 }
 
 // A build without Spans has an empty sink and an empty tick, so the Span calls
@@ -144,6 +152,22 @@ span_skip :: #force_inline proc(opened, waited: Span_Tick) -> Span_Tick {
 	}
 }
 
+span_upload_peak :: #force_inline proc(sink: ^Span_Sink, bytes: int) {
+	when SPANS {
+		if sink != nil {
+			sink.row.upload_peak_bytes = max(sink.row.upload_peak_bytes, bytes)
+		}
+	}
+}
+
+span_load_jobs :: #force_inline proc(sink: ^Span_Sink, ran: time.Duration) {
+	when SPANS {
+		if sink != nil {
+			sink.row.load_jobs_us += time.duration_microseconds(ran)
+		}
+	}
+}
+
 span_frame_end :: #force_inline proc(sink: ^Span_Sink, frame, steps: int) {
 	when SPANS {
 		sink.row.frame = frame
@@ -187,13 +211,13 @@ span_csv :: proc(rows: []Span_Row, cost_us: f64, allocator: mem.Allocator) -> st
 	for name in SPAN_NAMES {
 		fmt.sbprintf(&b, ",%v_us", name)
 	}
-	strings.write_string(&b, ",span_cost_us\n")
+	strings.write_string(&b, ",span_cost_us,upload_peak_bytes,load_jobs_us\n")
 	for row in rows {
 		fmt.sbprintf(&b, "%v,%v", row.frame, row.steps)
 		for us in row.us {
 			fmt.sbprintf(&b, ",%.3f", us)
 		}
-		fmt.sbprintf(&b, ",%.4f\n", cost_us)
+		fmt.sbprintf(&b, ",%.4f,%v,%.3f\n", cost_us, row.upload_peak_bytes, row.load_jobs_us)
 	}
 	return strings.to_string(b)
 }

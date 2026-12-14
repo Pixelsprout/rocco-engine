@@ -14,8 +14,8 @@
 		window.dispatchEvent(new CustomEvent(type, { detail: { reason: reason, message: message } }));
 	}
 
-	// index.data.js preloads the game's assets folder from index.data, and it
-	// must run before index.js starts the engine.
+	// index.data.js preloads index.data into the file system, and it must run
+	// before index.js starts the engine.
 	function load(sources) {
 		if (sources.length === 0) {
 			return;

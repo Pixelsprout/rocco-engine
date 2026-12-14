@@ -22,16 +22,20 @@ With an unload radius of 308 m, 16 to 32 stay resident.
 
 ## Decision
 
-- `packages/stream`, module `Stream`, is a pure state record that the game
-  holds in its Model. It imports neither the platform nor collide.
+- `packages/stream`, module `Streaming`, is a pure state record that the
+  game holds in its Model. It imports neither the platform nor collide.
+- The module is named `Streaming`, not `Stream`, because Roc 0.1.0
+  reserves `Stream` for a builtin type. Games write `import stream.Streaming`.
 - The game loads the World and its base Pack. In the World's `loaded`, it
-  calls `Stream.init(config, world_name, grid)`. The policy wants only the
+  calls `Streaming.init(config, { world, grid })`. The policy wants only the
   squares that have content. One state serves one World.
-- Each step, `Stream.update(state, { x, z })` returns the Unloads, then the
-  Loads, as `{ name, column, row }` records. The game sends them as
-  Commands in that order, so an Unload frees its slots before a Load in the
-  same step. The game passes each chunk `loaded` back with
-  `Stream.loaded`. `Stream.clear` unloads every requested or loaded Chunk.
+- Each step, `Streaming.update(state, { x, z })` returns
+  `{ stream, unloads, loads }`: the new state, then the Unloads and the
+  Loads as `{ name, column, row }` records. The game sends the Unloads,
+  then the Loads, as Commands, so an Unload frees its slots before a Load
+  in the same step. The game passes each Pack `loaded` back with
+  `Streaming.loaded`. `Streaming.clear` gives `{ stream, unloads }`, with
+  an Unload for every requested or loaded Chunk.
 - The policy wants a Chunk when the nearest point of its square lies
   within the load radius, and drops it past the unload radius. The game
   sets the load radius to its fog end. The unload radius defaults to the

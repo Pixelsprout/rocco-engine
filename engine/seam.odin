@@ -14,8 +14,8 @@ Game_Calls :: struct {
 	drop_model: proc(model: rawptr),
 }
 
-// Runs Quit. The Seam runs Load and Unload itself, because loaded must reach
-// the game before the next view.
+// Runs Quit. The Seam runs Load and Unload itself, because they change the
+// Packs that the upload pass reads.
 Command_Runner :: #type proc(command: Command)
 
 Seam :: struct {
@@ -70,6 +70,31 @@ seam_init :: proc(s: ^Seam, run_command: Command_Runner, config: Config, packs: 
 	seam_expand(s)
 	seam_sound(s, plays)
 	particles_step(s.particles, seam_nodes(s), seam_meshes(s), 0)
+}
+
+// The upload pass runs at the top of a Frame, before its steps, so loaded
+// never reaches the game before the view of the step that sent the Load.
+// With loaded_json, it appends each pack name there, as a JSON string.
+// With block, the pass runs until every pending Load is complete, as
+// Lockstep and Headless need. Otherwise it stops after the Packs' budget.
+// fetching is true when a Load waits for a file on its way from the page,
+// which arrives only between Frames.
+seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^Span_Sink = nil, block := true) -> (fetching: bool) {
+	span := span_open()
+	finished, stats := pack_upload_pass(s.packs, context.temp_allocator, block, s.packs.uploads.budget)
+	span_close(spans, .Upload, span)
+	span_upload_peak(spans, stats.peak_bytes)
+	span_load_jobs(spans, stats.job_time)
+	for load in finished {
+		seam_loaded(s, load)
+		if loaded_json != nil {
+			if strings.builder_len(loaded_json^) > 0 {
+				strings.write_byte(loaded_json, ',')
+			}
+			json_write_string(loaded_json, load.pack)
+		}
+	}
+	return stats.fetching
 }
 
 // The Spans split the work finer than step_time and view_time, which the
@@ -212,7 +237,7 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
-			seam_load(s, &command.payload.load)
+			seam_request(s, &command.payload.load)
 		case .Unload:
 			pack_unload(s.packs, roc_str_string(&command.payload.unload))
 		case .Quit:
@@ -244,28 +269,34 @@ seam_sound :: proc(s: ^Seam, plays: []Play_Command) {
 	audio_speakers(s.audio, seam_nodes(s), seam_meshes(s))
 }
 
-// loaded consumes the box, the pack name and the manifest, as step does.
 @(private = "file")
-seam_load :: proc(s: ^Seam, load: ^Load_Command) {
-	pack := roc_str_string(&load.pack)
+seam_request :: proc(s: ^Seam, load: ^Load_Command) {
 	assets := make([]string, load.assets.length, context.temp_allocator)
 	for &name, i in load.assets.elements[:load.assets.length] {
 		assets[i] = roc_str_string(&name)
 	}
-	lines, ok := pack_load(s.packs, pack, assets, context.temp_allocator)
-	if !ok {
-		return
-	}
+	pack_request(s.packs, roc_str_string(&load.pack), assets)
+}
 
+// loaded consumes the box, the pack name and the manifest, as step does.
+@(private = "file")
+seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
+	pack, lines := load.pack, load.lines
 	entries := make([]Manifest_Entry, len(lines), context.temp_allocator)
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)
 		entries[i] = {name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
 		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
 			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
+			if world, is_world := pack_line_world(s.packs, line); is_world {
+				entries[i].content = {tag = .World, payload = {world = {nodes = entries[i].content.payload.prefab, grid = seam_world_grid(world)}}}
+			}
 		}
 		if field, is_field := pack_line_heightfield(s.packs, line); is_field {
 			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(field)}}
+		}
+		if tile, is_tile := world_line_tile(s.packs, line); is_tile {
+			entries[i].content = {tag = .Heightfield, payload = {heightfield = seam_heightfield_grid(&tile)}}
 		}
 		mesh := pack_line_mesh(s.packs, line) or_continue
 		clips := make([]Manifest_Clip, len(mesh.skin.clips), context.temp_allocator)
@@ -306,6 +337,17 @@ seam_prefab_nodes :: proc(asset: ^Prefab_Asset) -> Roc_List(Prefab_Node_Entry) {
 		}
 	}
 	return roc_list_from_slice(entries)
+}
+
+// Only the squares with content, by row and then column. A square whose
+// Chunk gives a Heightfield tile is marked Tile.
+@(private = "file")
+seam_world_grid :: proc(world: ^World) -> Roc_Loaded_Arg2_Content_World_Grid {
+	squares := make([]World_Grid_Square, len(world.squares), context.temp_allocator)
+	for square, i in world.squares {
+		squares[i] = {column = square.column, row = square.row, tile = .Tile if square.tile else .NoTile}
+	}
+	return {size = world.size, squares = roc_list_from_slice(squares)}
 }
 
 // Each loaded gets its own copy of the values, because Roc owns the list.

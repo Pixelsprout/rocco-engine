@@ -145,6 +145,7 @@ check_running! = |{ out, suffix, initial }| {
 			binary: game.join("post${suffix}").display(),
 			dir: game.display(),
 			args: ["--depth", "--wind"],
+			env: [],
 			log: log.display(),
 			drive!: |bridge| drive_reload!(bridge, copy),
 		},

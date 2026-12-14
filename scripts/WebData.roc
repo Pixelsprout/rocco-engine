@@ -4,7 +4,10 @@ import lib.Text
 
 ## The data file of a Web page: index.data holds the asset bytes, and
 ## index.data.js puts them into the Emscripten FS before main runs.
-## rocco_web.py writes the same files for a game's Web build.
+## rocco_web.py writes the same files for a game's Web build. A Tour page
+## packs every file, so the split between index.data and loose files and
+## the file limit of a Game page live only in rocco_web.py, which game
+## authors run without a rocco checkout.
 WebData := [].{
 
 	## A folder that the page creates in the FS: its parent path and its name.
@@ -24,6 +27,16 @@ WebData := [].{
 		walked = walk!({ dir: assets, fs_path: "/assets" })?
 		Ok({ folders: walked.folders.prepend({ parent: "/", name: "assets" }), files: walked.files })
 	}
+
+	## The FS path of the asset file list in index.data. The web host takes its
+	## names on disk from it, because a Game page fetches most files later.
+	file_list_path : Str
+	file_list_path = "/asset-files.txt"
+
+	## The asset file list: each FS path below the page, without its first
+	## "/", one per line.
+	file_list : List(Str) -> Str
+	file_list = |paths| Str.join_with(paths.map(|path| "${path.drop_prefix("/")}\n"), "")
 
 	## index.data.js: it fetches index.data at once, then fills the Emscripten
 	## FS in preRun, before main runs. index.js reads Module.preRun when it
@@ -156,3 +169,9 @@ expect {
 	]
 	actual == [["a.sources", "meshes", "sound"], ["packs"], ["Pip.glb", "pip.glb"]]
 }
+
+## The file list names each file below the page, one per line.
+expect WebData.file_list(["/assets/meshes/tree.glb", "/assets/sky/clear/px.png"]) == "assets/meshes/tree.glb\nassets/sky/clear/px.png\n"
+
+## No files give an empty list.
+expect WebData.file_list([]) == ""

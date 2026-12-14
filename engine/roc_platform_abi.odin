@@ -446,11 +446,13 @@ Roc_Loaded_Arg2_Content_Tag :: enum u8 {
 	Heightfield = 0,
 	Plain = 1,
 	Prefab = 2,
+	World = 3,
 }
 
 Roc_Loaded_Arg2_Content_Payload :: struct #raw_union {
 	heightfield: Roc_Loaded_Arg2_Content_Heightfield,
 	prefab: Roc_List(Roc_Loaded_Arg2_Content_Prefab),
+	world: Roc_Loaded_Arg2_Content_World,
 }
 
 Roc_Loaded_Arg2_Content :: struct {
@@ -777,6 +779,78 @@ Roc_Loaded_Arg2_Content_Prefab_Rot :: struct {
 #assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Rot{}.z)) == 4)
 
 Roc_Loaded_Arg2_Content_Prefab_Scale :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Content_World :: struct {
+	grid: Roc_Loaded_Arg2_Content_World_Grid,
+	nodes: Roc_List(Roc_Loaded_Arg2_Content_Prefab),
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Content_World) == (56 when ROC_POINTER_64 else 28))
+#assert(align_of(Roc_Loaded_Arg2_Content_World) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Loaded_Arg2_Content_World, grid) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World{}.grid)) == (32 when ROC_POINTER_64 else 16))
+#assert(offset_of(Roc_Loaded_Arg2_Content_World, nodes) == (32 when ROC_POINTER_64 else 16))
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World{}.nodes)) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Loaded_Arg2_Content_World_Grid :: struct {
+	squares: Roc_List(Roc_Loaded_Arg2_Content_World_Grid_Squares),
+	size: f32,
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Content_World_Grid) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Loaded_Arg2_Content_World_Grid) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Loaded_Arg2_Content_World_Grid, squares) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World_Grid{}.squares)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Loaded_Arg2_Content_World_Grid, size) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World_Grid{}.size)) == 4)
+
+Roc_Loaded_Arg2_Content_World_Grid_Squares :: struct {
+	column: i32,
+	row: i32,
+	tile: Roc_Loaded_Arg2_Content_World_Grid_Squares_Tile,
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Content_World_Grid_Squares) == 12)
+#assert(align_of(Roc_Loaded_Arg2_Content_World_Grid_Squares) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Content_World_Grid_Squares, column) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World_Grid_Squares{}.column)) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Content_World_Grid_Squares, row) == 4)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World_Grid_Squares{}.row)) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Content_World_Grid_Squares, tile) == 8)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Content_World_Grid_Squares{}.tile)) == 1)
+
+Roc_Loaded_Arg2_Content_World_Grid_Squares_Tile :: enum u8 {
+	NoTile = 0,
+	Tile = 1,
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Content_World_Grid_Squares_Tile) == 1)
+#assert(align_of(Roc_Loaded_Arg2_Content_World_Grid_Squares_Tile) == 1)
+
+Roc_Loaded_Arg2_Content_World_Nodes :: Roc_Loaded_Arg2_Content_Prefab
+Roc_Loaded_Arg2_Content_World_Nodes_Kind :: Roc_Loaded_Arg2_Content_Prefab_Kind
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider_Box :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider_Capsule :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Ambient :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional_Dir :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Speaker :: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Speaker_Repeat :: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat
+Roc_Loaded_Arg2_Content_World_Nodes_Properties :: Roc_Loaded_Arg2_Content_Prefab_Properties
+Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value
+Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Rgba :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Content_World_Nodes_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Content_World_Nodes_Rot :: Roc_Loaded_Arg2_Content_Prefab_Rot
+Roc_Loaded_Arg2_Content_World_Nodes_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Clips :: struct {
 	name: Roc_Str,
 	duration: f32,
@@ -2514,6 +2588,8 @@ roc_loaded_arg2_content_decref :: proc(value: Roc_Loaded_Arg2_Content) {
 		roc_loaded_arg2_content_heightfield_decref(value.payload.heightfield)
 	case .Prefab:
 		roc_list_decref_roc_loaded_arg2_content_prefab(value.payload.prefab)
+	case .World:
+		roc_loaded_arg2_content_world_decref(value.payload.world)
 	}
 }
 
@@ -2560,6 +2636,15 @@ roc_loaded_arg2_content_prefab_properties_value_decref :: proc(value: Roc_Loaded
 	case .Str:
 		roc_str_decref(value.payload.str)
 	}
+}
+
+roc_loaded_arg2_content_world_decref :: proc(value: Roc_Loaded_Arg2_Content_World) {
+	roc_loaded_arg2_content_world_grid_decref(value.grid)
+	roc_list_decref_roc_loaded_arg2_content_prefab(value.nodes)
+}
+
+roc_loaded_arg2_content_world_grid_decref :: proc(value: Roc_Loaded_Arg2_Content_World_Grid) {
+	roc_list_decref_roc_loaded_arg2_content_world_grid_squares(value.squares)
 }
 
 roc_loaded_arg2_clips_decref :: proc(value: Roc_Loaded_Arg2_Clips) {
@@ -2801,6 +2886,14 @@ roc_list_from_slice_roc_loaded_arg2_content_prefab_properties :: proc(elems: []R
 	return roc_list_from_slice_with(elems, true)
 }
 
+roc_list_decref_roc_loaded_arg2_content_world_grid_squares :: proc(list: Roc_List(Roc_Loaded_Arg2_Content_World_Grid_Squares)) {
+	roc_list_decref_flat(list)
+}
+
+roc_list_from_slice_roc_loaded_arg2_content_world_grid_squares :: proc(elems: []Roc_Loaded_Arg2_Content_World_Grid_Squares) -> Roc_List(Roc_Loaded_Arg2_Content_World_Grid_Squares) {
+	return roc_list_from_slice_with(elems, false)
+}
+
 roc_list_decref_roc_loaded_arg2_clips :: proc(list: Roc_List(Roc_Loaded_Arg2_Clips)) {
 	roc_list_decref_elements(list, roc_loaded_arg2_clips_decref)
 }
@@ -2979,6 +3072,8 @@ roc_decref :: proc {
 	roc_loaded_arg2_content_prefab_kind_speaker_decref,
 	roc_loaded_arg2_content_prefab_properties_decref,
 	roc_loaded_arg2_content_prefab_properties_value_decref,
+	roc_loaded_arg2_content_world_decref,
+	roc_loaded_arg2_content_world_grid_decref,
 	roc_loaded_arg2_clips_decref,
 	roc_step_arg1_decref,
 	roc_step_arg1_gamepads_decref,
@@ -3019,6 +3114,7 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_loaded_arg2_content_prefab,
 	roc_list_decref_u64,
 	roc_list_decref_roc_loaded_arg2_content_prefab_properties,
+	roc_list_decref_roc_loaded_arg2_content_world_grid_squares,
 	roc_list_decref_roc_loaded_arg2_clips,
 	roc_list_decref_roc_step_arg1_gamepads,
 	roc_list_decref_u8,
@@ -3049,6 +3145,7 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_loaded_arg2_content_prefab,
 	roc_list_from_slice_u64,
 	roc_list_from_slice_roc_loaded_arg2_content_prefab_properties,
+	roc_list_from_slice_roc_loaded_arg2_content_world_grid_squares,
 	roc_list_from_slice_roc_loaded_arg2_clips,
 	roc_list_from_slice_roc_step_arg1_gamepads,
 	roc_list_from_slice_u8,

@@ -1,4 +1,4 @@
-import Vocabulary exposing [Manifest, PrefabKind, PrefabNode, Property, Quat, Vec3]
+import Vocabulary exposing [Manifest, PrefabKind, PrefabNode, Property, Quat, Vec3, WorldGrid]
 
 ## Reads the Prefabs that a Pack loads.
 Prefab := [].{
@@ -20,16 +20,30 @@ Prefab := [].{
 	identity = { pos: { x: 0.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: { x: 1.0, y: 1.0, z: 1.0 } }
 
 	## The nodes of the Prefab with this name, such as `prefab/tree`, in
-	## pre-order with local Poses. A name that is not in the Manifest, or that
-	## is not a Prefab, gives an empty list.
+	## pre-order with local Poses. A World gives its whole tree. A name that
+	## is not in the Manifest, or that is not a Prefab, gives an empty list.
 	nodes : Manifest, Str -> List(PrefabNode)
 	nodes = |manifest, name| match manifest.find_first(|entry| entry.name == name) {
 		Ok(entry) =>
 			match entry.content {
 				Prefab(found) => found
+				World(found) => found.nodes
 				_ => []
 			}
 		Err(NotFound) => []
+	}
+
+	## The grid of the World with this name, such as `prefab/world`: the
+	## record that `Streaming.init` in the stream package takes. A name that
+	## is not in the Manifest, or that is not a World, gives `Missing`.
+	grid : Manifest, Str -> Try(WorldGrid, [Missing])
+	grid = |manifest, name| match manifest.find_first(|entry| entry.name == name) {
+		Ok(entry) =>
+			match entry.content {
+				World(found) => Ok(found.grid)
+				_ => Err(Missing)
+			}
+		Err(NotFound) => Err(Missing)
 	}
 
 	## Every node of the Prefab named `name`, such as `prefab/yard`, placed at
@@ -193,6 +207,15 @@ expect Prefab.nodes(yard, "prefab/outer").map(|each| each.path) == [[1], [1, 2],
 ## `nodes` gives nothing for a missing name or an asset that is not a Prefab.
 expect Prefab.nodes(yard, "prefab/none").is_empty() and Prefab.nodes(yard, "mesh/box").is_empty()
 
+## A World gives its tree to `nodes` and `world`, and its grid to `grid`.
+expect {
+	field = [{ ..fake_entry("prefab/field", []), content: World({ nodes: [fake_node({ path: [5], kind: Marker, pos: origin, rot: no_turn, scale: unit })], grid: field_grid }) }]
+	Prefab.nodes(field, "prefab/field").map(|each| each.path) == [[5]] and Prefab.world(field, { name: "prefab/field", at: placement }).len() == 1 and Prefab.grid(field, "prefab/field") == Ok(field_grid)
+}
+
+## `grid` gives Missing for a plain Prefab and a missing name.
+expect Prefab.grid(yard, "prefab/outer") == Err(Missing) and Prefab.grid(yard, "prefab/none") == Err(Missing)
+
 ## `world` walks nested Prefabs in pre-order with full Paths.
 expect Prefab.world(yard, { name: "prefab/outer", at: placement }).map(|each| each.path) == [[1], [1, 2], [1, 2, 7], [1, 3]]
 
@@ -261,6 +284,9 @@ expect {
 	Prefab.property(lamp, "colour") == Ok(Asset("image/glow")) and Prefab.property(lamp, "dim") == Err(Missing)
 }
 
+field_grid : WorldGrid
+field_grid = { size: 8.0, squares: [{ column: -1, row: 0, tile: NoTile }] }
+
 origin : Vec3
 origin = { x: 0.0, y: 0.0, z: 0.0 }
 
@@ -282,7 +308,7 @@ placement = { pos: { x: 10.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: { x: 1.0, y
 fake_node : { path : List(U64), kind : PrefabKind, pos : Vec3, rot : Quat, scale : Vec3 } -> PrefabNode
 fake_node = |{ path, kind, pos, rot, scale }| { path, name: "", tags: [], properties: [], pos, rot, scale, kind }
 
-fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), Heightfield(Vocabulary.Heightfield)] }
+fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
 fake_entry = |name, prefab_nodes| { name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Prefab(prefab_nodes) }
 
 # Two levels: prefab/outer places prefab/inner with a quarter turn about +y,

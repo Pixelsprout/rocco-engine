@@ -15,6 +15,8 @@ Host_Options :: struct {
 	alloc_report:      bool,
 	read_gamepads:     bool,
 	audio_device:      bool,
+	// The Load workers start here, not from the Launch (ADR 0053).
+	load_workers:      int,
 }
 
 // Runs before the window opens, so init's Loads wait in the tables for the
@@ -26,7 +28,14 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	s.use_debug_camera = options.debug_camera
 	s.alloc_report = options.alloc_report
 	s.read_gamepads = options.read_gamepads
+	when ODIN_OS == .Freestanding {
+		fetcher := web_fetcher(&s.packs)
+	}
 	packs_init(&s.packs, options.assets_dir, context.allocator)
+	load_pool_start(&s.packs.uploads.pool, options.load_workers, context.allocator)
+	when ODIN_OS == .Freestanding {
+		s.packs.uploads.fetcher = fetcher
+	}
 	s.launch = seam_launch(&s.seam, calls, host_config(s, options))
 	field, rule, ok = launch_check(s.launch)
 	if !ok {
@@ -97,15 +106,18 @@ asset_tables_init :: proc(packs: ^Packs, meshes: ^Mesh_Table, skies: ^Sky_Table,
 	mesh_table_init(meshes, int(capacity.meshes), perm, allocator)
 	sky_table_init(skies, int(capacity.skies), perm, allocator)
 	image_table_init(images, int(capacity.images), perm, allocator)
+	skies.textures, images.textures = &meshes.texture_cache, &meshes.texture_cache
 	audio_tables_init(audio, int(capacity.sounds), int(capacity.voices), perm, allocator)
 	packs_attach(packs, meshes, skies, images, audio, perm)
 }
 
-// sg.shutdown frees the GPU resources. audio_shutdown frees the Sounds.
+// The skies and Images release their texture copies before the mesh table
+// destroys the texture cache. audio_shutdown frees the Sounds.
 asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Image_Table) {
-	mesh_table_destroy(meshes)
+	texture_cache_report(&meshes.texture_cache)
 	sky_table_destroy(skies)
 	image_table_destroy(images)
+	mesh_table_destroy(meshes)
 }
 
 // launch and init get an equal Config. Each call consumes its own.

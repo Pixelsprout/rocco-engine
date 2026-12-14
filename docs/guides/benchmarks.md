@@ -344,8 +344,13 @@ define `ROCCO_SPANS`, the Span calls compile to nothing.
 
 The host writes the Spans to the CSV file in `ROCCO_SPANS_CSV` at exit. The
 first row is a header. Then each Frame has one row: the Frame number, the
-fixed steps in the Frame, one column per Span in microseconds and
-`span_cost_us`.
+fixed steps in the Frame, one column per Span in microseconds,
+`span_cost_us`, `upload_peak_bytes`, the most Load job memory that
+waited for its upload in the Frame, and `load_jobs_us`. `load_jobs_us` is
+how long the Load jobs ran whose results the Frame's upload pass took. The
+jobs run on workers, or with `ROCCO_LOAD_WORKERS=0` inside `upload`, so
+`load_jobs_us` is not a Span. No Frame total adds it, and a summary gives
+its statistics apart from the Spans.
 
 A Spans host stops at startup with exit code 1 if `ROCCO_SPANS_CSV` or
 `ROCCO_EXIT_AFTER_FRAMES` is not set. The host reserves one row per Frame of
@@ -354,6 +359,7 @@ write, the host exits with code 1.
 
 | Span | Runs | Measures |
 |---|---|---|
+| `upload` | per Frame | the upload pass: the uploads, and the Load jobs when `ROCCO_LOAD_WORKERS=0` |
 | `input` | per fixed step | the copy of Input into Roc |
 | `step` | per fixed step | the game's `step` |
 | `commands` | per fixed step | Command execution and the decref of the Commands |
@@ -537,6 +543,8 @@ A summary holds:
 - `frame_budget_us` (see "The headline figure");
 - the Roc heap counters per measured step and the Roc heap version;
 - `span_cost_us`;
+- the median, p95, p99 and max of `load_jobs_us`, or null for a CSV
+  without it;
 - the machine, the OS, the power state, Low Power Mode, the date, the git
   hash (with `-dirty` for uncommitted changes), the build flags and
   `odin_debug`;

@@ -148,7 +148,7 @@ view = |model| {
 				Draw(ground),
 				Group(
 					{ id: 100, pos: { x: 0.0, y: 0.0, z: 0.0 }, rot: { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, selected: model.selected },
-					[Draw(tree), Draw(marker)],
+					if (model.tree == 0) [Draw(marker)] else [Draw(tree), Draw(marker)],
 				),
 			],
 			if (model.occluder) [Draw(wall)] else [],

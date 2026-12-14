@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rocco_web import (
     BuildError,
     asset_files,
+    file_count_problem,
+    file_list,
     find_target,
     pack_assets,
     platform_dirs,
@@ -22,6 +24,7 @@ from rocco_web import (
     game_page_files,
     game_page_problems,
     link_problems,
+    packed_in_data,
     page_files,
     shift_asm_consts,
     write_zip,
@@ -182,6 +185,10 @@ class GamePageProblemsTest(unittest.TestCase):
         self.assertEqual(self.problems({'index.html': GOOD_PAGE, 'Index.JS': ''}), [
             'WEB/Index.JS has a name that the build writes. Rename it.',
         ])
+
+    def test_a_file_under_assets_is_a_problem_because_the_page_fetches_assets_there(self):
+        problems = self.problems({'index.html': GOOD_PAGE, 'Assets/x.png': ''})
+        self.assertEqual(problems, ['WEB/Assets/x.png is in the folder of the asset files. Move it out of assets/.'])
 
     def test_a_reserved_name_in_a_subfolder_is_allowed(self):
         self.assertEqual(self.problems({'index.html': GOOD_PAGE, 'lib/index.js': ''}), [])
@@ -353,25 +360,53 @@ class AssetFilesTest(unittest.TestCase):
             self.assertEqual([path for path, _ in files], ['/assets/shaders/Grass.manifest.json', '/assets/shaders/Grass.shaderpack'])
 
 
+class PackedInDataTest(unittest.TestCase):
+    def test_a_game_page_packs_the_shaders_and_the_prefabs(self):
+        paths = ['/assets/shaders/wind.shaderpack', '/assets/prefabs/world.json', '/assets/meshes/tree.glb', '/assets/sound/blip.wav', '/assets/prefabs.txt']
+        self.assertEqual([path for path in paths if packed_in_data(path)], ['/assets/shaders/wind.shaderpack', '/assets/prefabs/world.json'])
+
+
+class FileListTest(unittest.TestCase):
+    def test_names_each_file_below_the_page_one_per_line(self):
+        self.assertEqual(file_list(['/assets/meshes/tree.glb', '/assets/sky/clear/px.png']), 'assets/meshes/tree.glb\nassets/sky/clear/px.png\n')
+
+    def test_an_empty_list_is_empty(self):
+        self.assertEqual(file_list([]), '')
+
+
+class FileCountProblemTest(unittest.TestCase):
+    def test_a_page_of_1000_files_uploads(self):
+        self.assertIsNone(file_count_problem(1000))
+
+    def test_one_more_file_stops_the_build(self):
+        self.assertEqual(file_count_problem(1001), 'the page has 1001 files, but itch.io takes at most 1,000 in an upload. Use fewer asset files.')
+
+
 class PackAssetsTest(unittest.TestCase):
-    def test_joins_the_files_and_lists_each_one_with_its_offsets(self):
+    def test_packs_the_shaders_prefabs_and_file_list_and_leaves_the_rest_loose(self):
         with tempfile.TemporaryDirectory() as game, tempfile.TemporaryDirectory() as page:
-            write_files(game, {'assets/a.txt': 'aa', 'assets/sky/x.png': 'xyz'})
-            pack_assets(game, page)
+            write_files(game, {'assets/meshes/tree.glb': 'tt', 'assets/prefabs/world.json': 'www', 'assets/shaders/x.shaderpack': 's'})
+            write_files(page, {'assets/meshes/old.glb': 'old'})
+            loose = pack_assets(game, page)
+            listed = 'assets/meshes/tree.glb\nassets/prefabs/world.json\nassets/shaders/x.shaderpack\n'
             with open(os.path.join(page, 'index.data'), 'rb') as f:
-                self.assertEqual(f.read(), b'aaxyz')
+                self.assertEqual(f.read(), b'wwws' + listed.encode())
             with open(os.path.join(page, 'index.data.js')) as f:
                 js = f.read()
-            self.assertIn(json.dumps([['/assets/a.txt', 0, 2], ['/assets/sky/x.png', 2, 5]]), js)
-            self.assertIn(json.dumps([['/', 'assets'], ['/assets', 'sky']]), js)
+            self.assertIn(json.dumps([['/assets/prefabs/world.json', 0, 3], ['/assets/shaders/x.shaderpack', 3, 4], ['/asset-files.txt', 4, 4 + len(listed)]]), js)
+            self.assertIn(json.dumps([['/', 'assets'], ['/assets', 'meshes'], ['/assets', 'prefabs'], ['/assets', 'shaders']]), js)
             self.assertIn('"rocco:stopped"', js)
             self.assertIn('fetch("index.data")', js)
             self.assertNotIn('locateFile', js)
+            self.assertEqual(loose, ['assets/meshes/tree.glb'])
+            with open(os.path.join(page, 'assets', 'meshes', 'tree.glb')) as f:
+                self.assertEqual(f.read(), 'tt')
+            self.assertFalse(os.path.exists(os.path.join(page, 'assets', 'meshes', 'old.glb')))
 
     def test_a_game_with_no_assets_gets_an_empty_loader_and_no_data(self):
         with tempfile.TemporaryDirectory() as game, tempfile.TemporaryDirectory() as page:
-            write_files(page, {'index.data': 'old'})
-            pack_assets(game, page)
+            write_files(page, {'index.data': 'old', 'assets/meshes/old.glb': 'old'})
+            self.assertEqual(pack_assets(game, page), [])
             self.assertEqual(sorted(os.listdir(page)), ['index.data.js'])
             self.assertEqual(os.path.getsize(os.path.join(page, 'index.data.js')), 0)
 

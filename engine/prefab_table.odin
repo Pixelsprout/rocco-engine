@@ -148,11 +148,17 @@ prefab_load_file :: proc(t: ^Prefab_Table, dir, name: string) -> (id: u32, reaso
 	if prefab_table_full(t) {
 		return 0, fmt.tprintf("the Prefab table is full at %v Prefabs", SLOT_LIMIT - 1), false
 	}
-	path := fmt.tprintf("%v/%v.json", dir, strings.trim_prefix(name, PREFAB_PREFIX))
+	path := asset_path(.Prefab, dir, name)
 	bytes, read_err := system.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
 		return 0, fmt.tprintf("%v: %v", path, system.error_string(read_err)), false
 	}
+	return prefab_add_file(t, path, name, bytes)
+}
+
+// Parses the bytes of the file at path into the next free slot. The table
+// must have room.
+prefab_add_file :: proc(t: ^Prefab_Table, path, name: string, bytes: []byte) -> (id: u32, reason: string, ok: bool) {
 	asset, err := prefab_file_parse(string(bytes), t.allocator)
 	if err != "" {
 		return 0, fmt.tprintf("%v: %v", path, err), false

@@ -10,8 +10,9 @@ Heightfield := [].{
 	Grid : { origin : { x : F32, z : F32 }, cell : F32, columns : U64, rows : U64, heights : List(F32) }
 
 	## The grid of the heightfield with this name, such as
-	## `heightfield/world`. A name that is not in the Manifest, that is not a
-	## heightfield, or whose files did not load, gives `Missing`.
+	## `heightfield/world`. A Chunk name, such as `chunk/world/0_0`, gives the
+	## Chunk's Heightfield tile. A name that is not in the Manifest, that is
+	## not a heightfield, or whose files did not load, gives `Missing`.
 	find : Manifest, Str -> Try(Vocabulary.Heightfield, [Missing])
 	find = |manifest, name| match manifest.find_first(|entry| entry.name == name) {
 		Ok(entry) =>

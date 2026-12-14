@@ -2,14 +2,25 @@
 package engine
 
 import sg "../sokol-odin/sokol/gfx"
+import "core:strings"
 import "system"
+
+import "base:runtime"
 
 // scripts/web/rocco_web.c defines these.
 foreign import env "env.o"
 
 EXPECTED_BACKEND :: sg.Backend.WGPU
+// The web build writes the page's asset file list here, in index.data.
+WEB_FILE_LIST :: "asset-files.txt"
+// emscripten's unistd.h.
+F_OK :: 0
 
 Read_Done :: #type proc "c" (user: rawptr, rgba: [^]u8, width, height: i32, error: cstring)
+
+// The page calls back with a file path, not a pointer, so the callback finds
+// the Packs here.
+g_web_packs: ^Packs
 
 @(default_calling_convention = "c")
 foreign env {
@@ -17,6 +28,9 @@ foreign env {
 	rocco_web_dispatch_quit :: proc() ---
 	rocco_web_dispatch_ready :: proc() ---
 	rocco_web_args :: proc(out: [^]u8, size: i32) ---
+	rocco_web_fetch :: proc(path: cstring) ---
+	access :: proc(path: cstring, mode: i32) -> i32 ---
+	unlink :: proc(path: cstring) -> i32 ---
 }
 
 shader_open_file :: proc(path: string) -> (^system.File, system.Error) {
@@ -54,4 +68,35 @@ platform_first_frame :: proc() {
 // The page decides what the player sees after the run.
 platform_run_ended :: proc() {
 	rocco_web_dispatch_quit()
+}
+
+// A Load fetches each listed file that the page's file system does not hold.
+// Runs before packs_init, which lists the folders.
+web_fetcher :: proc(p: ^Packs) -> Pack_Fetcher {
+	system.listed_files_read(WEB_FILE_LIST, context.allocator)
+	g_web_packs = p
+	return {
+		ctx = p,
+		files = system.listed_files,
+		held = proc(ctx: rawptr, path: string) -> bool {
+			return access(strings.clone_to_cstring(path, context.temp_allocator), F_OK) == 0
+		},
+		start = proc(ctx: rawptr, path: string) {
+			rocco_web_fetch(strings.clone_to_cstring(path, context.temp_allocator))
+		},
+		remove = proc(ctx: rawptr, path: string) {
+			unlink(strings.clone_to_cstring(path, context.temp_allocator))
+		},
+	}
+}
+
+// scripts/web/rocco_web.c calls this between Frames. file is the absolute
+// path, and the working folder is the root.
+@(export, link_name = "rocco_web_fetch_done")
+web_fetch_done :: proc "c" (file: cstring, ok: i32) {
+	context = runtime.default_context()
+	context.allocator = {libc_allocator_proc, nil}
+	if g_web_packs != nil {
+		pack_fetch_arrived(g_web_packs, strings.trim_prefix(string(file), "/"), ok != 0)
+	}
 }

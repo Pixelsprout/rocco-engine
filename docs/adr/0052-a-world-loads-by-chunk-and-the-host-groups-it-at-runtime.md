@@ -49,7 +49,9 @@ mesh slots.
   corner. Otherwise it logs once and the game gets the whole grid, as in
   ADR 0051. A square outside the heightfield gets no tile.
 - The game places the World as one Node. The host draws only the nodes
-  whose chunk is loaded. A Change still reaches any node by its Path.
+  whose chunk is loaded. A node of a chunk that is not loaded draws
+  nothing, lights nothing, collides with nothing and plays nothing. A
+  Change still reaches any node by its Path.
 - A game loads its shared assets in a base Pack at the start, so that a
   shared mesh never drops to zero refs between two chunks. This is a
   guide rule, not an engine check.

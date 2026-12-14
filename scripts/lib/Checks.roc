@@ -23,21 +23,25 @@ Checks := [].{
 	## A game to start. binary and dir are absolute, or relative to the
 	## repository root with "/" between their parts. The game runs in dir with
 	## ROCCO_BRIDGE set to port, after the words of prefix and with args after
-	## the binary, and its stdout and stderr go to the file log.
-	Launch : { prefix : List(Str), binary : Str, args : List(Str), dir : Str, port : U16, log : Str }
+	## the binary, and its stdout and stderr go to the file log. env holds
+	## more variables for the game, such as ROCCO_HEADLESS.
+	Launch : { prefix : List(Str), binary : Str, args : List(Str), env : List(EnvVar), dir : Str, port : U16, log : Str }
+
+	## One environment variable for a game, such as ROCCO_HEADLESS=1.
+	EnvVar : { name : Str, value : Str }
 
 	## A started game. stop! kills it if it still runs, and waits for it.
 	Game : { poll! : () => [Running, Exited(I32), Lost(Str)], stop! : () => {} }
 
 	## One run of a game in examples/, such as tutorial/03-moving. The game
-	## gets args on its command line. Its log goes to <log_dir>/<name>.log.
-	## drive! gets the Bridge once it connects, and must end the run, such as
-	## with Quit.
-	Run(conn, err) := { game : Str, suffix : Str, args : List(Str) ?? [], log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
+	## gets args on its command line and env in its environment. Its log goes
+	## to <log_dir>/<name>.log. drive! gets the Bridge once it connects, and
+	## must end the run, such as with Quit.
+	Run(conn, err) := { game : Str, suffix : Str, args : List(Str) ?? [], env : List(EnvVar) ?? [], log_dir : Str, drive! : Driver.Bridge(conn) => Try({}, [..err]) }
 
 	## One run of any game binary, as Launch gives binary, dir and args. The
 	## run prints label first, and gives what drive! gives.
-	Start(conn, a, err) : { label : Str, binary : Str, dir : Str, args : List(Str), log : Str, drive! : Driver.Bridge(conn) => Try(a, [..err]) }
+	Start(conn, a, err) : { label : Str, binary : Str, dir : Str, args : List(Str), env : List(EnvVar), log : Str, drive! : Driver.Bridge(conn) => Try(a, [..err]) }
 
 	Vec3 : { x : F64, y : F64, z : F64 }
 
@@ -89,16 +93,16 @@ Checks := [].{
 		game = run.game
 		name = game.split_on("/").last() ?? game
 		dir = "examples/${game}"
-		Checks.run!(io, { label: game, binary: "${dir}/${name}${run.suffix}", dir, args: run.args, log: "${run.log_dir}/${name}.log", drive!: run.drive! })
+		Checks.run!(io, { label: game, binary: "${dir}/${name}${run.suffix}", dir, args: run.args, env: run.env, log: "${run.log_dir}/${name}.log", drive!: run.drive! })
 	}
 
 	## Starts a game binary with its arguments on a free port, drives it, and
 	## checks that it exits with 0, as run_game! does.
 	run! : Io(conn), Start(conn, a, err) => Try(a, [NoFreePort(Str), StartFailed(Str), ConnectFailed(Str), GaveUp(Str), GameLost(Str), NoExit(Str), CheckFailed(Str), ..err])
-	run! = |io, { label, binary, dir, args, log, drive! }| {
+	run! = |io, { label, binary, dir, args, env, log, drive! }| {
 		port = (io.free_port!)()?
 		(io.line!)("== ${label} on Bridge port ${port.to_str()}")
-		started = (io.start!)({ prefix: Checks.prefix_words((io.env_var!)("RUN_PREFIX")), binary, dir, args, port, log })?
+		started = (io.start!)({ prefix: Checks.prefix_words((io.env_var!)("RUN_PREFIX")), binary, dir, args, env, port, log })?
 		match drive_game!(io, { started, port, drive! }) {
 			Ok(value) => Ok(value)
 			Err(problem) => {

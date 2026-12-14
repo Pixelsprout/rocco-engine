@@ -129,9 +129,30 @@ Vocabulary := [].{
 	##   ids start at 1 and are unique across a Pack. `Mesh.clip` and
 	##   `Mesh.clip_duration` in the mesh package read them.
 	## - `content`: what the host read from the asset. A Prefab entry has the
-	##   Prefab's nodes and a heightfield entry has its grid. Every other entry,
-	##   and an asset that did not load, has `Plain`.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), Heightfield(Heightfield)] })
+	##   Prefab's nodes and a heightfield entry has its grid. A World entry has
+	##   the World's nodes and its grid. Every other entry, and an asset that
+	##   did not load, has `Plain`.
+	##
+	## A name such as `chunk/world/-1_3` names a Chunk: the square in column
+	## -1 and row 3 of the World `prefab/world`. Its entry has a non-zero id
+	## while the World is loaded and the square has content, and the entries
+	## after it list the assets of the square's nodes. Its content is
+	## `Heightfield` with the square's Heightfield tile, or `Plain` for a
+	## square without one. A World whose heightfield cannot be cut into tiles
+	## lists the heightfield after its own entry, with the whole grid.
+	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+
+	## The squares of a World, as the World's Manifest entry gives them. A
+	## square holds the nodes whose origin lies in it. Square (0, 0) spans
+	## x and z from 0 to `size` in the World's own space, and indices can be
+	## negative.
+	##
+	## - `size`: the side of a square in metres, from the World's `chunks`
+	##   field.
+	## - `squares`: each square with content, by row and then column. A square
+	##   with nodes or a Heightfield tile has content. `tile` marks a square
+	##   whose Chunk entry gives a Heightfield tile.
+	WorldGrid : { size : F32, squares : List({ column : I32, row : I32, tile : [Tile, NoTile] }) }
 
 	## One node of a Prefab, as `loaded` gets it in the Prefab's Manifest
 	## entry. The list is depth-first pre-order.
