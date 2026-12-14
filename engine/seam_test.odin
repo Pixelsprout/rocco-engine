@@ -187,6 +187,9 @@ Fake_Game :: struct {
 	// The grid of each Heightfield entry; values is nil for every other entry.
 	loaded_heightfields: []Fake_Heightfield,
 	loaded_clips:     []Fake_Clip,
+	// The pack of each loaded call, in call order.
+	loaded_order:     [FAKE_STEPS_MAX]string,
+	loaded_order_len: int,
 	loaded_out:       rawptr,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
@@ -345,6 +348,10 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 
 	name := pack
 	g_fake.loaded_pack = strings.clone(roc_str_string(&name), context.temp_allocator)
+	if g_fake.loaded_order_len < FAKE_STEPS_MAX {
+		g_fake.loaded_order[g_fake.loaded_order_len] = g_fake.loaded_pack
+		g_fake.loaded_order_len += 1
+	}
 	roc_decref(pack)
 	g_fake.loaded_manifest = make([]Manifest_Line, manifest.length, context.temp_allocator)
 	g_fake.loaded_durations = make([]f32, manifest.length, context.temp_allocator)
@@ -530,6 +537,8 @@ fake_seam_init :: proc(s: ^Seam, seed: u64 = 0, colliders: []Collider = nil, que
 	}
 	asset_tables_init(&g_fake.packs, &g_fake.meshes, &g_fake.skies, &g_fake.images, &g_fake.audio, small, context.allocator, context.allocator)
 	seam_init(s, fake_run_command, config_make(seed, g_fake.packs.on_disk, args), &g_fake.packs, &g_fake.audio)
+	// The first Frame's upload pass, so init's Loads have fired.
+	seam_upload_pass(s)
 }
 
 fake_seam_shutdown :: proc(s: ^Seam) {
@@ -562,10 +571,12 @@ fake_assets_dir :: proc(t: ^testing.T) -> string {
 	return temp_assets_dir(t, files)
 }
 
-// Steps once with commands and returns the Manifest of the last loaded.
+// Steps once with commands, runs the next Frame's upload pass and returns
+// the Manifest of the last loaded.
 fake_step_with :: proc(s: ^Seam, commands: ..Command) -> []Manifest_Line {
 	g_fake.next_commands = slice.clone(commands, context.temp_allocator)
 	seam_step(s, {}, 1.0 / 60)
+	seam_upload_pass(s)
 	return g_fake.loaded_manifest
 }
 
@@ -968,7 +979,7 @@ test_seam_step_returns_non_negative_durations :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_seam_init_runs_its_load_and_calls_loaded_before_the_first_view :: proc(t: ^testing.T) {
+test_seam_init_queues_its_load_for_the_first_upload_pass_after_the_first_view :: proc(t: ^testing.T) {
 	dir := fake_assets_dir(t)
 	defer os.remove_all(dir)
 	roc_heap_test_begin()
@@ -979,11 +990,10 @@ test_seam_init_runs_its_load_and_calls_loaded_before_the_first_view :: proc(t: ^
 	defer fake_seam_shutdown(&s)
 
 	testing.expect_value(t, g_fake.loadeds, 1)
-	testing.expect_value(t, g_fake.loaded_at, Fake_Command_Run{steps = 0, views = 0})
+	testing.expect_value(t, g_fake.loaded_at, Fake_Command_Run{steps = 0, views = 1})
 	testing.expect_value(t, g_fake.loaded_pack, "start")
 	testing.expect(t, slice.equal(g_fake.loaded_manifest, []Manifest_Line{{"mesh/a", len(Primitive)}}))
-	testing.expect_value(t, g_fake.views, 1)
-	testing.expect_value(t, g_fake.view_box, g_fake.loaded_out)
+	testing.expect_value(t, g_fake.view_box, g_fake.init_box)
 }
 
 @(test)
@@ -1051,7 +1061,7 @@ test_init_gets_no_args_as_an_empty_list :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_seam_step_runs_a_load_after_step_and_calls_loaded_before_view :: proc(t: ^testing.T) {
+test_a_load_from_a_step_waits_for_the_next_upload_pass :: proc(t: ^testing.T) {
 	dir := fake_assets_dir(t)
 	defer os.remove_all(dir)
 	roc_heap_test_begin()
@@ -1063,11 +1073,13 @@ test_seam_step_runs_a_load_after_step_and_calls_loaded_before_view :: proc(t: ^t
 
 	g_fake.next_commands = {fake_load("room", "mesh/b")}
 	seam_step(&s, {}, 1.0 / 60)
+	testing.expect_value(t, g_fake.loadeds, 0)
 
+	seam_upload_pass(&s)
 	testing.expect_value(t, g_fake.loadeds, 1)
-	testing.expect_value(t, g_fake.loaded_at, Fake_Command_Run{steps = 1, views = 1})
-	testing.expect_value(t, g_fake.views, 2)
-	testing.expect_value(t, g_fake.view_box, g_fake.loaded_out)
+	testing.expect_value(t, g_fake.loaded_at, Fake_Command_Run{steps = 1, views = 2})
+	seam_step(&s, {}, 1.0 / 60)
+	testing.expect_value(t, g_fake.step_in, g_fake.loaded_out)
 }
 
 @(test)
@@ -1103,8 +1115,7 @@ test_loaded_gets_every_asked_for_name_and_a_missing_or_broken_one_has_id_0 :: pr
 	fake_seam_init(&s, assets_dir = dir)
 	defer fake_seam_shutdown(&s)
 
-	g_fake.next_commands = {fake_load("room", "mesh/b", "mesh/nope", "primitive/cube", "mesh/broken", "mesh/a")}
-	seam_step(&s, {}, 1.0 / 60)
+	fake_step_with(&s, fake_load("room", "mesh/b", "mesh/nope", "primitive/cube", "mesh/broken", "mesh/a"))
 
 	want := []Manifest_Line{{"mesh/b", len(Primitive)}, {"mesh/nope", 0}, {"primitive/cube", 1}, {"mesh/broken", 0}, {"mesh/a", len(Primitive) + 1}}
 	testing.expect_value(t, g_fake.loaded_pack, "room")
@@ -1112,15 +1123,14 @@ test_loaded_gets_every_asked_for_name_and_a_missing_or_broken_one_has_id_0 :: pr
 	testing.expect(t, slice.equal(g_fake.loaded_contents, []Manifest_Content_Tag{.Plain, .Plain, .Plain, .Plain, .Plain}))
 	testing.expect_value(t, len(g_fake.packs.logged_assets), 2)
 
-	g_fake.next_commands = {fake_load("hall", "mesh/nope", "mesh/broken", "mesh/b")}
-	seam_step(&s, {}, 1.0 / 60)
+	fake_step_with(&s, fake_load("hall", "mesh/nope", "mesh/broken", "mesh/b"))
 	testing.expect(t, slice.equal(g_fake.loaded_manifest, []Manifest_Line{{"mesh/nope", 0}, {"mesh/broken", 0}, {"mesh/b", len(Primitive)}}))
 	testing.expect_value(t, len(g_fake.packs.logged_assets), 2)
 	testing.expect_value(t, g_fake.meshes.count, len(Primitive) + 2)
 }
 
 @(test)
-test_a_repeated_load_logs_once_and_does_not_call_loaded_again :: proc(t: ^testing.T) {
+test_a_load_of_a_loading_or_loaded_pack_logs_once_and_does_not_call_loaded_again :: proc(t: ^testing.T) {
 	dir := fake_assets_dir(t)
 	defer os.remove_all(dir)
 	roc_heap_test_begin()
@@ -1130,13 +1140,12 @@ test_a_repeated_load_logs_once_and_does_not_call_loaded_again :: proc(t: ^testin
 	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("start", "mesh/a")})
 	defer fake_seam_shutdown(&s)
 
-	g_fake.next_commands = {fake_load("room", "mesh/b"), fake_load("room", "mesh/b")}
-	seam_step(&s, {}, 1.0 / 60)
+	fake_step_with(&s, fake_load("room", "mesh/b"), fake_load("room", "mesh/b"))
 	testing.expect_value(t, g_fake.loadeds, 2)
-	testing.expect_value(t, len(g_fake.packs.logged_packs), 1)
+	testing.expect_value(t, len(g_fake.packs.logged_loading), 1)
+	testing.expect_value(t, len(g_fake.packs.logged_packs), 0)
 
-	g_fake.next_commands = {fake_load("start", "mesh/a"), fake_load("room")}
-	seam_step(&s, {}, 1.0 / 60)
+	fake_step_with(&s, fake_load("start", "mesh/a"), fake_load("room"), fake_load("start"))
 	testing.expect_value(t, g_fake.loadeds, 2)
 	testing.expect_value(t, len(g_fake.packs.logged_packs), 2)
 	testing.expect_value(t, g_fake.loaded_pack, "room")

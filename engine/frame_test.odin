@@ -642,6 +642,10 @@ test_frame_draws_the_mesh_that_init_loaded :: proc(t: ^testing.T) {
 	fake_host_init(&s, mode = .Lockstep, assets_dir = dir, init_commands = {fake_load("A", "mesh/a")}, submits = recorder_submits(&rec))
 	defer fake_host_destroy(&s)
 	g_fake.camera = {eye = {0, 0, 5}, up = {y = 1}, fov_y = 1}
+	frame_run(&s, fake_platform(s.clock.fixed_dt))
+	if len(g_fake.loaded_manifest) != 1 {
+		testing.fail_now(t, "the first Frame did not fire init's loaded")
+	}
 	g_fake.draws = []Draw{{id = 1, mesh = g_fake.loaded_manifest[0].id}}
 
 	frame_run(&s, fake_platform(s.clock.fixed_dt))

@@ -49,14 +49,23 @@ resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest,
 <!-- endregion -->
 
 You can send `Load({ pack, assets })` from `init` or from `step`. The host
-runs it right after the call that returned it:
+keeps the Load as pending and does it at the top of a later frame, before
+that frame's steps:
 
 1. The host loads each named asset that is not loaded yet.
 2. The host calls `loaded` with the pack name and the [Manifest].
-3. The host calls `view` with the Model that `loaded` returned.
+3. The next `step` gets the Model that `loaded` returned.
 
-All of this happens in the same frame, so a `Load` from `init` is done
-before the first `view`.
+The earliest `loaded` is the next frame. So the `view` of the step that
+sent the `Load` never has its ids, and a `Load` from `init` is not done
+before the first `view`. Draw something without the assets until `loaded`
+arrives. If you send several Loads, their `loaded` calls come in the order
+you sent them.
+
+A Pack is loading from its `Load` until its `loaded`. Keep a list of the
+Packs you have asked for, and send each `Load` once. If you send an
+`Unload` for a loading Pack, the host cancels the Load, and `loaded` never
+comes for it. A later `Load` of the same name starts again.
 
 The Manifest holds each name that the `Load` asked for, in the order asked,
 with its id. If the `Load` names a Prefab, the Manifest then holds each
@@ -163,10 +172,10 @@ Each name has one id. So `loaded` finds every id in one Manifest, and
 `Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
 holds each asset of the closure, and `Unload` drops them with the Pack.
 
-A `Load` runs in the step that sends it. A Prefab `Load` loads its whole
-closure in that step, so a large closure can stop the window for many
+The host does each `Load` whole in one frame. A Prefab `Load` loads its
+whole closure there, so a large closure can stop the window for many
 seconds. Your game can spread the work: load smaller Packs first, one per
-step. The Prefab `Load` then finds those assets loaded, with the same ids,
+frame. The Prefab `Load` then finds those assets loaded, with the same ids,
 and only reads the Prefab files. `examples/village` loads each mesh as its
 own Pack before it loads the village Prefab.
 
@@ -240,8 +249,8 @@ The variable `ROCCO_ASSETS` gives a different path for the `assets` folder.
 The host ignores these Commands, and logs each one once:
 
 - a `Load` for a Pack that is already loaded,
-- a second `Load` of one Pack in one step,
-- an `Unload` for a Pack that is not loaded.
+- a `Load` for a Pack that is loading,
+- an `Unload` for a Pack that is not loaded or loading.
 
 ### Meshes from glTF
 

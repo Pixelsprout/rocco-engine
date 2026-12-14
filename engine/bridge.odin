@@ -46,6 +46,9 @@ Bridge :: struct {
 	// The step op's Commands so far, as JSON array elements. They must
 	// outlive the Frame arena, because the reply waits for the last step.
 	commands:     strings.Builder,
+	// The pack of each loaded call since the last step reply, as JSON array
+	// elements.
+	loaded:       strings.Builder,
 	// The alloc line fields of the last step, for the step op's reply.
 	alloc:        Alloc_Report,
 	// The tell op's messages for the next step.
@@ -111,6 +114,7 @@ bridge_port_parse :: proc(value: string) -> (port: int, ok: bool) {
 bridge_open :: proc(b: ^Bridge, port: int, allocator: mem.Allocator) -> Bridge_Open_Error {
 	bridge_transport_open(&b.transport, port, allocator) or_return
 	b.commands = strings.builder_make(allocator)
+	b.loaded = strings.builder_make(allocator)
 	b.shot_path = strings.builder_make(allocator)
 	bridge_ports_init(&b.ports, allocator)
 	b.on = true
@@ -135,6 +139,7 @@ bridge_close :: proc(b: ^Bridge) {
 	}
 	bridge_transport_close(&b.transport)
 	strings.builder_destroy(&b.commands)
+	strings.builder_destroy(&b.loaded)
 	strings.builder_destroy(&b.shot_path)
 	bridge_ports_destroy(&b.ports)
 	b.on = false
@@ -286,5 +291,6 @@ bridge_send_step_reply :: proc(s: ^State) {
 	reply := strings.builder_make(context.temp_allocator)
 	bridge_reply_op(s, nil, &reply, bridge_step_reply)
 	strings.builder_reset(&s.bridge.commands)
+	strings.builder_reset(&s.bridge.loaded)
 	bridge_transport_send_held(&s.bridge.transport, strings.to_string(reply))
 }

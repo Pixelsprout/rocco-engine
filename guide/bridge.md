@@ -32,16 +32,17 @@ cd examples/tutorial/03-moving
 ROCCO_BRIDGE=7878 roc main.roc
 ```
 
-The window opens and shows Pip at the first `view`. Nothing moves: the run
-waits for a Driver. In a second terminal, at the repository root, walk Pip
+The window opens and draws the first `view`. Pip's Pack loads at the top
+of the first step's frame, so the first `view` draws the fallback mesh in
+Pip's place. Nothing moves: the run waits for a Driver. In a second terminal, at the repository root, walk Pip
 forward for a quarter of a second with `roc scripts/tools.roc bridge`:
 
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":12,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
-{"ok":true,"steps":30,"commands":[],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
+{"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
 {"ok":true,"steps":30,"scene":{"camera":{...},"nodes":[{"Light":{...}},{"Light":{...}},{"Draw":{"id":1,"mesh":1,...}},{"Draw":{"id":2,"mesh":4,"pos":{"x":0,"y":0,"z":-0.62499994},...}}],...},"results":{...}}
 $ roc scripts/tools.roc bridge screenshot pip.png
@@ -145,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":12,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -161,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":12,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -175,7 +176,7 @@ the last one:
 
 ```
 {"op":"step","n":30,"held":["W"],"tap":["Space"],"mouse":[4,-2]}
-{"ok":true,"steps":30,"commands":[],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.2,"view_us":0.9}}
+{"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.2,"view_us":0.9}}
 ```
 
 `n` is the number of steps, 1 when you leave it out. `held` lists the keys
@@ -196,7 +197,8 @@ request, and no step runs:
 ```
 
 The reply gives the step count after the last step, the Commands the game
-returned in these steps, and the Roc heap counts of the last step. The
+returned in these steps, the Packs whose `loaded` fired in these steps, and
+the Roc heap counts of the last step. The
 `alloc` fields are the same as on the `ROCCO_ALLOC_REPORT` line in
 [Running and debugging](running.md).
 
@@ -206,13 +208,20 @@ object with one key, and a tag with no payload is a string. So `Quit` is
 `{"Load":{"pack":"pip","assets":["mesh/pip"]}}`, and `Sound.play(3)` is
 `{"Play":{"sound":3,"gain":1,"pitch":1,"at":"Here"}}`.
 
+`loaded` lists the pack names in the order of their `loaded` calls. A
+`Load` from a step fires `loaded` at the top of the frame of the next step,
+before that step runs. A frame with no step loads nothing, so a `Load`
+from the last step of a request shows in the reply of the next `step`
+request. A `Load` from `init` shows in the reply of the first `step`. So
+a test can wait for a Pack: send `step` until `loaded` names it.
+
 If the game returns `Quit`, the host stops at that step. It sends the
 reply, with `steps` at the step that quit, and then ends the run. Chapter 6
 quits on Escape, so a tap of Escape stops a `step` of 10 after one step:
 
 ```
 {"op":"step","n":10,"tap":["Escape"]}
-{"ok":true,"steps":1,"commands":["Quit"],"alloc":{"step":1,"allocs":12,"deallocs":10,"reallocs":6,"live":4,"step_us":65.6,"view_us":93.8}}
+{"ok":true,"steps":1,"commands":["Quit"],"loaded":["pip"],"alloc":{"step":1,"allocs":12,"deallocs":10,"reallocs":6,"live":4,"step_us":65.6,"view_us":93.8}}
 ```
 
 The host runs one step for each frame. In a window you see each step, and
@@ -231,7 +240,7 @@ stick halfway up:
 
 ```
 {"op":"step","n":30,"gamepads":[{"slot":0,"left_stick":[0,0.5]}]}
-{"ok":true,"steps":30,"commands":[],"alloc":{"step":30,"allocs":15,"deallocs":15,"reallocs":6,"live":12,"step_us":23.1,"view_us":24.0}}
+{"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":15,"deallocs":15,"reallocs":6,"live":12,"step_us":23.1,"view_us":24.0}}
 ```
 
 After it, `scene` has Pip at z `-0.31249997`, half of the `-0.625` that W
@@ -271,9 +280,9 @@ step that taps Left there, gives the Tell:
 
 ```
 {"op":"step","pointer":{"x":884,"y":36}}
-{"ok":true,"steps":1,"commands":[],"alloc":{"step":1,"allocs":3,"deallocs":2,"reallocs":0,"live":5,"step_us":3.5,"view_us":3.2}}
+{"ok":true,"steps":1,"commands":[],"loaded":[],"alloc":{"step":1,"allocs":3,"deallocs":2,"reallocs":0,"live":5,"step_us":3.5,"view_us":3.2}}
 {"op":"step","pointer":{"x":884,"y":36,"tap":["Left"]}}
-{"ok":true,"steps":2,"commands":[{"Tell":{"port":"click","msg":"7"}}],"alloc":{"step":2,"allocs":6,"deallocs":8,"reallocs":0,"live":5,"step_us":6.1,"view_us":9.8}}
+{"ok":true,"steps":2,"commands":[{"Tell":{"port":"click","msg":"7"}}],"loaded":[],"alloc":{"step":2,"allocs":6,"deallocs":8,"reallocs":0,"live":5,"step_us":6.1,"view_us":9.8}}
 ```
 
 The first step is needed: a game sees the Panels under the pointer one step
@@ -354,7 +363,7 @@ trimmed to the `queries` and the `results`:
 
 ```
 {"op":"step","n":27,"held":["W"]}
-{"ok":true,"steps":27,"commands":[],"alloc":{"step":27,"allocs":12,"deallocs":11,"reallocs":6,"live":5,"step_us":5.1,"view_us":4.0}}
+{"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":12,"deallocs":11,"reallocs":6,"live":5,"step_us":5.1,"view_us":4.0}}
 {"op":"scene"}
 {"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":2}]},"results":{"contacts":[{"a":2,"b":12,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
 ```
@@ -447,7 +456,7 @@ Headless run:
 {"op":"tell","port":"echo","msg":"again"}
 {"ok":true,"queued":2}
 {"op":"step"}
-{"ok":true,"steps":1,"commands":[{"Tell":{"port":"echo","msg":"hi"}},{"Tell":{"port":"echo","msg":"again"}}],"alloc":{"step":1,"allocs":7,"deallocs":4,"reallocs":0,"live":6,"step_us":8.5,"view_us":16.1}}
+{"ok":true,"steps":1,"commands":[{"Tell":{"port":"echo","msg":"hi"}},{"Tell":{"port":"echo","msg":"again"}}],"loaded":[],"alloc":{"step":1,"allocs":7,"deallocs":4,"reallocs":0,"live":6,"step_us":8.5,"view_us":16.1}}
 ```
 
 A message is any string, and the empty string is a message too. It comes
@@ -522,11 +531,11 @@ give the click Tell, through the same merge as a person's real click:
 {"op":"inject","events":[{"type":"mouse_move","x":884,"y":36}]}
 {"ok":true,"events":1}
 {"op":"step"}
-{"ok":true,"steps":1,"commands":[],"alloc":{"step":1,"allocs":3,"deallocs":2,"reallocs":0,"live":5,"step_us":3.7,"view_us":3.5}}
+{"ok":true,"steps":1,"commands":[],"loaded":[],"alloc":{"step":1,"allocs":3,"deallocs":2,"reallocs":0,"live":5,"step_us":3.7,"view_us":3.5}}
 {"op":"inject","events":[{"type":"mouse_down","button":"Left"},{"type":"mouse_up","button":"Left"}]}
 {"ok":true,"events":2}
 {"op":"step"}
-{"ok":true,"steps":2,"commands":[{"Tell":{"port":"click","msg":"7"}}],"alloc":{"step":2,"allocs":6,"deallocs":8,"reallocs":0,"live":5,"step_us":5.2,"view_us":8.3}}
+{"ok":true,"steps":2,"commands":[{"Tell":{"port":"click","msg":"7"}}],"loaded":[],"alloc":{"step":2,"allocs":6,"deallocs":8,"reallocs":0,"live":5,"step_us":5.2,"view_us":8.3}}
 ```
 
 `events` is a list of objects, each with a `type`:
@@ -612,7 +621,7 @@ run had taken 31 steps before it:
 
 ```
 {"op":"step","n":10,"gamepads":[{"slot":2,"held":["Start"]}]}
-{"ok":true,"steps":32,"commands":["Quit"],"alloc":{"step":32,"allocs":18,"deallocs":18,"reallocs":6,"live":12,"step_us":19.5,"view_us":22.5}}
+{"ok":true,"steps":32,"commands":["Quit"],"loaded":[],"alloc":{"step":32,"allocs":18,"deallocs":18,"reallocs":6,"live":12,"step_us":19.5,"view_us":22.5}}
 ```
 
 ## Real devices
@@ -792,7 +801,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 12. |
+| `protocol` | The version of the requests and replies. Today it is 13. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -815,6 +824,7 @@ Two things differ from a native run:
 | `tap` (pointer) | In the pointer: a list of MouseButton names, Pressed and Released in the first step only. |
 | `wheel` | In the pointer: `[dx, dy]`, the wheel scroll in the first step only. |
 | `commands` | The Commands the game returned in the steps, in order, such as `{"Tell":{...}}` and `{"Log":"text"}`. |
+| `loaded` | The pack names whose `loaded` fired in the steps, in order. |
 | `alloc` | `step`, `allocs`, `deallocs`, `reallocs`, `live`, `step_us` and `view_us` of the last step. |
 | `scene` | The Scene of the last step: `camera`, `nodes`, `cursor`, `environment`, `ui` and `queries`. `nodes` mirrors the tree with local Poses. `environment` holds `sky`, `clear`, `tone_map`, `exposure`, `fog` and `bloom`. |
 | `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over` and `scroll`. |

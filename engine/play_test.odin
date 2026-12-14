@@ -362,20 +362,22 @@ test_the_listener_is_the_camera_of_the_current_scene :: proc(t: ^testing.T) {
 // A device can mix a voice as soon as it starts, so a Play must start after
 // view, once audio_listen has moved the Listener to the new Camera.
 @(test)
-test_the_plays_of_init_and_step_start_after_view_sets_the_listener :: proc(t: ^testing.T) {
+test_the_plays_of_a_step_start_after_view_sets_the_listener :: proc(t: ^testing.T) {
 	dir := play_assets_dir(t)
 	defer os.remove_all(dir)
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 
 	s: Seam
-	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("A", "sound/low"), fake_play(1, 1, 1, place_here())})
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("A", "sound/low")})
 	defer fake_seam_shutdown(&s)
-	testing.expect_value(t, g_fake.loaded_manifest[0].id, 1)
+	low := g_fake.loaded_manifest[0].id
+
+	fake_step_with(&s, fake_play(low, 1, 1, place_here()))
 	testing.expect_value(t, g_fake.view_voices, 0)
 	testing.expect_value(t, fake_voices_in_use(), 1)
 
-	fake_step_with(&s, fake_play(1, 1, 1, place_here()))
+	fake_step_with(&s, fake_play(low, 1, 1, place_here()))
 	testing.expect_value(t, g_fake.view_voices, 1)
 	testing.expect_value(t, fake_voices_in_use(), 2)
 }

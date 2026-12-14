@@ -101,7 +101,7 @@ drive_games! = |{ out, suffix, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 12
+protocol = 13
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -516,6 +516,8 @@ drive_moving! = |bridge, out| {
 	stepped = send!(bridge, Step({ count: held_steps, held: ["W"] }))?
 	steps = Checks.number_at(stepped, ["steps"])?
 	check!(steps == Checks.number_at(hello, ["steps"])? + held_steps.to_f64(), "step ran ${held_steps.to_str()} steps, steps is now ${steps.to_str()}")?
+	loaded = Checks.items_at(stepped, ["loaded"])?
+	check!(loaded == [JsonValue.String("pip")], "the Load from init fires loaded in the first step: ${list_text(loaded)}")?
 	after_reply = send!(bridge, Scene)?
 	scene_steps = Checks.number_at(after_reply, ["steps"])?
 	check!(scene_steps == steps, "scene is from step ${scene_steps.to_str()}")?
@@ -542,6 +544,8 @@ check_screenshot! = |{ shot, path, label }| {
 
 drive_sound! = |bridge| {
 	_ = send!(bridge, Hello({}))?
+	# The Sounds load at the top of the first step's frame.
+	_ = send!(bridge, Step({}))?
 
 	scene = Checks.field(send!(bridge, Scene)?, ["scene"])?
 	root = speakers_in(Checks.items_at(scene, ["nodes"])?)
@@ -613,6 +617,8 @@ drive_gamepad! = |bridge| {
 
 drive_animation! = |bridge, out| {
 	_ = send!(bridge, Hello({}))?
+	# Pip's Clips load at the top of the first step's frame.
+	_ = send!(bridge, Step({}))?
 
 	still = Checks.field(draw_with_id(send!(bridge, Scene)?, pip_id)?, ["pose"])?
 	clip = Checks.number_at(still, ["clip"])?
