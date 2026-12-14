@@ -14,6 +14,12 @@ WORLD_TILE_TEST :: `{"rocco_prefab": 1, "chunks": {"size": 2, "heightfield": "he
 
 WORLD_TILE_TEST_SIDECAR :: `{"cell": 1, "scale": 0.5, "origin": [-2, 3, 0]}`
 
+World_Tile_Run :: struct {
+	lines:   [][]Manifest_Line,
+	squares: []World_Grid_Square,
+	tiles:   []Fake_Heightfield,
+}
+
 world_tile_test_png :: proc() -> []byte {
 	pixels := make([dynamic]byte, context.temp_allocator)
 	for row in 0 ..< 3 {
@@ -163,12 +169,6 @@ test_a_world_reads_its_heightfield_on_a_worker :: proc(t: ^testing.T) {
 	testing.expect_value(t, stats.jobs, 2)
 	world, ok := pack_line_world(&f.packs, finished[0].lines[0])
 	testing.expect(t, ok && world.heightfield != 0)
-}
-
-World_Tile_Run :: struct {
-	lines:   [][]Manifest_Line,
-	squares: []World_Grid_Square,
-	tiles:   []Fake_Heightfield,
 }
 
 // Loads the World, then each Chunk, through the Seam.
