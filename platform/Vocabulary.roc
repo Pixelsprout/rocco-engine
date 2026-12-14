@@ -136,7 +136,10 @@ Vocabulary := [].{
 	## A name such as `chunk/world/-1_3` names a Chunk: the square in column
 	## -1 and row 3 of the World `prefab/world`. Its entry has a non-zero id
 	## while the World is loaded and the square has content, and the entries
-	## after it list the assets of the square's nodes.
+	## after it list the assets of the square's nodes. Its content is
+	## `Heightfield` with the square's Heightfield tile, or `Plain` for a
+	## square without one. A World whose heightfield cannot be cut into tiles
+	## lists the heightfield after its own entry, with the whole grid.
 	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## The squares of a World, as the World's Manifest entry gives them. A
@@ -146,8 +149,9 @@ Vocabulary := [].{
 	##
 	## - `size`: the side of a square in metres, from the World's `chunks`
 	##   field.
-	## - `squares`: each square with content, by row and then column. `tile`
-	##   marks a square with a Heightfield tile.
+	## - `squares`: each square with content, by row and then column. A square
+	##   with nodes or a Heightfield tile has content. `tile` marks a square
+	##   whose Chunk entry gives a Heightfield tile.
 	WorldGrid : { size : F32, squares : List({ column : I32, row : I32, tile : [Tile, NoTile] }) }
 
 	## One node of a Prefab, as `loaded` gets it in the Prefab's Manifest

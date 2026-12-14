@@ -747,6 +747,12 @@ streaming_loading_slots = [1, 4]
 streaming_east_slots : List(U64)
 streaming_east_slots = [1, 2, 4, 5]
 
+# The height of sample (2, 2) of each square's Heightfield tile, by slot,
+# from examples/streaming/assets/heightfields/world.png. The game puts a
+# marker with the id 10 + slot there for each tile it keeps.
+streaming_tile_heights : List(F64)
+streaming_tile_heights = [0.06, 0.14, 0.22, 0.22, 0.30, 0.38]
+
 # The top of each square's crate, by slot.
 streaming_crate_tops : List(Checks.Vec3)
 streaming_crate_tops = [-1.0, 0.0].join_map(|row| [-1.0, 0.0, 1.0].map(|column| { x: column * 8 + 4, y: 1.5, z: row * 8 + 4 }))
@@ -776,9 +782,9 @@ drive_streaming! = |bridge, run| {
 	Ok({})
 }
 
-# The Raycasts hit only the crates of resident Chunks. In a window, the
-# crate of each such square shows orange and every other square shows the
-# grey ground.
+# The Raycasts hit only the crates of resident Chunks, and the game keeps
+# only their tiles. In a window, the crate of each such square shows orange
+# and every other square shows the grey ground.
 check_crates! = |bridge, run, { resident, tag }| {
 	reply = send!(bridge, Scene)?
 	var $slots = []
@@ -786,6 +792,7 @@ check_crates! = |bridge, run, { resident, tag }| {
 		$slots = $slots.append(Checks.number_at(ray, ["slot"])?)
 	}
 	check!($slots == resident.map(|slot| slot.to_f64()), "streaming: the rays hit the crates of slots ${Str.inspect(resident)}: ${Str.inspect($slots)}")?
+	check_tiles!(reply, resident)?
 	match run {
 		Headless => Ok({})
 		Window(out) => {
@@ -801,6 +808,25 @@ check_crates! = |bridge, run, { resident, tag }| {
 			Ok({})
 		}
 	}
+}
+
+# A Chunk's loaded gave the game its tile: the marker of each resident slot
+# sits at the tile's height, and no other slot has a marker.
+check_tiles! = |reply, resident| {
+	draws = Checks.items_at(reply, ["scene", "nodes"])?.keep_oks(|node| node.get("Draw"))
+	var $marked = []
+	for slot in [0, 1, 2, 3, 4, 5] {
+		if draws.any(|draw| has_id(draw, 10 + slot)) {
+			$marked = $marked.append(slot.to_u64_wrap())
+		}
+	}
+	check!($marked == resident, "streaming: the game keeps the tiles of slots ${Str.inspect(resident)}: ${Str.inspect($marked)}")?
+	for slot in resident {
+		pos = Checks.vec3_of(Checks.field(draw_with_id(reply, 10 + slot.to_i64_wrap())?, ["pos"])?)?
+		height = streaming_tile_heights.get(slot) ?? 0.0
+		check!((pos.y - height).abs() < 0.0001, "streaming: the tile of slot ${slot.to_str()} gives the height ${height.to_str()} at its marker: ${vec3_text(pos)}")?
+	}
+	Ok({})
 }
 
 # The lit top of a crate. The grey ground has about equal channels.

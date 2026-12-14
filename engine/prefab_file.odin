@@ -18,11 +18,13 @@ PREFAB_KIND_KEYS := [?]string{"group", "draw", "light", "collider", "speaker", "
 PREFAB_PROPERTY_KEYS := [?]string{"name", "bool", "i64", "f32", "str", "vec3", "rgba", "asset"}
 
 // One Prefab file. `nodes` is in depth-first pre-order. `name` stays empty
-// from the parser: the loader sets it. A World has a chunk_size above 0.
+// from the parser: the loader sets it. A World has a chunk_size above 0,
+// and heightfield names the World's heightfield, or is empty.
 Prefab_Asset :: struct {
-	name:       string,
-	nodes:      []Prefab_File_Node,
-	chunk_size: f32,
+	name:        string,
+	nodes:       []Prefab_File_Node,
+	chunk_size:  f32,
+	heightfield: string,
 }
 
 // `parent` is the index of the parent in `Prefab_Asset.nodes`, or -1 for a root.
@@ -157,13 +159,21 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 	nodes, has_nodes := root["nodes"].(json.Array)
 	if !has_nodes { return {}, "nodes must be a list" }
 	chunk_size: f32
+	heightfield: string
 	if chunks, has_chunks := root["chunks"]; has_chunks {
 		o, chunks_object := chunks.(json.Object)
 		if !chunks_object { return {}, "chunks must be an object" }
-		if err = prefab_file_unknown_key(o, {"size"}, "chunks"); err != "" { return }
+		if err = prefab_file_unknown_key(o, {"size", "heightfield"}, "chunks"); err != "" { return }
 		size, size_ok := prefab_file_number(o["size"])
 		if !size_ok || size <= 0 { return {}, "chunks.size must be a number above 0" }
 		chunk_size = size
+		if field, has_field := o["heightfield"]; has_field {
+			name, is_string := field.(json.String)
+			if !is_string || !strings.has_prefix(name, HEIGHTFIELD_PREFIX) || len(name) == len(HEIGHTFIELD_PREFIX) {
+				return {}, "chunks.heightfield must be a heightfield/ name"
+			}
+			heightfield = name
+		}
 	}
 
 	r := Prefab_File_Reader {
@@ -178,7 +188,7 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 			return {}, err
 		}
 	}
-	return {nodes = r.nodes[:], chunk_size = chunk_size}, ""
+	return {nodes = r.nodes[:], chunk_size = chunk_size, heightfield = strings.clone(heightfield, allocator)}, ""
 }
 
 // Frees every string and list in the asset, `name` included, so `name` must
@@ -204,6 +214,7 @@ prefab_asset_destroy :: proc(asset: Prefab_Asset, allocator := context.allocator
 	}
 	delete(asset.nodes, allocator)
 	delete(asset.name, allocator)
+	delete(asset.heightfield, allocator)
 }
 
 // Every mesh, sound, Prefab and asset property the asset names, once each, in

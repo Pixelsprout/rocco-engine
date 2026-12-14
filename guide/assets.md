@@ -277,6 +277,22 @@ Chunk loads the assets of its square's nodes. Its Manifest starts with the
 Chunk, then lists each asset of the square as a Prefab lists its closure.
 Load each Chunk in a Pack of its own, so that it can unload alone.
 
+A World can name one heightfield in its `chunks` field, such as
+`"chunks": {"size": 128, "heightfield": "heightfield/world"}`. The host
+loads it with the World and cuts it into one Heightfield tile per square.
+Neighbouring tiles share their edge samples, so a point inside a square
+reads one tile. A square that the heightfield covers whole gets a tile,
+even with no nodes in it. The grid marks each such square with `tile: Tile`,
+and every other square has `NoTile`. The Chunk's Manifest entry carries its
+tile as `Heightfield(...)`, so `Heightfield.find(manifest, chunk)` reads it
+as it reads a heightfield. The tile's origin is the square's corner.
+
+The host cuts tiles only when the size is a whole number of `cell`s and
+the sidecar's `origin` lies on a square corner. Otherwise it logs once,
+the grid marks no tile, and the World's Manifest lists the heightfield
+after the World with the whole grid, as for a heightfield that a Load
+names.
+
 Place the World with one `Prefab` Node at the identity Pose. The host draws
 only the nodes of squares whose Chunk a loaded Pack holds. A node of any
 other square draws nothing and answers no Query. A Change still reaches it
@@ -288,7 +304,8 @@ player moves from one square to the next.
 
 `examples/streaming` loads its World and a base Pack with the tree that two
 squares share. It then keeps two columns of squares loaded, and D and A move
-them by one column:
+them by one column. It keeps the tile of each loaded Chunk and drops it in
+the step that unloads the Chunk:
 
 <!-- region: examples/streaming/main.roc#step -->
 ```roc
@@ -304,8 +321,9 @@ step = |model, input, _results, _dt| {
 			unloads = model.requested.keep_if(|name| !wanted.contains(name))
 			loads = wanted.keep_if(|name| !model.requested.contains(name))
 			requested = List.join([model.requested.keep_if(|name| wanted.contains(name)), loads])
+			tiles = model.tiles.keep_if(|(square, _)| wanted.contains(chunk_name(square)))
 			commands = List.join([unloads.map(|name| Unload(name)), loads.map(|name| Load({ pack: name, assets: [name] }))])
-			{ model: { ..model, focus, requested }, commands }
+			{ model: { ..model, focus, requested, tiles }, commands }
 		}
 	}
 }
