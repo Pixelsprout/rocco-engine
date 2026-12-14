@@ -1,0 +1,61 @@
+{
+ "question": "Does a release village run with Load jobs under a 4 ms upload budget and 0 workers still freeze Frame 1?",
+ "commit": "9c13754",
+ "machine": "Apple M5, 10 cores, 16 GB, macOS Metal, release host with Spans",
+ "frames_per_round": 1200,
+ "rounds": {
+  "round1": {
+   "frames": 1200,
+   "last_upload_frame": 176,
+   "frame1_total_ms": 0.40833400000000003,
+   "max_total_ms": 180.955414,
+   "max_total_frame": 173,
+   "max_upload_ms": 172.265959,
+   "upload_p50_ms_while_loading": 6.5374585000000005,
+   "upload_p95_ms_while_loading": 85.523625,
+   "frames_over_100ms": 4,
+   "frames_over_33ms": 48,
+   "upload_total_s": 4.2907655899999995,
+   "peak_bytes_max": 50072117,
+   "steps_total": 3120
+  },
+  "round2": {
+   "frames": 1200,
+   "last_upload_frame": 168,
+   "frame1_total_ms": 0.399959,
+   "max_total_ms": 98.565541,
+   "max_total_frame": 163,
+   "max_upload_ms": 98.455833,
+   "upload_p50_ms_while_loading": 5.8963955,
+   "upload_p95_ms_while_loading": 78.814625,
+   "frames_over_100ms": 0,
+   "frames_over_33ms": 45,
+   "upload_total_s": 3.56613801,
+   "peak_bytes_max": 50072117,
+   "steps_total": 3151
+  },
+  "round3": {
+   "frames": 1200,
+   "last_upload_frame": 171,
+   "frame1_total_ms": 0.282959,
+   "max_total_ms": 101.922708,
+   "max_total_frame": 166,
+   "max_upload_ms": 101.781375,
+   "upload_p50_ms_while_loading": 5.067292,
+   "upload_p95_ms_while_loading": 78.679709,
+   "frames_over_100ms": 1,
+   "frames_over_33ms": 45,
+   "upload_total_s": 3.5884878739999997,
+   "peak_bytes_max": 50072117,
+   "steps_total": 3116
+  }
+ },
+ "before": {
+  "source": "pack-load-profile-2026-12-14.json",
+  "mesh_load_total_s": 18.2,
+  "frames_2_to_9_s": [
+   0.9,
+   4.9
+  ]
+ }
+}

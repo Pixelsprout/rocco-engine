@@ -2,6 +2,7 @@
 package engine
 
 import "core:encoding/json"
+import "core:os"
 import "core:testing"
 
 expect_loaded_order :: proc(t: ^testing.T, want: []string, loc := #caller_location) {
@@ -177,5 +178,52 @@ expect_reply_loaded :: proc(t: ^testing.T, reply: json.Object, want: []string, l
 		if i < len(loaded) {
 			testing.expectf(t, loaded[i].(json.String) == name, "loaded is %v, want %v", loaded, want, loc = loc)
 		}
+	}
+}
+
+// With no time left, a real-clock Frame runs one job and one upload unit, so
+// the Load takes several Frames. Lockstep and Headless wait for it.
+@(test)
+test_lockstep_waits_at_the_upload_pass_and_real_clock_spreads_the_load :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	files := make(map[string][]byte, context.temp_allocator)
+	files["meshes/a.glb"] = textured_glb(png_make(1, 1, PNG_RGB, {1, 2, 3}))
+	files["meshes/b.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+	for mode in Run_Mode {
+		s: State
+		fake_host_init(&s, mode = mode, assets_dir = dir)
+		s.packs.uploads.budget = 0
+		platform := fake_platform(s.clock.fixed_dt)
+
+		g_fake.next_commands = {fake_load("room", "mesh/a", "mesh/b")}
+		frame_run(&s, platform)
+		frame_run(&s, platform)
+		frames := 2
+		for g_fake.loadeds == 0 && frames < 10 {
+			frame_run(&s, platform)
+			frames += 1
+		}
+		testing.expect_value(t, g_fake.loadeds, 1)
+		if mode == .Real_Clock {
+			testing.expectf(t, frames > 2, "a real-clock Load of %v jobs ended in one Frame", 3)
+		} else {
+			testing.expect_value(t, frames, 2)
+			testing.expect_value(t, g_fake.loaded_at, Fake_Command_Run{steps = 1, views = 2})
+		}
+		testing.expect_value(t, len(g_fake.loaded_manifest), 2)
+		for line in g_fake.loaded_manifest {
+			testing.expect(t, line.id >= u32(len(Primitive)))
+		}
+		when SPANS {
+			rows := span_rows(&s.spans)
+			testing.expect_value(t, rows[0].upload_peak_bytes, 0)
+			testing.expect(t, rows[1].upload_peak_bytes > 0)
+			testing.expect_value(t, rows[1].closes[.Upload], 1)
+		}
+		fake_host_destroy(&s)
 	}
 }

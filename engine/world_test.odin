@@ -228,3 +228,24 @@ test_world_unload_drops_its_node_list_and_logs_once_while_a_chunk_pack_stays :: 
 	testing.expect_value(t, len(g_fake.packs.logged_world_unloads), 1)
 	testing.expect(t, fake_draws_fallback(x))
 }
+
+// The Chunk's Load starts before the World's Manifest, so its square's
+// names join the Load once the World loads.
+@(test)
+test_a_chunk_load_in_the_step_of_its_world_load_gives_the_ids_of_its_assets :: proc(t: ^testing.T) {
+	dir := world_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+
+	lines := fake_step_with(&s, fake_load("world", "prefab/world"), fake_load("home", "chunk/world/0_0"))
+
+	testing.expect(t, slice.equal(prefab_test_names(lines), []string{"chunk/world/0_0", "mesh/x", "prefab/shed", "mesh/z"}))
+	for line in lines {
+		testing.expectf(t, line.id != 0, "%q has id 0", line.name)
+	}
+	testing.expect_value(t, len(g_fake.packs.logged_full), 0)
+}

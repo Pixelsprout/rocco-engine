@@ -410,7 +410,6 @@ world_by_name :: proc(p: ^Packs, name: string) -> (^World, bool) {
 	return nil, false
 }
 
-@(private = "file")
 world_square :: proc(p: ^Packs, world_name: string, column, row: i32) -> (world: ^World, square: ^World_Square, ok: bool) {
 	world = world_by_name(p, world_name) or_return
 	for &each in world.squares {

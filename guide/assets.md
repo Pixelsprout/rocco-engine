@@ -172,12 +172,12 @@ Each name has one id. So `loaded` finds every id in one Manifest, and
 `Mesh.resolve` gives the id of a Prefab as it gives a mesh id. The Pack
 holds each asset of the closure, and `Unload` drops them with the Pack.
 
-The host does each `Load` whole in one frame. A Prefab `Load` loads its
-whole closure there, so a large closure can stop the window for many
-seconds. Your game can spread the work: load smaller Packs first, one per
-frame. The Prefab `Load` then finds those assets loaded, with the same ids,
-and only reads the Prefab files. `examples/village` loads each mesh as its
-own Pack before it loads the village Prefab.
+The host spreads each `Load` over several frames. It reads and decodes
+one asset or one texture at a time, and uploads for about 4 ms in each
+frame, so a large closure no longer stops the window. One heavy texture
+can still make one long frame. Two Packs that use the same texture bytes
+decode them once. Lockstep and Headless runs wait for each `Load`, so a
+test sees the same frames on every machine.
 
 The Manifest entry of a Prefab carries its nodes in `content`, as
 `Prefab(nodes)`. Every other entry has `Plain`. The nodes are in pre-order.

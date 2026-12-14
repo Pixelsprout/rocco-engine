@@ -92,20 +92,34 @@ shader_load_file :: proc(t: ^Shader_Table, dir, name: string) -> (id: u32, reaso
 
 shader_load_file_scoped :: proc(t: ^Shader_Table, dir, name: string) -> (id: u32, reason: string, ok: bool) {
 	if shader_table_full(t) { return 0, "Shader asset capacity exhausted", false }
+	bytes: []byte
+	bytes, reason, ok = shader_read_asset(dir, name, t.allocator)
+	if !ok { return 0, reason, false }
+	return shader_add_bytes(t, name, bytes)
+}
+
+// Reads the Shader asset file into allocator. It touches no table, so a Load
+// job can run it.
+shader_read_asset :: proc(dir, name: string, allocator: mem.Allocator) -> (bytes: []byte, reason: string, ok: bool) {
 	file, err := shader_open_file(fmt.tprintf("%v/%v.shaderpack", dir, strings.trim_prefix(name, SHADER_PREFIX)))
- if err != nil { return 0, "cannot open Shader asset", false }
+ if err != nil { return nil, "cannot open Shader asset", false }
  defer system.close(file)
  size, size_error := system.file_size(file)
- if size_error != nil || size < SHADER_HEADER_SIZE || size > SHADER_HEADER_SIZE + SHADER_METADATA_LIMIT + SHADER_PAYLOAD_LIMIT { return 0, "invalid Shader asset file size", false }
- bytes := make([]byte, int(size), t.allocator)
+ if size_error != nil || size < SHADER_HEADER_SIZE || size > SHADER_HEADER_SIZE + SHADER_METADATA_LIMIT + SHADER_PAYLOAD_LIMIT { return nil, "invalid Shader asset file size", false }
+ bytes = make([]byte, int(size), allocator)
  read := 0
  for read < len(bytes) {
   n, error := system.read(file, bytes[read:])
   read += n
-  if n == 0 || error != nil { delete(bytes, t.allocator); return 0, "truncated Shader asset", false }
+  if n == 0 || error != nil { delete(bytes, allocator); return nil, "truncated Shader asset", false }
  }
  extra: [1]byte
- if n, _ := system.read(file, extra[:]); n != 0 { delete(bytes, t.allocator); return 0, "Shader asset changed while reading", false }
+ if n, _ := system.read(file, extra[:]); n != 0 { delete(bytes, allocator); return nil, "Shader asset changed while reading", false }
+	return bytes, "", true
+}
+
+// Takes bytes, which must come from t.allocator, into the next free slot.
+shader_add_bytes :: proc(t: ^Shader_Table, name: string, bytes: []byte) -> (id: u32, reason: string, ok: bool) {
 	pkg, error, parsed := shader_package_parse(bytes, t.allocator)
 	if !parsed { delete(bytes, t.allocator); return 0, error, false }
 	for &s, slot in t.assets {

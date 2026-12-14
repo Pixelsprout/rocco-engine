@@ -98,11 +98,17 @@ texture_valid :: proc(tex: Texture) -> bool {
 	return true
 }
 
+// A texture with no levels finds only an image that its key already has.
 texture_cache_acquire :: proc(c: ^Texture_Cache, tex: Texture) -> (result: Mesh_Texture, ok: bool) {
-	if !texture_valid(tex) || tex.key.digest == {} { return }
+	if tex.key.digest == {} { return }
+	if len(tex.levels) == 0 {
+		if tex.key not_in c.entries { return }
+	} else if !texture_valid(tex) { return }
 	sampler, sampler_ok := c.gpu.create_sampler(c.gpu.ctx, tex.sampler)
 	if !sampler_ok { return }
-	entry, image_ok := texture_cache_acquire_copies(c, tex.key, {texture_image_desc(tex)})
+	descs: [1]sg.Image_Desc
+	if len(tex.levels) > 0 { descs[0] = texture_image_desc(tex) }
+	entry, image_ok := texture_cache_acquire_copies(c, tex.key, descs[:])
 	if !image_ok { c.gpu.destroy_sampler(c.gpu.ctx, sampler); return }
 	return {image = entry.images[0], view = entry.views[0], sampler = sampler, shared = entry}, true
 }
@@ -132,6 +138,17 @@ texture_cache_acquire_copies :: proc(c: ^Texture_Cache, key: Texture_Key, descs:
 		c.entries[key] = entry
 		c.unique_payload_bytes += entry.payload_bytes
 	}
+	entry.refs += 1
+	c.references += 1
+	c.referenced_payload_bytes += entry.payload_bytes
+	return entry, true
+}
+
+// One more reference to the images of a key the cache holds. It is not a
+// hit: a Load holds the images until the mesh or Image that uses them uploads.
+texture_cache_hold :: proc(c: ^Texture_Cache, key: Texture_Key) -> (entry: ^Texture_Image, ok: bool) {
+	entry, ok = c.entries[key]
+	if !ok { return nil, false }
 	entry.refs += 1
 	c.references += 1
 	c.referenced_payload_bytes += entry.payload_bytes
