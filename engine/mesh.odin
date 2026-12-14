@@ -461,6 +461,8 @@ mesh_textures_upload :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 		if tex.alpha_cutoff > 0 {
 			base := tex.levels[0]
 			ordinary := texture_build(base.width, base.height, base.pixels, tex.sampler, tex.srgb, context.temp_allocator)
+			ordinary.key = tex.key
+			ordinary.key.cutoff_bits = 0
 			ordinary_ok: bool
 			m.ordinary_textures[i], ordinary_ok = texture_cache_acquire(&t.texture_cache, ordinary)
 			if !ordinary_ok { return false }

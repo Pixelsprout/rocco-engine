@@ -5,20 +5,32 @@ import "core:crypto/sha2"
 import "core:mem"
 import "system"
 
-// Every cache image is immutable 2D, one slice, one sample, with no storage or attachment flags.
-Texture_Image_Key :: struct {
+// How many GPU copies a key's images hold, and in which colour space. A
+// Pack Image and a sky upload an sRGB copy and a linear copy of one decode.
+Texture_Role :: enum u8 {
+	Linear,
+	Srgb,
+	Srgb_And_Linear,
+}
+
+Texture_Shape :: enum u8 {
+	Flat,
+	Cube,
+}
+
+// Known from the encoded PNG before any decode, so a Load can skip the decode
+// of a texture the cache already holds. Equal pixels from different bytes get
+// two images. The sampler is not part of the key.
+Texture_Key :: struct {
 	digest: [32]byte,
-	dimensions: [16][2]int,
-	mip_count: int,
-	format: sg.Pixel_Format,
-	image_type: sg.Image_Type,
-	usage: sg.Image_Usage,
-	num_slices, sample_count: i32,
+	shape: Texture_Shape,
+	role: Texture_Role,
+	mipmaps: bool,
 	cutoff_bits: u32,
 }
 
 Texture_Image :: struct {
-	key: Texture_Image_Key,
+	key: Texture_Key,
 	image: sg.Image,
 	view: sg.View,
 	refs: int,
@@ -34,7 +46,7 @@ Texture_GPU :: struct {
 }
 
 Texture_Cache :: struct {
-	entries: map[Texture_Image_Key]^Texture_Image,
+	entries: map[Texture_Key]^Texture_Image,
 	gpu: Texture_GPU,
 	allocator: mem.Allocator,
 	hits, references: u64,
@@ -46,31 +58,45 @@ texture_cache_init :: proc(c: ^Texture_Cache, allocator: mem.Allocator) {
 	c.gpu = {create_image = texture_gpu_create_image, destroy_image = texture_gpu_destroy_image, create_sampler = texture_gpu_create_sampler, destroy_sampler = texture_gpu_destroy_sampler}
 }
 
-// SHA-256 collisions are assumed infeasible. Map collisions still compare the complete key.
-texture_image_key :: proc(tex: Texture) -> (key: Texture_Image_Key, payload: u64, ok: bool) {
-	if len(tex.levels) == 0 || len(tex.levels) > len(key.dimensions) { return }
-	key.mip_count = len(tex.levels)
-	desc := texture_image_desc(tex)
-	key.format = desc.pixel_format
-	key.image_type = desc.type
-	key.usage = desc.usage
-	key.num_slices, key.sample_count = desc.num_slices, desc.sample_count
-	key.cutoff_bits = transmute(u32)tex.alpha_cutoff
+// SHA-256 collisions are assumed infeasible. texture_build ignores a cutoff
+// outside (0, 1] or without mipmaps, so the key does too.
+texture_key :: proc(png: []byte, role: Texture_Role, mipmaps: bool, alpha_cutoff: f32 = 0) -> (key: Texture_Key) {
+	key = {shape = .Flat, role = role, mipmaps = mipmaps}
+	if mipmaps && alpha_cutoff > 0 && alpha_cutoff <= 1 { key.cutoff_bits = transmute(u32)alpha_cutoff }
 	hash: sha2.Context_256
 	sha2.init_256(&hash)
-	for level, i in tex.levels {
-		if level.width <= 0 || level.height <= 0 || level.width > IMAGE_MAX_SIDE || level.height > IMAGE_MAX_SIDE || len(level.pixels) != level.width * level.height * 4 { return {}, 0, false }
-		key.dimensions[i] = {level.width, level.height}
-		sha2.update(&hash, level.pixels)
-		payload += u64(len(level.pixels))
+	sha2.update(&hash, png)
+	sha2.final(&hash, key.digest[:])
+	return key
+}
+
+// The digest covers each face's digest in SKY_FACES order.
+texture_key_cube :: proc(faces: [6][]byte, role: Texture_Role) -> (key: Texture_Key) {
+	key = {shape = .Cube, role = role}
+	hash: sha2.Context_256
+	sha2.init_256(&hash)
+	for face in faces {
+		face_key := texture_key(face, role, mipmaps = false)
+		sha2.update(&hash, face_key.digest[:])
 	}
 	sha2.final(&hash, key.digest[:])
-	return key, payload, true
+	return key
+}
+
+// sokol takes 1 to 16 levels, and each must hold RGBA8 texels.
+texture_payload :: proc(tex: Texture) -> (payload: u64, ok: bool) {
+	if len(tex.levels) == 0 || len(tex.levels) > 16 { return }
+	for level in tex.levels {
+		if level.width <= 0 || level.height <= 0 || level.width > IMAGE_MAX_SIDE || level.height > IMAGE_MAX_SIDE || len(level.pixels) != level.width * level.height * 4 { return 0, false }
+		payload += u64(len(level.pixels))
+	}
+	return payload, true
 }
 
 texture_cache_acquire :: proc(c: ^Texture_Cache, tex: Texture) -> (result: Mesh_Texture, ok: bool) {
-	key, payload, valid := texture_image_key(tex)
-	if !valid { return }
+	key := tex.key
+	payload, valid := texture_payload(tex)
+	if !valid || key.digest == {} { return }
 	sampler, sampler_ok := c.gpu.create_sampler(c.gpu.ctx, tex.sampler)
 	if !sampler_ok { return }
 	entry, found := c.entries[key]
@@ -79,13 +105,13 @@ texture_cache_acquire :: proc(c: ^Texture_Cache, tex: Texture) -> (result: Mesh_
 		if !image_ok { c.gpu.destroy_sampler(c.gpu.ctx, sampler); return }
 		entry = new(Texture_Image, c.allocator)
 		entry^ = {key = key, image = image, view = view, payload_bytes = payload}
-		if c.entries == nil { c.entries = make(map[Texture_Image_Key]^Texture_Image, c.allocator) }
+		if c.entries == nil { c.entries = make(map[Texture_Key]^Texture_Image, c.allocator) }
 		c.entries[key] = entry
 		c.unique_payload_bytes += payload
 	} else { c.hits += 1 }
 	entry.refs += 1
 	c.references += 1
-	c.referenced_payload_bytes += payload
+	c.referenced_payload_bytes += entry.payload_bytes
 	return {image = entry.image, view = entry.view, sampler = sampler, shared = entry}, true
 }
 

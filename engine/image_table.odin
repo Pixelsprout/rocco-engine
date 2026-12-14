@@ -14,9 +14,10 @@ IMAGE_PREFIX :: "image/"
 
 // The pixels are scratch until the upload: RGBA8 sRGB, top row first, with
 // the edge colours bled into each fully transparent pixel. The size stays
-// after the upload, for the Manifest.
+// after the upload, for the Manifest. The key comes from the PNG bytes.
 Image :: struct {
 	name:       string,
+	key:        Texture_Key,
 	width:      int,
 	height:     int,
 	pixels:     []byte,
@@ -217,6 +218,7 @@ image_load_file :: proc(t: ^Image_Table, dir, name: string) -> (id: u32, reason:
 	if read_err != nil {
 		return 0, strings.clone(fmt.tprintf("%v: %v", path, system.error_string(read_err)), caller_temp), false
 	}
+	key := texture_key(bytes, .Srgb_And_Linear, mipmaps = false)
 	width, height, rgba, decoded := png_decode(bytes)
 	if !decoded {
 		return 0, strings.clone(fmt.tprintf("%v is not a PNG it can read", path), caller_temp), false
@@ -224,6 +226,7 @@ image_load_file :: proc(t: ^Image_Table, dir, name: string) -> (id: u32, reason:
 	linear_pixels := slice.clone(rgba, t.allocator)
 	image_bleed(width, height, rgba)
 	slot, _ := image_table_add(t, strings.clone(name, t.allocator), width, height, slice.clone(rgba, t.allocator), linear_pixels)
+	t.images[slot].key = key
 	return image_id(t, slot), "", true
 }
 

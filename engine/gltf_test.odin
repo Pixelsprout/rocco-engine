@@ -549,6 +549,20 @@ test_glb_reads_an_embedded_png_as_the_base_colour_texture :: proc(t: ^testing.T)
 }
 
 @(test)
+test_glb_keys_each_texture_by_its_png_bytes_role_mip_flag_and_cutoff :: proc(t: ^testing.T) {
+	png := png_make(2, 2, PNG_GRAY, {0, 0, 0, 0})
+	samplers := `"samplers":[{"minFilter":9987}],`
+	material := `{"alphaMode":"MASK","alphaCutoff":0.5,"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}}`
+	data, _, err := glb_parse(textured_glb(png, texture = `{"source":0,"sampler":0}`, samplers = samplers, material = material), context.temp_allocator)
+	testing.expect_value(t, err, Glb_Error.None)
+	colour, colour_ok := part_texture(data, data.parts[0].texture).?
+	data_texture, data_ok := part_texture(data, data.parts[0].metallic_roughness).?
+	testing.expect(t, colour_ok && data_ok)
+	testing.expect_value(t, colour.key, texture_key(png, .Srgb, mipmaps = true, alpha_cutoff = 0.5))
+	testing.expect_value(t, data_texture.key, texture_key(png, .Linear, mipmaps = true))
+}
+
+@(test)
 test_glb_reads_the_sampler_and_builds_mipmaps_when_the_min_filter_asks :: proc(t: ^testing.T) {
 	samplers := `"samplers":[{"magFilter":9728,"minFilter":9986,"wrapS":33071,"wrapT":33648}],`
 	glb := textured_glb(png_make(2, 2, PNG_GRAY, {0, 0, 0, 0}), texture = `{"source":0,"sampler":0}`, samplers = samplers)

@@ -925,6 +925,7 @@ glb_texture :: proc(l: ^Glb_Loader, index: int, srgb: bool, allocator: mem.Alloc
 
 	switch img.mime_type {
 	case "image/png":
+		key := texture_key(bytes, .Srgb if srgb else .Linear, sampler.mipmaps, alpha_cutoff)
 		// Each PNG releases its decoder scratch after retained pixels are copied.
 		scratch: arenas.Arena
 		defer arenas.destroy(&scratch)
@@ -934,7 +935,9 @@ glb_texture :: proc(l: ^Glb_Loader, index: int, srgb: bool, allocator: mem.Alloc
 			l.notes += {.Bad_Png}
 			return nil, .None
 		}
-		return texture_build(width, height, rgba, sampler, srgb, allocator, alpha_cutoff), .None
+		tex := texture_build(width, height, rgba, sampler, srgb, allocator, alpha_cutoff)
+		tex.key = key
+		return tex, .None
 	case "image/jpeg":
 		l.notes += {.Jpeg_Skipped}
 	case:

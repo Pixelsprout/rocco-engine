@@ -18,9 +18,10 @@ SKY_PREFIX :: "sky/"
 SKY_FACES :: [6]string{"px", "nx", "py", "ny", "pz", "nz"}
 
 // The pixels are scratch until the upload: six square faces of side texels,
-// RGBA8 sRGB, in SKY_FACES order.
+// RGBA8 sRGB, in SKY_FACES order. The key comes from the six PNG files.
 Sky :: struct {
 	name:             string,
+	key:              Texture_Key,
 	side:             int,
 	pixels:           []byte,
 	live:             bool,
@@ -230,15 +231,21 @@ sky_load_dir :: proc(t: ^Sky_Table, dir, name: string) -> (id: u32, reason: stri
 	defer arenas.destroy(&scratch)
 	context.temp_allocator = arenas.allocator(&scratch)
 	stem := strings.trim_prefix(name, SKY_PREFIX)
+	files: [len(SKY_FACES)][]byte
+	for face, i in SKY_FACES {
+		path := fmt.tprintf("%v/%v/%v.png", dir, stem, face)
+		read_err: system.Error
+		files[i], read_err = system.read_entire_file(path, context.temp_allocator)
+		if read_err != nil {
+			return 0, strings.clone(fmt.tprintf("%v: %v", path, system.error_string(read_err)), caller_temp), false
+		}
+	}
+	key := texture_key_cube(files, .Srgb_And_Linear)
 	side := 0
 	faces: [len(SKY_FACES)][]byte
 	for face, i in SKY_FACES {
 		path := fmt.tprintf("%v/%v/%v.png", dir, stem, face)
-		bytes, read_err := system.read_entire_file(path, context.temp_allocator)
-		if read_err != nil {
-			return 0, strings.clone(fmt.tprintf("%v: %v", path, system.error_string(read_err)), caller_temp), false
-		}
-		width, height, rgba, decoded := png_decode(bytes)
+		width, height, rgba, decoded := png_decode(files[i])
 		if !decoded {
 			return 0, strings.clone(fmt.tprintf("%v is not a PNG it can read", path), caller_temp), false
 		}
@@ -258,6 +265,7 @@ sky_load_dir :: proc(t: ^Sky_Table, dir, name: string) -> (id: u32, reason: stri
 		copy(pixels[i * face_size:], face)
 	}
 	slot, _ := sky_table_add(t, strings.clone(name, t.allocator), side, pixels)
+	t.skies[slot].key = key
 	return sky_id(t, slot), "", true
 }
 
