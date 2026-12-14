@@ -1,7 +1,8 @@
 #+build freestanding
 // core:os and the printing half of core:fmt do not build on freestanding
-// wasm. The web host links emscripten's libc, whose file system holds the
-// preloaded Packs, so this file gives the engine the same names on top of it.
+// wasm. The web host links emscripten's libc, whose file system holds
+// index.data and each file a Load fetched, so this file gives the engine the
+// same names on top of it.
 package system
 
 import "core:fmt"
@@ -208,6 +209,9 @@ write_entire_file :: proc(path: string, data: []byte) -> Error {
 }
 
 read_all_directory_by_path :: proc(path: string, allocator: runtime.Allocator) -> ([]File_Info, Error) {
+	if listed_files != nil {
+		return listed_dir(listed_files, path, allocator)
+	}
 	dir := opendir(strings.clone_to_cstring(path, context.temp_allocator))
 	if dir == nil {
 		return nil, .Not_Exist

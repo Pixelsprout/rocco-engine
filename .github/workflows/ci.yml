@@ -363,6 +363,7 @@ jobs:
           sh scripts/toolchain.sh run roc scripts/build.roc web tutorial/08-sound
           sh scripts/toolchain.sh run roc scripts/build.roc web surface
           sh scripts/toolchain.sh run roc scripts/build.roc web pong
+          sh scripts/toolchain.sh run roc scripts/build.roc web streaming
 
       - uses: actions/upload-artifact@v4
         with:
@@ -412,6 +413,16 @@ jobs:
             grep CONSOLE build/web-check/08-sound/chrome.log | tail -20
             exit 1
           }
+
+      # The streaming page fetches mesh/tree when a Load needs it, and a
+      # Bridge step waits for the fetch.
+      - name: Screenshot streaming on the web
+        run: |
+          sh scripts/toolchain.sh run roc scripts/tools.roc screenshot --web --headless streaming build/web-check/streaming/streaming-web.png 60
+          if grep 'could not fetch\|its id is 0' build/web-check/streaming/chrome.log; then
+            echo "The streaming page did not load every asset."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
