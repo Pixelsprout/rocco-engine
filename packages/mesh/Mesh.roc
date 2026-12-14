@@ -3,7 +3,7 @@ Mesh := [].{
 
 	## The name-to-id list that `loaded` gets for one Pack. It has the same
 	## shape as `Vocabulary.Manifest`.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), Heightfield(Heightfield)] })
+	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## One node of a Prefab in a Manifest entry. It has the same shape as
 	## `Vocabulary.PrefabNode`.
@@ -15,6 +15,10 @@ Mesh := [].{
 
 	## What a Prefab node is. It has the same shape as `Vocabulary.PrefabKind`.
 	PrefabKind : [Group, Draw({ mesh : Str, tint : { r : F32, g : F32, b : F32 }, glow : { r : F32, g : F32, b : F32 }, casts_shadow : Bool }), Light([Ambient({ r : F32, g : F32, b : F32 }), Directional({ dir : { x : F32, y : F32, z : F32 }, color : { r : F32, g : F32, b : F32 }, shadow : Bool }), Point({ pos : { x : F32, y : F32, z : F32 }, color : { r : F32, g : F32, b : F32 }, range : F32 })]), Collider([Box({ x : F32, y : F32, z : F32 }), Sphere(F32), Capsule({ radius : F32, half_height : F32 })]), Speaker({ sound : Str, gain : F32, pitch : F32, range : F32, repeat : [Loop, Once] }), Prefab(Str), Marker]
+
+	## The squares of a World in a Manifest entry. It has the same shape as
+	## `Vocabulary.WorldGrid`.
+	WorldGrid : { size : F32, squares : List({ column : I32, row : I32, tile : [Tile, NoTile] }) }
 
 	## A grid of heights in a Manifest entry. It has the same shape as
 	## `Vocabulary.Heightfield`.

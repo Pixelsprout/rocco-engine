@@ -57,7 +57,7 @@ BridgeIo := [].{
 # Cmd resolves a relative program against a cwd that differs by OS, so the
 # game's path is absolute.
 start_game! : Checks.Launch => Try(Checks.Game, [StartFailed(Str)])
-start_game! = |{ prefix, binary, args, dir, port, log }| {
+start_game! = |{ prefix, binary, args, env, dir, port, log }| {
 	root = Env.cwd!() ? |_| StartFailed("cannot read the current folder")
 	under_root = |relative| if (Driver.is_absolute(relative)) path_of(relative) else relative.split_on("/").fold(root, |path, part| path.join(part))
 	game = under_root(binary).to_os_str()
@@ -66,7 +66,7 @@ start_game! = |{ prefix, binary, args, dir, port, log }| {
 		[first, .. as rest] => Cmd.new(OsStr.from_str(first)).args(List.join([rest.map(OsStr.from_str), [game], game_args]))
 		[] => Cmd.new(game).args(game_args)
 	}
-	child = command
+	child = env.fold(command, |cmd, (name, value)| cmd.env(OsStr.from_str(name), OsStr.from_str(value)))
 		.cwd(under_root(dir))
 		.env("ROCCO_BRIDGE", "${port.to_str()}")
 		.stdout(File(path_of(log), Truncate, {}))

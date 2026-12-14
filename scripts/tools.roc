@@ -69,7 +69,7 @@ usage =
 	\\Tools:
 	\\  alloc-check          Check the allocations per fixed step of four games.
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
-	\\  bridge-check         Drive eleven games over the Bridge and check the replies and screenshots.
+	\\  bridge-check         Drive twelve games over the Bridge and check the replies and screenshots.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
 	\\  gpu-timing-check     Run the D3D11 GPU timestamp fixture on Windows and check its CSV.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.

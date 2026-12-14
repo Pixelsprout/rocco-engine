@@ -259,6 +259,7 @@ run_post! = |{ out, suffix }, { label, args, drive }| {
 			binary: "examples/post/post${suffix}",
 			dir: "examples/post",
 			args,
+			env: [],
 			log: log.display(),
 			drive!: |bridge| drive_post!(bridge, { out, label, drive }),
 		},

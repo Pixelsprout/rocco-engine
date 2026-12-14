@@ -29,6 +29,9 @@ BridgeCheck := [].{
 		\\  widgets               drag, wheel, focus, accordion, dropdown, icon
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
+		\\  streaming             the loaded order of the World, its base Pack and
+		\\                        its Chunks, and which crates draw, windowed and
+		\\                        Headless
 		\\
 		\\It saves the first screenshot to <out.png>, by default in a temporary
 		\\folder, and each later one next to it with a suffix such as -walk. It
@@ -96,6 +99,8 @@ drive_games! = |{ out, suffix, tmp }| {
 	Checks.run_game!(io, { game: "pong", suffix, log_dir, drive!: drive_ui! })?
 	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
 	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
+	Checks.run_game!(io, { game: "streaming", suffix, log_dir, drive!: |bridge| drive_streaming!(bridge, Window(shot)) })?
+	Checks.run_game!(io, { game: "streaming", suffix, log_dir, env: [("ROCCO_HEADLESS", "1")], drive!: |bridge| drive_streaming!(bridge, Headless) })?
 	Ok({})
 }
 
@@ -722,6 +727,85 @@ colour_at = |image, { camera, point }| {
 	near = [-1, 0, 1].join_map(|dy| [-1, 0, 1].map(|dx| Checks.pixel_at(image, { x: centre.x + dx, y: centre.y + dy })))
 	{ r: near.map(|rgb| rgb.r).sum() / 9, g: near.map(|rgb| rgb.g).sum() / 9, b: near.map(|rgb| rgb.b).sum() / 9 }
 }
+
+# examples/streaming/main.roc. Its grid has columns -1 to 1 and rows -1 and
+# 0, and the game first keeps columns -1 and 0. Each square's crate answers
+# the Raycast in the slot of its square, in the grid's order.
+streaming_first_chunks : List(Str)
+streaming_first_chunks = ["chunk/world/-1_-1", "chunk/world/0_-1", "chunk/world/-1_0", "chunk/world/0_0"]
+
+streaming_east_chunks : List(Str)
+streaming_east_chunks = ["chunk/world/1_-1", "chunk/world/1_0"]
+
+streaming_west_slots : List(U64)
+streaming_west_slots = [0, 1, 3, 4]
+
+# Column -1 has unloaded and column 1 is still loading.
+streaming_loading_slots : List(U64)
+streaming_loading_slots = [1, 4]
+
+streaming_east_slots : List(U64)
+streaming_east_slots = [1, 2, 4, 5]
+
+# The top of each square's crate, by slot.
+streaming_crate_tops : List(Checks.Vec3)
+streaming_crate_tops = [-1.0, 0.0].join_map(|row| [-1.0, 0.0, 1.0].map(|column| { x: column * 8 + 4, y: 1.5, z: row * 8 + 4 }))
+
+# A Lockstep run windowed, and the same drive Headless, where no screenshot
+# is taken. Each Load's loaded fires in the step after the step that sent
+# it, and a Chunk that is still loading draws nothing.
+drive_streaming! = |bridge, run| {
+	hello = send!(bridge, Hello({}))?
+	headless = match run {
+		Headless => Bool.True
+		Window(_) => Bool.False
+	}
+	check!(Checks.field(hello, ["headless"])? == JsonValue.Bool(headless), "streaming: hello headless is ${Str.inspect(headless)}: ${hello.to_compact_str()}")?
+	first = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
+	check!(first == [JsonValue.String("world"), JsonValue.String("base")], "streaming: the World and the base Pack fire loaded in Load order: ${list_text(first)}")?
+	west = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
+	check!(west == streaming_first_chunks.map(|name| JsonValue.String(name)), "streaming: the Chunks of columns -1 and 0 fire loaded in Load order: ${list_text(west)}")?
+	check_crates!(bridge, run, { resident: streaming_west_slots, tag: "-streaming" })?
+	moving = Checks.items_at(send!(bridge, Step({ tap: ["D"] }))?, ["loaded"])?
+	check!(moving.is_empty(), "streaming: no loaded fires in the step that sends the Loads: ${list_text(moving)}")?
+	check_crates!(bridge, run, { resident: streaming_loading_slots, tag: "-streaming-loading" })?
+	east = Checks.items_at(send!(bridge, Step({}))?, ["loaded"])?
+	check!(east == streaming_east_chunks.map(|name| JsonValue.String(name)), "streaming: the Chunks of column 1 fire loaded in the next step: ${list_text(east)}")?
+	check_crates!(bridge, run, { resident: streaming_east_slots, tag: "-streaming-east" })?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+# The Raycasts hit only the crates of resident Chunks. In a window, the
+# crate of each such square shows orange and every other square shows the
+# grey ground.
+check_crates! = |bridge, run, { resident, tag }| {
+	reply = send!(bridge, Scene)?
+	var $slots = []
+	for ray in Checks.items_at(reply, ["results", "rays"])? {
+		$slots = $slots.append(Checks.number_at(ray, ["slot"])?)
+	}
+	check!($slots == resident.map(|slot| slot.to_f64()), "streaming: the rays hit the crates of slots ${Str.inspect(resident)}: ${Str.inspect($slots)}")?
+	match run {
+		Headless => Ok({})
+		Window(out) => {
+			shot = beside(out, tag)
+			_ = send!(bridge, Screenshot(shot))?
+			camera = Checks.camera_of(Checks.field(reply, ["scene", "camera"])?)?
+			image = read_image!(shot)?
+			for crate in streaming_crate_tops.map_with_index(|point, slot| { point, slot }) {
+				rgb = colour_at(image, { camera, point: crate.point })
+				drawn = resident.contains(crate.slot)
+				check!(is_crate(rgb) == drawn, "streaming: the crate of slot ${crate.slot.to_str()} ${if (drawn) "draws" else "draws nothing"} at ${vec3_text(crate.point)}: ${rgb_text(rgb)}")?
+			}
+			Ok({})
+		}
+	}
+}
+
+# The lit top of a crate. The grey ground has about equal channels.
+is_crate : Rgb -> Bool
+is_crate = |{ r, g, b }| r > 120 and r > g + 40 and r > b + 80
 
 # The Fallback mesh is magenta, so under these tints it shows purple, with
 # almost no green.

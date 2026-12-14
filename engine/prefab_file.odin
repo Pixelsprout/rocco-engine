@@ -9,7 +9,7 @@ import "core:strings"
 
 PREFAB_FILE_VERSION :: 1
 @(rodata)
-PREFAB_FILE_KEYS := [?]string{"rocco_prefab", "nodes"}
+PREFAB_FILE_KEYS := [?]string{"rocco_prefab", "chunks", "nodes"}
 @(rodata)
 PREFAB_NODE_KEYS := [?]string{"id", "name", "tags", "properties", "pos", "rot", "scale", "children", "group", "draw", "light", "collider", "speaker", "prefab", "marker"}
 @(rodata)
@@ -18,10 +18,11 @@ PREFAB_KIND_KEYS := [?]string{"group", "draw", "light", "collider", "speaker", "
 PREFAB_PROPERTY_KEYS := [?]string{"name", "bool", "i64", "f32", "str", "vec3", "rgba", "asset"}
 
 // One Prefab file. `nodes` is in depth-first pre-order. `name` stays empty
-// from the parser: the loader sets it.
+// from the parser: the loader sets it. A World has a chunk_size above 0.
 Prefab_Asset :: struct {
-	name:  string,
-	nodes: []Prefab_File_Node,
+	name:       string,
+	nodes:      []Prefab_File_Node,
+	chunk_size: f32,
 }
 
 // `parent` is the index of the parent in `Prefab_Asset.nodes`, or -1 for a root.
@@ -155,6 +156,15 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 	if !has_version || version != PREFAB_FILE_VERSION { return {}, fmt.tprintf("rocco_prefab must be %d", PREFAB_FILE_VERSION) }
 	nodes, has_nodes := root["nodes"].(json.Array)
 	if !has_nodes { return {}, "nodes must be a list" }
+	chunk_size: f32
+	if chunks, has_chunks := root["chunks"]; has_chunks {
+		o, chunks_object := chunks.(json.Object)
+		if !chunks_object { return {}, "chunks must be an object" }
+		if err = prefab_file_unknown_key(o, {"size"}, "chunks"); err != "" { return }
+		size, size_ok := prefab_file_number(o["size"])
+		if !size_ok || size <= 0 { return {}, "chunks.size must be a number above 0" }
+		chunk_size = size
+	}
 
 	r := Prefab_File_Reader {
 		nodes     = make([dynamic]Prefab_File_Node, allocator),
@@ -168,7 +178,7 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 			return {}, err
 		}
 	}
-	return {nodes = r.nodes[:]}, ""
+	return {nodes = r.nodes[:], chunk_size = chunk_size}, ""
 }
 
 // Frees every string and list in the asset, `name` included, so `name` must
