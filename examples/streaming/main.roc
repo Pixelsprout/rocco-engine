@@ -22,9 +22,11 @@ import stream.Streaming
 # The guide pages copy the regions in this file. Run roc scripts/build.roc docs after a change.
 
 # The player walks the World on the Heightfield tiles of its loaded Chunks.
-# The Streaming policy picks the Chunks near the player. `held` is true after
-# a step that kept the player in place at a pending tile.
-Model : { world : U32, streaming : Try(World, [Missing]), tiles : Dict(Square, Heightfield.Grid), solids : Solids, player : Controller.Controller, held : Bool }
+# The Streaming policy picks the Chunks near the player.
+Model : { world : U32, streaming : Try(World, [Missing]), tiles : Dict(Square, Heightfield.Grid), solids : Solids, player : Controller.Controller, footing : Footing }
+
+# Held after a step that kept the player in place at a pending tile.
+Footing : [Held, Free]
 
 # The World's grid and the policy that streams it. Both come from the
 # World's loaded.
@@ -54,7 +56,7 @@ launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title:
 # loaded while the policy swaps their Chunks.
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { world: 0, streaming: Err(Missing), tiles: Dict.empty(), solids: Solids.build([], 1.0), player: Controller.new(player_tuning, player_start), held: Bool.False }
+	model = { world: 0, streaming: Err(Missing), tiles: Dict.empty(), solids: Solids.build([], 1.0), player: Controller.new(player_tuning, player_start), footing: Free }
 	{ model, commands: [Load({ pack: "world", assets: [world_name] }), Load({ pack: "base", assets: ["mesh/tree"] })] }
 }
 
@@ -107,8 +109,8 @@ solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
 # loads the empty square (3, 3) twice in one step, so the second Load names
 # a loading Pack. Q unloads the World while its Chunk Packs stay loaded.
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, results, dt| {
-	streamed = stream_step(model, input, results, dt)
+step = |model, input, _results, dt| {
+	streamed = stream_step(model, { input, dt })
 	if Key.pressed(input, Q) {
 		{ model: { ..streamed.model, world: 0, streaming: Err(Missing) }, commands: streamed.commands.append(Unload("world")) }
 	} else if Key.pressed(input, E) {
@@ -125,8 +127,8 @@ empty_chunk = Streaming.chunk_name({ world: world_name, column: 3, row: 3 })
 # region: step
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
 # Loads, and a Chunk's tile goes in the step that unloads it.
-stream_step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-stream_step = |model, input, _results, dt| match model.streaming {
+stream_step : Model, { input : Vocabulary.Input, dt : F32 } -> { model : Model, commands : List(Command) }
+stream_step = |model, { input, dt }| match model.streaming {
 	Err(Missing) => { model, commands: [] }
 	Ok({ grid, stream }) => {
 		foot = model.player.pos
@@ -134,24 +136,24 @@ stream_step = |model, input, _results, dt| match model.streaming {
 		tiles = unloads.fold(model.tiles, |kept, chunk| kept.remove({ column: chunk.column, row: chunk.row }))
 		walked = walk(model.player, { input, grid, tiles, solids: model.solids, dt })
 		commands = List.join([unloads.map(|chunk| Unload(chunk.name)), loads.map(|chunk| Load({ pack: chunk.name, assets: [chunk.name] }))])
-		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, held: walked.held }, commands }
+		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, footing: walked.footing }, commands }
 	}
 }
 
 # Until the tile under the player arrives, the controller does not run. A
 # step into a square whose tile is pending keeps the old foot and stops the
 # player, as at a wall. The new heading stays, so the player can turn away.
-walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, held : Bool }
+walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, footing : Footing }
 walk = |player, { input, grid, tiles, solids, dt }| {
 	{ ground, covers } = Ground.tiles({ origin: { x: 0.0, z: 0.0 }, grid, tiles })
 	if !covers(player.pos.x, player.pos.z) {
-		{ player, held: Bool.True }
+		{ player, footing: Held }
 	} else {
 		moved = Controller.step(player, walk_intent(input), Ground.highest(ground, Ground.tops(solids)), solids, dt)
 		if covers(moved.pos.x, moved.pos.z) {
-			{ player: moved, held: Bool.False }
+			{ player: moved, footing: Free }
 		} else {
-			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, held: Bool.True }
+			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, footing: Held }
 		}
 	}
 }
@@ -213,7 +215,10 @@ player_draw : Model -> Vocabulary.Draw
 player_draw = |model| {
 	tuning = model.player.tuning
 	pos = model.player.pos
-	tint = if (model.held) { r: 0.9, g: 0.1, b: 0.1 } else { r: 0.2, g: 0.55, b: 0.9 }
+	tint = match model.footing {
+		Held => { r: 0.9, g: 0.1, b: 0.1 }
+		Free => { r: 0.2, g: 0.55, b: 0.9 }
+	}
 	{ ..Draw.default, id: player_id, mesh: Mesh.primitive(Cylinder), pos: { ..pos, y: pos.y + tuning.height / 2.0 }, scale: { x: 2.0 * tuning.radius, y: tuning.height, z: 2.0 * tuning.radius }, tint }
 }
 
@@ -254,6 +259,7 @@ holding_d = { ..Input.empty, held: [Key.code(D)] }
 steps : Model, { input : Vocabulary.Input, count : U64 } -> Model
 steps = |model, { input, count }| List.repeat(input, count).fold(model, |so_far, held| step(so_far, held, QueryResults.empty, 1.0 / 60.0).model)
 
+## init loads the World and the base Pack.
 expect init(Config.empty).commands == [Load({ pack: "world", assets: ["prefab/world"] }), Load({ pack: "base", assets: ["mesh/tree"] })]
 
 ## The World's loaded keeps its Prefab id and its grid.
@@ -275,27 +281,27 @@ expect {
 ## Until the tile under the spawn arrives, the step skips the controller and the player is held.
 expect {
 	after = step(ready, holding_d, QueryResults.empty, 0.01).model
-	after.player.pos == player_start and after.held
+	after.player.pos == player_start and after.footing == Held
 }
 
 ## Once the tile under the spawn arrives, the player falls onto it and walks east.
 expect {
 	after = steps(resident, { input: holding_d, count: 60 })
-	after.player.pos.x > player_start.x and (after.player.pos.y - 0.5).abs() < 0.0001 and !after.held
+	after.player.pos.x > player_start.x and (after.player.pos.y - 0.5).abs() < 0.0001 and after.footing == Free
 }
 
 ## A step into a square whose tile is pending keeps the old foot.
 expect {
 	edge = { ..resident, player: { ..Controller.new(player_tuning, { x: 7.99, y: 0.5, z: 2.0 }), heading: F32.pi / 2.0, vel: { x: 4.0, y: 0.0, z: 0.0 } } }
 	after = step(edge, holding_d, QueryResults.empty, 0.01).model
-	after.player.pos.x == 7.99 and after.held
+	after.player.pos.x == 7.99 and after.footing == Held
 }
 
 ## Once that tile is resident, the same step walks into its square.
 expect {
 	edge = { ..loaded(resident, "chunk/world/1_0", fake_chunk({ column: 1, row: 0 })), player: { ..Controller.new(player_tuning, { x: 7.99, y: 0.5, z: 2.0 }), heading: F32.pi / 2.0, vel: { x: 4.0, y: 0.0, z: 0.0 } } }
 	after = step(edge, holding_d, QueryResults.empty, 0.01).model
-	after.player.pos.x > 8.0 and !after.held
+	after.player.pos.x > 8.0 and after.footing == Free
 }
 
 ## E loads the empty square twice in one step, after the policy's Loads.

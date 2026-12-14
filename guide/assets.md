@@ -415,8 +415,8 @@ logs, for the Bridge check:
 ```roc
 # Each Chunk loads in a Pack of its own name. The Unloads come before the
 # Loads, and a Chunk's tile goes in the step that unloads it.
-stream_step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-stream_step = |model, input, _results, dt| match model.streaming {
+stream_step : Model, { input : Vocabulary.Input, dt : F32 } -> { model : Model, commands : List(Command) }
+stream_step = |model, { input, dt }| match model.streaming {
 	Err(Missing) => { model, commands: [] }
 	Ok({ grid, stream }) => {
 		foot = model.player.pos
@@ -424,24 +424,24 @@ stream_step = |model, input, _results, dt| match model.streaming {
 		tiles = unloads.fold(model.tiles, |kept, chunk| kept.remove({ column: chunk.column, row: chunk.row }))
 		walked = walk(model.player, { input, grid, tiles, solids: model.solids, dt })
 		commands = List.join([unloads.map(|chunk| Unload(chunk.name)), loads.map(|chunk| Load({ pack: chunk.name, assets: [chunk.name] }))])
-		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, held: walked.held }, commands }
+		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, footing: walked.footing }, commands }
 	}
 }
 
 # Until the tile under the player arrives, the controller does not run. A
 # step into a square whose tile is pending keeps the old foot and stops the
 # player, as at a wall. The new heading stays, so the player can turn away.
-walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, held : Bool }
+walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, footing : Footing }
 walk = |player, { input, grid, tiles, solids, dt }| {
 	{ ground, covers } = Ground.tiles({ origin: { x: 0.0, z: 0.0 }, grid, tiles })
 	if !covers(player.pos.x, player.pos.z) {
-		{ player, held: Bool.True }
+		{ player, footing: Held }
 	} else {
 		moved = Controller.step(player, walk_intent(input), Ground.highest(ground, Ground.tops(solids)), solids, dt)
 		if covers(moved.pos.x, moved.pos.z) {
-			{ player: moved, held: Bool.False }
+			{ player: moved, footing: Free }
 		} else {
-			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, held: Bool.True }
+			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, footing: Held }
 		}
 	}
 }
