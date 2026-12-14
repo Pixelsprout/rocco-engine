@@ -1,6 +1,6 @@
 ---
 title: Assets and Packs
-summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, Worlds and their Chunks, and the meshes that need no file.
+summary: Why assets load in named Packs, how to load and unload a Pack, what the Manifest holds, Prefabs and their files, heightfields, Worlds and their Chunks, how a game streams a World, and the meshes that need no file.
 order: 5
 ---
 
@@ -302,40 +302,6 @@ Put the assets that several squares share in a base Pack that you load at
 the start. Then a shared mesh does not unload and load again when the
 player moves from one square to the next.
 
-`examples/streaming` loads its World and a base Pack with the tree that two
-squares share. It then keeps two columns of squares loaded, and D and A move
-them by one column. It keeps the tile of each loaded Chunk and drops it in
-the step that unloads the Chunk:
-
-<!-- region: examples/streaming/main.roc#step -->
-```roc
-# Each Chunk loads in a Pack of its own name. The Unloads come before the
-# Loads.
-step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, _results, _dt| {
-	focus = model.focus + press(input, D) - press(input, A)
-	match model.grid {
-		Err(Missing) => { model: { ..model, focus }, commands: [] }
-		Ok(grid) => {
-			wanted = grid.squares.keep_if(|square| square.column == focus or square.column == focus - 1).map(chunk_name)
-			unloads = model.requested.keep_if(|name| !wanted.contains(name))
-			loads = wanted.keep_if(|name| !model.requested.contains(name))
-			requested = List.join([model.requested.keep_if(|name| wanted.contains(name)), loads])
-			tiles = model.tiles.keep_if(|(square, _)| wanted.contains(chunk_name(square)))
-			commands = List.join([unloads.map(|name| Unload(name)), loads.map(|name| Load({ pack: name, assets: [name] }))])
-			{ model: { ..model, focus, requested, tiles }, commands }
-		}
-	}
-}
-
-press : Vocabulary.Input, Key -> I32
-press = |input, key| if (Key.pressed(input, key)) 1 else 0
-
-chunk_name : { column : I32, row : I32, .. } -> Str
-chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
-```
-<!-- endregion -->
-
 These cases log once:
 
 - A Chunk of a World that is not loaded, or of an empty square, gets id 0.
@@ -344,6 +310,143 @@ These cases log once:
   assets in that Pack.
 - An `Unload` of a World drops only its tree. A Pack that holds one of its
   Chunks stays loaded, and its nodes draw nothing.
+
+### Stream a World
+
+`packages/stream` picks the Chunks to load from the player's position. It
+is pure Roc, so a game tests its streaming with `expect` and no host.
+Import it as `import stream.Streaming` and keep one Streaming state in the
+Model. Make it in the World's `loaded` with
+`Streaming.init(config, { world, grid })`, where `grid` is the World's
+`Prefab.grid`. The config sets:
+
+- `load_radius`: the policy wants a Chunk when the nearest point of its
+  square lies within this many metres of the player. Set it to the end of
+  your fog, so that the edge of the loaded ring stays hidden.
+- `unload_radius`: the policy drops a Chunk past this radius. It defaults
+  to the load radius plus half a Chunk, so a Chunk at the edge does not
+  load and unload again as the player moves to and fro.
+- `max_requests`: the most Chunk Loads in flight, 4 by default.
+- `max_chunks`: the most Chunks that are requested or resident at once.
+  At the cap, the policy first unloads the farthest resident Chunk beyond
+  the load radius. If there is none, it waits.
+
+Each step, `stream.update({ x, z })` gives the new state, the `unloads` and
+the `loads`, each a list of `{ name, column, row }` records. Send each
+Unload, then each Load, so that an Unload frees its slots before a Load in
+the same step. Load each Chunk in a Pack of its own name. The policy loads
+the player's own square first, then the nearest. Pass every Pack name that
+`loaded` gets to `stream.loaded(pack)`. When the player leaves the World,
+`Streaming.clear(stream)` gives an Unload for every Chunk.
+
+Size `capacity.meshes` for the cap: the meshes of the base Pack, plus
+`max_chunks` times the most unique meshes in one Chunk.
+
+A Chunk's Heightfield tile is resident exactly while its Pack is loaded.
+Convert it once, in `loaded`, and drop it in the step that unloads its
+Chunk. Each step, `Ground.tiles` in `packages/collide` builds the Ground
+from the resident tiles. It also gives `covers(x, z)`, which is false on a
+square whose tile is still pending. There the Ground misses, so keep the
+player off it: skip the controller until the tile under the spawn arrives,
+and keep the old foot when the next foot lands on a pending tile, as at a
+wall. Build the Solids once, from the World's tree, and not Chunk by Chunk.
+Ask the Ground only where `covers` is true. A far object takes its height
+from its pose in the World's tree.
+
+`examples/streaming` loads its World and a base Pack with the tree that two
+squares share. The World's `loaded` starts the policy and builds the
+Solids, and each Chunk's `loaded` keeps the Chunk's tile:
+
+<!-- region: examples/streaming/main.roc#loaded -->
+```roc
+# The World's loaded starts the policy and builds the Solids of the whole
+# World. A Chunk's loaded marks it resident and keeps its Heightfield tile.
+loaded : Model, Str, Manifest -> Model
+loaded = |model, pack, manifest|
+	if pack == "world" {
+		match Prefab.grid(manifest, world_name) {
+			Ok(grid) => {
+				# At most four Chunks, so the east column waits until the
+				# player walks far enough from square (-1, -1) to unload it.
+				stream = Streaming.init({ load_radius: 10.0, max_chunks: 4 }, { world: world_name, grid })
+				solids = Solids.build(Prefab.world(manifest, { name: world_name, at: Prefab.identity }).keep_oks(solid_of), 2.0)
+				{ ..model, world: Mesh.resolve(manifest, world_name), streaming: Ok({ grid, stream }), solids }
+			}
+			Err(Missing) => model
+		}
+	} else {
+		match model.streaming {
+			Ok({ grid, stream }) => {
+				tiles = match tile_of(grid, { pack, manifest }) {
+					Ok((square, tile)) => model.tiles.insert(square, tile)
+					Err(_) => model.tiles
+				}
+				{ ..model, streaming: Ok({ grid, stream: stream.loaded(pack) }), tiles }
+			}
+			Err(Missing) => model
+		}
+	}
+
+tile_of : WorldGrid, { pack : Str, manifest : Manifest } -> Try((Square, Heightfield.Grid), [Missing, NotFound])
+tile_of = |grid, { pack, manifest }| {
+	{ column, row, .. } = grid.squares.find_first(|square| chunk_name(square) == pack)?
+	field = Heightfield.find(manifest, pack)?
+	Ok(({ column, row }, Heightfield.grid(field)))
+}
+
+chunk_name : { column : I32, row : I32, .. } -> Str
+chunk_name = |{ column, row, .. }| "chunk/world/${column.to_str()}_${row.to_str()}"
+
+# The World's Colliders turn only about y.
+solid_of : Prefab.Placed -> Try(Solids.Solid, [NotSolid])
+solid_of = |{ node, pos, rot, scale, .. }| match node.kind {
+	Collider(Box(half)) => Ok(Box({ center: pos, half_extents: { x: half.x * scale.x, y: half.y * scale.y, z: half.z * scale.z }, yaw: 2.0 * F32.atan2({ x: rot.w, y: rot.y }) }))
+	_ => Err(NotSolid)
+}
+```
+<!-- endregion -->
+
+Each step sends the policy's Unloads and Loads and walks the player on the
+resident tiles. The example caps the policy at four Chunks, so the player
+stops at the east column until a walk south takes square (-1, -1) out of
+the load radius and the policy unloads it:
+
+<!-- region: examples/streaming/main.roc#step -->
+```roc
+# Each Chunk loads in a Pack of its own name. The Unloads come before the
+# Loads, and a Chunk's tile goes in the step that unloads it.
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, _results, dt| match model.streaming {
+	Err(Missing) => { model, commands: [] }
+	Ok({ grid, stream }) => {
+		foot = model.player.pos
+		{ stream: next, unloads, loads } = stream.update({ x: foot.x, z: foot.z })
+		tiles = unloads.fold(model.tiles, |kept, chunk| kept.remove({ column: chunk.column, row: chunk.row }))
+		walked = walk(model.player, { input, grid, tiles, solids: model.solids, dt })
+		commands = List.join([unloads.map(|chunk| Unload(chunk.name)), loads.map(|chunk| Load({ pack: chunk.name, assets: [chunk.name] }))])
+		{ model: { ..model, streaming: Ok({ grid, stream: next }), tiles, player: walked.player, held: walked.held }, commands }
+	}
+}
+
+# Until the tile under the player arrives, the controller does not run. A
+# step into a square whose tile is pending keeps the old foot and stops the
+# player, as at a wall. The new heading stays, so the player can turn away.
+walk : Controller.Controller, { input : Vocabulary.Input, grid : WorldGrid, tiles : Dict(Square, Heightfield.Grid), solids : Solids, dt : F32 } -> { player : Controller.Controller, held : Bool }
+walk = |player, { input, grid, tiles, solids, dt }| {
+	{ ground, covers } = Ground.tiles({ origin: { x: 0.0, z: 0.0 }, grid, tiles })
+	if !covers(player.pos.x, player.pos.z) {
+		{ player, held: Bool.True }
+	} else {
+		moved = Controller.step(player, walk_intent(input), Ground.highest(ground, Ground.tops(solids)), solids, dt)
+		if covers(moved.pos.x, moved.pos.z) {
+			{ player: moved, held: Bool.False }
+		} else {
+			{ player: { ..player, heading: moved.heading, vel: { x: 0.0, y: player.vel.y, z: 0.0 } }, held: Bool.True }
+		}
+	}
+}
+```
+<!-- endregion -->
 
 ## Reference
 
