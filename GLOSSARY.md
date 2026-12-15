@@ -459,6 +459,13 @@ One entry of an LOD set: a mesh or the generated impostor, drawn up to its
 `until` distance. Past the last tier's `until`, the Draw draws nothing.
 _Avoid_: LOD level, LOD, detail level, visibility range
 
+**LOD fade**:
+The handover between two LOD tiers, or from the last tier to nothing, over
+a band of distance that ends at the finer tier's `until`. In the band, both
+tiers draw and a fixed screen pattern gives each pixel to one of them.
+Not the fade of a Clip mix.
+_Avoid_: crossfade, dissolve, LOD transition, fade (alone)
+
 **Mesh part**:
 A share of a mesh's triangles that draws with one material.
 _Avoid_: submesh, glTF primitive (a unit of the file), material slot
