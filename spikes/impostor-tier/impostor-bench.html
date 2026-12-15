@@ -1,0 +1,785 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Dex nythg6oq (Prototype: The impostor tier), map xh811y3s.
+  Question: what does the impostor tier look like, and what does a load-time bake cost?
+  Open the file in a browser. No server, no build. Raw WebGL2.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE: impostor tier bench</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #9fb3c4; font: 12px/1.35 -apple-system, system-ui, sans-serif; color: #e8eef2; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #panel { position: absolute; top: 8px; right: 8px; width: 300px; max-height: calc(100vh - 16px); overflow: auto; background: rgba(18,24,30,.88); border-radius: 6px; padding: 8px 10px; }
+  #panel h3 { margin: 8px 0 4px; font-size: 12px; color: #9fd0ff; text-transform: uppercase; letter-spacing: .05em; }
+  #panel label { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 3px 0; }
+  #panel input[type=range] { width: 140px; }
+  #panel select { width: 140px; }
+  #panel .v { width: 52px; text-align: right; color: #ffd27a; font-variant-numeric: tabular-nums; }
+  #stats { position: absolute; top: 8px; left: 8px; background: rgba(18,24,30,.85); border-radius: 6px; padding: 8px 10px; white-space: pre; font: 11px/1.4 ui-monospace, Menlo, monospace; max-width: 52vw; }
+  .lbl { position: absolute; transform: translate(-50%, -100%); background: rgba(18,24,30,.8); padding: 2px 6px; border-radius: 4px; pointer-events: none; white-space: nowrap; }
+  #banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(160,40,40,.85); padding: 3px 10px; border-radius: 4px; }
+  #err { position: absolute; inset: 40px; background: #300; color: #fcc; white-space: pre-wrap; font: 12px ui-monospace, monospace; padding: 12px; display: none; overflow: auto; }
+  button { width: 100%; margin-top: 6px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="stats">starting...</div>
+<div id="labels"></div>
+<div id="banner">PROTOTYPE, throwaway: impostor tier bench (dex nythg6oq)</div>
+<div id="panel">
+  <h3>View</h3>
+  <label>Mode <select id="mode"><option value="compare">Compare (5 tiers in a row)</option><option value="forest">Forest</option></select></label>
+  <label>Camera distance m <input id="dist" type="range" min="0" max="1000" value="250"><span class="v" id="distV"></span></label>
+  <label>Field of view deg <input id="fov" type="range" min="2" max="60" value="60"><span class="v" id="fovV"></span></label>
+  <label>Auto orbit <input id="orbit" type="checkbox"></label>
+  <label title="Hold Space to draw the full mesh in every slot">Space: full mesh everywhere</label>
+  <h3>Forest</h3>
+  <label>Far tier <select id="kind"><option value="1">Octa, 3-frame</option><option value="2">Octa, 1-frame</option><option value="3">Ring 8 + top</option><option value="4">Crossed cards</option></select></label>
+  <label>Trees <select id="count"><option>10000</option><option selected>50000</option><option>100000</option></select></label>
+  <label>Mesh until m <input id="swap" type="range" min="10" max="300" value="60"><span class="v" id="swapV"></span></label>
+  <h3>Bake (rebakes on change)</h3>
+  <label>Atlas size <select id="atlas"><option>1024</option><option selected>2048</option><option>4096</option></select></label>
+  <label>Octa grid <select id="grid"><option>8</option><option selected>12</option><option>16</option></select></label>
+  <label>Mesh detail <select id="detail"><option value="3">low</option><option value="10" selected>mid</option><option value="30">high</option></select></label>
+  <label>Dilate passes <input id="dilate" type="range" min="0" max="15" step="1" value="7"><span class="v" id="dilateV"></span></label>
+  <button id="rebake">Rebake</button>
+  <h3>Shading</h3>
+  <label>Sun azimuth <input id="sunAz" type="range" min="0" max="360" value="35"><span class="v" id="sunAzV"></span></label>
+  <label>Sun elevation <input id="sunEl" type="range" min="2" max="90" value="40"><span class="v" id="sunElV"></span></label>
+  <label>Tint <input id="tint" type="color" value="#ffffff"></label>
+  <label>Glow <input id="glow" type="range" min="0" max="100" value="0"><span class="v" id="glowV"></span></label>
+  <label>Fog per km <input id="fog" type="range" min="0" max="200" value="40"><span class="v" id="fogV"></span></label>
+  <label>Impostor alpha cut <input id="cut" type="range" min="5" max="95" value="40"><span class="v" id="cutV"></span></label>
+  <label>Alpha to coverage <input id="a2c" type="checkbox"></label>
+  <label>Impostor depth from atlas <input id="depthOff" type="checkbox" checked></label>
+  <label>Show frame weights <input id="debug" type="checkbox"></label>
+  <label>Show atlas <select id="showAtlas"><option value="">none</option><option value="octa">octa</option><option value="ring">ring</option><option value="card">cards</option></select></label>
+</div>
+<pre id="err"></pre>
+<script>
+"use strict";
+// ---------- small math ----------
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const scl = (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => scl(a, 1 / len(a));
+// The impostor shader repeats this basis. Bake and sample must agree.
+function frameBasis(d) {
+  const up0 = Math.abs(d[1]) > 0.999 ? [0, 0, 1] : [0, 1, 0];
+  const fr = norm(cross(up0, d));
+  return [fr, cross(d, fr)];
+}
+function hemiOctDecode(x, y) {
+  const tx = (x + y) * 0.5, tz = (x - y) * 0.5;
+  return norm([tx, 1 - Math.abs(tx) - Math.abs(tz), tz]);
+}
+function perspective(fovy, asp, n, f) {
+  const t = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = t / asp; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+  return m;
+}
+function ortho(l, r, b, t, n, f) {
+  const m = new Float32Array(16);
+  m[0] = 2 / (r - l); m[5] = 2 / (t - b); m[10] = -2 / (f - n);
+  m[12] = -(r + l) / (r - l); m[13] = -(t + b) / (t - b); m[14] = -(f + n) / (f - n); m[15] = 1;
+  return m;
+}
+function viewFromBasis(x, y, z, eye) {
+  const m = new Float32Array(16);
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2]; m[12] = -dot(x, eye);
+  m[1] = y[0]; m[5] = y[1]; m[9] = y[2]; m[13] = -dot(y, eye);
+  m[2] = z[0]; m[6] = z[1]; m[10] = z[2]; m[14] = -dot(z, eye);
+  m[15] = 1;
+  return m;
+}
+function lookAt(eye, tgt) {
+  const z = norm(sub(eye, tgt)), x = norm(cross([0, 1, 0], z)), y = cross(z, x);
+  return viewFromBasis(x, y, z, eye);
+}
+function mul(a, b) {
+  const m = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k]; m[c*4 + r] = s;
+  }
+  return m;
+}
+function mulPoint(m, p) {
+  const x = m[0]*p[0] + m[4]*p[1] + m[8]*p[2] + m[12], y = m[1]*p[0] + m[5]*p[1] + m[9]*p[2] + m[13], w = m[3]*p[0] + m[7]*p[1] + m[11]*p[2] + m[15];
+  return [x / w, y / w, w];
+}
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- GL setup ----------
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { antialias: true });
+const errBox = document.getElementById("err");
+function fail(msg) { errBox.style.display = "block"; errBox.textContent += msg + "\n"; throw new Error(msg); }
+if (!gl) fail("WebGL2 is not available.");
+
+const ATTRS = { aPos: 0, aCorner: 0, aNrm: 1, aDir: 1, aUV: 2, aCol: 3, aCell: 3, aLeaf: 4, iPosYaw: 5, iScale: 6 };
+function program(vs, fs, defs = "") {
+  const head = "#version 300 es\nprecision highp float;\nprecision highp int;\n" + defs;
+  const mk = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, head + src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s) + "\n" + (head + src).split("\n").map((l, i) => (i + 1) + ": " + l).join("\n"));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+  for (const k in ATTRS) gl.bindAttribLocation(p, ATTRS[k], k);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(p));
+  p.loc = {};
+  return p;
+}
+function U(p, name) { if (!(name in p.loc)) p.loc[name] = gl.getUniformLocation(p, name); return p.loc[name]; }
+const u1f = (p, n, v) => gl.uniform1f(U(p, n), v);
+const u1i = (p, n, v) => gl.uniform1i(U(p, n), v);
+const u3f = (p, n, v) => gl.uniform3fv(U(p, n), v);
+const umat = (p, n, m) => gl.uniformMatrix4fv(U(p, n), false, m);
+
+// ---------- shaders ----------
+const COMMON = `
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0., -s, 0., 1., 0., s, 0., c); }
+`;
+const LIGHT = `
+uniform vec3 uSunDir, uSunCol, uSkyCol, uGndCol, uFogCol, uCamPos, uTint, uGlow;
+uniform float uFogDen;
+vec3 shade(vec3 albedo, vec3 n, vec3 wp) {
+  float ndl = max(dot(n, uSunDir), 0.0);
+  vec3 amb = mix(uGndCol, uSkyCol, n.y * 0.5 + 0.5);
+  vec3 c = albedo * uTint * (uSunCol * ndl + amb) + uGlow;
+  float f = exp(-length(wp - uCamPos) * uFogDen);
+  c = mix(uFogCol, c, f);
+  c = c / (1.0 + c * 0.15);
+  return pow(c, vec3(1.0 / 2.2));
+}
+`;
+const MESH_VS = COMMON + `
+in vec3 aPos; in vec3 aNrm; in vec2 aUV; in vec3 aCol; in float aLeaf;
+in vec4 iPosYaw; in float iScale;
+uniform mat4 uView, uProj;
+out vec3 vWP; out vec3 vN; out vec2 vUV; out vec3 vCol; out float vLeaf; out vec3 vOP;
+void main() {
+  mat3 R = rotY(iPosYaw.w);
+  vec3 wp = iPosYaw.xyz + R * (aPos * iScale);
+  vWP = wp; vN = R * aNrm; vUV = aUV; vCol = aCol; vLeaf = aLeaf; vOP = aPos;
+  gl_Position = uProj * uView * vec4(wp, 1.0);
+}`;
+const MESH_FS = LIGHT + `
+in vec3 vWP; in vec3 vN; in vec2 vUV; in vec3 vCol; in float vLeaf; in vec3 vOP;
+uniform sampler2D uLeaf; uniform float uCut; uniform float uA2C;
+#ifdef BAKE
+uniform vec3 uFrameDir, uCenter; uniform float uR;
+layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
+#else
+out vec4 o0;
+#endif
+void main() {
+  vec3 alb = vCol; float a = 1.0;
+  if (vLeaf > 0.5) { vec4 t = texture(uLeaf, vUV); alb *= pow(t.rgb, vec3(2.2)); a = t.a; }
+  vec3 n = normalize(vN);
+#ifdef BAKE
+  if (a < 0.5) discard;
+  o0 = vec4(pow(alb, vec3(1.0 / 2.2)), 1.0);
+  o1 = vec4(n * 0.5 + 0.5, dot(vOP - uCenter, uFrameDir) / (2.0 * uR) + 0.5);
+#else
+  if (uA2C > 0.5) { a = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0); if (a <= 0.0) discard; }
+  else { if (a < 0.5) discard; a = 1.0; }
+  o0 = vec4(shade(alb, n, vWP), a);
+#endif
+}`;
+
+// The impostor quad faces the camera. Each frame's UV comes from the view ray
+// through the quad corner, cut by that frame's capture plane.
+const IMP_VS = COMMON + `
+in vec2 aCorner; in vec4 iPosYaw; in float iScale;
+uniform mat4 uView, uProj; uniform vec3 uCamPos, uCenter; uniform float uR, uN;
+uniform int uMode;
+out vec2 vL0, vL1, vL2; out vec3 vWP;
+flat out vec2 vC0, vC1, vC2; flat out vec3 vW, vD0, vD1, vD2; flat out vec4 vInst;
+vec2 hemiOctEncode(vec3 v) { v /= (abs(v.x) + abs(v.y) + abs(v.z)); return vec2(v.x + v.z, v.x - v.z); }
+vec3 hemiOctDecode(vec2 e) { vec2 t = vec2(e.x + e.y, e.x - e.y) * 0.5; return normalize(vec3(t.x, 1.0 - abs(t.x) - abs(t.y), t.y)); }
+vec3 octaDir(vec2 c) { return hemiOctDecode(c / (uN - 1.0) * 2.0 - 1.0); }
+vec3 ringDir(float i) { float a = i * 6.2831853 / 8.0; return vec3(sin(a), 0.0, cos(a)); }
+void basis(vec3 d, out vec3 fr, out vec3 fu) { vec3 up0 = abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); fr = normalize(cross(up0, d)); fu = cross(d, fr); }
+vec2 projectTo(vec3 cam, vec3 corner, vec3 d) {
+  vec3 fr, fu; basis(d, fr, fu);
+  vec3 r = corner - cam; float den = dot(r, d);
+  float t = abs(den) < 1e-5 ? 1e5 : -dot(cam, d) / den;
+  vec3 h = cam + r * t;
+  return vec2(dot(h, fr), dot(h, fu)) / (2.0 * uR) + 0.5;
+}
+void main() {
+  mat3 R = rotY(iPosYaw.w); mat3 Ri = transpose(R); float s = iScale;
+  vec3 wc = iPosYaw.xyz + R * (uCenter * s);
+  vec3 fwd = normalize(uCamPos - wc);
+  vec3 rt = normalize(cross(vec3(0, 1, 0), fwd)); vec3 up = cross(fwd, rt);
+  vec3 wp = wc + (rt * aCorner.x + up * aCorner.y) * uR * s;
+  vec3 camO = Ri * (uCamPos - wc) / s; vec3 cornO = Ri * (wp - wc) / s; vec3 v = normalize(camO);
+  vec3 d0, d1, d2; vec2 c0, c1, c2; vec3 w;
+  if (uMode <= 1) {
+    vec3 vv = normalize(vec3(v.x, max(v.y, 0.0), v.z));
+    vec2 g = (hemiOctEncode(vv) * 0.5 + 0.5) * (uN - 1.0);
+    if (uMode == 1) { c0 = clamp(floor(g + 0.5), 0.0, uN - 1.0); c1 = c0; c2 = c0; w = vec3(1, 0, 0); }
+    else {
+      vec2 b = clamp(floor(g), 0.0, uN - 2.0); vec2 f = clamp(g - b, 0.0, 1.0);
+      c0 = b; c1 = b + (f.x > f.y ? vec2(1, 0) : vec2(0, 1)); c2 = b + vec2(1);
+      w = vec3(min(1.0 - f.x, 1.0 - f.y), abs(f.x - f.y), min(f.x, f.y));
+    }
+    d0 = octaDir(c0); d1 = octaDir(c1); d2 = octaDir(c2);
+  } else {
+    float a = atan(v.x, v.z); if (a < 0.0) a += 6.2831853;
+    float g = a / (6.2831853 / 8.0); float i0 = mod(floor(g), 8.0); float f = fract(g); float i1 = mod(i0 + 1.0, 8.0);
+    float tw = smoothstep(0.55, 0.85, v.y);
+    w = vec3((1.0 - f) * (1.0 - tw), f * (1.0 - tw), tw);
+    d0 = ringDir(i0); d1 = ringDir(i1); d2 = vec3(0, 1, 0);
+    c0 = vec2(mod(i0, 3.0), floor(i0 / 3.0)); c1 = vec2(mod(i1, 3.0), floor(i1 / 3.0)); c2 = vec2(2, 2);
+  }
+  vL0 = projectTo(camO, cornO, d0); vL1 = projectTo(camO, cornO, d1); vL2 = projectTo(camO, cornO, d2);
+  vC0 = c0; vC1 = c1; vC2 = c2; vW = w; vD0 = d0; vD1 = d1; vD2 = d2;
+  vInst = vec4(iPosYaw.xyz, iPosYaw.w); vWP = wp;
+  gl_Position = uProj * uView * vec4(wp, 1.0);
+}`;
+// Crossed cards are ordinary geometry. Each card lies on its frame's plane,
+// so its UV is the cell UV and the atlas fragment shader serves it unchanged.
+const CARD_VS = COMMON + `
+in vec3 aPos; in vec3 aDir; in vec2 aUV; in vec2 aCell; in vec4 iPosYaw; in float iScale;
+uniform mat4 uView, uProj;
+out vec2 vL0, vL1, vL2; out vec3 vWP;
+flat out vec2 vC0, vC1, vC2; flat out vec3 vW, vD0, vD1, vD2; flat out vec4 vInst;
+void main() {
+  mat3 R = rotY(iPosYaw.w);
+  vec3 wp = iPosYaw.xyz + R * (aPos * iScale);
+  vL0 = aUV; vL1 = vec2(-1); vL2 = vec2(-1); vC0 = aCell; vC1 = aCell; vC2 = aCell;
+  vW = vec3(1, 0, 0); vD0 = aDir; vD1 = aDir; vD2 = aDir; vInst = iPosYaw; vWP = wp;
+  gl_Position = uProj * uView * vec4(wp, 1.0);
+}`;
+const ATLAS_FS = COMMON + LIGHT + `
+in vec2 vL0, vL1, vL2; in vec3 vWP;
+flat in vec2 vC0, vC1, vC2; flat in vec3 vW, vD0, vD1, vD2; flat in vec4 vInst;
+uniform sampler2D uAlb, uNrm; uniform float uCps, uCellPx, uCut, uA2C, uDebug, uDepthOff, uR, uScaleK;
+uniform vec3 uCenter; uniform mat4 uView, uProj;
+out vec4 o0;
+vec4 fetchFrame(vec2 l, vec2 c, out vec4 nd) {
+  float inside = (l.x >= 0.0 && l.y >= 0.0 && l.x <= 1.0 && l.y <= 1.0) ? 1.0 : 0.0;
+  vec2 uv = (c + clamp(l, vec2(0.5 / uCellPx), vec2(1.0 - 0.5 / uCellPx))) / uCps;
+  vec4 n = texture(uNrm, uv); vec4 a = texture(uAlb, uv);
+  nd = mix(vec4(0.5, 1.0, 0.5, 0.5), n, inside);
+  return a * inside;
+}
+void basis(vec3 d, out vec3 fr, out vec3 fu) { vec3 up0 = abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); fr = normalize(cross(up0, d)); fu = cross(d, fr); }
+void main() {
+  vec4 n0, n1, n2;
+  vec4 a0 = fetchFrame(vL0, vC0, n0), a1 = fetchFrame(vL1, vC1, n1), a2 = fetchFrame(vL2, vC2, n2);
+  vec4 a = a0 * vW.x + a1 * vW.y + a2 * vW.z;
+  vec4 nd = n0 * vW.x + n1 * vW.y + n2 * vW.z;
+  float alpha = a.a;
+  if (uA2C > 0.5) { alpha = clamp((alpha - uCut) / max(fwidth(alpha), 1e-4) + 0.5, 0.0, 1.0); if (alpha <= 0.0) discard; }
+  else { if (alpha < uCut) discard; alpha = 1.0; }
+  mat3 R = rotY(vInst.w);
+  vec3 n = normalize(R * (nd.xyz * 2.0 - 1.0));
+  // Frames outside their cell return 0, so divide by the weight of the frames that hit.
+  float hitW = vW.x * step(1e-6, a0.r + a0.a) + vW.y * step(1e-6, a1.r + a1.a) + vW.z * step(1e-6, a2.r + a2.a);
+  vec3 alb = pow(a.rgb / max(hitW, 1e-3), vec3(2.2));
+  o0 = uDebug > 0.5 ? vec4(vW, 1.0) : vec4(shade(alb, n, vWP), alpha);
+  // Depth from the dominant frame, so the card does not cut through the ground as a flat plane.
+  if (uDepthOff > 0.5) {
+    vec3 d = vD0; vec2 l = vL0; float dep = n0.a;
+    if (vW.y > vW.x && vW.y >= vW.z) { d = vD1; l = vL1; dep = n1.a; }
+    if (vW.z > vW.x && vW.z > vW.y) { d = vD2; l = vL2; dep = n2.a; }
+    vec3 fr, fu; basis(d, fr, fu);
+    vec3 p = uCenter + (fr * (l.x - 0.5) + fu * (l.y - 0.5) + d * (dep - 0.5)) * 2.0 * uR;
+    vec3 wpos = vInst.xyz + R * (p * uScaleK);
+    vec4 clip = uProj * uView * vec4(wpos, 1.0);
+    gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
+  } else {
+    gl_FragDepth = gl_FragCoord.z;
+  }
+}`;
+const GROUND_VS = `
+in vec3 aPos; uniform mat4 uView, uProj; out vec3 vWP;
+void main() { vWP = aPos; gl_Position = uProj * uView * vec4(aPos, 1.0); }`;
+const GROUND_FS = LIGHT + `
+in vec3 vWP; out vec4 o0;
+void main() {
+  float n = fract(sin(dot(floor(vWP.xz / 4.0), vec2(12.9898, 78.233))) * 43758.5453);
+  o0 = vec4(shade(vec3(0.16, 0.20, 0.09) * (0.85 + 0.3 * n), vec3(0, 1, 0), vWP), 1.0);
+}`;
+const FULL_VS = `
+void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+// Empty atlas texels take the mean of filled neighbours, so mips and bilinear
+// taps at the silhouette do not pull in black.
+const DILATE_FS = `
+uniform sampler2D uSrc; uniform int uMode; out vec4 o0;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); ivec2 hi = textureSize(uSrc, 0) - 1;
+  vec4 c = texelFetch(uSrc, p, 0);
+  if (c != vec4(0)) { o0 = c; return; }
+  vec4 s = vec4(0); float n = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec4 t = texelFetch(uSrc, clamp(p + ivec2(x, y), ivec2(0), hi), 0);
+    if (t != vec4(0)) { s += t; n += 1.0; }
+  }
+  if (n == 0.0) { o0 = vec4(0); return; }
+  s /= n;
+  o0 = uMode == 0 ? vec4(max(s.rgb, vec3(1.0 / 255.0)), 0.0) : s;
+}`;
+const OVER_VS = `
+uniform vec4 uRect; out vec2 vUV;
+void main() { vec2 p = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1); vUV = p; gl_Position = vec4(uRect.xy + p * uRect.zw, 0.0, 1.0); }`;
+const OVER_FS = `
+in vec2 vUV; uniform sampler2D uTex; uniform int uAlbedo; out vec4 o0;
+void main() {
+  vec4 c = textureLod(uTex, vUV, 0.0);
+  o0 = uAlbedo == 1 ? vec4(mix(vec3(0.12), c.rgb, c.a > 0.0 ? 1.0 : 0.35), 1.0) : vec4(c.rgb, 1.0);
+}`;
+
+const progMesh = program(MESH_VS, MESH_FS);
+const progBake = program(MESH_VS, MESH_FS, "#define BAKE 1\n");
+const progImp = program(IMP_VS, ATLAS_FS);
+const progCard = program(CARD_VS, ATLAS_FS);
+const progGround = program(GROUND_VS, GROUND_FS);
+const progDilate = program(FULL_VS, DILATE_FS);
+const progOver = program(OVER_VS, OVER_FS);
+
+// ---------- leaf texture ----------
+function makeLeafTexture() {
+  const S = 256, cv = document.createElement("canvas"); cv.width = cv.height = S;
+  const g = cv.getContext("2d"), rnd = mulberry32(7);
+  g.strokeStyle = "rgba(120,100,70,1)"; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(S/2, S - 10); g.lineTo(S/2, 30); g.stroke();
+  for (let i = 0; i < 70; i++) {
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * S * 0.38;
+    const x = S/2 + Math.cos(a) * r, y = S/2 + Math.sin(a) * r * 1.1;
+    const v = 200 + rnd() * 55;
+    g.fillStyle = `rgb(${v * 0.85 | 0},${v | 0},${v * 0.7 | 0})`;
+    g.save(); g.translate(x, y); g.rotate(rnd() * Math.PI * 2);
+    g.beginPath(); g.ellipse(0, 0, 17, 7, 0, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+const leafTex = makeLeafTexture();
+
+// ---------- procedural tree ----------
+function makeTree(seed, detail) {
+  const rnd = mulberry32(seed), V = [], I = [];
+  const vert = (p, n, uv, col, leaf) => { V.push(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1], col[0], col[1], col[2], leaf); return V.length / 12 - 1; };
+  const bark = [0.30, 0.22, 0.15];
+  function tube(p0, p1, r0, r1, sides) {
+    const ax = norm(sub(p1, p0)), t0 = norm(cross(Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ax)), t1 = cross(ax, t0);
+    const base = V.length / 12;
+    for (let e = 0; e < 2; e++) for (let i = 0; i < sides; i++) {
+      const a = i / sides * Math.PI * 2, n = add(scl(t0, Math.cos(a)), scl(t1, Math.sin(a)));
+      vert(add(e ? p1 : p0, scl(n, e ? r1 : r0)), n, [0, 0], bark, 0);
+    }
+    for (let i = 0; i < sides; i++) { const j = (i + 1) % sides; I.push(base + i, base + j, base + sides + i, base + j, base + sides + j, base + sides + i); }
+  }
+  const crown = [0, 8.8, 0], crownR = [5.2, 4.2, 5.2];
+  function card(c) {
+    let nrm = norm([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+    const t0 = norm(cross(Math.abs(nrm[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], nrm)), t1 = cross(nrm, t0);
+    const rel = [(c[0] - crown[0]) / crownR[0], (c[1] - crown[1]) / crownR[1], (c[2] - crown[2]) / crownR[2]];
+    const sphereN = norm(rel), n = norm(add(scl(sphereN, 0.8), scl(nrm, 0.2)));
+    const k = 0.8 + rnd() * 0.4, inner = Math.min(1, len(rel)), ao = 0.45 + 0.55 * inner;
+    const col = [0.20 * k * ao, 0.34 * k * ao, 0.09 * k * ao];
+    const h = 0.8 + rnd() * 0.3, base = V.length / 12;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]])
+      vert(add(c, add(scl(t0, (u - 0.5) * 2 * h), scl(t1, (v - 0.5) * 2 * h))), n, [u, v], col, 1);
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  // trunk
+  let p = [0, 0, 0];
+  for (let s = 0; s < 4; s++) {
+    const q = [p[0] + (rnd() - 0.5) * 0.4, (s + 1) * 2.4, p[2] + (rnd() - 0.5) * 0.4];
+    tube(p, q, 0.42 - s * 0.08, 0.34 - s * 0.08, 8); p = q;
+  }
+  const branches = 18;
+  for (let b = 0; b < branches; b++) {
+    const h = 3.5 + rnd() * 6.5, a = rnd() * Math.PI * 2, upk = 0.35 + rnd() * 0.6;
+    const L = (3.2 + rnd() * 2.4) * (1 - (h - 3.5) / 13);
+    const p0 = [0, h, 0], dir = norm([Math.cos(a), upk, Math.sin(a)]), p1 = add(p0, scl(dir, L));
+    tube(p0, p1, 0.13, 0.03, 6);
+    const n = 30 * detail / 3 | 0;
+    for (let i = 0; i < Math.max(n, 6); i++) {
+      const t = 0.3 + rnd() * 0.7, c = add(add(p0, scl(dir, L * t)), [(rnd() - 0.5) * 2.2, (rnd() - 0.3) * 1.6, (rnd() - 0.5) * 2.2]);
+      card(c);
+    }
+  }
+  for (let i = 0; i < 40 * detail / 3; i++) card(add([0, 11.8, 0], [(rnd() - 0.5) * 3.5, (rnd() - 0.5) * 2.0, (rnd() - 0.5) * 3.5]));
+  // bounding sphere about the box centre
+  let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < V.length; i += 12) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], V[i + k]); hi[k] = Math.max(hi[k], V[i + k]); }
+  const center = scl(add(lo, hi), 0.5); let R = 0;
+  for (let i = 0; i < V.length; i += 12) R = Math.max(R, len(sub([V[i], V[i + 1], V[i + 2]], center)));
+  return { V: new Float32Array(V), I: new Uint32Array(I), center, R: R * 1.01, tris: I.length / 3, height: hi[1] };
+}
+
+// ---------- buffers and VAOs ----------
+const INST_STRIDE = 5;
+const instBuf = [0, 1, 2, 3, 4].map(() => gl.createBuffer());
+const bakeInst = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, bakeInst); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0, 0, 1]), gl.STATIC_DRAW);
+function instAttrs(buf) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 20, 0); gl.vertexAttribDivisor(5, 1);
+  gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 1, gl.FLOAT, false, 20, 16); gl.vertexAttribDivisor(6, 1);
+}
+let tree, meshVbo, meshIbo, cardVbo, cardIbo, cardIdx = 0;
+const vaos = {};
+function meshVao(inst) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v);
+  gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo);
+  const s = 48;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, s, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, s, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, s, 24);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, s, 32);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, s, 44);
+  instAttrs(inst);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, meshIbo);
+  gl.bindVertexArray(null); return v;
+}
+const quadVbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadVbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+function quadVao(inst) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+  instAttrs(inst); gl.bindVertexArray(null); return v;
+}
+function cardVao(inst) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v);
+  gl.bindBuffer(gl.ARRAY_BUFFER, cardVbo);
+  const s = 40;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, s, 0);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, s, 12);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, s, 20);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, s, 28);
+  instAttrs(inst);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cardIbo);
+  gl.bindVertexArray(null); return v;
+}
+const groundVao = (() => {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  const S = 4000; gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-S, 0, -S, S, 0, -S, -S, 0, S, S, 0, S]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+  gl.bindVertexArray(null); return v;
+})();
+const emptyVao = gl.createVertexArray();
+
+// ---------- frames per atlas kind ----------
+function framesFor(kind, grid) {
+  const f = [];
+  if (kind === "octa") {
+    for (let j = 0; j < grid; j++) for (let i = 0; i < grid; i++)
+      f.push({ cell: [i, j], dir: hemiOctDecode(i / (grid - 1) * 2 - 1, j / (grid - 1) * 2 - 1) });
+    return { cps: grid, frames: f };
+  }
+  if (kind === "ring") {
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI * 2 / 8; f.push({ cell: [k % 3, Math.floor(k / 3)], dir: [Math.sin(a), 0, Math.cos(a)] }); }
+    f.push({ cell: [2, 2], dir: [0, 1, 0] });
+    return { cps: 3, frames: f };
+  }
+  for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; f.push({ cell: [k % 2, Math.floor(k / 2)], dir: [Math.sin(a), 0, Math.cos(a)] }); }
+  f.push({ cell: [1, 1], dir: [0, 1, 0] });
+  return { cps: 2, frames: f };
+}
+function buildCards(frames) {
+  const V = [], I = [];
+  for (const fr of frames) {
+    const [r, u] = frameBasis(fr.dir), base = V.length / 10;
+    for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const p = add(tree.center, add(scl(r, (a - 0.5) * 2 * tree.R), scl(u, (b - 0.5) * 2 * tree.R)));
+      V.push(p[0], p[1], p[2], a, b, fr.cell[0], fr.cell[1], fr.dir[0], fr.dir[1], fr.dir[2]);
+    }
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, cardVbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cardIbo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW);
+  cardIdx = I.length;
+}
+
+// ---------- bake ----------
+const atlases = {};
+// gl.finish does not block in Chrome. A 1-pixel read waits for the GPU.
+const syncPx = new Uint8Array(4);
+function gpuSync() { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx); return performance.now(); }
+function makeTex(size, levels) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, size, size);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, levels > 1 ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function bake(kind, size, grid, dilatePasses) {
+  const old = atlases[kind];
+  if (old) for (const t of [old.alb, old.nrm]) gl.deleteTexture(t);
+  const { cps, frames } = framesFor(kind, grid);
+  const cell = Math.floor(size / cps), levels = Math.floor(Math.log2(size)) + 1;
+  const alb = makeTex(size, levels), nrm = makeTex(size, levels);
+  const tA = makeTex(size, 1), tN = makeTex(size, 1);
+  const depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, size, size);
+  const fbo = gl.createFramebuffer();
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); const t0 = gpuSync();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tA, 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tN, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  gl.viewport(0, 0, size, size);
+  gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfv(gl.DEPTH, 0, [1]);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+  gl.useProgram(progBake);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, leafTex); u1i(progBake, "uLeaf", 0);
+  u3f(progBake, "uCenter", tree.center); u1f(progBake, "uR", tree.R);
+  const proj = ortho(-tree.R, tree.R, -tree.R, tree.R, 0, 4 * tree.R);
+  umat(progBake, "uProj", proj);
+  gl.bindVertexArray(vaos.bake);
+  for (const f of frames) {
+    const [r, u] = frameBasis(f.dir), eye = add(tree.center, scl(f.dir, 2 * tree.R));
+    gl.viewport(f.cell[0] * cell, f.cell[1] * cell, cell, cell);
+    umat(progBake, "uView", viewFromBasis(r, u, f.dir, eye));
+    u3f(progBake, "uFrameDir", f.dir);
+    gl.drawElementsInstanced(gl.TRIANGLES, tree.I.length, gl.UNSIGNED_INT, 0, 1);
+  }
+  gl.readBuffer(gl.COLOR_ATTACHMENT0); const t1 = gpuSync();
+
+  // Dilate ping-pong, ending in the mipmapped texture.
+  gl.disable(gl.DEPTH_TEST); gl.useProgram(progDilate); gl.bindVertexArray(emptyVao);
+  gl.viewport(0, 0, size, size); u1i(progDilate, "uSrc", 0);
+  const passes = dilatePasses | 1;
+  for (const [tmp, fin, mode] of [[tA, alb, 0], [tN, nrm, 1]]) {
+    u1i(progDilate, "uMode", mode);
+    let src = tmp, dst = fin;
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, null);
+    for (let i = 0; i < passes; i++) {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dst, 0);
+      gl.bindTexture(gl.TEXTURE_2D, src);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      [src, dst] = [dst, src];
+    }
+    gl.bindTexture(gl.TEXTURE_2D, fin); gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  const t2 = gpuSync();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fbo); gl.deleteRenderbuffer(depth); gl.deleteTexture(tA); gl.deleteTexture(tN);
+  atlases[kind] = { alb, nrm, cps, cell, size, frames, drawMs: t1 - t0, postMs: t2 - t1, passes };
+}
+
+// ---------- state ----------
+const $ = id => document.getElementById(id);
+const st = { yaw: 0.6, pitch: 0.08, fps: [], spaceHeld: false };
+let forest = null, forestCount = 0;
+function makeForest(n) {
+  const rnd = mulberry32(99), a = new Float32Array(n * INST_STRIDE);
+  for (let i = 0; i < n; i++) {
+    let x, z; do { x = (rnd() - 0.5) * 2000; z = (rnd() - 0.5) * 2000; } while (x * x + z * z < 45 * 45);
+    a.set([x, 0, z, rnd() * Math.PI * 2, 0.8 + rnd() * 0.45], i * INST_STRIDE);
+  }
+  forest = a; forestCount = n;
+}
+const scratch = [0, 1, 2, 3, 4].map(() => new Float32Array(100000 * INST_STRIDE));
+const counts = [0, 0, 0, 0, 0];
+function rebuild() {
+  tree = makeTree(1234, +$("detail").value);
+  if (!meshVbo) { meshVbo = gl.createBuffer(); meshIbo = gl.createBuffer(); cardVbo = gl.createBuffer(); cardIbo = gl.createBuffer(); }
+  gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo); gl.bufferData(gl.ARRAY_BUFFER, tree.V, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, meshIbo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.I, gl.STATIC_DRAW);
+  vaos.bake = vaos.bake || meshVao(bakeInst);
+  vaos.mesh = vaos.mesh || meshVao(instBuf[0]);
+  vaos.imp = vaos.imp || [null, quadVao(instBuf[1]), quadVao(instBuf[2]), quadVao(instBuf[3])];
+  vaos.card = vaos.card || cardVao(instBuf[4]);
+  const size = +$("atlas").value, grid = +$("grid").value, dil = +$("dilate").value;
+  for (const k of ["octa", "ring", "card"]) bake(k, size, grid, dil);
+  buildCards(atlases.card.frames);
+}
+
+// ---------- draw ----------
+function setLight(p, eye) {
+  const az = $("sunAz").value * Math.PI / 180, el = $("sunEl").value * Math.PI / 180;
+  u3f(p, "uSunDir", [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]);
+  u3f(p, "uSunCol", [2.6, 2.4, 2.1]); u3f(p, "uSkyCol", [0.45, 0.55, 0.75]); u3f(p, "uGndCol", [0.18, 0.16, 0.12]);
+  u3f(p, "uFogCol", [0.62, 0.70, 0.78]); u1f(p, "uFogDen", $("fog").value / 100 / 1000 * 1.0);
+  u3f(p, "uCamPos", eye);
+  const h = $("tint").value; u3f(p, "uTint", [1, 3, 5].map(i => Math.pow(parseInt(h.substr(i, 2), 16) / 255, 2.2)));
+  const g = $("glow").value / 100; u3f(p, "uGlow", [g * 0.6, g * 0.9, g * 0.3]);
+}
+function upload(k) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf[k]);
+  gl.bufferData(gl.ARRAY_BUFFER, scratch[k].subarray(0, counts[k] * INST_STRIDE), gl.STREAM_DRAW);
+}
+function drawAtlasTier(k, view, proj, eye) {
+  if (!counts[k]) return;
+  const isCard = k === 4, p = isCard ? progCard : progImp;
+  const at = isCard ? atlases.card : k === 3 ? atlases.ring : atlases.octa;
+  gl.useProgram(p); setLight(p, eye);
+  umat(p, "uView", view); umat(p, "uProj", proj);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, at.alb); u1i(p, "uAlb", 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, at.nrm); u1i(p, "uNrm", 1);
+  u1f(p, "uCps", at.cps); u1f(p, "uCellPx", at.cell); u1f(p, "uCut", $("cut").value / 100);
+  u1f(p, "uA2C", $("a2c").checked ? 1 : 0); u1f(p, "uDebug", $("debug").checked ? 1 : 0); u1f(p, "uDepthOff", $("depthOff").checked ? 1 : 0);
+  u1f(p, "uR", tree.R); u3f(p, "uCenter", tree.center);
+  if (isCard) {
+    gl.bindVertexArray(vaos.card);
+    // uScaleK is per instance in a real host. Here every tree in one tier shares the depth scale of 1.
+    u1f(p, "uScaleK", 1);
+    gl.drawElementsInstanced(gl.TRIANGLES, cardIdx, gl.UNSIGNED_SHORT, 0, counts[k]);
+  } else {
+    u1f(p, "uScaleK", 1);
+    u1i(p, "uMode", k === 1 ? 0 : k === 2 ? 1 : 2); u1f(p, "uN", atlases.octa.cps);
+    gl.bindVertexArray(vaos.imp[k]);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, counts[k]);
+  }
+}
+const NAMES = ["Full mesh", "Octa, 3-frame", "Octa, 1-frame", "Ring 8 + top", "Crossed cards"];
+function frame(now) {
+  const dpr = Math.min(devicePixelRatio, 2), w = canvas.clientWidth * dpr | 0, h = canvas.clientHeight * dpr | 0;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const mode = $("mode").value, compare = mode === "compare";
+  if ($("orbit").checked) st.yaw += 0.004;
+  const dist = 8 * Math.pow(200, $("dist").value / 1000), fov = $("fov").value * Math.PI / 180;
+  const spacing = tree.R * 2.3;
+  const target = compare ? [0, tree.center[1], 0] : [0, 6, 0];
+  const eye = add(target, scl([Math.cos(st.pitch) * Math.sin(st.yaw), Math.sin(st.pitch), Math.cos(st.pitch) * Math.cos(st.yaw)], dist));
+  const view = lookAt(eye, target), proj = perspective(fov, w / h, 0.5, 8000), vp = mul(proj, view);
+
+  counts.fill(0);
+  const push = (k, x, y, z, yaw, s) => { const o = counts[k]++ * INST_STRIDE, a = scratch[k]; a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = yaw; a[o + 4] = s; };
+  if (compare) {
+    for (let k = 0; k < 5; k++) push(st.spaceHeld ? 0 : k, (k - 2) * spacing, 0, 0, 0, 1);
+  } else {
+    if (forestCount !== +$("count").value) makeForest(+$("count").value);
+    const kind = +$("kind").value, sw = +$("swap").value, sw2 = sw * sw, cull2 = 1500 * 1500;
+    const tz = Math.tan(fov / 2) / Math.tan(Math.PI / 6);
+    for (let i = 0; i < forestCount; i++) {
+      const o = i * INST_STRIDE, dx = forest[o] - eye[0], dz = forest[o + 2] - eye[2];
+      // ADR 0058: distance over scale, times tan(fov/2) / tan(30 deg).
+      const d = Math.sqrt(dx * dx + dz * dz) / forest[o + 4] * tz, d2 = d * d;
+      if (d2 > cull2) continue;
+      push(st.spaceHeld || d2 < sw2 ? 0 : kind, forest[o], 0, forest[o + 2], forest[o + 3], forest[o + 4]);
+    }
+  }
+  for (let k = 0; k < 5; k++) upload(k);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0.62 ** (1 / 2.2), 0.70 ** (1 / 2.2), 0.78 ** (1 / 2.2), 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  if ($("a2c").checked) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+
+  gl.useProgram(progGround); setLight(progGround, eye); umat(progGround, "uView", view); umat(progGround, "uProj", proj);
+  gl.bindVertexArray(groundVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  if (counts[0]) {
+    gl.useProgram(progMesh); setLight(progMesh, eye); umat(progMesh, "uView", view); umat(progMesh, "uProj", proj);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, leafTex); u1i(progMesh, "uLeaf", 0);
+    u1f(progMesh, "uA2C", $("a2c").checked ? 1 : 0);
+    gl.bindVertexArray(vaos.mesh); gl.drawElementsInstanced(gl.TRIANGLES, tree.I.length, gl.UNSIGNED_INT, 0, counts[0]);
+  }
+  for (let k = 1; k < 5; k++) drawAtlasTier(k, view, proj, eye);
+  gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+
+  const sa = $("showAtlas").value;
+  if (sa) {
+    gl.disable(gl.DEPTH_TEST); gl.useProgram(progOver); gl.bindVertexArray(emptyVao);
+    const s = 2 * Math.min(420 * dpr, h * 0.45) / w, sy = s * w / h;
+    for (const [i, tex] of [[0, atlases[sa].alb], [1, atlases[sa].nrm]]) {
+      gl.uniform4f(U(progOver, "uRect"), -1 + 0.01 + i * (s + 0.01), -1 + 0.02, s, sy);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); u1i(progOver, "uTex", 0); u1i(progOver, "uAlbedo", i === 0 ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+
+  // labels
+  const lab = $("labels");
+  if (compare) {
+    let html = "";
+    for (let k = 0; k < 5; k++) {
+      const p = mulPoint(vp, [(k - 2) * spacing, tree.height * 1.08, 0]);
+      if (p[2] <= 0) continue;
+      html += `<div class="lbl" style="left:${(p[0] * 0.5 + 0.5) * 100}%;top:${(0.5 - p[1] * 0.5) * 100}%">${st.spaceHeld ? NAMES[0] : NAMES[k]}</div>`;
+    }
+    lab.innerHTML = html;
+  } else lab.innerHTML = "";
+
+  st.fps.push(now); while (st.fps.length > 60) st.fps.shift();
+  const ms = st.fps.length > 1 ? (st.fps[st.fps.length - 1] - st.fps[0]) / (st.fps.length - 1) : 0;
+  showStats(ms, dist, eye);
+  requestAnimationFrame(frame);
+}
+function showStats(ms, dist, eye) {
+  const A = atlases, mib = s => (s * s * 4 * 2 * 4 / 3 / 1048576).toFixed(1);
+  const px = (2 * tree.R) / (2 * dist * Math.tan($("fov").value * Math.PI / 360)) * canvas.height;
+  const lines = [
+    `frame ${ms.toFixed(2)} ms (vsync capped)   camera ${dist.toFixed(0)} m   tree on screen about ${px.toFixed(0)} px`,
+    `tree: ${tree.tris} triangles, bounding radius ${tree.R.toFixed(2)} m, height ${tree.height.toFixed(1)} m`,
+    ``,
+    `atlas    frames  cell px  draws  bake draw ms  dilate+mips ms  2 maps RGBA8+mips MiB`,
+    ...["octa", "ring", "card"].map(k => `${k.padEnd(8)} ${String(A[k].frames.length).padStart(6)}  ${String(A[k].cell).padStart(7)}  ${String(A[k].frames.length).padStart(5)}  ${A[k].drawMs.toFixed(2).padStart(12)}  ${A[k].postMs.toFixed(2).padStart(14)}  ${mib(A[k].size).padStart(6)}`),
+    `per full-mesh draw in the octa bake: ${(A.octa.drawMs / A.octa.frames.length).toFixed(3)} ms`,
+    `octa bake fits in 4 ms slices: ${Math.ceil((A.octa.drawMs + A.octa.postMs) / 4)} Frames per species (1-pixel readPixels sync)`,
+    ``,
+    `per tree   vertices  atlas samples/pixel`,
+    `mesh       ${String(tree.V.length / 12).padStart(8)}  1 (leaf)`,
+    `octa 3     ${"4".padStart(8)}  6`,
+    `octa 1     ${"4".padStart(8)}  6 (2 used, branch-free)`,
+    `ring       ${"4".padStart(8)}  6 (up to 3 frames)`,
+    `cards      ${"16".padStart(8)}  6 (1 frame used)`,
+    ``,
+    `drawn: ${counts.map((c, k) => NAMES[k] + " " + c).join(", ")}`,
+  ];
+  $("stats").textContent = lines.join("\n");
+}
+
+// ---------- input ----------
+let drag = null;
+canvas.addEventListener("mousedown", e => drag = [e.clientX, e.clientY]);
+addEventListener("mouseup", () => drag = null);
+addEventListener("mousemove", e => {
+  if (!drag) return;
+  st.yaw -= (e.clientX - drag[0]) * 0.005; st.pitch = Math.max(-0.05, Math.min(1.5, st.pitch + (e.clientY - drag[1]) * 0.005));
+  drag = [e.clientX, e.clientY];
+});
+canvas.addEventListener("wheel", e => { const d = $("dist"); d.value = Math.max(0, Math.min(1000, +d.value + Math.sign(e.deltaY) * 25)); e.preventDefault(); }, { passive: false });
+addEventListener("keydown", e => { if (e.code === "Space") { st.spaceHeld = true; e.preventDefault(); } });
+addEventListener("keyup", e => { if (e.code === "Space") st.spaceHeld = false; });
+for (const id of ["atlas", "grid", "detail"]) $(id).addEventListener("change", rebuild);
+$("rebake").addEventListener("click", rebuild);
+$("dilate").addEventListener("change", rebuild);
+function showValues() {
+  $("distV").textContent = (8 * Math.pow(200, $("dist").value / 1000)).toFixed(0);
+  for (const id of ["fov", "swap", "dilate", "sunAz", "sunEl", "glow", "fog", "cut"]) $(id + "V").textContent = $(id).value;
+}
+document.querySelectorAll("#panel input").forEach(i => i.addEventListener("input", showValues));
+showValues();
+
+const params = new URLSearchParams(location.search);
+for (const [k, v] of params) { const el = $(k); if (el) { if (el.type === "checkbox") el.checked = v === "1"; else el.value = v; } }
+if (params.has("pitch")) st.pitch = +params.get("pitch");
+if (params.has("yaw")) st.yaw = +params.get("yaw");
+showValues();
+rebuild();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
