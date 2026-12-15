@@ -259,7 +259,7 @@ _Avoid_: world, level, frame, render state, render list, scene graph
 
 **Node**:
 One part of the Scene's 3D tree: a Group or an Attach, which holds children,
-or a leaf: a Draw, a Light, a Collider, a Speaker or an Emitter.
+or a leaf: a Draw, a Scatter, a Light, a Collider, a Speaker or an Emitter.
 _Avoid_: scene node, game object, entity, object
 
 **Group**:
@@ -488,6 +488,16 @@ _Avoid_: heightmap, height image, terrain (a game's word), data map
 The piece of a World's heightfield that covers one Chunk. Neighbouring
 tiles share their edge samples. See ADR 0052 and ADR 0055.
 _Avoid_: tile (on its own), chunk heightfield, height patch
+
+**Scatter**:
+A Pack asset, named `scatter/<stem>`, that lists Scatter points per mesh or
+LOD set; also the leaf Node that places one, as a Draw places a mesh. In a
+World, each point belongs to the Chunk that holds it. See ADR 0059.
+_Avoid_: foliage, instances, instancer, forest (a game's word)
+
+**Scatter point**:
+One entry of a Scatter: a position, a yaw and a scale.
+_Avoid_: instance, placement, spawn, pose (a Pose has no scale)
 
 **Streaming policy**:
 The rule that picks which Chunks of a World a game wants loaded, from the
