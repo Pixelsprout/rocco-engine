@@ -397,7 +397,8 @@ ids. See ADR 0045.
 _Avoid_: id generator, allocator, registry, seed
 
 **Mesh id**:
-A number the engine assigns to each loaded mesh, published in a Manifest.
+A number the engine assigns to each loaded mesh or LOD set, published in a
+Manifest.
 _Avoid_: mesh handle (the engine's internal GPU handle), mesh name, asset id
 
 **Image id**:
@@ -437,6 +438,16 @@ _Avoid_: path, file name, asset id, key
 **Manifest**:
 The name-to-id list the host hands `loaded` for one Pack.
 _Avoid_: mesh table, catalogue, registry, asset list
+
+**LOD set**:
+A Pack asset, named `lod/<stem>`, that lists the LOD tiers of one thing from
+finest to coarsest. A Draw names it in place of a mesh.
+_Avoid_: LOD group, LOD chain, mesh LODs, sidecar
+
+**LOD tier**:
+One entry of an LOD set: a mesh or the generated impostor, drawn up to its
+`until` distance. Past the last tier's `until`, the Draw draws nothing.
+_Avoid_: LOD level, LOD, detail level, visibility range
 
 **Mesh part**:
 A share of a mesh's triangles that draws with one material.
