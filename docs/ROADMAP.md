@@ -41,7 +41,7 @@ in, decisions go out, and both cross the seam as plain values.
 
 ## Where rocco stands
 
-As of 2026-11-20 the latest release is v0.15.1. Four arcs of work are
+As of 2026-12-15 the latest release is v0.18.0. Four arcs of work are
 behind it.
 
 1. **The entity game.** A fixed-timestep loop, meshes from disk, entities
@@ -61,9 +61,7 @@ behind it.
 
 **Finish the fidelity arc.** Game fonts, foot grounding and a walk-to-run
 fade, more than one shadow caster, foot contacts and IK, and render scale
-with upscaling. The immersive scene lane (`mq4bgt5o`) closes when the full
-village meets its frame budget on both reference machines
-(`examples/village/SCOPE.md`).
+with upscaling.
 
 **Start the Rocco Editor.** ADR 0042 sets its shape. The first milestone,
 Editor 1, inspects only: a Node tree, read-only properties, a Scene pane,
@@ -75,13 +73,11 @@ grilling when it starts. dex holds the members of each.
 
 - glTF animation coverage: cubic keys, morph targets, more Joints.
 - UI 2: nine-slice and tiled Panels, and the cost of an empty UI.
-- Perf and bench hygiene: the allocation pool and regression tracking.
-- Platform health: open Linux, Windows, macOS and CI bugs.
 - The open-world demo: distance culling, mesh LODs and an
   equirectangular sky.
 
 **Beside the milestones.** Small work that pays for itself goes in when it
-fits, not as a block. dex keeps it under one parent.
+fits, not as a block.
 
 ## Later arcs
 
