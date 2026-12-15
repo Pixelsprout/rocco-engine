@@ -439,6 +439,16 @@ _Avoid_: path, file name, asset id, key
 The name-to-id list the host hands `loaded` for one Pack.
 _Avoid_: mesh table, catalogue, registry, asset list
 
+**Impostor**:
+The generated LOD tier: a camera-facing quad that samples a hemi-octahedral
+atlas of the set's first mesh, baked at load. See ADR 0060.
+_Avoid_: billboard, sprite, card
+
+**Bake unit**:
+One step of an impostor bake that the upload pass runs within its 4 ms
+budget, as it runs an upload unit. See ADR 0060.
+_Avoid_: bake job, render job
+
 **LOD set**:
 A Pack asset, named `lod/<stem>`, that lists the LOD tiers of one thing from
 finest to coarsest. A Draw names it in place of a mesh.
