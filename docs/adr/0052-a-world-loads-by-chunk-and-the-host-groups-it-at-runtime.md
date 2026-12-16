@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-14. Grilled for the world streaming map
 (8mve9pce). Builds on: ADR 0003, ADR 0043, ADR 0044, ADR 0051.
+Amended by: ADR 0062 (a World's Far ground), for the assets that a
+World's Load loads.
 
 ## Context
 

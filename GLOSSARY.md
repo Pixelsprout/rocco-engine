@@ -423,10 +423,10 @@ _Avoid_: cell (the heightfield sample spacing), tile, sector
 
 **World**:
 A Prefab whose file gives a chunk size, so the host loads its assets by
-Chunk. A Load that names it directly loads no assets, and its `loaded`
-gives the tree and the World's grid: the size and the squares with content.
-A World placed inside another Prefab expands as a plain Prefab. See ADR
-0052.
+Chunk. A Load that names it directly loads only its Far ground, and its
+`loaded` gives the tree and the World's grid: the size and the squares with
+content. A World placed inside another Prefab expands as a plain Prefab. See
+ADR 0052 and ADR 0062.
 _Avoid_: level, map, terrain
 
 **Asset name**:
@@ -505,6 +505,11 @@ _Avoid_: heightmap, height image, terrain (a game's word), data map
 The piece of a World's heightfield that covers one Chunk. Neighbouring
 tiles share their edge samples. See ADR 0052 and ADR 0055.
 _Avoid_: tile (on its own), chunk heightfield, height patch
+
+**Far ground**:
+The low-resolution ground that the host builds from a World's heightfield.
+It draws in each square whose Chunk is not loaded. See ADR 0062.
+_Avoid_: terrain LOD, coarse terrain, coarse ground, far proxy, HLOD
 
 **Scatter**:
 A Pack asset, named `scatter/<stem>`, that lists Scatter points per mesh or

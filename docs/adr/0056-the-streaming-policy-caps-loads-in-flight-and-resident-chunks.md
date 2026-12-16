@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-14. Grilled for the world streaming map
 (dz7xx70d). Builds on: ADR 0046, ADR 0052, ADR 0053, ADR 0054, ADR 0055.
+Amended by: ADR 0062 (a World's Far ground), for the fog end of a game
+with a far layer.
 
 ## Context
 
