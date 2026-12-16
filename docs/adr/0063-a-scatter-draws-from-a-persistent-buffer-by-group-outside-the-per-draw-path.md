@@ -102,6 +102,9 @@ share their species meshes (ADR 0059).
   and one 116 B write per Frame. The bench ticket measures how many.
 - A Scatter is static scenery. A moving Scatter waits until a game asks.
 - The Bridge gets its first render counters. The Spans CSV gains columns.
+- The web draws a Scatter the same way. Its `stats` op gives the same
+  counts, but a web build has no Spans, so it gives no timings and has no
+  gate (ticket ez4faelt).
 - The spec's gate: on the M5 and the i7-9700F, a 2 km World of 100,000
   points of 4 LOD-set species on a fixed fly path, with release builds,
   Lockstep and Spans, gives a p95 at or below 4 ms for Interpolation plus

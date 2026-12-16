@@ -5,6 +5,8 @@ Status: accepted, 2026-12-15. Grilled for the Forest at distance map
 ADR 0060.
 Amended by: ADR 0064 (a shadow cascade picks its own tier), which
 replaces the hard shadow switch at the band middle.
+Corrected 2026-12-17 (ticket ez4faelt): the web backend is WebGPU, not
+WebGL2. The sample mask reason now rests on MSAA, not on WebGL2.
 
 ## Context
 
@@ -13,7 +15,8 @@ no memory per Draw, and leaves the fade to hide the switch. A Draw id is
 optional (ADR 0045), and a repeat Bridge step must give the same pixels.
 
 The engine has no TAA and no Frame counter in any shader. MSAA is 4x, with
-no alpha-to-coverage. WebGL2 has no sample mask. The 116-byte instance
+no alpha-to-coverage. A game can turn MSAA off, and the web has only 1 or
+4 samples per pixel. The 116-byte instance
 layout has no spare lane. Shipped engines fade LOD tiers with a screen-door
 dither (Unity URP, Unreal, Godot) and often keep the shadow tiers apart
 (research note on branch research/forest-lod-impostors).
@@ -66,8 +69,9 @@ dither (Unity URP, Unreal, Godot) and often keep the shadow tiers apart
 - A blue-noise texture. Rejected: a new binding is a breaking change.
 - A per-Frame pattern offset. Rejected: no TAA resolves it, and a repeat
   Bridge step would differ.
-- The sample mask for a finer dither. Rejected: WebGL2 lacks it, and one
-  path on every backend is simpler.
+- The sample mask for a finer dither. Rejected: it works only with MSAA
+  on, and the fade must also work with samples `Off`. One path on every
+  backend is simpler.
 - A new instance attribute for the weight. Rejected: it grows the stride
   for every Draw and is a breaking change.
 - Dithering both tiers in the Shadow pass (URP). Rejected for now: it
