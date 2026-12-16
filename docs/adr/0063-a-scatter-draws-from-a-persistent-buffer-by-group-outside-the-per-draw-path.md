@@ -3,6 +3,8 @@
 Status: accepted, 2026-12-16. Grilled for the Forest at distance map
 (xh811y3s), ticket odnt82oq. Builds on: ADR 0052, ADR 0053, ADR 0058,
 ADR 0059, ADR 0060, ADR 0061, ADR 0062.
+Amended by: ADR 0064 (a shadow cascade picks its own tier), for the
+instances the Shadow passes draw.
 
 ## Context
 

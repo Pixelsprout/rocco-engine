@@ -3,6 +3,8 @@
 Status: accepted, 2026-12-15. Prototyped for the Forest at distance map
 (xh811y3s), ticket nythg6oq. Builds on: ADR 0044, ADR 0048, ADR 0053,
 ADR 0058.
+Amended by: ADR 0064 (an impostor never casts), for `casts_shadow` and
+the shadows an impostor receives.
 
 ## Context
 

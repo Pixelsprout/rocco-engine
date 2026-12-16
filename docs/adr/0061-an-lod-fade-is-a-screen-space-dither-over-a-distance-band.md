@@ -3,6 +3,8 @@
 Status: accepted, 2026-12-15. Grilled for the Forest at distance map
 (xh811y3s), ticket wuunpexp. Builds on: ADR 0027, ADR 0048, ADR 0058,
 ADR 0060.
+Amended by: ADR 0064 (a shadow cascade picks its own tier), which
+replaces the hard shadow switch at the band middle.
 
 ## Context
 
