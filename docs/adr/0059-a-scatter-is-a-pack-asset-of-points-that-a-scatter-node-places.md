@@ -85,5 +85,4 @@ collision (ADR 0046), and it gets bulk data only in `loaded` (ADR 0051).
   Vocabulary changes. Every game rebuilds.
 - A scatter outside a World gives the game no points. Add this when a game
   asks.
-- How the host draws a scatter within the Frame budget is open on the
-  Forest at distance map.
+- ADR 0063 decides how the host draws a scatter within the Frame budget.

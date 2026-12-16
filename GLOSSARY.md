@@ -799,6 +799,11 @@ _Avoid_: native version, baseline game, control
 One named, timed section of a Frame, such as the step span.
 _Avoid_: phase, section, lap, timer
 
+**Frame stats**:
+The counts of what one Frame drew, such as Scatter points per LOD tier,
+that the Bridge and the Spans CSV report. The game does not see them.
+_Avoid_: render stats, diagnostics, counters, metrics
+
 ## The Bridge
 
 **Bridge**:
