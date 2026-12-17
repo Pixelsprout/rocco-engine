@@ -28,3 +28,5 @@ The base Load also bakes `lod/bake` and `lod/bake-custom`.
 The custom bake uses `shader/BakeProof` with its default width parameter and a cutout Surface hook.
 The native check in `checks/impostor-bake` shows both atlas maps and checks mip coverage.
 Its Spans capture records one upload unit per Frame to show each bake stage.
+
+[The bake check report](../../docs/evidence/impostor-bake-2026-12-17.md) records atlas output, mip coverage, and upload timings.
