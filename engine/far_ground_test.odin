@@ -5,6 +5,8 @@ import sg "../sokol-odin/sokol/gfx"
 import "core:testing"
 import "core:strings"
 import "core:os"
+import "core:fmt"
+import "core:slice"
 
 Far_Ground_Failed_GPU :: struct { created, destroyed: int }
 
@@ -116,25 +118,32 @@ test_far_ground_reserve_is_shared_between_worlds :: proc(t: ^testing.T) {
 @(test)
 test_far_ground_world_holds_its_image_until_unload :: proc(t: ^testing.T) {
  defer free_all(context.temp_allocator)
- files := make(map[string][]byte,context.temp_allocator)
- files["prefabs/land.json"]=transmute([]byte)string(`{"rocco_prefab":1,"chunks":{"size":2,"heightfield":"heightfield/land"},"far_ground":{"cell":1,"image":"image/ground"},"nodes":[]}`)
- files["heightfields/land.png"]=world_tile_test_png()
- files["heightfields/land.json"]=transmute([]byte)string(WORLD_TILE_TEST_SIDECAR)
- files["images/ground.png"]=png_make(1,1,PNG_RGBA,{255,255,255,255})
- dir := temp_assets_dir(t,files)
+ dir := far_ground_image_test_dir(t)
  defer os.remove_all(dir)
- f: Upload_Fixture
- upload_fixture_init(&f,dir)
- defer upload_fixture_destroy(&f)
- pack_request(&f.packs,"land",{"prefab/land"})
- pack_upload_pass(&f.packs,context.temp_allocator)
- id,found := image_table_find(f.packs.images,"image/ground")
- testing.expect(t,found)
- testing.expect_value(t,f.packs.worlds[0].far_image,id)
- testing.expect_value(t,f.packs.image_refs[image_slot(id)],1)
- pack_unload(&f.packs,"land")
- _,found=image_table_find(f.packs.images,"image/ground")
- testing.expect(t,!found)
+ for queued in ([]bool{false, true}) {
+  f: Upload_Fixture
+  upload_fixture_init(&f,dir)
+  defer upload_fixture_destroy(&f)
+  if queued {
+   pack_request(&f.packs,"land",{"prefab/land"})
+   pack_upload_pass(&f.packs,context.temp_allocator)
+  } else {
+   pack_load(&f.packs,"land",{"prefab/land"},context.temp_allocator)
+  }
+  id,found := image_table_find(f.packs.images,"image/ground")
+  if !testing.expect(t,found) { continue }
+  testing.expect_value(t,f.packs.worlds[0].far_image,id)
+  testing.expect_value(t,f.packs.image_refs[image_slot(id)],1)
+  pack_request(&f.packs,"shared",{"image/ground"})
+  pack_upload_pass(&f.packs,context.temp_allocator)
+  pack_unload(&f.packs,"land")
+  _,found=image_table_find(f.packs.images,"image/ground")
+  testing.expect(t,found)
+  testing.expect_value(t,f.packs.image_refs[image_slot(id)],1)
+  pack_unload(&f.packs,"shared")
+  _,found=image_table_find(f.packs.images,"image/ground")
+  testing.expect(t,!found)
+ }
 }
 
 @(test)
@@ -157,4 +166,45 @@ test_far_ground_placements_follow_groups_and_clear_when_world_is_absent :: proc(
  testing.expect_value(t,f.packs.worlds[0].far_placements[0].position,[3]f32{6,0,5})
  far_ground_place({},&f.packs)
  testing.expect_value(t,len(f.packs.worlds[0].far_placements),0)
+}
+
+far_ground_image_test_dir :: proc(t: ^testing.T) -> string {
+ files := make(map[string][]byte,context.temp_allocator)
+ files["prefabs/land.json"]=transmute([]byte)string(`{"rocco_prefab":1,"chunks":{"size":2,"heightfield":"heightfield/land"},"far_ground":{"cell":1,"image":"image/ground"},"nodes":[]}`)
+ files["heightfields/land.png"]=world_tile_test_png()
+ files["heightfields/land.json"]=transmute([]byte)string(WORLD_TILE_TEST_SIDECAR)
+ files["images/ground.png"]=png_make(1,1,PNG_RGBA,{255,255,255,255})
+ return temp_assets_dir(t,files)
+}
+
+@(test)
+test_far_ground_waits_for_the_browser_image_fetch :: proc(t: ^testing.T) {
+ defer free_all(context.temp_allocator)
+ dir := far_ground_image_test_dir(t)
+ defer os.remove_all(dir)
+ f: Upload_Fixture
+ upload_fixture_init(&f,dir)
+ defer upload_fixture_destroy(&f)
+ fake: Fetch_Fake
+ fetch_fake_attach(&f.packs,&fake,dir,
+  {"prefabs/land.json","heightfields/land.png","heightfields/land.json","images/ground.png"},
+  "prefabs/land.json","heightfields/land.png","heightfields/land.json")
+ image_path := fmt.tprintf("%v/images/ground.png",dir)
+ pack_request(&f.packs,"land",{"prefab/land"})
+ finished,stats := pack_upload_pass(&f.packs,context.temp_allocator)
+ testing.expect_value(t,len(finished),0)
+ testing.expect(t,stats.fetching)
+ testing.expect(t,slice.contains(fake.started[:],image_path))
+ testing.expect_value(t,len(f.packs.worlds),0)
+ fetch_fake_arrive(&f.packs,&fake,image_path,true)
+ finished,stats=pack_upload_pass(&f.packs,context.temp_allocator)
+ testing.expect_value(t,len(finished),1)
+ testing.expect(t,!stats.fetching)
+ image,found := image_table_find(f.packs.images,"image/ground")
+ if !testing.expect(t,found) { return }
+ testing.expect_value(t,f.packs.worlds[0].far_image,image)
+ testing.expect(t,slice.contains(fake.removed[:],image_path))
+ pack_unload(&f.packs,"land")
+ _,found=image_table_find(f.packs.images,"image/ground")
+ testing.expect(t,!found)
 }

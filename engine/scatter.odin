@@ -247,7 +247,7 @@ frame_render_scatters :: proc(fr: ^Frame_Render,view_proj: Mat4,pass: Surface_Pa
    material:=part.material
    if batch.weight!=0 && material.alpha_mode==.Opaque {pipeline=.Mask;part.material.alpha_cutoff=0}
    fs:=frame_render_part_params(Fs_Params{tint={1,1,1,1},glow={draw.glow.r,draw.glow.g,draw.glow.b,0},environment_params={0,0,0,batch.weight}},&part)
-   if submitted>=SCATTER_BATCH_LIMIT {if "scatter_uniform_reserve" not_in fr.packs.logged_assets {pack_log_asset(fr.packs,"scatter_uniform_reserve","Scatter uniform reserve exhausted")};return};submitted+=1
+   if submitted>=SCATTER_BATCH_LIMIT {scatter_reserve_warning(fr);return};submitted+=1
    drawn=true
    if pass==.Shadow && batch.tier<len(fr.stats.lod) {fr.stats.lod[batch.tier].scatter_triangles[cascade]+=u64(part.count/3*batch.count)}
    if fr.submits.submit_scatter!=nil {fr.submits.submit_scatter(fr.submits.ctx,pass,mesh,&part,pipeline,view_proj,fs,buffer,batch.first,instances[batch.first:batch.first+batch.count])}
