@@ -77,7 +77,7 @@ lod_shadow_pick_uses_slice_near_and_skips_impostors :: proc(t: ^testing.T) {
  testing.expect(t, added)
  set, _ := mesh_lookup(&table, id)
  fr := Frame_Render{lod_meshes = &table, stats = {lod = make([]Lod_Counts, 3, context.temp_allocator)}}
- original := []Placed{{lod = set, mesh = &table.meshes[Primitive.Cube], shadow_count = 36, transform = {scale = {1, 1, 1}}}}
+ original := []Placed{{lod = set, mesh = &table.meshes[Primitive.Cube], source_draw={casts_shadow=true}, shadow_count = 36, transform = {scale = {1, 1, 1}}}}
  view := Frame_View{camera = {fov_y = math.PI / 3}}
  picked := lod_shadow_placed(&fr, original, view, 12, 1)
  testing.expect(t, picked[0].mesh == &table.meshes[Primitive.Sphere])

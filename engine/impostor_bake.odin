@@ -103,8 +103,8 @@ impostor_load_unit :: proc(p: ^Packs, a: ^Asset_Load) -> (finished: bool, reason
   if options.shader!="" {
    id,found:=shader_table_find(&p.shaders,options.shader)
    shader,valid:=shader_lookup(&p.shaders,id)
-   if !found || !valid || !shader.ready || shader.programs[9].handle.id==0 {
-    system.eprintfln("LOD %q impostor shader %q has no bake program; rebuild its Shader asset",a.name,options.shader)
+   if !found || !valid || !shader.ready || (shader.programs[9].handle.id==0 || shader.programs[10].handle.id==0 || shader.programs[11].handle.id==0) {
+    system.eprintfln("LOD %q impostor shader %q has no bake or impostor draw program; rebuild its Shader asset",a.name,options.shader)
     load.tier+=1
     return false,""
    }

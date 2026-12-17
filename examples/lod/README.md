@@ -52,3 +52,13 @@ The native check in `checks/impostor-bake` shows both atlas maps and checks mip 
 Its Spans capture records one upload unit per Frame to show each bake stage.
 
 [The bake check report](../../docs/evidence/impostor-bake-2026-12-17.md) records atlas output, mip coverage, and upload timings.
+
+The white impostor intersects the ground through its atlas depth.
+The small elevated cube casts its reduced-tier shadow across that surface.
+The custom cutout uses its authored lighting hook and ignores Draw material and shader values.
+The orange sphere shows a mesh-to-impostor fade.
+The impostor keeps Draw tint and glow.
+
+`checks/impostor-draw` verifies two persistent instances with independent transforms and tint.
+The callback accepts a Surface_Instance buffer, its first record, and its record count.
+[The draw report](../../docs/evidence/impostor-draw-2026-12-17.md) records native and WebGPU checks.

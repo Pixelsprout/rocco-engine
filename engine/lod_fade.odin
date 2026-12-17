@@ -22,21 +22,22 @@ lod_camera_fades :: proc(fr: ^Frame_Render, view: Frame_View, values: []Shader_V
   weight := lod_fade_weight(p.lod.lod.tiers, selected, distance)
   if weight == 0 { continue }
   coarse: ^Mesh
+  coarse_imp: ^Lod_Impostor
   if selected + 1 < len(p.lod.lod.tiers) {
    index: int
-   coarse, index = lod_pick(fr.lod_meshes, p.lod.lod.tiers, p.lod.lod.tiers[selected].until)
-   if coarse == nil || index != selected + 1 { continue }
+   coarse, coarse_imp, index = lod_camera_pick(fr.lod_meshes, p.lod.lod.tiers, p.lod.lod.tiers[selected].until)
+   if coarse == nil && coarse_imp==nil || index != selected + 1 { continue }
   }
   fr.stats.counts[.Draws_In_Band] += 1
   fr.placed[i].lod_weight = weight
   fr.placed[i].selected = p.selected && lod_depth_tier(weight)
-  if coarse != nil {
-   p.mesh = coarse
+  if coarse != nil || coarse_imp!=nil {
+   p.impostor=coarse_imp
+   if coarse!=nil {p.mesh = coarse}
    p.lod_tier += 1
    p.lod_weight = -weight
    p.selected = p.selected && lod_depth_tier(-weight)
-   p.parts = lod_resolve_parts(fr.packs, &p.source_draw, coarse, values, fr.render_time)
-   p.box = coarse.box
+   if coarse!=nil {p.parts = lod_resolve_parts(fr.packs, &p.source_draw, coarse, values, fr.render_time);p.box = coarse.box}
    append(&fr.placed, p)
   }
  }

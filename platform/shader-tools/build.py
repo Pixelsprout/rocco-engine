@@ -124,7 +124,7 @@ def interface(declaration):
 
 
 def prelude_fingerprint(contract_dir):
-    sources = [(contract_dir / name).read_bytes() for name in ("vertex.glsl", "surface.glsl", "post.glsl")]
+    sources = [(contract_dir / name).read_bytes() for name in ("vertex.glsl", "surface.glsl", "post.glsl", "impostor_vertex.glsl", "impostor_fragment.glsl")]
     sources.append((TOOLS / "wrappers.py").read_bytes())
     return digest(b"\0".join(source.replace(b"\r\n", b"\n") for source in sources)).hex()
 
@@ -247,7 +247,15 @@ def main():
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--if-present", action="store_true")
     parser.add_argument("--watch", action="store_true", help="watch the declaration and declared shader hooks by content")
+    parser.add_argument("--engine-impostor", type=Path)
     args = parser.parse_args()
+    if args.engine_impostor:
+        with tempfile.TemporaryDirectory() as directory:
+            declaration = Path(directory) / "default.json"
+            declaration.write_text(json.dumps({"contract":1,"shaders":[{"name":"ImpostorDefault","kind":"surface","max_displacement":0,"skinning":False,"instancing":True}]}))
+            result = build(declaration, Path(directory)/"assets", Path(directory)/"helpers", args.contract, args.shdc, args.install)
+            write_changed(args.engine_impostor, (Path(directory)/"assets/ImpostorDefault.shaderpack").read_bytes())
+        return
     if args.if_present and not args.watch and not args.declarations.exists():
         return
     if args.watch:

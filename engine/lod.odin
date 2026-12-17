@@ -123,11 +123,12 @@ lod_shadow_placed :: proc(fr: ^Frame_Render, original: []Placed, view: Frame_Vie
  result := make([dynamic]Placed, 0, len(original), context.temp_allocator)
  for p in original {
   p := p
-  if p.lod != nil && p.shadow_count > 0 {
+  if p.lod != nil && p.source_draw.casts_shadow {
    mesh, tier := lod_pick(fr.lod_meshes, p.lod.lod.tiers, lod_distance(near, p.transform.scale, view.camera.fov_y), shadow = true)
    if mesh == nil { continue }
+   p.impostor = nil
    p.mesh, p.lod_tier = mesh, tier
-   p.parts = lod_resolve_parts(fr.packs, &p.source_draw, mesh, nil, fr.render_time)
+   p.parts = lod_resolve_parts(fr.packs, &p.source_draw, mesh, fr.scene_values, fr.render_time)
    p.shadow_count = parts_shadow_count(p.parts)
    p.box, p.bounds_resolved = mesh.box, true
   }
@@ -184,4 +185,21 @@ lod_resolve_parts :: proc(p: ^Packs, draw: ^Draw, mesh: ^Mesh, values: []Shader_
   selected.slot_materials.length = uint(count)
  }
  return surface_resolve_parts(p, &selected, mesh, values, time)
+}
+
+lod_camera_pick :: proc(table: ^Mesh_Table, tiers: []Lod_Tier, distance: f32) -> (mesh: ^Mesh, impostor: ^Lod_Impostor, index: int) {
+ selected := -1
+ for tier,i in tiers {if distance<tier.until {selected=i;break}}
+ if selected<0 {return nil,nil,-1}
+ for i:=selected;i<len(tiers);i+=1 {
+  if options:=tiers[i].impostor;options!=nil && options.atlas!=nil && options.atlas.ready {return nil,options,i}
+  m,j:=lod_pick(table,tiers,tiers[i-1].until if i>0 else 0)
+  if m!=nil && j==i {return m,nil,i}
+ }
+ for i:=selected-1;i>=0;i-=1 {
+  if options:=tiers[i].impostor;options!=nil && options.atlas!=nil && options.atlas.ready {return nil,options,i}
+  m,j:=lod_pick(table,tiers,tiers[i-1].until if i>0 else 0)
+  if m!=nil && j==i {return m,nil,i}
+ }
+ return nil,nil,-1
 }

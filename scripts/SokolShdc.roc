@@ -14,20 +14,22 @@ SokolShdc := [].{
 	}
 
 	## Regenerates engine/shader_basic.odin with compact GL storage bindings,
-	## engine/shader_particles.odin and engine/shader_impostor_bake.odin.
-	## On a failure all three files keep their
+	## engine/shader_particles.odin, engine/shader_impostor_bake.odin, and the default impostor package.
+	## On a failure all generated files keep their
 	## old bytes.
 	build! : Str => Try({}, _)
 	build! = |shdc| {
 		basic_before = Path.utf8(basic.output).read_bytes!()?
 		particles_before = Path.utf8(particles.output).read_bytes!()?
 		impostor_before = Path.utf8(impostor.output).read_bytes!()?
+		default_before = Path.utf8("engine/shaders/impostor-default.shaderpack").read_bytes!()?
 		match generate!(shdc) {
 			Ok(compacted) => Path.utf8(basic.output).write_utf8!(compacted)
 			Err(problem) => {
 				Path.utf8(basic.output).write_bytes!(basic_before)?
 				Path.utf8(particles.output).write_bytes!(particles_before)?
 				Path.utf8(impostor.output).write_bytes!(impostor_before)?
+				Path.utf8("engine/shaders/impostor-default.shaderpack").write_bytes!(default_before)?
 				Err(problem)
 			}
 		}
@@ -52,6 +54,7 @@ shdc_args = |shader| ["-i", shader.input, "-o", shader.output, "-l", "metal_maco
 # here leaves nothing half written.
 generate! : Str => Try(Str, _)
 generate! = |shdc| {
+	Cmd.new("python3").args(["platform/shader-tools/build.py", "--engine-impostor", "engine/shaders/impostor-default.shaderpack", "--shdc", shdc].map(OsStr.from_str)).call!()?
 	run_shdc!(shdc, basic)?
 	text = Path.utf8(basic.output).read_utf8!()?
 	compacted = compact_odin(text) ? |problem| Failed("${basic.output}: ${describe(problem)}")

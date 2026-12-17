@@ -27,7 +27,7 @@ Material_Override :: Roc_VocabularyNode_Draw_Material
 Material_Slot :: Roc_VocabularyNode_Draw_Materials_Slot
 
 Surface_Pass :: enum { Colour, Shadow, Selection, Bake }
-Shader_Layout :: enum { Rigid, Skinned, Instanced }
+Shader_Layout :: enum { Rigid, Skinned, Instanced, Impostor, Impostor_Instanced }
 Shader_Pipeline_Key :: struct { pass: Surface_Pass, layout: Shader_Layout, alpha: Alpha_Mode, cull: sg.Cull_Mode }
 Shader_Program :: struct { reflection: json.Object, handle: sg.Shader }
 Shader :: struct {
@@ -37,7 +37,7 @@ Shader :: struct {
 	retire_after: u64,
 	generation: u16,
 	package_data: Shader_Package,
-	programs: [10]Shader_Program,
+	programs: [14]Shader_Program,
 	pipelines: map[Shader_Pipeline_Key]sg.Pipeline,
 	post_pipelines: [2]sg.Pipeline,
 	samplers: [4]sg.Sampler,
@@ -251,7 +251,7 @@ shader_pipeline :: proc(t: ^Shader_Table, s: ^Shader, key: Shader_Pipeline_Key) 
 	if key.pass != .Colour && key.alpha == .Blend { key.alpha = .Opaque }
 	if pip, has := s.pipelines[key]; has { return pip, true }
 	if !s.ready || len(s.pipelines) >= SHADER_PIPELINE_LIMIT { return {}, false }
-	index := 9 if key.pass == .Bake else int(key.layout) * 3 + int(key.pass); program := s.programs[index]
+	index := (12 if key.pass==.Colour else 13) if key.layout==.Impostor_Instanced else (10 if key.pass==.Colour else 11) if key.layout==.Impostor else 9 if key.pass == .Bake else int(key.layout) * 3 + int(key.pass); program := s.programs[index]
 	if program.handle.id == 0 { return {}, false }
 	d := sg.Pipeline_Desc{shader = program.handle, index_type = .UINT16, face_winding = .CCW, cull_mode = key.cull, depth = {pixel_format = TARGET_DEPTH_FORMAT, compare = .GREATER_EQUAL, write_enabled = true}, colors = {0 = {pixel_format = HDR_COLOR_FORMAT}}, sample_count = t.sample_count}
 	if key.pass == .Shadow { d.colors[0].pixel_format = .NONE; d.depth.pixel_format = .DEPTH; d.depth.bias = SHADOW_DEPTH_BIAS; d.depth.bias_slope_scale = SHADOW_SLOPE_BIAS; d.sample_count = 1 }
@@ -272,7 +272,8 @@ shader_pipeline :: proc(t: ^Shader_Table, s: ^Shader, key: Shader_Pipeline_Key) 
 	// Sokol rejects attributes absent from the compiled vertex stage.
 	active: [16]bool; for a in shader_array(program.reflection["attrs"]) { active[shader_int(shader_object(a)["slot"])] = true }
 	for &a, i in d.layout.attrs { if !active[i] { a = {} } }
-	pip := sg.make_pipeline(d)
+	if key.layout==.Impostor || key.layout==.Impostor_Instanced {d.index_type=.NONE;d.layout={};if key.layout==.Impostor_Instanced {d.layout.buffers[0]={stride=size_of(Surface_Instance),step_func=.PER_INSTANCE};for i in 0..<4 {d.layout.attrs[i]={format=.FLOAT4,offset=i32(i*16)}};for i in 0..<3 {d.layout.attrs[4+i]={format=.FLOAT3,offset=i32(64+i*12)}};d.layout.attrs[7]={format=.FLOAT4,offset=100}}}
+ pip := sg.make_pipeline(d)
 	if sg.query_pipeline_state(pip) != .VALID { sg.destroy_pipeline(pip); return {}, false }
 	s.pipelines[key] = pip; return pip, true
 }
@@ -302,6 +303,8 @@ shader_host_prelude :: proc() -> string {
 	source :: #load("../platform/shader-tools/contract-v1/vertex.glsl", string) + "\x00" +
 		#load("../platform/shader-tools/contract-v1/surface.glsl", string) + "\x00" +
 		#load("../platform/shader-tools/contract-v1/post.glsl", string) + "\x00" +
+  #load("../platform/shader-tools/contract-v1/impostor_vertex.glsl", string) + "\x00" +
+  #load("../platform/shader-tools/contract-v1/impostor_fragment.glsl", string) + "\x00" +
 		#load("../platform/shader-tools/wrappers.py", string)
 	normalized, _ := strings.replace_all(source, "\r\n", "\n", context.temp_allocator)
 	return shader_hash_text(transmute([]byte)normalized)
