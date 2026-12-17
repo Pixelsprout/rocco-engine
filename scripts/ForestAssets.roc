@@ -28,7 +28,7 @@ prepare! = || {
 	files = manifest.get("files")?.items()?.map_try(
 		|entry| {
 			path = entry.get("path")?.text()?
-			if !safe_path(path) {
+			if !is_safe_path(path) {
 				return Err(UnsafePath(path))
 			}
 			Ok({ path, sha256: entry.get("sha256")?.text()? })
@@ -80,8 +80,8 @@ verify = |{ bytes, expected, name }| {
 	}
 }
 
-safe_path : Str -> Bool
-safe_path = |path| {
+is_safe_path : Str -> Bool
+is_safe_path = |path| {
 	!path.is_empty() and !path.starts_with("/") and !path.contains("\\") and !path.contains(":") and path.split_on("/").all(|part| part != ".." and part != "." and !part.is_empty())
 }
 
@@ -95,6 +95,6 @@ expect {
 	verify({ bytes, expected: Crypto.SHA256.hash(bytes).to_hex(), name: "asset" }) == Ok({})
 }
 
-expect ["meshes/ash.glb", "SOURCES.md"].all(safe_path)
+expect ["meshes/ash.glb", "SOURCES.md"].all(is_safe_path)
 
-expect ["../x", "/x", "x/../../y", "C:/x", "x\\y", "x//y"].all(|path| !safe_path(path))
+expect ["../x", "/x", "x/../../y", "C:/x", "x\\y", "x//y"].all(|path| !is_safe_path(path))
