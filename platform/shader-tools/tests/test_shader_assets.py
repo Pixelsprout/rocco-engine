@@ -43,7 +43,7 @@ class OutputTests(unittest.TestCase):
                 before = path.read_bytes()
                 path.write_bytes(before + b"\n// changed\n")
                 self.assertNotEqual(prelude_fingerprint(contract), original)
-                path.write_bytes(before.replace(b"\n", b"\r\n"))
+                path.write_bytes(before.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
                 self.assertEqual(prelude_fingerprint(contract), original)
                 path.write_bytes(before)
 
