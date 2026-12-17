@@ -263,7 +263,8 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
 - **Shader reload.** The page's files never change, so the host does not
   watch the shader packs.
 - **Spans, capture and GPU timing.** These measure native runs only. A web
-  build has none of them.
+  build has none of them. The Bridge `stats` op returns render counts
+  with no timings.
 - **Quit.** A `Quit` Command stops the game, but the browser tab stays
   open. The page gets a `rocco:quit` event and decides what to show, as
   [Events](#events) explains.

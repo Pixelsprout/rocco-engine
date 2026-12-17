@@ -26,6 +26,7 @@ Bridge := [].{
 		\\       [--gamepads <json>]
 		\\       [--pointer <x,y> [--held-mouse <b>]... [--tap-mouse <b>]... [--wheel <dx,dy>] [--outside]]
 		\\  scene
+		\\  stats
 		\\  tell <port> <message>
 		\\  tell <port> --file <path>
 		\\  screenshot <path>
@@ -80,6 +81,7 @@ Bridge := [].{
 			["hello"] => Hello
 			["step", .. as flags] => Step(parse_step(flags)?)
 			["scene"] => Scene
+			["stats"] => Stats
 			["tell", port, "--file", path] => Tell({ port, text: File(path) })
 			["tell", port, message] if !message.starts_with("--") => Tell({ port, text: Message(message) })
 			["screenshot", path] => Screenshot(path)
@@ -125,7 +127,7 @@ Bridge := [].{
 	}
 }
 
-Action : [Hello, Step(Driver.Step), Scene, Tell({ port : Str, text : [Message(Str), File(Str)] }), Screenshot(Str), Quit, FreePort, Relay]
+Action : [Hello, Step(Driver.Step), Scene, Stats, Tell({ port : Str, text : [Message(Str), File(Str)] }), Screenshot(Str), Quit, FreePort, Relay]
 
 # --name=value is the same as --name value, as argparse reads it.
 split_equals : List(Str) -> List(Str)
@@ -297,6 +299,7 @@ ops! = |options| {
 		Hello => Hello({ devices: options.devices })
 		Step(step) => Step(step)
 		Scene => Scene
+		Stats => Stats
 		Quit => Quit
 		Tell({ port, text: Message(message) }) => Tell({ port, message })
 		Tell({ port, text: File(path) }) => {
@@ -389,6 +392,7 @@ requests = |args| {
 		Hello => Hello({ devices: options.devices })
 		Step(step) => Step(step)
 		Scene => Scene
+		Stats => Stats
 		Quit => Quit
 		Tell({ port, text: Message(message) }) => Tell({ port, message })
 		other => return Ok([Str.inspect(other)])
@@ -440,3 +444,5 @@ expect {
 	)
 	actual == [Ok({ port: PortFlag(7878), wait_millis: 1500, action: Quit }), Ok({ port: PortFlag(9000), wait_millis: 0, action: Relay }), Err(Usage), Err(Usage), Err(Usage), Err(Usage)]
 }
+
+expect requests(["stats"]) == Ok(["{\"op\":\"stats\"}"])

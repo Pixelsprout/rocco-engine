@@ -132,7 +132,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	}
 	if s.capture.on { capture_frame_end(&s.capture, s.steps, steps, alpha, view.camera, s.seam.has_prev) }
 	s.frame_count += 1
-	span_frame_end(&s.spans, s.frame_count, steps)
+	span_frame_end(&s.spans, s.frame_count, steps, s.frame_render.stats)
 
 	if exit_after_frames_reached(s.exit_after_frames, s.frame_count) {
 		bridge_frame_limit_reached(s)
