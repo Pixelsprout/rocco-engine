@@ -162,8 +162,8 @@ scatter_shadow_uses_persistent_range_outside_camera_and_finer_mesh :: proc(t: ^t
  packs_init(&p,"missing",context.allocator)
  p.meshes=&table
  defer packs_destroy(&p)
- group:=Scatter_Group{mesh=id,first=1,count=2,box={{-0.5,-0.5,-0.5},{0.5,0.5,0.5}},max_scale=2,min_scale=1}
- placement:=Scatter_Placement{buffer={id=71},instances=make([]Surface_Instance,3,context.temp_allocator)}
+ group:=Scatter_Group{mesh=id,first=1,count=2,box={{-0.5,-0.5,-0.5},{0.5,0.5,0.5}},shadow_count=1,max_scale=2,min_scale=1}
+ placement:=Scatter_Placement{buffer={id=71},instances=make([]Surface_Instance,3,context.temp_allocator),shadow_ranges={Scatter_Shadow_Range{first=1,count=2,box=group.box}}}
  batches:=make([dynamic]Scatter_Batch,context.temp_allocator)
  append(&batches,Scatter_Batch{&placement,&group,Draw{mesh=id,casts_shadow=true}})
  proof:Scatter_Shadow_Proof
@@ -266,4 +266,29 @@ scatter_fade_batches_keep_trees_from_every_square :: proc(t: ^testing.T) {
 			testing.expect_value(t, instance.tint, tint)
 		}
 	}
+}
+
+@(test)
+scatter_shadow_culls_outside_ranges_within_a_square :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	meshes: Mesh_Table
+	mesh_table_init(&meshes, 16, context.allocator, context.allocator)
+	defer mesh_table_destroy(&meshes)
+	packs: Packs
+	packs_init(&packs, "missing-scatter-assets", context.allocator)
+	packs.meshes = &meshes
+	defer packs_destroy(&packs)
+	asset := scatter_add(&packs, "scatter/two-trees", {points = []Scatter_Point{
+		{mesh = "primitive/cube", pos = {0, 0, 0.5}, scale = 1},
+		{mesh = "primitive/cube", pos = {60, 0, 0.5}, scale = 1},
+	}})
+	placement := scatter_placement_build(&packs, asset, POSE_IDENTITY, {1, 1, 1}, {}, 128)
+	defer scatter_placement_destroy(&placement, context.allocator)
+	testing.expect_value(t, len(placement.groups), 1)
+	batches := make([dynamic]Scatter_Batch, context.temp_allocator)
+	append(&batches, Scatter_Batch{&placement, &placement.groups[0], Draw{casts_shadow = true}})
+	stats: [1]Lod_Counts
+	fr := Frame_Render{packs = &packs, scatter_batches = batches, stats = {lod = stats[:]}}
+	frame_render_scatters(&fr, mat4_identity(), .Shadow)
+	testing.expect_value(t, fr.stats.lod[0].scatter_casters[0], u64(1))
 }

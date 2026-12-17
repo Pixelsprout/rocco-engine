@@ -11,15 +11,24 @@ import "core:strings"
 
 SCATTER_PREFIX :: "scatter/"
 SCATTER_UPLOAD_POINTS :: 8192
+SCATTER_SHADOW_CELL :: 16.0
 SCATTER_BATCH_LIMIT :: 4096
 SCATTER_PLACEMENT_LIMIT :: 256
 SCATTER_UNIFORM_SLOTS :: SCATTER_BATCH_LIMIT * 6 * (MAX_CASCADES + 2)
 
 Scatter_Point :: struct { mesh: string, pos: [3]f32, yaw, scale: f32 }
 Scatter_Data :: struct { points: []Scatter_Point }
-Scatter_Sorted_Point :: struct { point: Scatter_Point, column, row: i32 }
+Scatter_Sorted_Point :: struct { point: Scatter_Point, column, row, shadow_column, shadow_row: i32 }
 Scatter_Asset :: struct { name: string, data: Scatter_Data, refs: int, live: bool, base: Scatter_Placement }
-Scatter_Group :: struct { mesh: u32, column, row: i32, first, count: int, box, source_box: Box, min_scale, max_scale: f32 }
+Scatter_Group :: struct {
+	mesh: u32,
+	column, row: i32,
+	first, count: int,
+	box, source_box, shadow_source_box: Box,
+	shadow_first, shadow_count: int,
+	min_scale, max_scale: f32,
+}
+Scatter_Shadow_Range :: struct { first, count: int, box: Box }
 Scatter_Placement :: struct {
  allocator: mem.Allocator,
  failed: bool,
@@ -30,6 +39,7 @@ Scatter_Placement :: struct {
  cell: f32,
  instances: []Surface_Instance,
  groups: []Scatter_Group,
+ shadow_ranges: []Scatter_Shadow_Range,
  buffer: sg.Buffer,
  uploaded: int,
 }
@@ -76,15 +86,24 @@ scatter_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (data: Scatter
 
 scatter_sorted :: proc(data: Scatter_Data, pose: Pose, cell: f32, allocator: mem.Allocator) -> []Scatter_Sorted_Point {
  result := make([]Scatter_Sorted_Point,len(data.points),allocator)
+ shadow_cell := min(cell, SCATTER_SHADOW_CELL)
  for point,i in data.points {
   point := point
   point.pos = pose.pos + linalg.quaternion128_mul_vector3(pose.rot,point.pos)
-  result[i]={point,i32(math.floor(point.pos.x/cell)),i32(math.floor(point.pos.z/cell))}
+  result[i] = {
+   point,
+   i32(math.floor(point.pos.x / cell)),
+   i32(math.floor(point.pos.z / cell)),
+   i32(math.floor(point.pos.x / shadow_cell)),
+   i32(math.floor(point.pos.z / shadow_cell)),
+  }
  }
  slice.stable_sort_by(result,proc(a,b: Scatter_Sorted_Point)->bool {
   if a.row != b.row { return a.row < b.row }
   if a.column != b.column { return a.column < b.column }
-  return a.point.mesh < b.point.mesh
+  if a.point.mesh != b.point.mesh { return a.point.mesh < b.point.mesh }
+  if a.shadow_row != b.shadow_row { return a.shadow_row < b.shadow_row }
+  return a.shadow_column < b.shadow_column
  })
  return result
 }
@@ -117,6 +136,7 @@ scatter_placement_destroy :: proc(placement: ^Scatter_Placement,allocator: mem.A
  if placement.buffer.id != 0 { sg.destroy_buffer(placement.buffer) }
  delete(placement.instances,allocator)
  delete(placement.groups,allocator)
+ delete(placement.shadow_ranges, allocator)
  placement^={}
 }
 
@@ -124,30 +144,50 @@ scatter_placement_build :: proc(p: ^Packs,asset: u32,pose: Pose,tint,glow: Rgb,c
  result := Scatter_Placement{allocator=p.allocator,asset=asset,pose=pose,tint=tint,glow=glow,cell=cell}
  sorted := scatter_sorted(p.scatters[asset-1].data,pose,cell,context.temp_allocator)
  result.instances=make([]Surface_Instance,len(sorted),p.allocator)
- groups := make([dynamic]Scatter_Group,p.allocator)
- count:=0
+ groups := make([dynamic]Scatter_Group, p.allocator)
+ ranges := make([dynamic]Scatter_Shadow_Range, p.allocator)
+ previous: Scatter_Sorted_Point
+ count := 0
  for each in sorted {
   point := each.point
-  mesh_id,found := mesh_table_find(p.meshes,point.mesh)
+  mesh_id, found := mesh_table_find(p.meshes, point.mesh)
   if !found { continue }
-  mesh,live := mesh_lookup(p.meshes,mesh_id)
+  mesh, live := mesh_lookup(p.meshes, mesh_id)
   if !live || mesh_skinned(mesh) { continue }
   rotation := pose.rot * quaternion(x=0,z=0,y=math.sin(point.yaw*0.5),w=math.cos(point.yaw*0.5))
   x := Draw_Transform{position=point.pos,rotation=rotation,scale={point.scale,point.scale,point.scale},scale_rotation=1}
   model := draw_model_matrix(x)
-  i:=count;count+=1
-  result.instances[i]=surface_instance({model=model,normal_model=draw_normal_matrix(x)},{tint.r,tint.g,tint.b,1})
-  box := box_transform(scatter_source_box(p.meshes,mesh),model)
-  if len(groups)==0 || groups[len(groups)-1].column!=each.column || groups[len(groups)-1].row!=each.row || groups[len(groups)-1].mesh!=mesh_id {
-   append(&groups,Scatter_Group{mesh=mesh_id,column=each.column,row=each.row,first=i,box=box,source_box=scatter_source_box(p.meshes,mesh),min_scale=point.scale,max_scale=point.scale})
+  i := count
+  count += 1
+  result.instances[i] = surface_instance({model=model,normal_model=draw_normal_matrix(x)},{tint.r,tint.g,tint.b,1})
+  new_group := len(groups) == 0 || previous.column != each.column || previous.row != each.row || previous.point.mesh != point.mesh
+  if new_group {
+   camera_box, shadow_box := scatter_source_boxes(p.meshes, mesh)
+   append(&groups, Scatter_Group{
+    mesh = mesh_id, column = each.column, row = each.row, first = i, shadow_first = len(ranges),
+    source_box = camera_box, shadow_source_box = shadow_box,
+    min_scale = point.scale, max_scale = point.scale,
+   })
   }
   group := &groups[len(groups)-1]
-  group.count+=1
-  group.min_scale=min(group.min_scale,point.scale); group.max_scale=max(group.max_scale,point.scale)
-  for axis in 0 ..< 3 { group.box.min[axis]=min(group.box.min[axis],box.min[axis]); group.box.max[axis]=max(group.box.max[axis],box.max[axis]) }
+  box := box_transform(group.source_box, model)
+  group.box = scatter_box_union(group.box, box) if group.count > 0 else box
+  group.count += 1
+  group.min_scale = min(group.min_scale, point.scale)
+  group.max_scale = max(group.max_scale, point.scale)
+  if new_group || previous.shadow_column != each.shadow_column || previous.shadow_row != each.shadow_row {
+   append(&ranges, Scatter_Shadow_Range{first = i})
+   group.shadow_count += 1
+  }
+  shadow := &ranges[len(ranges)-1]
+  box = box_transform(group.shadow_source_box, model)
+  shadow.box = scatter_box_union(shadow.box, box) if shadow.count > 0 else box
+  shadow.count += 1
+  previous = each
  }
- result.instances=result.instances[:count]
- result.groups=groups[:]
+ result.instances = result.instances[:count]
+ result.groups = groups[:]
+ result.shadow_ranges = ranges[:]
  return result
 }
 
@@ -208,17 +248,31 @@ scatter_visit :: proc(fr: ^Frame_Render,node: ^Scatter_Node,parent: ^Walk_Parent
 frame_render_scatters :: proc(fr: ^Frame_Render,view_proj: Mat4,pass: Surface_Pass,near: f32=0,cascade: int=0,fov: f32=math.PI/3) {
  if fr.packs==nil { return }
  batches:=fr.scatter_camera[:]
- if pass==.Shadow {
-  shadows:=make([dynamic]Scatter_Camera_Batch,context.temp_allocator)
+ if pass == .Shadow {
+  shadows := make([dynamic]Scatter_Camera_Batch, context.temp_allocator)
+  planes := frustum_from_matrix(view_proj)
   for source in fr.scatter_batches {
-   if !source.draw.casts_shadow || !frustum_contains_box(frustum_from_matrix(view_proj),source.group.box) {continue}
-   mesh,ok:=mesh_lookup(fr.packs.meshes,source.group.mesh)
-   if !ok {continue}
-   tier:=0
-   if len(mesh.lod.tiers)>0 {mesh,tier=lod_pick(fr.packs.meshes,mesh.lod.tiers,lod_distance(near,{source.group.max_scale,source.group.max_scale,source.group.max_scale},fov),true)}
-   if mesh!=nil {append(&shadows,Scatter_Camera_Batch{source=source,mesh=mesh,tier=tier,first=source.group.first,count=source.group.count})}
+   group := source.group
+   if !source.draw.casts_shadow || !frustum_contains_box(planes, group.box) { continue }
+   mesh, ok := mesh_lookup(fr.packs.meshes, group.mesh)
+   if !ok { continue }
+   tier := 0
+   if len(mesh.lod.tiers) > 0 {
+    scale := group.max_scale
+    mesh, tier = lod_pick(fr.packs.meshes, mesh.lod.tiers, lod_distance(near, {scale, scale, scale}, fov), true)
+   }
+   if mesh == nil { continue }
+   for range in scatter_group_shadow_ranges(source) {
+    if !frustum_contains_box(planes, range.box) { continue }
+    last := len(shadows) - 1
+    if last >= 0 && shadows[last].source.placement == source.placement && shadows[last].source.group == group && shadows[last].first + shadows[last].count == range.first {
+     shadows[last].count += range.count
+    } else {
+     append(&shadows, Scatter_Camera_Batch{source = source, mesh = mesh, tier = tier, first = range.first, count = range.count})
+    }
+   }
   }
-  batches=shadows[:]
+  batches = shadows[:]
  }
  submitted:=0
  for batch in batches {
@@ -273,15 +327,47 @@ scatter_count_drawn :: proc(fr:^Frame_Render,batch:Scatter_Camera_Batch) {
  if source!=nil && len(source.lod.tiers)>0 {fr.stats.lod[batch.tier].scatter_points+=u64(batch.count)}
 }
 
-scatter_source_box :: proc(table: ^Mesh_Table,mesh: ^Mesh)->Box {
- box:=mesh.box
+@(private = "file")
+scatter_source_boxes :: proc(table: ^Mesh_Table, mesh: ^Mesh) -> (camera, shadow: Box) {
+ camera, shadow = mesh.box, mesh.box
  for tier in mesh.lod.tiers {
-  candidate:=box
-  if tier.impostor!=nil && tier.impostor.atlas!=nil && tier.impostor.atlas.radius>0 {a:=tier.impostor.atlas;candidate={a.center-a.radius,a.center+a.radius}}
-  if id,found:=mesh_table_find(table,tier.mesh);found {if m,ok:=mesh_lookup(table,id);ok {candidate=m.box}}
-  box.min=linalg.min(box.min,candidate.min);box.max=linalg.max(box.max,candidate.max)
+  if tier.impostor != nil {
+   atlas := tier.impostor.atlas
+   if atlas != nil && atlas.radius > 0 {
+    camera = scatter_box_union(camera, {atlas.center - atlas.radius, atlas.center + atlas.radius})
+   }
+  } else if id, found := mesh_table_find(table, tier.mesh); found {
+   if m, ok := mesh_lookup(table, id); ok { shadow = scatter_box_union(shadow, m.box) }
+  }
+ }
+ camera = scatter_box_union(camera, shadow)
+ return
+}
+
+@(private = "file")
+scatter_box_union :: proc(a, b: Box) -> Box {
+ return {linalg.min(a.min, b.min), linalg.max(a.max, b.max)}
+}
+
+@(private = "file")
+scatter_group_shadow_ranges :: proc(batch: Scatter_Batch) -> []Scatter_Shadow_Range {
+ first := batch.group.shadow_first
+ return batch.placement.shadow_ranges[first:first + batch.group.shadow_count]
+}
+
+@(private = "file")
+scatter_range_bounds :: proc(geometry: Box, instances: []Surface_Instance) -> Box {
+ box := Box{{max(f32), max(f32), max(f32)}, {-max(f32), -max(f32), -max(f32)}}
+ for instance in instances {
+  box = scatter_box_union(box, box_transform(geometry, scatter_model(instance)))
  }
  return box
+}
+
+@(private = "file")
+scatter_model :: #force_inline proc(instance: Surface_Instance) -> (model: Mat4) {
+ for c in 0..<4 { for r in 0..<4 { model[r,c] = instance.model[c][r] } }
+ return
 }
 
 scatter_reserve_warning :: proc(fr:^Frame_Render) {
@@ -309,16 +395,17 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
   group:=source.group
   mesh,ok:=mesh_lookup(fr.packs.meshes,group.mesh)
   if !ok {continue}
-  bounds:=scatter_source_box(fr.packs.meshes,mesh)
-  bounds.min=linalg.min(bounds.min,group.source_box.min);bounds.max=linalg.max(bounds.max,group.source_box.max)
-  if bounds!=group.source_box {
-   group.source_box=bounds
-   group.box={{max(f32),max(f32),max(f32)},{-max(f32),-max(f32),-max(f32)}}
-   for instance in source.placement.instances[group.first:group.first+group.count] {
-    model:Mat4
-    for c in 0..<4 {for r in 0..<4 {model[r,c]=instance.model[c][r]}}
-    point_box:=box_transform(bounds,model)
-    group.box.min=linalg.min(group.box.min,point_box.min);group.box.max=linalg.max(group.box.max,point_box.max)
+  camera_box, shadow_box := scatter_source_boxes(fr.packs.meshes, mesh)
+  bounds := scatter_box_union(camera_box, group.source_box)
+  if bounds != group.source_box {
+   group.source_box = bounds
+   group.box = scatter_range_bounds(bounds, source.placement.instances[group.first:group.first + group.count])
+  }
+  shadow_bounds := scatter_box_union(shadow_box, group.shadow_source_box)
+  if shadow_bounds != group.shadow_source_box {
+   group.shadow_source_box = shadow_bounds
+   for &range in scatter_group_shadow_ranges(source) {
+    range.box = scatter_range_bounds(shadow_bounds, source.placement.instances[range.first:range.first + range.count])
    }
   }
   if !frustum_contains_box(planes,group.box) {fr.stats.counts[.Scatter_Culled_Frustum]+=u64(group.count);continue}
@@ -339,8 +426,7 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
   box:=group.source_box
   for &instance in source.placement.instances[group.first:group.first+group.count] {
    scale:=linalg.length(instance.model[0].xyz)
-   model:Mat4
-   for c in 0..<4 {for r in 0..<4 {model[r,c]=instance.model[c][r]}}
+   model := scatter_model(instance)
    center4:=model*[4]f32{(box.min.x+box.max.x)/2,(box.min.y+box.max.y)/2,(box.min.z+box.max.z)/2,1}
    center:=center4.xyz
    distance:=linalg.length(center-view.camera.eye)/scale*factor
@@ -443,8 +529,14 @@ scatter_shadow_projection :: proc(fr: ^Frame_Render,to_light: [3]f32,placed: []P
 scatter_cascade_fit :: proc(fr: ^Frame_Render,cascade: ^Cascade_View,light_view: Mat4) {
  for batch in fr.scatter_batches {
   if !batch.draw.casts_shadow { continue }
-  box:=box_transform(batch.group.box,light_view)
-  if cascade_covers(cascade^,box) { cascade.lo.z=min(cascade.lo.z,box.min.z); cascade.hi.z=max(cascade.hi.z,box.max.z) }
+  if !cascade_covers(cascade^, box_transform(batch.group.box, light_view)) { continue }
+  for range in scatter_group_shadow_ranges(batch) {
+   box := box_transform(range.box, light_view)
+   if cascade_covers(cascade^, box) {
+    cascade.lo.z = min(cascade.lo.z, box.min.z)
+    cascade.hi.z = max(cascade.hi.z, box.max.z)
+   }
+  }
  }
  cascade.lo.z=math.floor(cascade.lo.z/SHADOW_GRID)*SHADOW_GRID
  cascade.hi.z=math.ceil(cascade.hi.z/SHADOW_GRID)*SHADOW_GRID

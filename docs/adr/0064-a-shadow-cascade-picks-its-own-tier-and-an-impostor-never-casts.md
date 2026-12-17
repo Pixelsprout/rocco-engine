@@ -36,10 +36,10 @@ most 4 cascades. The last cascade fades to no shadow.
 - The tier changes only at a cascade edge, where `CASCADE_BLEND` already
   cross-fades the cascades. The Shadow passes do not dither, and the hard
   switch at the band middle (ADR 0061) is gone.
-- **Scatter shadows.** Each cascade draws whole Scatter groups from their
-  persistent ranges. The Shadow passes never read the per-Frame transient
-  buffer. A cascade takes the groups whose light box it covers, whether
-  or not the Camera sees them.
+- **Scatter shadows.** Each cascade picks the tier for each Scatter group.
+  It culls subranges of that group against the light box. Each subrange
+  holds points from one cell up to 16 m across. It draws from the
+  persistent buffer and can cast outside the Camera view.
 - **No impostor caster.** An impostor never casts. When a cascade's pick
   lands on an impostor tier, the cascade draws the closest loaded mesh
   tier finer than the impostor. If no such tier is loaded, that Draw or
