@@ -34,7 +34,17 @@ Scatter_Placement :: struct {
  uploaded: int,
 }
 Scatter_Cache :: struct { id: u64, active, pending: Scatter_Placement, used: u64 }
-Scatter_Point_Pick :: struct { instance: Surface_Instance, mesh: ^Mesh, impostor: ^Lod_Impostor, tier: int, weight: f32 }
+Scatter_Point_Pick :: struct {
+	instance: ^Surface_Instance,
+	batch: int,
+}
+
+Scatter_Camera_Key :: struct {
+	placement: ^Scatter_Placement,
+	lod: u32,
+	tier: int,
+	weight: f32,
+}
 
 Scatter_Camera_Batch :: struct { source: Scatter_Batch, mesh: ^Mesh, impostor: ^Lod_Impostor, tier, first, count: int, weight: f32, transient: bool }
 
@@ -292,6 +302,8 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
  fr.scatter_camera=make([dynamic]Scatter_Camera_Batch,context.temp_allocator)
  if fr.scatter_instances.allocator.procedure==nil {fr.scatter_instances=make([dynamic]Surface_Instance,context.temp_allocator)}
  clear(&fr.scatter_instances)
+ staged := make([dynamic]Scatter_Point_Pick, context.temp_allocator)
+ by_key := make(map[Scatter_Camera_Key]int, context.temp_allocator)
  planes:=frustum_from_matrix(view.view_proj)
  for source in fr.scatter_batches {
   group:=source.group
@@ -324,9 +336,8 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
    continue
   }
   fr.stats.counts[.Scatter_Groups_Per_Point]+=1
-  staged:=make([dynamic]Scatter_Point_Pick,0,group.count*2,context.temp_allocator)
   box:=group.source_box
-  for instance in source.placement.instances[group.first:group.first+group.count] {
+  for &instance in source.placement.instances[group.first:group.first+group.count] {
    scale:=linalg.length(instance.model[0].xyz)
    model:Mat4
    for c in 0..<4 {for r in 0..<4 {model[r,c]=instance.model[c][r]}}
@@ -344,15 +355,30 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
    coarse:^Mesh;coarse_imp:^Lod_Impostor;coarse_tier:=-1
    if weight!=0 && tier+1<len(tiers) {coarse,coarse_imp,coarse_tier=lod_camera_pick(fr.packs.meshes,tiers,tiers[tier].until);if coarse_tier!=tier+1 {weight=0}}
    if weight!=0 {fr.stats.counts[.Scatter_In_Band]+=1}
-   append(&staged,Scatter_Point_Pick{instance,m,imp,tier,weight})
-   if weight!=0 && coarse_tier==tier+1 {append(&staged,Scatter_Point_Pick{instance,coarse,coarse_imp,coarse_tier,-weight})}
+   scatter_stage_camera_point(fr, &staged, &by_key, &instance, {
+    source = source, mesh = m, impostor = imp, tier = tier, weight = weight,
+   })
+   if weight != 0 && coarse_tier == tier + 1 {
+    scatter_stage_camera_point(fr, &staged, &by_key, &instance, {
+     source = source, mesh = coarse, impostor = coarse_imp, tier = coarse_tier, weight = -weight,
+    })
+   }
   }
-  slice.sort_by(staged[:],proc(a,b:Scatter_Point_Pick)->bool {if a.tier!=b.tier {return a.tier<b.tier};return a.weight<b.weight})
+ }
+ if len(staged) > 0 {
+  // Reserve one contiguous range per batch, then fill it from every square.
+  offsets := make([]int, len(fr.scatter_camera), context.temp_allocator)
+  first := 0
+  for &batch, index in fr.scatter_camera {
+   if !batch.transient { continue }
+   batch.first = first
+   offsets[index] = first
+   first += batch.count
+  }
+  resize(&fr.scatter_instances, len(staged))
   for pick in staged {
-   last:=len(fr.scatter_camera)-1
-   if last<0 || !fr.scatter_camera[last].transient || fr.scatter_camera[last].source.group!=group || fr.scatter_camera[last].tier!=pick.tier || fr.scatter_camera[last].weight!=pick.weight {append(&fr.scatter_camera,Scatter_Camera_Batch{source=source,mesh=pick.mesh,impostor=pick.impostor,tier=pick.tier,weight=pick.weight,first=len(fr.scatter_instances),transient=true});last+=1}
-   fr.scatter_camera[last].count+=1
-   append(&fr.scatter_instances,pick.instance)
+   fr.scatter_instances[offsets[pick.batch]] = pick.instance^
+   offsets[pick.batch] += 1
   }
  }
  if upload && len(fr.scatter_instances)>0 && fr.submits.submit_scatter!=nil {
@@ -367,6 +393,32 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
   fr.stats.counts[.Scatter_Upload_Bytes]+=u64(bytes)
   sg.write_buffer_transient({dst={buffer=fr.scatter_transient},src={data={ptr=raw_data(fr.scatter_instances),size=uint(bytes)}}})
  }
+}
+
+@(private = "file")
+scatter_stage_camera_point :: proc(
+	fr: ^Frame_Render,
+	staged: ^[dynamic]Scatter_Point_Pick,
+	by_key: ^map[Scatter_Camera_Key]int,
+	instance: ^Surface_Instance,
+	batch: Scatter_Camera_Batch,
+) {
+	key := Scatter_Camera_Key{
+		placement = batch.source.placement,
+		lod = batch.source.group.mesh,
+		tier = batch.tier,
+		weight = batch.weight,
+	}
+	index, found := by_key^[key]
+	if !found {
+		index = len(fr.scatter_camera)
+		by_key^[key] = index
+		batch := batch
+		batch.transient = true
+		append(&fr.scatter_camera, batch)
+	}
+	fr.scatter_camera[index].count += 1
+	append(staged, Scatter_Point_Pick{instance, index})
 }
 
 renderer_scatter :: proc(ctx: rawptr,pass: Surface_Pass,mesh: ^Mesh,part: ^Mesh_Part,pipeline: Mesh_Pipeline,view_proj: Mat4,fs: Fs_Params,buffer: sg.Buffer,first: int,instances: []Surface_Instance) {

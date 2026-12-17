@@ -211,7 +211,59 @@ scatter_lod_stages_one_hundred_thousand_fades_within_frame_arena :: proc(t:^test
  camera:=Camera_Pose{target={0,0,-1},up={0,1,0},fov_y=1.04719755}
  scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
  testing.expect_value(t,len(fr.scatter_instances),200_000)
- testing.expect_value(t,len(fr.scatter_camera),4)
- testing.expect_value(t,fr.stats.counts[.Scatter_In_Band],u64(100_000))
- testing.expect_value(t,fr.scatter_camera[2].first,100_000)
+ testing.expect_value(t, len(fr.scatter_camera), 2)
+ testing.expect_value(t, fr.stats.counts[.Scatter_In_Band], u64(100_000))
+ testing.expect_value(t, fr.scatter_camera[1].first, 100_000)
+}
+
+@(test)
+scatter_fade_batches_keep_trees_from_every_square :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	meshes: Mesh_Table
+	mesh_table_init(&meshes, 32, context.allocator, context.allocator)
+	defer mesh_table_destroy(&meshes)
+	lod, _ := lod_table_add(&meshes, "lod/fade", {
+		tiers = []Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "primitive/sphere", until = 30}},
+	})
+	packs: Packs
+	packs_init(&packs, "missing-scatter-assets", context.allocator)
+	packs.meshes = &meshes
+	defer packs_destroy(&packs)
+
+	// Each square has points in all sixteen fade levels, so separate submits
+	// for each square would exceed the per-pass limit.
+	instances: [16]Surface_Instance
+	for &instance, index in instances {
+		distance := 10 - f32(index + 1) / 16
+		instance = surface_instance({model = mat4_translate({0, 0, -distance}), normal_model = mat4_identity()}, {1, 1, 1, 1})
+	}
+	other_instances := instances
+	for &instance in other_instances {
+		instance.tint = {0, 0, 1, 1}
+	}
+	placement := Scatter_Placement{instances = instances[:]}
+	other := Scatter_Placement{instances = other_instances[:]}
+	groups: [130]Scatter_Group
+	batches := make([dynamic]Scatter_Batch, context.temp_allocator)
+	for &group, index in groups {
+		group = {mesh = lod, count = len(instances), box = {{-0.5, -0.5, -10.5}, {0.5, 0.5, -8.5}}, min_scale = 1, max_scale = 1}
+		append(&batches, Scatter_Batch{&placement if index % 2 == 0 else &other, &group, Draw{mesh = lod}})
+	}
+	stats: [2]Lod_Counts
+	fr := Frame_Render{packs = &packs, scatter_batches = batches, stats = {lod = stats[:]}}
+	camera := Camera_Pose{target = {0, 0, -1}, up = {0, 1, 0}, fov_y = 1.04719755}
+	view := scene_view_proj(camera, 1)
+	scatter_camera_prepare(&fr, {camera = camera, view_proj = view}, false)
+	frame_render_scatters(&fr, view, .Colour)
+
+	points := u64(len(groups) * len(instances))
+	testing.expect_value(t, fr.stats.counts[.Scatter_Points], points)
+	testing.expect_value(t, fr.stats.lod[0].scatter_points, points)
+	testing.expect_value(t, fr.stats.lod[1].scatter_points, points)
+	for batch in fr.scatter_camera {
+		tint := [4]f32{1, 1, 1, 1} if batch.source.placement == &placement else [4]f32{0, 0, 1, 1}
+		for instance in fr.scatter_instances[batch.first:batch.first + batch.count] {
+			testing.expect_value(t, instance.tint, tint)
+		}
+	}
 }
