@@ -56,19 +56,24 @@ init :: proc "c" () {
  pipeline=sg.make_pipeline({shader=sg.make_shader(engine.impostor_debug_shader_desc(sg.query_backend())),sample_count=1,depth={pixel_format=.NONE},colors={0={pixel_format=.RGBA8}}})
  assert(engine.pack_request(&packs,"bake",{os.args[3] if len(os.args)==4 else "lod/bake"}))
  engine.span_sink_init(&spans,fmt.tprintf("%s.csv",os.args[2]),600,context.allocator)
- fmt.println("frame,upload_us,units,jobs")
+ fmt.println("frame,upload_us,units,jobs,phase")
 }
 
 frame :: proc "c" () {
  context=saved
  defer free_all(context.temp_allocator)
  frame_count+=1
+ phase:="jobs"
+ if asset,found:=packs.uploads.assets[os.args[3] if len(os.args)==4 else "lod/bake"];found && asset.bake!=nil {
+  load:=asset.bake
+  phase="buffers" if load.buffers<len(engine.Mesh_Buffer) else "textures" if !load.started || load.textures<len(load.mesh.data.textures) else "atlas_setup" if load.bake.atlas.base.id==0 else "atlas_frame" if load.bake.frame<load.bake.atlas.grid*load.bake.atlas.grid else "post"
+ }
  start:=time.tick_now()
  tick:=engine.span_open()
  finished,stats:=engine.pack_upload_pass(&packs,context.temp_allocator,block=false,budget=0)
  engine.span_close(&spans,.Upload,tick)
  engine.span_frame_end(&spans,frame_count,0)
- fmt.printf("%d,%.3f,%d,%d\n",frame_count,f64(time.tick_since(start))/1000,stats.units,stats.jobs)
+ fmt.printf("%d,%.3f,%d,%d,%s\n",frame_count,f64(time.tick_since(start))/1000,stats.units,stats.jobs,phase)
  if atlas==nil && len(finished)==0 {
   _,resident:=engine.mesh_table_find(&renderer.meshes,os.args[3] if len(os.args)==4 else "lod/bake")
   assert(!resident)
