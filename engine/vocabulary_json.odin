@@ -229,7 +229,15 @@ json_write_node :: proc(b: ^strings.Builder, node: ^Node) {
 		strings.write_byte(b, '}')
 	case .Scatter:
   json_key(b,"Scatter",first=true)
-  json_key(b,"scatter",first=true); strings.write_u64(b,u64(node.payload.scatter.scatter)); strings.write_byte(b,'}')
+  scatter:=&node.payload.scatter
+  json_key(b,"id",first=true); strings.write_u64(b,scatter.id)
+  json_key(b,"scatter"); strings.write_u64(b,u64(scatter.scatter))
+  json_key(b,"pos"); json_write_vec3(b,scatter.pos)
+  json_key(b,"rot"); json_write_quat(b,scatter.rot)
+  json_key(b,"tint"); json_write_rgb(b,scatter.tint)
+  json_key(b,"glow"); json_write_rgb(b,scatter.glow)
+  json_key(b,"casts_shadow"); strings.write_string(b,"true" if scatter.casts_shadow else "false")
+  strings.write_byte(b,'}')
 	case .Draw:
 		json_key(b, "Draw", first = true)
 		json_write_draw(b, &node.payload.draw)
