@@ -1,0 +1,19 @@
+{
+  "tiers": [
+    {
+      "mesh": "mesh/oak-lod0",
+      "until": 30
+    },
+    {
+      "mesh": "mesh/oak-lod1",
+      "until": 150
+    },
+    {
+      "impostor": {
+        "grid": 12,
+        "size": 2048
+      },
+      "until": 1500
+    }
+  ]
+}

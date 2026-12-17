@@ -1,0 +1,19 @@
+{
+  "tiers": [
+    {
+      "mesh": "mesh/pine-lod0",
+      "until": 30
+    },
+    {
+      "mesh": "mesh/pine-lod1",
+      "until": 150
+    },
+    {
+      "impostor": {
+        "grid": 12,
+        "size": 2048
+      },
+      "until": 1500
+    }
+  ]
+}

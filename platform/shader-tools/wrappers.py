@@ -152,7 +152,8 @@ void main() {
     Surface s = imported_surface();
     rocco_surface(s, surface_input());
     if (s.opacity < (maps.z == 1.0 ? material.w : 0.001)) { discard; }
-    atlas_base = vec4(s.base_colour, s.opacity);
+    // Atlas alpha records geometric coverage after the source material cutoff.
+    atlas_base = vec4(s.base_colour, 1.0);
     atlas_normal_depth = vec4(safe_normalize(s.normal) * 0.5 + 0.5, gl_FragCoord.z);
 }
 """)

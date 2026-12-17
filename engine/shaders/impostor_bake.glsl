@@ -36,7 +36,8 @@ void main() {
  vec3 mapped=texture(sampler2D(bake_normal_tex,bake_normal_smp),v_uv).xyz*2.0-1.0;
  mapped.xy*=maps.x;
  n=normalize(t*mapped.x+b*mapped.y+n*mapped.z);
- atlas_base=base;
+ // Atlas alpha records geometric coverage after the source material cutoff.
+ atlas_base=vec4(base.rgb,1.0);
  atlas_normal_depth=vec4(n*0.5+0.5,gl_FragCoord.z);
 }
 @end
