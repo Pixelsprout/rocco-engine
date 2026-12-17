@@ -81,6 +81,7 @@ Asset_Load :: struct {
 	// A mesh's buffers, one per upload unit, until its table takes them.
 	buffers:      Mesh_Buffers,
 	buffers_made: int,
+ scatter_id: u32,
 }
 
 // One texture key that assets wait for. A key the cache holds needs no
@@ -275,7 +276,10 @@ pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset, name: 
 		pack_refs(p, asset)^ += 1
 		append(&load.wait.held, asset)
 	}
-	if asset.kind == .Prefab {
+	if asset.kind == .Scatter {
+  for point in p.scatters[asset.id-1].data.points { pack_load_want(p,load,point.mesh) }
+ }
+ if asset.kind == .Prefab {
 		pack_load_expand(p, load, name, asset.id)
 	}
 }
@@ -469,6 +473,9 @@ pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 // Looks up each texture key of a read result. A miss queues a decode job.
 @(private = "file")
 pack_asset_read :: proc(p: ^Packs, a: ^Asset_Load) {
+ if data,ok:=a.job.output.(Scatter_Data); ok {
+  for &load in p.pending { if a.name in load.wait.seen { for point in data.points { pack_load_want(p,&load,point.mesh) } } }
+ }
 	#partial switch read in a.job.output {
 	case Mesh_Data:
 		a.textures = make([]^Texture_Wait, len(read.textures), p.allocator)
@@ -594,6 +601,19 @@ pack_upload_unit :: proc(p: ^Packs) -> bool {
 					return true
 				}
 			}
+   if a.kind==.Scatter {
+    if a.scatter_id==0 {
+     a.scatter_id=scatter_add(p,a.name,a.job.output.(Scatter_Data))
+     p.scatters[a.scatter_id-1].live=false
+     p.scatters[a.scatter_id-1].base=scatter_placement_build(p,a.scatter_id,POSE_IDENTITY,{1,1,1},{},128)
+    }
+    if p.meshes.uploaded {
+     bytes,done:=scatter_placement_upload(&p.scatters[a.scatter_id-1].base)
+     p.scatter_upload_bytes+=u64(bytes)
+     if p.scatters[a.scatter_id-1].base.failed { pack_asset_settle(p,a,0,"Scatter GPU buffer allocation failed",.Failed); return true }
+     if !done { return true }
+    }
+   }
 			id, reason, outcome := pack_asset_add(p, a)
 			pack_asset_settle(p, a, id, reason, outcome)
 			return true
@@ -647,9 +667,10 @@ pack_texture_ready :: proc(p: ^Packs, w: ^Texture_Wait) -> bool {
 
 @(private = "file")
 pack_asset_ready :: proc(p: ^Packs, a: ^Asset_Load) -> bool {
-	if !a.ran {
-		return false
-	}
+	if !a.ran { return false }
+ if data,ok:=a.job.output.(Scatter_Data); ok {
+  for point in data.points { if _,pending:=p.uploads.assets[point.mesh]; pending { return false } }
+ }
 	for w in a.textures {
 		if !pack_texture_ready(p, w) { return false }
 	}
@@ -683,6 +704,7 @@ pack_asset_settle :: proc(p: ^Packs, a: ^Asset_Load, id: u32, reason: string, ou
 
 @(private = "file")
 pack_asset_free :: proc(p: ^Packs, a: ^Asset_Load) {
+ if a.scatter_id!=0 && !p.scatters[a.scatter_id-1].live { scatter_asset_destroy(p,&p.scatters[a.scatter_id-1]) }
 	u := &p.uploads
 	if found, ok := u.assets[a.name]; ok && found == a {
 		delete_key(&u.assets, a.name)
@@ -796,6 +818,7 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 	job := a.job
 	ok := true
 	#partial switch a.kind {
+ case .Scatter: id=a.scatter_id; p.scatters[id-1].live=true
  case .Lod:
  set := job.output.(Lod_Set)
  lod_validate_names(p, set)
@@ -906,6 +929,7 @@ pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok
 @(private = "file")
 pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, found: bool) {
 	switch kind {
+ case .Scatter: return scatter_find(p,name)
 	case .Mesh, .Lod:
 		return mesh_table_find(p.meshes, name)
 	case .Sky:
@@ -930,6 +954,7 @@ pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, 
 @(private = "file")
 pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 	switch kind {
+ case .Scatter: return len(p.scatters)>=SLOT_LIMIT
 	case .Mesh, .Lod:
 		return mesh_table_full(p.meshes)
 	case .Sky:
@@ -952,6 +977,7 @@ pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 @(private = "file")
 pack_dir :: proc(p: ^Packs, kind: Asset_Kind) -> string {
 	switch kind {
+ case .Scatter: return fmt.tprintf("%v/scatters",strings.trim_suffix(p.mesh_dir,"/meshes"))
 	case .Lod:
  return fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes"))
  case .Mesh:

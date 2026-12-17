@@ -89,7 +89,8 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 		}
 		local := Prefab_Space{node.pos, quaternion(w = node.rot[3], x = node.rot[0], y = node.rot[1], z = node.rot[2]), node.scale}
 		spaces[i] = prefab_compose(parent, local)
-		if _, is_group := node.kind.(Prefab_File_Group); is_group {
+		_,is_scatter:=node.kind.(Prefab_File_Scatter)
+		if _, is_group := node.kind.(Prefab_File_Group); is_group || is_scatter {
 			continue
 		}
 		cells[i] = {column = i32(math.floor(spaces[i].pos.x / size)), row = i32(math.floor(spaces[i].pos.z / size))}
@@ -129,7 +130,8 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 		names[i] = make([dynamic]string, context.temp_allocator)
 	}
 	for node, i in asset.nodes {
-		if _, is_group := node.kind.(Prefab_File_Group); is_group {
+		_,is_scatter:=node.kind.(Prefab_File_Scatter)
+		if _, is_group := node.kind.(Prefab_File_Group); is_group || is_scatter {
 			world.square_of[i] = -1
 			continue
 		}

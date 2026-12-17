@@ -227,6 +227,9 @@ json_write_node :: proc(b: ^strings.Builder, node: ^Node) {
 		json_key(b, "children")
 		json_write_list(b, children, json_write_node)
 		strings.write_byte(b, '}')
+	case .Scatter:
+  json_key(b,"Scatter",first=true)
+  json_key(b,"scatter",first=true); strings.write_u64(b,u64(node.payload.scatter.scatter)); strings.write_byte(b,'}')
 	case .Draw:
 		json_key(b, "Draw", first = true)
 		json_write_draw(b, &node.payload.draw)

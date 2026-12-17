@@ -7,22 +7,23 @@ import pf.Draw
 import pf.Launch
 import pf.Prefab
 import pf.Light
+import pf.Scatter
 import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest]
 
-Model : { world : U32, cube : U32, sphere : U32, plane : U32, cylinder : U32 }
+Model : { scatter : U32, world : U32, cube : U32, sphere : U32, plane : U32, cylinder : U32 }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "LOD sets", width: 800, height: 600 } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { world: 0, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), plane: Mesh.primitive(Plane), cylinder: Mesh.primitive(Cylinder) }
-	{ model, commands: [Load({ pack: "shapes", assets: ["lod/shapes", "prefab/ground"] }), Load({ pack: "near", assets: ["chunk/ground/0_0"] })] }
+	model = { scatter: 0, world: 0, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), plane: Mesh.primitive(Plane), cylinder: Mesh.primitive(Cylinder) }
+	{ model, commands: [Load({ pack: "shapes", assets: ["scatter/shapes", "lod/shapes", "prefab/ground"] }), Load({ pack: "near", assets: ["chunk/ground/0_0"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, pack, manifest| if (pack == "near") model else { ..model, world: Mesh.resolve(manifest, "prefab/ground"), cube: Mesh.resolve(manifest, "lod/shapes"), sphere: Mesh.resolve(manifest, "lod/shapes"), cylinder: Mesh.resolve(manifest, "lod/shapes") }
+loaded = |model, pack, manifest| if (pack == "near") model else { ..model, scatter: Mesh.resolve(manifest, "scatter/shapes"), world: Mesh.resolve(manifest, "prefab/ground"), cube: Mesh.resolve(manifest, "lod/shapes"), sphere: Mesh.resolve(manifest, "lod/shapes"), cylinder: Mesh.resolve(manifest, "lod/shapes") }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, _input, _results, _dt| { model, commands: [] }
@@ -46,6 +47,7 @@ view = |model| {
 				Draw(cube),
 				Draw(sphere),
 				Draw(cylinder),
+				Scatter({ ..Scatter.default, id: 80, scatter: model.scatter, tint: { r: 0.3, g: 0.8, b: 0.4 } }),
 			],
 		]),
 	}

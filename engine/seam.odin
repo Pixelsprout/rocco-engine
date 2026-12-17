@@ -388,6 +388,7 @@ seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_A
 @(private = "file")
 seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
 	switch k in kind {
+ case Prefab_File_Scatter: out={tag=.Scatter,payload={scatter={scatter=roc_str_from_slice(k.scatter),tint=seam_rgb(k.tint),glow=seam_rgb(k.glow),casts_shadow=k.casts_shadow}}}
 	case Prefab_File_Group:
 		out.tag = .Group
 	case Prefab_File_Marker:

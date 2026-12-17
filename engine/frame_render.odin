@@ -1,5 +1,6 @@
 package engine
 
+import sg "../sokol-odin/sokol/gfx"
 import "arenas"
 import "core:math"
 import "core:math/linalg"
@@ -91,6 +92,7 @@ Frame_Render_Submits :: struct {
 	// submit_instances calls, which take them in order.
 	upload_instances: proc(ctx: rawptr, instances: []Surface_Instance),
 	submit_instances: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mesh_Pipeline, view_proj: Mat4, fs: Fs_Params, instances: []Surface_Instance),
+	submit_scatter: proc(ctx: rawptr,pass: Surface_Pass,mesh: ^Mesh,part: ^Mesh_Part,pipeline: Mesh_Pipeline,view_proj: Mat4,fs: Fs_Params,buffer: sg.Buffer,first: int,instances: []Surface_Instance),
 	submit_sky:      Submit_Sky,
 	submit_environment: Submit_Environment,
 	submit_bloom:    Submit_Bloom,
@@ -130,6 +132,10 @@ Light_Drop :: enum {
 // its skin block at each change of Mesh_Pipeline. The host drops the Draws
 // past either limit, because a release sokol writes past a full buffer.
 Frame_Render :: struct {
+	scatter_cache: [dynamic]^Scatter_Cache,
+ scatter_batches: [dynamic]Scatter_Batch,
+ scatter_frame: u64,
+ scatter_values: []Shader_Values,
 	packs: ^Packs,
  lod_meshes: ^Mesh_Table,
 	stats: Frame_Stats,
@@ -265,6 +271,7 @@ Frame_View :: struct {
 }
 
 frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32, cascades: int, perm: mem.Allocator) {
+ fr.scatter_cache=make([dynamic]^Scatter_Cache,perm)
 	fr.lod_stats = make([dynamic]Lod_Counts, perm)
  fr.draw_capacity = draws
 	fr.shadow_map = shadow_map
@@ -278,6 +285,7 @@ frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32
 
 frame_render_destroy :: proc(fr: ^Frame_Render) {
 	arenas.destroy(&fr.instance_scratch)
+ for cache in fr.scatter_cache { scatter_placement_destroy(&cache.active,fr.allocator); scatter_placement_destroy(&cache.pending,fr.allocator); free(cache,fr.allocator) }; delete(fr.scatter_cache)
 	pairing_destroy(&fr.pairing)
 	delete(fr.skins, fr.allocator)
 	delete(fr.placed)
@@ -324,6 +332,14 @@ frame_render_draw :: proc(
 	submit := true,
 ) {
 	fr.stats = {}
+ if fr.packs!=nil { fr.stats.counts[.Scatter_Upload_Bytes]=fr.packs.scatter_upload_bytes; fr.packs.scatter_upload_bytes=0 }
+ fr.scatter_frame+=1
+ for i:=len(fr.scatter_cache)-1; i>=0; i-=1 {
+  cache:=fr.scatter_cache[i]
+  if cache.used+1<fr.scatter_frame { scatter_placement_destroy(&cache.active,fr.allocator); scatter_placement_destroy(&cache.pending,fr.allocator); free(cache,fr.allocator); ordered_remove(&fr.scatter_cache,i) }
+ }
+ fr.scatter_batches=make([dynamic]Scatter_Batch,context.temp_allocator)
+ fr.scatter_values=curr.shader_values.elements[:curr.shader_values.length]
  fr.lod_meshes = meshes
  tier_count := 0
  for m in meshes.meshes[:meshes.count] { if m.live { tier_count = max(tier_count, len(m.lod.tiers)) } }
@@ -414,7 +430,7 @@ frame_render_draw :: proc(
 	if fr.submits.submit_environment != nil { fr.submits.submit_environment(fr.submits.ctx, sky) }
 
 	when ODIN_OS == .Darwin { render_diagnostics_begin(fr, view) }
-	if gathered.has_sun && placed_casts(fr.placed[:]) {
+	if gathered.has_sun && (placed_casts(fr.placed[:]) || len(fr.scatter_batches)>0) {
 		frame_render_shadow(fr, &lights, gathered.directionals[0].pos.xyz, view, &span, shadow)
 	}
 
@@ -449,6 +465,7 @@ frame_render_draw :: proc(
 		}
 	}
 	frame_render_far_ground(fr, view.view_proj, .Colour)
+ frame_render_scatters(fr,view.view_proj,.Colour)
 	if has_sky {
 		fr.submits.submit_sky(fr.submits.ctx, sky, {view_proj = view.view_proj}, sky_fs_params(sky, env))
 	}
@@ -645,7 +662,9 @@ frame_render_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) 
 		}
 	case .Light:
 		light_gather(fw.fr, &fw.lights, light_under(node.payload.light, parent))
-	case .Group, .Attach, .Collider, .Speaker, .Emitter, .Prefab:
+	case .Scatter:
+  scatter_visit(fw.fr,&node.payload.scatter,parent)
+ case .Group, .Attach, .Collider, .Speaker, .Emitter, .Prefab:
 	}
 }
 
@@ -799,11 +818,12 @@ frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]
  distance := shadow_distance(settings, fr.cascades)
 	if distance == 0 {
  fr.placed = lod_shadow_placed(fr, original_placed[:], view, 0, 0)
-		light_view_proj := shadow_view_proj(to_light, fr.placed[:])
+		light_view_proj := scatter_shadow_projection(fr,to_light,fr.placed[:])
 		lights.shadow = {1, 0, settings.normal_bias, 0}
 		lights.light_view_proj[0] = light_view_proj
 		frame_render_begin_pass(fr, .Shadow, 0, {}, span)
 		frame_render_shadow_parts(fr, light_view_proj, tier_cascade = 0)
+ frame_render_scatters(fr,light_view_proj,.Shadow)
 		fr.submits.end_pass(fr.submits.ctx)
 		return
 	}
@@ -820,9 +840,11 @@ frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]
  for &p in fr.placed { if p.shadow_count > 0 { p.light_box = light_box(light_view, p.model, placed_box(&p)) } }
 		sphere := cascade_sphere(view.camera, view.aspect, cascade_slice_near(splits, SCENE_NEAR, i, settings.blend), splits[i])
 		cascade := cascade_view(light_view, sphere, fr.shadow_map, fr.placed[:], shadow_filter_radius(settings.filter))
+  scatter_cascade_fit(fr,&cascade,light_view)
 		lights.light_view_proj[i] = cascade.view_proj
 		frame_render_begin_pass(fr, .Shadow, i, {}, span)
 		frame_render_shadow_parts(fr, cascade.view_proj, &cascade, i)
+ frame_render_scatters(fr,cascade.view_proj,.Shadow)
 		fr.submits.end_pass(fr.submits.ctx)
 	}
 	forward := v3_normalize(view.camera.target - view.camera.eye)
@@ -1157,6 +1179,7 @@ frame_render_depth :: proc(fr: ^Frame_Render, draws: []Draw_Params, view_proj: M
   }
  }
  frame_render_far_ground(fr, view_proj, .Selection)
+ frame_render_scatters(fr,view_proj,.Selection)
  fr.submits.end_pass(fr.submits.ctx)
 }
 
