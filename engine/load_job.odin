@@ -36,6 +36,7 @@ Image_Read :: struct {
 File_Read :: distinct []byte
 
 Load_Output :: union {
+ Lod_Set,
 	Mesh_Data,
 	Image_Read,
 	Sky_Read,
@@ -183,7 +184,12 @@ load_job_read :: proc(kind: Asset_Kind, dir, name: string, allocator: mem.Alloca
 		field, reason, ok = heightfield_read(dir, name, allocator)
 		if !ok { return nil, {}, reason }
 		return field, {}, ""
-	case .Prefab:
+	case .Lod:
+ bytes, err := system.read_entire_file(asset_path(kind, dir, name), allocator)
+ if err != nil { return nil, {}, system.error_string(err) }
+ set, why := lod_parse(bytes, allocator)
+ return set, {}, why
+ case .Prefab:
 		path := asset_path(kind, dir, name)
 		bytes, read_err := system.read_entire_file(path, allocator)
 		if read_err != nil {
