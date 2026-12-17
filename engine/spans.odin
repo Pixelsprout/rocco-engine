@@ -221,6 +221,8 @@ span_csv :: proc(rows: []Span_Row, cost_us: f64, allocator: mem.Allocator) -> st
 	tiers := 0
  for row in rows { tiers = max(tiers, len(row.stats.lod)) }
  for i in 0 ..< tiers {
+  fmt.sbprintf(&b, ",scatter_points_%v",i)
+  for c in 0..<MAX_CASCADES {fmt.sbprintf(&b,",scatter_casters_%v_%v,scatter_shadow_triangles_%v_%v",c,i,c,i)}
   fmt.sbprintf(&b, ",lod_draws_%v", i)
   for c in 0 ..< MAX_CASCADES { fmt.sbprintf(&b, ",lod_casters_%v_%v,lod_shadow_triangles_%v_%v", c, i, c, i) }
  }
@@ -235,6 +237,8 @@ span_csv :: proc(rows: []Span_Row, cost_us: f64, allocator: mem.Allocator) -> st
  for i in 0 ..< tiers {
   count: Lod_Counts
   if i < len(row.stats.lod) { count = row.stats.lod[i] }
+  fmt.sbprintf(&b,",%v",count.scatter_points)
+  for c in 0..<MAX_CASCADES {fmt.sbprintf(&b,",%v,%v",count.scatter_casters[c],count.scatter_triangles[c])}
   fmt.sbprintf(&b, ",%v", count.draws)
   for caster, c in count.casters { fmt.sbprintf(&b, ",%v,%v", caster, count.triangles[c]) }
  }

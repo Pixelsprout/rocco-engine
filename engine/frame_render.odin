@@ -136,6 +136,10 @@ Frame_Render :: struct {
 	scatter_cache: [dynamic]^Scatter_Cache,
  scatter_batches: [dynamic]Scatter_Batch,
  scatter_frame: u64,
+ scatter_camera: [dynamic]Scatter_Camera_Batch,
+ scatter_instances: [dynamic]Surface_Instance,
+ scatter_transient: sg.Buffer,
+ scatter_transient_size: int,
  scatter_values: []Shader_Values,
 	packs: ^Packs,
  lod_meshes: ^Mesh_Table,
@@ -277,6 +281,7 @@ Frame_View :: struct {
 
 frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32, cascades: int, perm: mem.Allocator) {
  fr.scatter_cache=make([dynamic]^Scatter_Cache,perm)
+ fr.scatter_instances=make([dynamic]Surface_Instance,perm)
 	fr.lod_stats = make([dynamic]Lod_Counts, perm)
  fr.draw_capacity = draws
 	fr.shadow_map = shadow_map
@@ -289,7 +294,9 @@ frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32
 }
 
 frame_render_destroy :: proc(fr: ^Frame_Render) {
-	arenas.destroy(&fr.instance_scratch)
+	delete(fr.scatter_instances)
+ if fr.scatter_transient.id!=0 {sg.destroy_buffer(fr.scatter_transient)}
+ arenas.destroy(&fr.instance_scratch)
  for cache in fr.scatter_cache { scatter_placement_destroy(&cache.active,fr.allocator); scatter_placement_destroy(&cache.pending,fr.allocator); free(cache,fr.allocator) }; delete(fr.scatter_cache)
 	pairing_destroy(&fr.pairing)
 	delete(fr.skins, fr.allocator)
@@ -390,6 +397,7 @@ frame_render_draw :: proc(
 		}
 	}
 	tree_walk_attached(&walk)
+ scatter_camera_prepare(fr,view,submit)
 	if frame_walk.part_draws_seen > fr.draw_capacity && !fr.draws_logged {
 		fr.draws_logged = true
 		system.eprintfln("a Scene's Draws need %v mesh part draws; the host draws the first %v", frame_walk.part_draws_seen, fr.draw_capacity)
@@ -843,7 +851,7 @@ frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]
  distance := shadow_distance(settings, fr.cascades)
 	if distance == 0 {
  fr.placed = lod_shadow_placed(fr, original_placed[:], view, 0, 0)
-  casters:=false
+  casters:=len(fr.scatter_batches)>0
   for p in fr.placed {if p.shadow_count>0 {casters=true;break}}
   if !casters {lights.shadow={};return}
 		light_view_proj := scatter_shadow_projection(fr,to_light,fr.placed[:])
@@ -872,7 +880,7 @@ frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]
 		lights.light_view_proj[i] = cascade.view_proj
 		frame_render_begin_pass(fr, .Shadow, i, {}, span)
 		frame_render_shadow_parts(fr, cascade.view_proj, &cascade, i)
- frame_render_scatters(fr,cascade.view_proj,.Shadow)
+ frame_render_scatters(fr,cascade.view_proj,.Shadow,cascade_slice_near(splits, SCENE_NEAR, i, settings.blend),i,view.camera.fov_y)
 		fr.submits.end_pass(fr.submits.ctx)
 	}
 	forward := v3_normalize(view.camera.target - view.camera.eye)

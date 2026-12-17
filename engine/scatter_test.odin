@@ -3,6 +3,10 @@ package engine
 
 import "core:testing"
 import "core:os"
+import "arenas"
+import sg "../sokol-odin/sokol/gfx"
+
+Scatter_Shadow_Proof :: struct { calls,points: int, buffer: sg.Buffer, mesh: ^Mesh, weight: f32 }
 
 @(test)
 scatter_parser_groups_points_by_square_and_mesh :: proc(t: ^testing.T) {
@@ -90,4 +94,124 @@ scatter_rejects_nonpositive_scale_and_invalid_points :: proc(t: ^testing.T) {
   _,reason:=scatter_parse(transmute([]byte)source,context.temp_allocator)
   testing.expect(t,reason!="")
  }
+}
+
+@(test)
+scatter_lod_range_requires_points_at_bands_and_scale_edges :: proc(t: ^testing.T) {
+ tiers:=[]Lod_Tier{{until=10},{until=100}}
+ testing.expect_value(t,scatter_range_tier(tiers,2,8),0)
+ testing.expect_value(t,scatter_range_tier(tiers,2,9),-1)
+ testing.expect_value(t,scatter_range_tier(tiers,10,89),1)
+ testing.expect_value(t,scatter_range_tier(tiers,99,101),-1)
+ testing.expect_value(t,scatter_range_tier(tiers,101,120),2)
+}
+
+@(test)
+scatter_lod_points_split_by_tier_fade_and_cull :: proc(t: ^testing.T) {
+ defer free_all(context.temp_allocator)
+ table:Mesh_Table
+ mesh_table_init(&table,32,context.allocator,context.allocator)
+ defer mesh_table_destroy(&table)
+ id,_:=lod_table_add(&table,"lod/test",{tiers=[]Lod_Tier{{mesh="primitive/cube",until=10},{mesh="primitive/sphere",until=30}}})
+ p:Packs
+ packs_init(&p,"missing",context.allocator)
+ p.meshes=&table
+ defer packs_destroy(&p)
+ asset:=scatter_add(&p,"scatter/test",{points=[]Scatter_Point{{mesh="lod/test",pos={0,0,-5},scale=1},{mesh="lod/test",pos={0,0,-9.5},scale=1},{mesh="lod/test",pos={0,0,-15},scale=1},{mesh="lod/test",pos={0,0,-40},scale=1},{mesh="lod/test",pos={20,0,-5},scale=1}}})
+ placement:=scatter_placement_build(&p,asset,POSE_IDENTITY,{1,1,1},{},128)
+ defer scatter_placement_destroy(&placement,context.allocator)
+ batches:=make([dynamic]Scatter_Batch,context.temp_allocator)
+ for &group in placement.groups {append(&batches,Scatter_Batch{&placement,&group,Draw{mesh=id,casts_shadow=true}})}
+ fr:=Frame_Render{packs=&p,scatter_batches=batches,stats={lod=make([]Lod_Counts,2,context.temp_allocator)}}
+ camera:=Camera_Pose{eye={0,0,0},target={0,0,-1},up={0,1,0},fov_y=1.04719755}
+ scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
+ frame_render_scatters(&fr,scene_view_proj(camera,1),.Colour)
+ testing.expect_value(t,fr.stats.counts[.Scatter_Points],u64(3))
+ testing.expect_value(t,fr.stats.counts[.Scatter_In_Band],u64(1))
+ testing.expect_value(t,fr.stats.counts[.Scatter_Culled_Distance],u64(1))
+ testing.expect_value(t,fr.stats.counts[.Scatter_Culled_Frustum],u64(1))
+ testing.expect_value(t,len(fr.scatter_instances),4)
+ testing.expect_value(t,fr.stats.lod[0].scatter_points,u64(2))
+ testing.expect_value(t,fr.stats.lod[1].scatter_points,u64(2))
+ for batch in fr.scatter_camera {testing.expect(t,batch.transient)}
+ testing.expect(t,placement.groups[0].box.min.z < -40)
+ fr.stats.counts[.Scatter_Points]=0
+ for &count in fr.stats.lod {count.scatter_points=0}
+ for &part in table.meshes[Primitive.Cube].parts {part.material.alpha_mode=.Blend}
+ frame_render_scatters(&fr,scene_view_proj(camera,1),.Colour)
+ testing.expect_value(t,fr.stats.lod[0].scatter_points,u64(0))
+ testing.expect_value(t,fr.stats.lod[1].scatter_points,u64(2))
+ testing.expect_value(t,fr.stats.counts[.Scatter_Points],u64(1))
+
+ table.meshes[Primitive.Cube].box={{-3,-3,-3},{3,3,3}}
+ scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
+ testing.expect_value(t,placement.groups[0].source_box.max.x,f32(3))
+ testing.expect(t,placement.groups[0].box.min.z<=-43)
+
+}
+
+@(test)
+scatter_shadow_uses_persistent_range_outside_camera_and_finer_mesh :: proc(t: ^testing.T) {
+ defer free_all(context.temp_allocator)
+ table:Mesh_Table
+ mesh_table_init(&table,32,context.allocator,context.allocator)
+ defer mesh_table_destroy(&table)
+ bake:Lod_Impostor
+ id,_:=lod_table_add(&table,"lod/shadow",{tiers=[]Lod_Tier{{mesh="primitive/cube",until=10},{mesh="primitive/sphere",until=20},{impostor=&bake,until=100}}})
+ p:Packs
+ packs_init(&p,"missing",context.allocator)
+ p.meshes=&table
+ defer packs_destroy(&p)
+ group:=Scatter_Group{mesh=id,first=1,count=2,box={{-0.5,-0.5,-0.5},{0.5,0.5,0.5}},max_scale=2,min_scale=1}
+ placement:=Scatter_Placement{buffer={id=71},instances=make([]Surface_Instance,3,context.temp_allocator)}
+ batches:=make([dynamic]Scatter_Batch,context.temp_allocator)
+ append(&batches,Scatter_Batch{&placement,&group,Draw{mesh=id,casts_shadow=true}})
+ proof:Scatter_Shadow_Proof
+ fr:=Frame_Render{packs=&p,scatter_batches=batches,scatter_transient={id=999},stats={lod=make([]Lod_Counts,3,context.temp_allocator)},submits={ctx=&proof,submit_scatter=proc(ctx:rawptr,pass:Surface_Pass,mesh:^Mesh,part:^Mesh_Part,pipeline:Mesh_Pipeline,view:Mat4,fs:Fs_Params,buffer:sg.Buffer,first:int,instances:[]Surface_Instance){
+  proof:=(^Scatter_Shadow_Proof)(ctx)
+  proof.calls+=1;proof.points=len(instances);proof.buffer=buffer;proof.mesh=mesh;proof.weight=fs.environment_params.w
+ }}}
+ frame_render_scatters(&fr,mat4_identity(),.Shadow,60,2)
+ testing.expect(t,proof.calls>0)
+ testing.expect_value(t,proof.points,2)
+ testing.expect_value(t,proof.buffer.id,u32(71))
+ testing.expect(t,proof.mesh==&table.meshes[Primitive.Sphere])
+ testing.expect_value(t,proof.weight,f32(0))
+ testing.expect_value(t,fr.stats.lod[1].scatter_casters[2],u64(2))
+ testing.expect(t,fr.stats.lod[1].scatter_triangles[2]>0)
+}
+
+@(test)
+scatter_lod_stages_one_hundred_thousand_fades_within_frame_arena :: proc(t:^testing.T) {
+ table:Mesh_Table
+ mesh_table_init(&table,32,context.allocator,context.allocator)
+ defer mesh_table_destroy(&table)
+ id,_:=lod_table_add(&table,"lod/stress",{tiers=[]Lod_Tier{{mesh="primitive/cube",until=10},{mesh="primitive/sphere",until=30}}})
+ p:Packs
+ packs_init(&p,"missing",context.allocator)
+ p.meshes=&table
+ defer packs_destroy(&p)
+ instances:=make([]Surface_Instance,50_000,context.allocator)
+ defer delete(instances)
+ transform:=Draw_Transform{position={0,0,-9.5},scale={1,1,1},rotation=1,scale_rotation=1}
+ for &instance in instances {instance=surface_instance({model=draw_model_matrix(transform),normal_model=draw_normal_matrix(transform)},{1,1,1,1})}
+ placement:=Scatter_Placement{instances=instances}
+ box:=Box{{-0.5,-0.5,-10},{0.5,0.5,-9}}
+ groups:=[2]Scatter_Group{{mesh=id,count=len(instances),box=box,min_scale=1,max_scale=1},{mesh=id,count=len(instances),box=box,min_scale=1,max_scale=1}}
+ batches:=make([dynamic]Scatter_Batch,context.allocator)
+ defer delete(batches)
+ for &group in groups {append(&batches,Scatter_Batch{&placement,&group,Draw{mesh=id}})}
+ fr:=Frame_Render{packs=&p,scatter_batches=batches,stats={lod=make([]Lod_Counts,2,context.allocator)},scatter_instances=make([dynamic]Surface_Instance,context.allocator)}
+ defer delete(fr.stats.lod)
+ defer delete(fr.scatter_instances)
+ arena:arenas.Arena
+ testing.expect_value(t,arenas.init_static(&arena,64*1024*1024),nil)
+ defer arenas.destroy(&arena)
+ context.temp_allocator=arenas.allocator(&arena)
+ camera:=Camera_Pose{target={0,0,-1},up={0,1,0},fov_y=1.04719755}
+ scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
+ testing.expect_value(t,len(fr.scatter_instances),200_000)
+ testing.expect_value(t,len(fr.scatter_camera),4)
+ testing.expect_value(t,fr.stats.counts[.Scatter_In_Band],u64(100_000))
+ testing.expect_value(t,fr.scatter_camera[2].first,100_000)
 }
