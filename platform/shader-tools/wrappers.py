@@ -142,6 +142,22 @@ class Composer:
             for render_pass in ("colour", "shadow", "selection"):
                 self.append(f"@program {layout}_{render_pass} {layout}_vs {render_pass}_fs")
 
+    def bake(self):
+        self.append("@fs bake_fs")
+        self.game_resources("fragment")
+        self.template("surface.glsl", {}, {"@@SURFACE_HOOK@@": "surface", "@@LIGHTING_HOOK@@": "lighting"})
+        self.append("""layout(location=0) out vec4 atlas_base;
+layout(location=1) out vec4 atlas_normal_depth;
+void main() {
+    Surface s = imported_surface();
+    rocco_surface(s, surface_input());
+    if (s.opacity < (maps.z == 1.0 ? material.w : 0.001)) { discard; }
+    atlas_base = vec4(s.base_colour, s.opacity);
+    atlas_normal_depth = vec4(safe_normalize(s.normal) * 0.5 + 0.5, gl_FragCoord.z);
+}
+""")
+        self.append("@end\n@program surface_bake surface_vs bake_fs")
+
     def post(self):
         self.append("@vs post_vs")
         self.append(POST_VERTEX)
@@ -162,6 +178,7 @@ class Composer:
     def compose(self):
         if self.declaration["kind"] == "surface":
             self.surface()
+            self.bake()
         else:
             self.post()
         return "\n".join(self.lines) + "\n"

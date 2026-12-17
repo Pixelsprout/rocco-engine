@@ -26,7 +26,7 @@ Shader_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Valu
 Material_Override :: Roc_VocabularyNode_Draw_Material
 Material_Slot :: Roc_VocabularyNode_Draw_Materials_Slot
 
-Surface_Pass :: enum { Colour, Shadow, Selection }
+Surface_Pass :: enum { Colour, Shadow, Selection, Bake }
 Shader_Layout :: enum { Rigid, Skinned, Instanced }
 Shader_Pipeline_Key :: struct { pass: Surface_Pass, layout: Shader_Layout, alpha: Alpha_Mode, cull: sg.Cull_Mode }
 Shader_Program :: struct { reflection: json.Object, handle: sg.Shader }
@@ -37,7 +37,7 @@ Shader :: struct {
 	retire_after: u64,
 	generation: u16,
 	package_data: Shader_Package,
-	programs: [9]Shader_Program,
+	programs: [10]Shader_Program,
 	pipelines: map[Shader_Pipeline_Key]sg.Pipeline,
 	post_pipelines: [2]sg.Pipeline,
 	samplers: [4]sg.Sampler,
@@ -251,10 +251,11 @@ shader_pipeline :: proc(t: ^Shader_Table, s: ^Shader, key: Shader_Pipeline_Key) 
 	if key.pass != .Colour && key.alpha == .Blend { key.alpha = .Opaque }
 	if pip, has := s.pipelines[key]; has { return pip, true }
 	if !s.ready || len(s.pipelines) >= SHADER_PIPELINE_LIMIT { return {}, false }
-	index := int(key.layout) * 3 + int(key.pass); program := s.programs[index]
+	index := 9 if key.pass == .Bake else int(key.layout) * 3 + int(key.pass); program := s.programs[index]
 	if program.handle.id == 0 { return {}, false }
 	d := sg.Pipeline_Desc{shader = program.handle, index_type = .UINT16, face_winding = .CCW, cull_mode = key.cull, depth = {pixel_format = TARGET_DEPTH_FORMAT, compare = .GREATER_EQUAL, write_enabled = true}, colors = {0 = {pixel_format = HDR_COLOR_FORMAT}}, sample_count = t.sample_count}
 	if key.pass == .Shadow { d.colors[0].pixel_format = .NONE; d.depth.pixel_format = .DEPTH; d.depth.bias = SHADOW_DEPTH_BIAS; d.depth.bias_slope_scale = SHADOW_SLOPE_BIAS; d.sample_count = 1 }
+	if key.pass == .Bake { d.color_count = 2; d.colors[0].pixel_format = .RGBA8; d.colors[1].pixel_format = .RGBA8; d.sample_count = 1; d.depth.pixel_format = .DEPTH }
 	if key.pass == .Selection { d.color_count = 2; d.colors[0].pixel_format = .R8; d.colors[1].pixel_format = .R32F; d.sample_count = 1; d.depth.pixel_format = .DEPTH }
 	if key.pass == .Colour && key.alpha == .Blend { d.depth.write_enabled = false; d.colors[0].blend = {enabled = true, src_factor_rgb = .ONE, dst_factor_rgb = .ONE_MINUS_SRC_ALPHA, src_factor_alpha = .ONE, dst_factor_alpha = .ONE_MINUS_SRC_ALPHA} }
 	stride := size_of(Skinned_Vertex) if key.layout == .Skinned else size_of(Vertex); d.layout.buffers[0].stride = i32(stride)

@@ -211,6 +211,7 @@ Mesh :: struct {
 // owns each mesh's parts and each loaded mesh's name and data. The slots
 // never grow.
 Mesh_Table :: struct {
+ bake_renderer: ^Renderer,
 	texture_cache: Texture_Cache,
 	gpu:          Mesh_GPU,
 	meshes:       []Mesh,
@@ -520,7 +521,6 @@ mesh_upload_loaded :: proc(t: ^Mesh_Table, m: ^Mesh) -> bool {
 	return true
 }
 
-@(private = "file")
 mesh_texture_at :: proc(textures: []Mesh_Texture, index: Maybe(int)) -> Mesh_Texture {
 	if i, ok := index.?; ok {
 		return textures[i]
@@ -545,7 +545,7 @@ mesh_data_delete :: proc(t: ^Mesh_Table, data: Mesh_Data) {
 
 @(private = "file")
 mesh_loaded_delete :: proc(t: ^Mesh_Table, m: ^Mesh) {
- for tier in m.lod.tiers { delete(tier.mesh, t.allocator); free(tier.impostor, t.allocator) }; delete(m.lod.tiers, t.allocator)
+ for tier in m.lod.tiers { delete(tier.mesh, t.allocator); if tier.impostor != nil && tier.impostor.atlas != nil { impostor_atlas_destroy(tier.impostor.atlas); free(tier.impostor.atlas,t.allocator) }; if tier.impostor!=nil {delete(tier.impostor.shader,t.allocator)}; free(tier.impostor, t.allocator) }; delete(m.lod.tiers, t.allocator)
 	delete(m.name, t.allocator)
 	mesh_material_slots_delete(m.material_slots, t.allocator)
 	delete(m.vertex_colors, t.allocator)

@@ -205,7 +205,7 @@ class PublishedCompilerTests(unittest.TestCase):
         self.assertEqual(manifest["prelude"], prelude_fingerprint(TOOLS / "contract-v1"))
         self.assertEqual([s["slang"] for s in manifest["shaders"]], ["glsl430", "hlsl5", "metal_macos", "wgsl"])
         for backend in manifest["shaders"]:
-            self.assertEqual(len(backend["programs"]), 9)
+            self.assertEqual(len(backend["programs"]), 10)
             for program in backend["programs"]:
                 for function in (program["vertex_func"], program["fragment_func"]):
                     code = payload[function["offset"]:function["offset"] + function["size"]]
@@ -284,7 +284,7 @@ class PublishedCompilerTests(unittest.TestCase):
         for backend in manifest["shaders"]:
             for layout in ("surface", "skinned", "instanced"):
                 variants = [p for p in backend["programs"] if p["name"].startswith(layout + "_")]
-                self.assertEqual(len(variants), 3)
+                self.assertEqual(len(variants), 4 if layout == "surface" else 3)
                 sources = [payload[p["vertex_func"]["offset"]:p["vertex_func"]["offset"] + p["vertex_func"]["size"]] for p in variants]
                 self.assertEqual(sources[0], sources[1])
                 self.assertEqual(sources[0], sources[2])
@@ -317,7 +317,7 @@ class PublishedCompilerTests(unittest.TestCase):
         (self.game / "shaders.json").write_text(json.dumps(source))
         self.run_build()
         manifest, _ = decode(self.out / "Plain.shaderpack")
-        self.assertEqual(len(manifest["shaders"][0]["programs"]), 3)
+        self.assertEqual(len(manifest["shaders"][0]["programs"]), 4)
         self.assertEqual(manifest["interface"]["surface"]["parameters"], [])
         post, _ = decode(self.out / "Outline.shaderpack")
         self.assertEqual([p["name"] for p in post["shaders"][0]["programs"]], ["post_ldr"])

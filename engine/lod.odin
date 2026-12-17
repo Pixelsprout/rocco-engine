@@ -10,7 +10,7 @@ import "core:slice"
 
 LOD_PREFIX :: "lod/"
 
-Lod_Impostor :: struct { grid, size: int }
+Lod_Impostor :: struct { grid, size: int, shader: string, atlas: ^Impostor_Atlas }
 
 Lod_Tier :: struct {
  mesh: string,
@@ -18,7 +18,7 @@ Lod_Tier :: struct {
  until: f32,
 }
 
-Lod_Set :: struct { tiers: []Lod_Tier }
+Lod_Set :: struct { tiers: []Lod_Tier, source: Mesh_Data }
 
 lod_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (set: Lod_Set, reason: string) {
  root, err := json.parse(bytes, parse_integers = true, allocator = allocator)
@@ -40,9 +40,17 @@ lod_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (set: Lod_Set, rea
   if bake, present := fields["impostor"]; present {
    options, object_ok := bake.(json.Object)
    if !object_ok { return {}, "impostor options need an object" }
-   tier.impostor = new(Lod_Impostor, allocator)
-   if grid, grid_ok := options["grid"].(json.Integer); grid_ok { tier.impostor.grid = int(grid) }
-   if size, size_ok := options["size"].(json.Integer); size_ok { tier.impostor.size = int(size) }
+   tier.impostor = new_clone(Lod_Impostor{grid=12,size=1024},allocator)
+   if shader,has:=options["shader"];has {
+    name,valid:=shader.(json.String)
+    if !valid || !strings.has_prefix(string(name),SHADER_PREFIX) {return {},"an impostor shader needs a shader/ asset name"}
+    tier.impostor.shader=string(name)
+   }
+   if grid_value,has_grid:=options["grid"];has_grid {grid,valid:=grid_value.(json.Integer);if !valid {return {},"impostor grid needs an integer"};tier.impostor.grid=int(grid)}
+   if size_value,has_size:=options["size"];has_size {size,valid:=size_value.(json.Integer);if !valid {return {},"impostor size needs an integer"};tier.impostor.size=int(size)}
+   grid,size:=tier.impostor.grid,tier.impostor.size
+   if grid<2 || size<grid || size>IMAGE_MAX_SIDE || size & (size-1)!=0 {return {},"impostor grid must be at least 2 and size a power of two at least grid"}
+
   }
  }
 
@@ -105,9 +113,9 @@ lod_table_add :: proc(table: ^Mesh_Table, name: string, source: Lod_Set) -> (u32
  for tier, i in source.tiers {
   tiers[i] = tier
   tiers[i].mesh = strings.clone(tier.mesh, table.allocator)
-  if tier.impostor != nil { tiers[i].impostor = new(Lod_Impostor, table.allocator); tiers[i].impostor^ = tier.impostor^ }
+  if tier.impostor != nil { tiers[i].impostor = new(Lod_Impostor, table.allocator); tiers[i].impostor^ = tier.impostor^; tiers[i].impostor.shader=strings.clone(tier.impostor.shader,table.allocator) }
  }
- table.meshes[slot] = {name = strings.clone(name, table.allocator), live = true, generation = table.meshes[slot].generation, lod = {tiers}}
+ table.meshes[slot] = {name = strings.clone(name, table.allocator), live = true, generation = table.meshes[slot].generation, lod = {tiers = tiers}}
  return mesh_id(table, slot), true
 }
 

@@ -38,10 +38,17 @@ Scatter points cast shadows but do not enter selection coverage.
 
 The host reserves 256 simultaneous Scatter placements and 4096 part batches per pass.
 If either reserve is exhausted, the host logs the failure once.
-The uniform reserve reduces the maximum `capacity.draws` to 273191.
+The combined Scatter and bake reserves reduce the maximum `capacity.draws` to 272645.
 
 The [Scatter evidence report](../../docs/evidence/scatter-2026-12-17.md) records its checks.
 
 The World also places a Scatter with an authored translation.
 The near Chunk's loaded callback reads `Scatter.find` and logs its point count once.
 [The callback check](../../docs/evidence/scatter-manifest-2026-12-17.md) records the native result.
+
+The base Load also bakes `lod/bake` and `lod/bake-custom`.
+The custom bake uses `shader/BakeProof` with its default width parameter and a cutout Surface hook.
+The native check in `checks/impostor-bake` shows both atlas maps and checks mip coverage.
+Its Spans capture records one upload unit per Frame to show each bake stage.
+
+[The bake check report](../../docs/evidence/impostor-bake-2026-12-17.md) records atlas output, mip coverage, and upload timings.

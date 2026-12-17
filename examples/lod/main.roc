@@ -19,7 +19,7 @@ launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title:
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	model = { points: 0, reported: Bool.False, scatter: 0, world: 0, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), plane: Mesh.primitive(Plane), cylinder: Mesh.primitive(Cylinder) }
-	{ model, commands: [Load({ pack: "shapes", assets: ["scatter/shapes", "lod/shapes", "prefab/ground"] }), Load({ pack: "near", assets: ["chunk/ground/0_0"] })] }
+	{ model, commands: [Load({ pack: "shapes", assets: ["scatter/shapes", "lod/shapes", "prefab/ground", "lod/bake", "lod/bake-custom"] }), Load({ pack: "near", assets: ["chunk/ground/0_0"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model

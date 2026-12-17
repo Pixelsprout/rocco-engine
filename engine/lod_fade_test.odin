@@ -17,7 +17,7 @@ lod_fade_fallback_and_batch_identity :: proc(t: ^testing.T) {
  table: Mesh_Table
  mesh_table_init(&table, 16, context.allocator, context.allocator)
  defer mesh_table_destroy(&table)
- id, _ := lod_table_add(&table, "lod/fade", {[]Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "primitive/sphere", until = 30}}})
+	id, _ := lod_table_add(&table, "lod/fade", Lod_Set{tiers = []Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "primitive/sphere", until = 30}}})
  set, _ := mesh_lookup(&table, id)
  fr := Frame_Render{lod_meshes = &table}
  fr.placed = make([dynamic]Placed, context.temp_allocator)
@@ -34,7 +34,7 @@ lod_fade_fallback_and_batch_identity :: proc(t: ^testing.T) {
  pipeline, _ := lod_colour_pipeline(&fr.placed[0], MATERIAL_MATTE)
  testing.expect_value(t, pipeline, Mesh_Pipeline.Mask)
  clear(&fr.placed)
- missing_id, _ := lod_table_add(&table, "lod/fallback", {[]Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "mesh/missing", until = 30}}})
+	missing_id, _ := lod_table_add(&table, "lod/fallback", Lod_Set{tiers = []Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "mesh/missing", until = 30}}})
  missing, _ := mesh_lookup(&table, missing_id)
  append(&fr.placed, Placed{lod = missing, lod_scaled_distance = 9.5, mesh = &table.meshes[Primitive.Cube], transform = {scale = {1, 1, 1}}, model = mat4_identity()})
  lod_camera_fades(&fr, {camera = {eye = {0, 0, 9.5}, fov_y = 1.04719755}})

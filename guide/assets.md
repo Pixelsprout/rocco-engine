@@ -783,3 +783,34 @@ A Scatter has Pose, tint, glow, material, shadow, and shader values for all poin
 Blend parts draw nothing and log once.
 Scatter points do not consume `capacity.draws`.
 The host reserves 256 placements and 4096 part batches per pass, and logs reserve exhaustion once.
+
+### Impostor baking
+
+An LOD tier can request an atlas that the host bakes during its Load:
+
+```json
+{"mesh":"mesh/tree","until":150},
+{"impostor":{"grid":12,"size":1024,"shader":"shader/Tree"},"until":1500}
+```
+
+The optional `shader` names a Surface Shader asset.
+The LOD Load holds that Shader without loading the mesh tier into the mesh table.
+The bake uses the Shader's default parameters and imported mesh textures.
+If `shader` is absent, the bake uses the built-in material.
+A Shader without a bake program logs a warning and leaves the impostor tier unavailable.
+Rebuild that Shader with the current tools.
+
+`grid` defaults to 12 and must be at least 2.
+`size` defaults to 1024 and must be a power of two that is at least `grid`.
+The host makes base-colour/coverage and normal/depth maps.
+Lighting uses material constants from the first source part.
+Those constants represent the whole atlas when the source has multiple materials.
+The host runs atlas frames, dilation, and coverage-preserving mip passes as upload units.
+The 4 ms upload budget permits at least one unit, so an atomic unit can exceed that budget.
+The impostor remains unavailable until every unit finishes.
+The host then releases the temporary source mesh.
+
+The host reserves 4 MiB of uniform space for bake work in each Frame.
+If that reserve fills, the host continues the bake in the next Frame.
+A source that needs more than that reserve for one atlas frame logs a resource error.
+The reserve reduces the maximum `capacity.draws`; the Launch error gives the current limit.

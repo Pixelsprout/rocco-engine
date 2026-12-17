@@ -29,7 +29,7 @@ SHADER_UNIFORM_SIZES := [6]int{SHADER_ENGINE_VERTEX_SIZE, 96, 512, SHADER_ENGINE
 @(rodata)
 SHADER_BACKENDS := [4]string{"glsl430", "hlsl5", "metal_macos", "wgsl"}
 @(rodata)
-SHADER_PROGRAM_NAMES := [9]string{"surface_colour", "surface_shadow", "surface_selection", "skinned_colour", "skinned_shadow", "skinned_selection", "instanced_colour", "instanced_shadow", "instanced_selection"}
+SHADER_PROGRAM_NAMES := [10]string{"surface_colour", "surface_shadow", "surface_selection", "skinned_colour", "skinned_shadow", "skinned_selection", "instanced_colour", "instanced_shadow", "instanced_selection", "surface_bake"}
 @(rodata)
 SHADER_PARAMETER_TYPES := [7]string{"Bool", "Colour", "Mat4", "F32", "Vec2", "Vec3", "Vec4"}
 @(rodata)
@@ -277,13 +277,13 @@ shader_manifest_validate :: proc(v: ^Shader_Validation, pkg: ^Shader_Package) ->
 		for input in shader_array(post["inputs"]) { name := shader_text(input); if !slice.contains([]string{"scene_colour", "scene_depth", "selection_coverage", "selection_depth"}, name) || inputs[name] { return shader_fail(v, "invalid Post input") }; inputs[name] = true }
 		if len(expected) == 0 || len(inputs) == 0 { return shader_fail(v, "Post requires a location and an input") }
 	} else {
-		for name, i in SHADER_PROGRAM_NAMES { if i >= 3 && i < 6 && !shader_bool(surface["skinning"]) || i >= 6 && !shader_bool(surface["instancing"]) { continue }; append(&expected, name) }
+		for name, i in SHADER_PROGRAM_NAMES { if i >= 3 && i < 6 && !shader_bool(surface["skinning"]) || i >= 6 && i < 9 && !shader_bool(surface["instancing"]) { continue }; append(&expected, name) }
 	}
 	reference := make(map[string]Shader_Requirements, context.temp_allocator)
 	for backend, i in shader_array(root["shaders"]) {
 		if !shader_fields(v, backend, {"slang", "programs"}) { return false }
 		b := shader_object(backend)
-		if shader_text(b["slang"]) != SHADER_BACKENDS[i] || !shader_list(v, b["programs"], 9) || len(shader_array(b["programs"])) != len(expected) { return shader_fail(v, "incomplete shader variants") }
+		if shader_text(b["slang"]) != SHADER_BACKENDS[i] || !shader_list(v, b["programs"], 10) || (len(shader_array(b["programs"])) != len(expected) && (pkg.post || len(shader_array(b["programs"])) != len(expected)-1)) { return shader_fail(v, "incomplete shader variants") }
 		used := make(map[string]bool, context.temp_allocator)
 		for program in shader_array(b["programs"]) {
 			name := shader_text(shader_object(program)["name"])
@@ -292,6 +292,8 @@ shader_manifest_validate :: proc(v: ^Shader_Validation, pkg: ^Shader_Package) ->
 			budget := shader_requirements(shader_object(program))
 			if i == 0 { reference[name] = budget } else if reference[name] != budget { return shader_fail(v, "backend resource budgets differ") }
 		}
+  for name in expected {if name!="surface_bake" && !used[name] {return shader_fail(v,"missing required shader variant")}}
+
 	}
 	return true
 }

@@ -1,0 +1,1 @@
+{"tiers":[{"mesh":"primitive/sphere","until":30},{"impostor":{"grid":12,"size":1024,"shader":"shader/BakeProof"},"until":100}]}
