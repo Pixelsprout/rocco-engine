@@ -21,7 +21,7 @@ BLOOM_UNIFORM_SLOTS :: BLOOM_MIP_LIMIT
 // sokol takes the uniform buffer size as a C int, so uniform_buffer_size must
 // fit one. The limit takes MAX_CASCADES for every game.
 DRAW_LIMIT ::
-	((1 << 31 - 1) / UNIFORM_ALIGN - UNIFORM_SPARE_SLOTS - (3 + MAX_CASCADES) * SKINNED_DRAW_LIMIT * size_of(Skin_Params) / UNIFORM_ALIGN) /
+	((1 << 31 - 1) / UNIFORM_ALIGN - UNIFORM_SPARE_SLOTS - 4 * FAR_GROUND_PIECE_LIMIT - (3 + MAX_CASCADES) * SKINNED_DRAW_LIMIT * size_of(Skin_Params) / UNIFORM_ALIGN) /
 	(14 + MAX_CASCADES * 4)
 
 #assert(size_of(Vs_Params) <= UNIFORM_ALIGN && size_of(Shadow_Vs_Params) <= UNIFORM_ALIGN && size_of(Fs_Params) <= 128 && size_of(Fs_Lights) <= 512)
@@ -125,7 +125,7 @@ view_pool_size :: proc(capacity: Capacity) -> i32 {
 uniform_buffer_size :: proc(capacity: Capacity, cascades: int) -> i32 {
 	skins := (3 + cascades) * skinned_draw_capacity(int(capacity.draws)) * size_of(Skin_Params)
 	slots := 14 + cascades * 4
-	return i32((slots * int(capacity.draws) + UNIFORM_SPARE_SLOTS) * UNIFORM_ALIGN + skins)
+	return i32((slots * int(capacity.draws) + UNIFORM_SPARE_SLOTS + 4 * FAR_GROUND_PIECE_LIMIT) * UNIFORM_ALIGN + skins)
 }
 
 skinned_draw_capacity :: proc(draws: int) -> int {

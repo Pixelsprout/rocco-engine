@@ -4,11 +4,13 @@ import "core:fmt"
 import "core:strings"
 
 FRAME_COUNT_NAMES :: [Frame_Count]string {
+	.Far_Ground_Pieces = "far_ground_pieces",
 	.Draws_Visible = "draws_visible",
 	.Draws_Culled_Frustum = "draws_culled_frustum",
 }
 
 Frame_Count :: enum {
+ Far_Ground_Pieces,
 	Draws_Visible,
 	Draws_Culled_Frustum,
 }
