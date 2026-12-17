@@ -140,7 +140,15 @@ Vocabulary := [].{
 	## `Heightfield` with the square's Heightfield tile, or `Plain` for a
 	## square without one. A World whose heightfield cannot be cut into tiles
 	## lists the heightfield after its own entry, with the whole grid.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+	## One placed Scatter point in metres, with yaw in radians and uniform scale.
+	ScatterPoint : { x : F32, y : F32, z : F32, yaw : F32, scale : F32 }
+
+	## Points in one Chunk, grouped by Scatter and mesh asset names.
+	ChunkScatter : { scatter : Str, meshes : List({ mesh : Str, points : List(ScatterPoint) }) }
+
+	## Chunk entries include their square’s Scatter points alongside other content.
+	## Other entries have an empty scatters list.
+	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## The squares of a World, as the World's Manifest entry gives them. A
 	## square holds the nodes whose origin lies in it. Square (0, 0) spans

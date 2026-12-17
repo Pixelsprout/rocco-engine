@@ -14,5 +14,23 @@
     ],
     "roughness": 0.9
   },
-  "nodes": []
+  "nodes": [
+    {
+      "id": "0000000000000050",
+      "pos": [
+        0,
+        0,
+        4
+      ],
+      "scatter": {
+        "scatter": "scatter/shapes",
+        "tint": [
+          0.3,
+          0.8,
+          0.4
+        ]
+      },
+      "name": "Trees"
+    }
+  ]
 }

@@ -234,10 +234,10 @@ fake_tile : Square -> Vocabulary.Heightfield
 fake_tile = |{ column, row }| { columns: 3, rows: 3, cell: 4.0, scale: 1.0, origin: { x: column.to_f32() * 8.0, y: 0.5, z: row.to_f32() * 8.0 }, values: [0, 0, 0, 0, 0, 0, 0, 0, 0] }
 
 fake_chunk : Square -> Manifest
-fake_chunk = |{ column, row }| [{ name: Streaming.chunk_name({ world: world_name, column, row }), id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Heightfield(fake_tile({ column, row })) }]
+fake_chunk = |{ column, row }| [{ name: Streaming.chunk_name({ world: world_name, column, row }), id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Heightfield(fake_tile({ column, row })) }]
 
 world_manifest : Manifest
-world_manifest = [{ name: world_name, id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: World({ nodes: [fake_crate], grid: fake_grid }) }]
+world_manifest = [{ name: world_name, id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: World({ nodes: [fake_crate], grid: fake_grid }) }]
 
 ready : Model
 ready = loaded(init(Config.empty).model, "world", world_manifest)

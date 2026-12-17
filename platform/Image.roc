@@ -28,9 +28,9 @@ Image := [].{
 }
 
 expect Image.default == { id: 0, region: Whole, tint: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, filter: Linear }
-expect Image.resolve([{ name: "mesh/pip", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }, { name: "image/coin", id: 65537, duration: 0.0, size: { w: 16, h: 8 }, clips: [], content: Plain }], "image/coin") == 65537
-expect Image.resolve([{ name: "image/coin", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }], "image/coin") == 0
-expect Image.resolve([{ name: "image/coin", id: 1, duration: 0.0, size: { w: 16, h: 8 }, clips: [], content: Plain }], "image/cion") == 0
-expect Image.size([{ name: "mesh/pip", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }, { name: "image/coin", id: 65537, duration: 0.0, size: { w: 16, h: 8 }, clips: [], content: Plain }], "image/coin") == { w: 16, h: 8 }
-expect Image.size([{ name: "image/coin", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }], "image/coin") == { w: 0, h: 0 }
-expect Image.size([{ name: "image/coin", id: 1, duration: 0.0, size: { w: 16, h: 8 }, clips: [], content: Plain }], "image/cion") == { w: 0, h: 0 }
+expect Image.resolve([{ name: "mesh/pip", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }, { name: "image/coin", id: 65537, duration: 0.0, size: { w: 16, h: 8 }, clips: [], scatters: [], content: Plain }], "image/coin") == 65537
+expect Image.resolve([{ name: "image/coin", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "image/coin") == 0
+expect Image.resolve([{ name: "image/coin", id: 1, duration: 0.0, size: { w: 16, h: 8 }, clips: [], scatters: [], content: Plain }], "image/cion") == 0
+expect Image.size([{ name: "mesh/pip", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }, { name: "image/coin", id: 65537, duration: 0.0, size: { w: 16, h: 8 }, clips: [], scatters: [], content: Plain }], "image/coin") == { w: 16, h: 8 }
+expect Image.size([{ name: "image/coin", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "image/coin") == { w: 0, h: 0 }
+expect Image.size([{ name: "image/coin", id: 1, duration: 0.0, size: { w: 16, h: 8 }, clips: [], scatters: [], content: Plain }], "image/cion") == { w: 0, h: 0 }

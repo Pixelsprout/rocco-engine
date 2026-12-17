@@ -125,7 +125,7 @@ start = init(Config.empty).model
 animated : Model
 animated = {
 	clips = [{ name: "Walk", id: 2, duration: 1.0 }, { name: "Run", id: 3, duration: 0.75 }]
-	manifest = [{ name: "mesh/pip", id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips, content: Plain }]
+	manifest = [{ name: "mesh/pip", id: 7, duration: 0.0, size: { w: 0, h: 0 }, clips, scatters: [], content: Plain }]
 	{ ..start, clips: { walk: 2, run: 3, walk_duration: 1.0, manifest } }
 }
 

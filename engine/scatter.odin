@@ -137,7 +137,7 @@ scatter_placement_upload :: proc(placement: ^Scatter_Placement)->(bytes: int,don
  if len(placement.instances)==0 { return 0,true }
  if placement.buffer.id==0 {
   placement.buffer=sg.make_buffer({size=uint(len(placement.instances)*size_of(Surface_Instance)),usage={vertex_buffer=true,write_unsealed=true},label="Scatter instances"})
-  if sg.query_buffer_state(placement.buffer)!=.VALID { placement.failed=true; return 0,true }
+  if !scatter_buffer_writable(sg.query_buffer_state(placement.buffer)) { placement.failed=true; return 0,true }
  }
  end := min(placement.uploaded+SCATTER_UPLOAD_POINTS,len(placement.instances))
  data := placement.instances[placement.uploaded:end]
@@ -250,3 +250,5 @@ scatter_cascade_fit :: proc(fr: ^Frame_Render,cascade: ^Cascade_View,light_view:
  cascade.hi.z=math.ceil(cascade.hi.z/SHADOW_GRID)*SHADOW_GRID
  cascade.view_proj=mat4_ortho_reversed(cascade.lo.x,cascade.hi.x,cascade.lo.y,cascade.hi.y,-cascade.hi.z,-cascade.lo.z)*light_view
 }
+
+scatter_buffer_writable :: proc(state: sg.Resource_State) -> bool { return state == .UNSEALED }

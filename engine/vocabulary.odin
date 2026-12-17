@@ -114,3 +114,7 @@ Text_Wrap :: Roc_VocabularyElement_Text_Wrap
 Emitter :: Roc_VocabularyNode_Emitter
 Particle_Blend :: Roc_VocabularyNode_Emitter_Blend
 Burst_Command :: Roc_Init_Commands_Burst
+
+Manifest_Scatter :: Roc_Loaded_Arg2_Scatters
+Manifest_Scatter_Mesh :: Roc_Loaded_Arg2_Scatters_Meshes
+Manifest_Scatter_Point :: Roc_Loaded_Arg2_Scatters_Meshes_Points

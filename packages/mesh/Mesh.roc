@@ -3,7 +3,7 @@ Mesh := [].{
 
 	## The name-to-id list that `loaded` gets for one Pack. It has the same
 	## shape as `Vocabulary.Manifest`.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List({ scatter : Str, meshes : List({ mesh : Str, points : List({ x : F32, y : F32, z : F32, yaw : F32, scale : F32 }) }) }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## One node of a Prefab in a Manifest entry. It has the same shape as
 	## `Vocabulary.PrefabNode`.
@@ -97,10 +97,10 @@ expect Mesh.primitive(Cylinder) == 4
 
 manifest : Mesh.Manifest
 manifest = [
-	{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain },
-	{ name: "mesh/missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain },
-	{ name: "mesh/pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }], content: Plain },
-	{ name: "mesh/crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }], content: Plain },
+	{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain },
+	{ name: "mesh/missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain },
+	{ name: "mesh/pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }], scatters: [], content: Plain },
+	{ name: "mesh/crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }], scatters: [], content: Plain },
 ]
 
 expect Mesh.resolve(manifest, "mesh/sprout") == 4
