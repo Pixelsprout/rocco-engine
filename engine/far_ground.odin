@@ -94,9 +94,12 @@ far_ground_init :: proc(p: ^Packs, world: ^World, options: Far_Ground_Options) {
   }
   return
  }
- if id, found := image_table_find(p.images,options.image); found {
-  world.far_image=id
-  p.image_refs[image_slot(id)]+=1
+ if options.image != "" {
+  image := pack_asset_id(p,fmt.tprintf("World %q",world.name),options.image)
+  if image.id != 0 {
+   world.far_image=image.id
+   p.image_refs[image_slot(image.id)]+=1
+  }
  }
  used, needed := 0, 0
  for each in p.worlds { used += len(each.far_ground) }

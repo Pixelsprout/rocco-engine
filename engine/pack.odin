@@ -668,7 +668,7 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 // failed once is not read again, but a full table can empty, so a name that
 // found it full tries again.
 // who names the asker in a log line, such as `pack "room"`.
-@(private = "file")
+@(private)
 pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	kind := pack_kind(name)
 	if kind == .Unknown {
