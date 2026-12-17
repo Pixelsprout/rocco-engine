@@ -143,7 +143,7 @@ app_gfx_desc :: proc(capacity: Capacity, cascades: int) -> sg.Desc {
 	return {
 		logger = {func = slog.func},
 		buffer_pool_size = 3 * i32(capacity.meshes) + 3 * FAR_GROUND_PIECE_LIMIT + 4 + 2 + i32(instance_slot_count(cascades)),
-		shader_pool_size = SHADER_ASSET_LIMIT * 9 + 32 + 1 + 3 + 5,
+		shader_pool_size = SHADER_ASSET_LIMIT * len(SHADER_PROGRAM_NAMES) + 32 + 1 + 3 + 5,
 		pipeline_pool_size = SHADER_ASSET_LIMIT * SHADER_PIPELINE_LIMIT + 64 + 2 + 7 + 9,
 		image_pool_size = textures,
 		sampler_pool_size = textures,

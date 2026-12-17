@@ -73,7 +73,7 @@ lod_shadow_pick_uses_slice_near_and_skips_impostors :: proc(t: ^testing.T) {
  mesh_table_init(&table, 16, context.allocator, context.allocator)
  defer mesh_table_destroy(&table)
  bake: Lod_Impostor
- id, added := lod_table_add(&table, "lod/tree", {[]Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "primitive/sphere", until = 20}, {impostor = &bake, until = 100}}})
+ id, added := lod_table_add(&table, "lod/tree", {tiers = []Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "primitive/sphere", until = 20}, {impostor = &bake, until = 100}}})
  testing.expect(t, added)
  set, _ := mesh_lookup(&table, id)
  fr := Frame_Render{lod_meshes = &table, stats = {lod = make([]Lod_Counts, 3, context.temp_allocator)}}

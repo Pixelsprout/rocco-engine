@@ -23,3 +23,8 @@ The grey square is the near mesh. The green squares are Far ground.
 Their shared edge has no gap on native or WebGPU.
 See [Far ground](../../guide/streaming.md) for the World fields and resource reserve.
 The [verification report](../../docs/evidence/far-ground-2026-12-17.md) records the checks.
+
+The base Load also bakes `lod/bake` and `lod/bake-custom`.
+The custom bake uses `shader/BakeProof` with its default width parameter and a cutout Surface hook.
+The native check in `checks/impostor-bake` shows both atlas maps and checks mip coverage.
+Its Spans capture records one upload unit per Frame to show each bake stage.

@@ -363,7 +363,14 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 			pack_loader_walk_chunk(&l, line.id)
 		}
 	}
-	p.loaded[strings.clone(pack, p.allocator)] = l.held[:]
+	for i:=0;i<len(l.held);i+=1 {
+  held:=l.held[i]
+  if held.kind!=.Lod {continue}
+  mesh,valid:=mesh_lookup(p.meshes,held.id)
+  if !valid {continue}
+  for tier in mesh.lod.tiers {if tier.impostor!=nil && tier.impostor.shader!="" {pack_loader_add(&l,who,tier.impostor.shader)}}
+ }
+ p.loaded[strings.clone(pack, p.allocator)] = l.held[:]
 	if p.shader_requests == nil { p.shader_requests = make(map[string][]string, p.allocator) }
 	p.shader_requests[strings.clone(pack, p.allocator)] = l.requests[:]
 	if len(l.requests) > 0 { p.shader_revision_set = false }

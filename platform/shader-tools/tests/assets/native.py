@@ -73,6 +73,9 @@ def main():
         hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         for shader, target in zip(manifest["shaders"], combined["shaders"]):
             for program in shader["programs"]:
+                # The MRT bake uses the offscreen fixture in examples/lod/checks.
+                if program["name"] == "surface_bake":
+                    continue
                 program = copy.deepcopy(program)
                 for stage in ("vertex_func", "fragment_func"):
                     program[stage]["offset"] += len(payload)

@@ -9,13 +9,13 @@ LAUNCH_RULE_SKIES :: "must be at least 2, for the reserved slot and one sky"
 LAUNCH_RULE_SOUNDS :: "must be at least 2, for the reserved slot and one Sound"
 LAUNCH_RULE_IMAGES :: "must be at least 2, for the reserved slot and one Image"
 LAUNCH_RULE_SLOTS :: "must be at most 65536, so each slot gets an id"
-LAUNCH_RULE_DRAWS :: "must be at most 278107, so the uniform buffer size fits sokol's int"
+LAUNCH_RULE_DRAWS :: "must be at most 277560, so the uniform buffer size fits sokol's int"
 LAUNCH_RULE_GROUPS :: "must be at most 1048576"
 LAUNCH_RULE_SHADOW_MAP :: "must be from 8 to 16384 texels"
 LAUNCH_RULE_CASCADES :: "must be at most 4"
 // The rules above spell these numbers out.
 #assert(UI_QUAD_LIMIT == 16384 && len(Primitive) == 5 && SKY_CAPACITY_MIN == 2 && SOUND_CAPACITY_MIN == 2 && IMAGE_CAPACITY_MIN == 2)
-#assert(SLOT_LIMIT == 65536 && DRAW_LIMIT == 278107 && GROUP_LIMIT == 1048576 && MAX_CASCADES == 4)
+#assert(SLOT_LIMIT == 65536 && DRAW_LIMIT == 277560 && GROUP_LIMIT == 1048576 && MAX_CASCADES == 4)
 // GL flattens each uniform block to vec4. A skinned vertex shader needs its
 // vertex block and the whole skin block, and a package shader adds
 // game_vertex. GL 4.3 promises only 256 vec4, but Mesa and the desktop
