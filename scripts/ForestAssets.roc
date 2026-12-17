@@ -36,10 +36,10 @@ prepare! = || {
 	)?
 	cache = Path.utf8(cache_dir)
 	cache.create_all!()?
-	archive = cache.join("forest-assets-v1.tar.gz")
+	archive = cache.join("${sha256}.tar.gz")
 	if !(archive.is_file!() ?? Bool.False) {
 		# curl uses the OS trust store, including roots installed by a network proxy.
-		call!("curl", ["--fail", "--location", "--silent", "--show-error", "--output", "${cache_dir}/download.tmp", url])?
+		call!("curl", ["--fail", "--location", "--silent", "--show-error", "--connect-timeout", "30", "--max-time", "300", "--output", "${cache_dir}/download.tmp", url])?
 		bytes = cache.join("download.tmp").read_bytes!()?
 		verify(bytes, sha256, "download")?
 		archive.write_bytes!(bytes)?
@@ -47,6 +47,9 @@ prepare! = || {
 	}
 	verify(archive.read_bytes!()?, sha256, "cached archive")?
 	stage = cache.join("stage")
+	if stage.is_dir!() ?? Bool.False {
+		stage.delete_all!()?
+	}
 	stage.create_all!()?
 	archive_path = Path.canonicalize!(archive)?
 	Cmd.new("tar").args(["-xzf", archive_path.to_os_str()]).cwd(stage).call!()?

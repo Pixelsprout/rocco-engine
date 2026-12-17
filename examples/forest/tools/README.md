@@ -10,7 +10,7 @@ The command downloads the pinned tree bundle and checks its SHA-256 before extra
 It checks each extracted file before installation.
 It then runs the deterministic generator.
 The manifest is `../assets/manifest.json`.
-The archive cache is `build/forest-assets/forest-assets-v1.tar.gz`.
+The archive cache is `build/forest-assets/<archive SHA-256>.tar.gz`.
 Repeated preparation reuses that verified cache without a download.
 If the cache fails verification, delete that archive and run the command again.
 The command needs Roc, curl, and tar on PATH.
