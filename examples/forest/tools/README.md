@@ -3,12 +3,29 @@
 Run this command from the repository root:
 
 ```sh
+sh scripts/toolchain.sh run roc scripts/tools.roc forest-assets
+```
+
+The command downloads the pinned tree bundle and checks its SHA-256 before extraction.
+It checks each extracted file before installation.
+It then runs the deterministic generator.
+The manifest is `../assets/manifest.json`.
+The archive cache is `build/forest-assets/forest-assets-v1.tar.gz`.
+Repeated preparation reuses that verified cache without a download.
+If the cache fails verification, delete that archive and run the command again.
+The command needs Roc, curl, and tar on PATH.
+The first preparation needs network access.
+Builds do not run preparation automatically.
+
+Generated files and downloaded files are ignored by Git.
+Keep the generator, manifest, presets, LOD definitions, and license notices in Git.
+Run the generator alone after changing its code:
+
+```sh
 sh scripts/toolchain.sh run roc examples/forest/tools/generate.roc
 ```
 
-The script overwrites its generated files in `examples/forest/assets/`.
-Builds do not run this script.
-Commit the output when you change the generator.
+The [storage check](../../../docs/evidence/forest-asset-storage-2026-12-18.md) records preparation results.
 
 The fixed seed is 73129.
 The Park-Miller generator uses multiplier 48271 and modulus 2147483647.

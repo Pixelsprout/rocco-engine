@@ -4,6 +4,11 @@ The user supplied the manual exports from [EZ-Tree](https://www.eztree.dev/).
 The user confirmed the Ash Medium preset.
 Aspen Medium, Oak Medium, and Pine Large are reference presets pending user confirmation.
 Each species has a full mesh, a reduced mesh, and an LOD set.
+The meshes and replacement PNGs are downloaded from the pinned release bundle.
+Run `sh scripts/toolchain.sh run roc scripts/tools.roc forest-assets` from the repository root.
+The [manifest](../manifest.json) pins the archive URL, SHA-256, and file hashes.
+Git tracks the LOD sets, presets, and this provenance notice.
+Git ignores downloaded meshes, images, and generated terrain.
 No export script is included.
 
 ## Source and presets

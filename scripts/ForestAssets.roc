@@ -1,0 +1,97 @@
+import pf.Cmd
+import pf.OsStr
+import pf.Path
+import pf.Stderr
+import pf.Stdout
+import lib.JsonValue
+
+ForestAssets := [].{
+	run! : () => Try({}, [Exit(I32)])
+	run! = || match prepare!() {
+		Ok({}) => Ok({})
+		Err(problem) => {
+			Stderr.line!("forest-assets: ${Str.inspect(problem)}") ?? {}
+			Err(Exit(1))
+		}
+	}
+}
+
+manifest_path = "examples/forest/assets/manifest.json"
+
+cache_dir = "build/forest-assets"
+
+prepare! : () => Try({}, _)
+prepare! = || {
+	manifest = JsonValue.parse(Path.utf8(manifest_path).read_utf8!()?)?
+	url = manifest.get("url")?.text()?
+	sha256 = manifest.get("sha256")?.text()?
+	files = manifest.get("files")?.items()?.map_try(
+		|entry| {
+			path = entry.get("path")?.text()?
+			if !safe_path(path) {
+				return Err(UnsafePath(path))
+			}
+			Ok({ path, sha256: entry.get("sha256")?.text()? })
+		},
+	)?
+	cache = Path.utf8(cache_dir)
+	cache.create_all!()?
+	archive = cache.join("forest-assets-v1.tar.gz")
+	if !(archive.is_file!() ?? Bool.False) {
+		# curl uses the OS trust store, including roots installed by a network proxy.
+		call!("curl", ["--fail", "--location", "--silent", "--show-error", "--output", "${cache_dir}/download.tmp", url])?
+		bytes = cache.join("download.tmp").read_bytes!()?
+		verify(bytes, sha256, "download")?
+		archive.write_bytes!(bytes)?
+		cache.join("download.tmp").delete!()?
+	}
+	verify(archive.read_bytes!()?, sha256, "cached archive")?
+	stage = cache.join("stage")
+	stage.create_all!()?
+	archive_path = Path.canonicalize!(archive)?
+	Cmd.new("tar").args(["-xzf", archive_path.to_os_str()]).cwd(stage).call!()?
+	# Verify every member before replacing any installed asset.
+	for file in files {
+		verify(stage.join(file.path).read_bytes!()?, file.sha256, file.path)?
+	}
+	assets = Path.utf8("examples/forest/assets")
+	for file in files {
+		parts = file.path.split_on("/")
+		folder = Str.join_with(parts.drop_last(1), "/")
+		if !folder.is_empty() {
+			assets.join(folder).create_all!()?
+		}
+		assets.join(file.path).write_bytes!(stage.join(file.path).read_bytes!()?)?
+	}
+	call!("roc", ["examples/forest/tools/generate.roc"])?
+	Stdout.line!("Forest assets are ready.")?
+	Ok({})
+}
+
+verify : List(U8), Str, Str -> Try({}, [ChecksumMismatch(Str)])
+verify = |bytes, expected, name| {
+	if Crypto.SHA256.hash(bytes).to_hex() == expected {
+		Ok({})
+	} else {
+		Err(ChecksumMismatch(name))
+	}
+}
+
+safe_path : Str -> Bool
+safe_path = |path| {
+	!path.is_empty() and !path.starts_with("/") and !path.contains("\\") and !path.contains(":") and path.split_on("/").all(|part| part != ".." and part != "." and !part.is_empty())
+}
+
+call! : Str, List(Str) => Try({}, _)
+call! = |program, args| Cmd.new(OsStr.from_str(program)).args(args.map(OsStr.from_str)).call!()
+
+expect verify("asset".to_utf8(), "0000000000000000000000000000000000000000000000000000000000000000", "asset").is_err()
+
+expect {
+	bytes = "asset".to_utf8()
+	verify(bytes, Crypto.SHA256.hash(bytes).to_hex(), "asset") == Ok({})
+}
+
+expect ["meshes/ash.glb", "SOURCES.md"].all(safe_path)
+
+expect ["../x", "/x", "x/../../y", "C:/x", "x\\y", "x//y"].all(|path| !safe_path(path))

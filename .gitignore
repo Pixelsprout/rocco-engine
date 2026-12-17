@@ -54,3 +54,14 @@ bench/out/
 
 # Shader packages and reflection are rebuilt from game declarations.
 examples/*/assets/shaders/
+
+# Forest assets come from the pinned release or deterministic generator.
+/examples/forest/assets/heightfields/forest.json
+/examples/forest/assets/heightfields/forest.png
+/examples/forest/assets/images/*-leaves.png
+/examples/forest/assets/images/forest_ground.png
+/examples/forest/assets/meshes/*-lod*.glb
+/examples/forest/assets/meshes/ground/
+/examples/forest/assets/prefabs/forest.json
+/examples/forest/assets/scatters/forest.json
+/examples/forest/assets/SOURCES.md

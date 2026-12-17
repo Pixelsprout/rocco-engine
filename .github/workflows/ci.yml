@@ -55,6 +55,15 @@ jobs:
           odin version
           roc version
 
+      - name: Prepare forest assets from a clean checkout
+        run: |
+          roc scripts/tools.roc forest-assets
+          roc scripts/tools.roc forest-assets
+          test "$(find examples/forest/assets/meshes/ground -name '*.glb' | wc -l | tr -d ' ')" = 256
+          test -s examples/forest/assets/scatters/forest.json
+          test -z "$(git ls-files examples/forest/assets/meshes/ground 'examples/forest/assets/meshes/*-lod*.glb' 'examples/forest/assets/images/*.png' examples/forest/assets/heightfields examples/forest/assets/scatters examples/forest/assets/prefabs)"
+          test -z "$(git status --porcelain --untracked-files=all examples/forest/assets)"
+
       - name: Build the sokol Metal archives
         run: sh scripts/macos/build-sokol.sh
 

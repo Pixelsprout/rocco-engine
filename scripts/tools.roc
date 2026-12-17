@@ -13,6 +13,7 @@ import AllocCheck
 import Bridge
 import BridgeCheck
 import CiWait
+import ForestAssets
 import GpuTimingCheck
 import GpuTimingSummary
 import HostCheck
@@ -40,6 +41,7 @@ Tool : [
 	Bridge(Bridge.Options),
 	BridgeCheck(BridgeCheck.Options),
 	CiWait(CiWait.Options),
+	ForestAssets,
 	GpuTimingCheck(GpuTimingCheck.Options),
 	GpuTimingSummary(GpuTimingSummary.Options),
 	HostCheck,
@@ -71,6 +73,7 @@ usage =
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
 	\\  bridge-check         Drive twelve games over the Bridge and check the replies and screenshots.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
+	\\  forest-assets        Fetch verified tree assets and generate the forest terrain.
 	\\  gpu-timing-check     Run the D3D11 GPU timestamp fixture on Windows and check its CSV.
 	\\  gpu-timing-summary   Summarise a D3D11 GPU timing CSV as JSON.
 	\\  host-check           Check that linking the games does not rebuild the host library.
@@ -121,6 +124,7 @@ parse = |args| match args {
 		Ok(options) => Ok(GpuTimingSummary(options))
 		Err(Usage) => Err(Usage(GpuTimingSummary.usage))
 	}
+	["forest-assets"] => Ok(ForestAssets)
 	["host-check", .. as rest] => match HostCheck.parse(rest) {
 		Ok({}) => Ok(HostCheck)
 		Err(Usage) => Err(Usage(HostCheck.usage))
@@ -208,6 +212,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(CiWait(options)) => CiWait.run!(options)
 	Ok(GpuTimingCheck(options)) => GpuTimingCheck.run!(options)
 	Ok(GpuTimingSummary(options)) => GpuTimingSummary.run!(options)
+	Ok(ForestAssets) => ForestAssets.run!()
 	Ok(HostCheck) => HostCheck.run!({})
 	Ok(MacosSysrootEvidence(options)) => MacosSysrootEvidence.run!(options)
 	Ok(MakeLinuxStubs(mode)) => MakeLinuxStubs.run!(mode)
