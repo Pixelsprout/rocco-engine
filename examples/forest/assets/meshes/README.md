@@ -1,7 +1,8 @@
 # Forest tree assets
 
 The user supplied the manual exports from [EZ-Tree](https://www.eztree.dev/).
-The geometry comes from Ash Medium, Aspen Medium, Oak Medium, and Pine Large exports.
+The user confirmed the Ash Medium preset.
+Aspen Medium, Oak Medium, and Pine Large are reference presets pending user confirmation.
 Each species has a full mesh, a reduced mesh, and an LOD set.
 No export script is included.
 
@@ -85,8 +86,9 @@ The Aspen material retains its exported yellow tint.
 11. Check the bounds, indices, triangle counts, and replacement images.
 12. Load both tiers and bake each impostor on native and WebGPU.
 
-The supplied website exports completed steps 1 to 3 before preparation.
-The website revision remains unrecorded, so this checklist cannot establish byte-for-byte export reproduction.
+The user supplied the website exports.
+The deployed website revision is unknown.
+This checklist cannot establish byte-for-byte export reproduction.
 The [asset check report](../../../../docs/evidence/forest-tree-assets-2026-12-18.md) records the preparation checks and preview commands.
 The host generates missing bark tangents and reports the source export limitation.
 
