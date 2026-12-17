@@ -123,6 +123,12 @@ def interface(declaration):
     return result
 
 
+def prelude_fingerprint(contract_dir):
+    sources = [(contract_dir / name).read_bytes() for name in ("vertex.glsl", "surface.glsl", "post.glsl")]
+    sources.append((TOOLS / "wrappers.py").read_bytes())
+    return digest(b"\0".join(source.replace(b"\r\n", b"\n") for source in sources)).hex()
+
+
 def compile_shader(declaration, document, contract_dir, contract, compiler, pins, output):
     composer = Composer(declaration, document, contract_dir)
     source = composer.compose()
@@ -150,7 +156,7 @@ def compile_shader(declaration, document, contract_dir, contract, compiler, pins
                 payload.extend(code)
     manifest = {"compiler": {"repository": "floooh/sokol-tools-bin", "commit": pins["commit"]},
                 "backend_transform": contract["backend_transform"], "interface": interface(declaration),
-                "shaders": reflection["shaders"]}
+                "prelude": prelude_fingerprint(contract_dir), "shaders": reflection["shaders"]}
     blob = pack(manifest, payload)
     return blob, manifest, budgets, composer.dependencies
 

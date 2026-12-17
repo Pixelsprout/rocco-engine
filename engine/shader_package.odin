@@ -240,7 +240,7 @@ shader_package_parse_scoped :: proc(bytes: []byte, allocator: mem.Allocator) -> 
 }
 
 shader_manifest_validate :: proc(v: ^Shader_Validation, pkg: ^Shader_Package) -> bool {
-	if !shader_fields(v, pkg.manifest, {"compiler", "backend_transform", "interface", "shaders"}) { return false }
+	if !shader_fields(v, pkg.manifest, {"compiler", "backend_transform", "interface", "shaders"}, {"prelude"}) { return false }
 	root := shader_object(pkg.manifest)
 	if shader_text(root["backend_transform"]) != "gl_ssbo_compact_v1" { return shader_fail(v, "unsupported backend transform") }
 	if !shader_fields(v, root["compiler"], {"repository", "commit"}) { return false }
