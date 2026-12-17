@@ -55,6 +55,27 @@ jobs:
           odin version
           roc version
 
+      - name: Prepare forest assets from a clean checkout
+        run: |
+          roc scripts/tools.roc forest-assets
+          roc scripts/tools.roc forest-assets
+          test "$(find examples/forest/assets/meshes/ground -name '*.glb' | wc -l | tr -d ' ')" = 256
+          test -s examples/forest/assets/scatters/forest.json
+          find examples/forest/assets -type f -print0 | sort -z | xargs -0 shasum -a 256 > build/forest-assets/before.sha256
+          archive="build/forest-assets/$(jq -r .sha256 examples/forest/assets/manifest.json).tar.gz"
+          mv "$archive" "$archive.good"
+          printf 'corrupt archive' > "$archive"
+          if roc scripts/tools.roc forest-assets > build/forest-assets/corrupt.log 2>&1; then
+            echo "Corrupt forest archive was accepted" >&2
+            exit 1
+          fi
+          grep -q ChecksumMismatch build/forest-assets/corrupt.log
+          find examples/forest/assets -type f -print0 | sort -z | xargs -0 shasum -a 256 > build/forest-assets/after.sha256
+          diff build/forest-assets/before.sha256 build/forest-assets/after.sha256
+          mv "$archive.good" "$archive"
+          test -z "$(git ls-files examples/forest/assets/meshes/ground 'examples/forest/assets/meshes/*-lod*.glb' 'examples/forest/assets/images/*.png' examples/forest/assets/heightfields examples/forest/assets/scatters examples/forest/assets/prefabs)"
+          test -z "$(git status --porcelain --untracked-files=all examples/forest/assets)"
+
       - name: Build the sokol Metal archives
         run: sh scripts/macos/build-sokol.sh
 
