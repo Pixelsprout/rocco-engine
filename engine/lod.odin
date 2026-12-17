@@ -116,6 +116,7 @@ lod_table_add :: proc(table: ^Mesh_Table, name: string, source: Lod_Set) -> (u32
   if tier.impostor != nil { tiers[i].impostor = new(Lod_Impostor, table.allocator); tiers[i].impostor^ = tier.impostor^; tiers[i].impostor.shader=strings.clone(tier.impostor.shader,table.allocator) }
  }
  table.meshes[slot] = {name = strings.clone(name, table.allocator), live = true, generation = table.meshes[slot].generation, lod = {tiers = tiers}}
+ if len(source.source.vertices)>0 {table.meshes[slot].box=mesh_box(source.source.vertices)}
  return mesh_id(table, slot), true
 }
 

@@ -62,3 +62,10 @@ The impostor keeps Draw tint and glow.
 `checks/impostor-draw` verifies two persistent instances with independent transforms and tint.
 The callback accepts a Surface_Instance buffer, its first record, and its record count.
 [The draw report](../../docs/evidence/impostor-draw-2026-12-17.md) records native and WebGPU checks.
+
+The green Scatter also names `lod/scatter`.
+Its near cubes change to spheres and then to baked cube impostors.
+One point crosses the cube-to-sphere fade band.
+Camera groups that cross a tier use one shared transient instance buffer.
+Shadow cascades draw whole groups from persistent buffers.
+The Bridge `stats` reply includes Scatter points per tier and per cascade.

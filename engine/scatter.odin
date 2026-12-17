@@ -19,7 +19,7 @@ Scatter_Point :: struct { mesh: string, pos: [3]f32, yaw, scale: f32 }
 Scatter_Data :: struct { points: []Scatter_Point }
 Scatter_Sorted_Point :: struct { point: Scatter_Point, column, row: i32 }
 Scatter_Asset :: struct { name: string, data: Scatter_Data, refs: int, live: bool, base: Scatter_Placement }
-Scatter_Group :: struct { mesh: u32, column, row: i32, first, count: int, box: Box }
+Scatter_Group :: struct { mesh: u32, column, row: i32, first, count: int, box, source_box: Box, min_scale, max_scale: f32 }
 Scatter_Placement :: struct {
  allocator: mem.Allocator,
  failed: bool,
@@ -34,6 +34,10 @@ Scatter_Placement :: struct {
  uploaded: int,
 }
 Scatter_Cache :: struct { id: u64, active, pending: Scatter_Placement, used: u64 }
+Scatter_Point_Pick :: struct { instance: Surface_Instance, mesh: ^Mesh, impostor: ^Lod_Impostor, tier: int, weight: f32 }
+
+Scatter_Camera_Batch :: struct { source: Scatter_Batch, mesh: ^Mesh, impostor: ^Lod_Impostor, tier, first, count: int, weight: f32, transient: bool }
+
 Scatter_Batch :: struct { placement: ^Scatter_Placement, group: ^Scatter_Group, draw: Draw }
 
 scatter_parse :: proc(bytes: []byte, allocator: mem.Allocator) -> (data: Scatter_Data, reason: string) {
@@ -111,7 +115,8 @@ scatter_placement_build :: proc(p: ^Packs,asset: u32,pose: Pose,tint,glow: Rgb,c
  sorted := scatter_sorted(p.scatters[asset-1].data,pose,cell,context.temp_allocator)
  result.instances=make([]Surface_Instance,len(sorted),p.allocator)
  groups := make([dynamic]Scatter_Group,p.allocator)
- for each,i in sorted {
+ count:=0
+ for each in sorted {
   point := each.point
   mesh_id,found := mesh_table_find(p.meshes,point.mesh)
   if !found { continue }
@@ -120,15 +125,18 @@ scatter_placement_build :: proc(p: ^Packs,asset: u32,pose: Pose,tint,glow: Rgb,c
   rotation := pose.rot * quaternion(x=0,z=0,y=math.sin(point.yaw*0.5),w=math.cos(point.yaw*0.5))
   x := Draw_Transform{position=point.pos,rotation=rotation,scale={point.scale,point.scale,point.scale},scale_rotation=1}
   model := draw_model_matrix(x)
+  i:=count;count+=1
   result.instances[i]=surface_instance({model=model,normal_model=draw_normal_matrix(x)},{tint.r,tint.g,tint.b,1})
-  box := box_transform(mesh.box,model)
+  box := box_transform(scatter_source_box(p.meshes,mesh),model)
   if len(groups)==0 || groups[len(groups)-1].column!=each.column || groups[len(groups)-1].row!=each.row || groups[len(groups)-1].mesh!=mesh_id {
-   append(&groups,Scatter_Group{mesh=mesh_id,column=each.column,row=each.row,first=i,box=box})
+   append(&groups,Scatter_Group{mesh=mesh_id,column=each.column,row=each.row,first=i,box=box,source_box=scatter_source_box(p.meshes,mesh),min_scale=point.scale,max_scale=point.scale})
   }
   group := &groups[len(groups)-1]
   group.count+=1
+  group.min_scale=min(group.min_scale,point.scale); group.max_scale=max(group.max_scale,point.scale)
   for axis in 0 ..< 3 { group.box.min[axis]=min(group.box.min[axis],box.min[axis]); group.box.max[axis]=max(group.box.max[axis],box.max[axis]) }
  }
+ result.instances=result.instances[:count]
  result.groups=groups[:]
  return result
 }
@@ -187,37 +195,177 @@ scatter_visit :: proc(fr: ^Frame_Render,node: ^Scatter_Node,parent: ^Walk_Parent
  }
 }
 
-frame_render_scatters :: proc(fr: ^Frame_Render,view_proj: Mat4,pass: Surface_Pass) {
+frame_render_scatters :: proc(fr: ^Frame_Render,view_proj: Mat4,pass: Surface_Pass,near: f32=0,cascade: int=0,fov: f32=math.PI/3) {
  if fr.packs==nil { return }
+ batches:=fr.scatter_camera[:]
+ if pass==.Shadow {
+  shadows:=make([dynamic]Scatter_Camera_Batch,context.temp_allocator)
+  for source in fr.scatter_batches {
+   if !source.draw.casts_shadow || !frustum_contains_box(frustum_from_matrix(view_proj),source.group.box) {continue}
+   mesh,ok:=mesh_lookup(fr.packs.meshes,source.group.mesh)
+   if !ok {continue}
+   tier:=0
+   if len(mesh.lod.tiers)>0 {mesh,tier=lod_pick(fr.packs.meshes,mesh.lod.tiers,lod_distance(near,{source.group.max_scale,source.group.max_scale,source.group.max_scale},fov),true)}
+   if mesh!=nil {append(&shadows,Scatter_Camera_Batch{source=source,mesh=mesh,tier=tier,first=source.group.first,count=source.group.count})}
+  }
+  batches=shadows[:]
+ }
  submitted:=0
- for batch in fr.scatter_batches {
-  if pass==.Shadow && !batch.draw.casts_shadow { continue }
-  if !frustum_contains_box(frustum_from_matrix(view_proj),batch.group.box) { continue }
-  mesh,ok:=mesh_lookup(fr.packs.meshes,batch.group.mesh)
-  if !ok || len(mesh.lod.tiers)>0 { continue }
-  draw:=batch.draw
+ for batch in batches {
+  source:=batch.source
+  buffer:=source.placement.buffer
+  instances:=source.placement.instances
+  if batch.transient {buffer=fr.scatter_transient;instances=fr.scatter_instances[:]}
+  if batch.impostor!=nil {
+   if batch.impostor.shader!="" {
+    id,found:=shader_table_find(&fr.packs.shaders,batch.impostor.shader)
+    shader,live:=shader_lookup(&fr.packs.shaders,id)
+    if !found || !live || !shader_bool(shader_interface(shader)["instancing"]) {
+     key:=fmt.tprintf("scatter_impostor_instancing/%v",batch.impostor.shader)
+     if key not_in fr.packs.logged_assets {pack_log_asset(fr.packs,key,"a Scatter impostor Shader must permit instancing")};continue
+    }
+   }
+   if submitted>=SCATTER_BATCH_LIMIT {scatter_reserve_warning(fr);return};submitted+=1
+   if fr.submits.submit_impostor!=nil {fr.submits.submit_impostor(fr.submits.ctx,.Main if pass==.Colour else .Scene_Depth,batch.impostor,mat4_identity(),mat4_identity(),view_proj,{1,1,1,1},{source.draw.glow.r,source.draw.glow.g,source.draw.glow.b,0},batch.weight,buffer,batch.first,batch.count)}
+   if pass==.Colour {scatter_count_drawn(fr,batch)}
+   continue
+  }
+  mesh:=batch.mesh
+  draw:=source.draw
   drawn:=false
-  for &part in surface_resolve_parts(fr.packs,&draw,mesh,fr.scatter_values,fr.render_time) {
+  for &part in lod_resolve_parts(fr.packs,&draw,mesh,fr.scatter_values,fr.render_time) {
    if part.material.alpha_mode==.Blend {
     key:=fmt.tprintf("scatter_blend/%v",mesh.name)
-    if key not_in fr.packs.logged_assets { pack_log_asset(fr.packs,key,"a Scatter Blend part draws nothing") }
-    continue
+    if key not_in fr.packs.logged_assets {pack_log_asset(fr.packs,key,"a Scatter Blend part draws nothing")};continue
    }
    if part.surface!=nil && !shader_bool(shader_interface(part.surface.shader)["instancing"]) {
     key:=fmt.tprintf("scatter_instancing/%v",mesh.name)
-    if key not_in fr.packs.logged_assets { pack_log_asset(fr.packs,key,"a Scatter Surface must permit instancing") }; continue
+    if key not_in fr.packs.logged_assets {pack_log_asset(fr.packs,key,"a Scatter Surface must permit instancing")};continue
    }
    pipeline,valid:=part_pipeline(part.material)
-   if !valid { continue }
-   fs:=frame_render_part_params(Fs_Params{tint={1,1,1,1},glow={draw.glow.r,draw.glow.g,draw.glow.b,0}},&part)
+   if !valid {continue}
+   material:=part.material
+   if batch.weight!=0 && material.alpha_mode==.Opaque {pipeline=.Mask;part.material.alpha_cutoff=0}
+   fs:=frame_render_part_params(Fs_Params{tint={1,1,1,1},glow={draw.glow.r,draw.glow.g,draw.glow.b,0},environment_params={0,0,0,batch.weight}},&part)
+   if submitted>=SCATTER_BATCH_LIMIT {if "scatter_uniform_reserve" not_in fr.packs.logged_assets {pack_log_asset(fr.packs,"scatter_uniform_reserve","Scatter uniform reserve exhausted")};return};submitted+=1
    drawn=true
-   if submitted==SCATTER_BATCH_LIMIT { if "scatter_uniform_reserve" not_in fr.packs.logged_assets { pack_log_asset(fr.packs,"scatter_uniform_reserve","Scatter uniform reserve exhausted") }; return }; submitted+=1
-   if fr.submits.submit_scatter!=nil {
-    group:=batch.group
-    fr.submits.submit_scatter(fr.submits.ctx,pass,mesh,&part,pipeline,view_proj,fs,batch.placement.buffer,group.first,batch.placement.instances[group.first:group.first+group.count])
+   if pass==.Shadow && batch.tier<len(fr.stats.lod) {fr.stats.lod[batch.tier].scatter_triangles[cascade]+=u64(part.count/3*batch.count)}
+   if fr.submits.submit_scatter!=nil {fr.submits.submit_scatter(fr.submits.ctx,pass,mesh,&part,pipeline,view_proj,fs,buffer,batch.first,instances[batch.first:batch.first+batch.count])}
+  }
+  if pass==.Colour && drawn {scatter_count_drawn(fr,batch)}
+  if pass==.Shadow && drawn && batch.tier<len(fr.stats.lod) {fr.stats.lod[batch.tier].scatter_casters[cascade]+=u64(batch.count)}
+ }
+}
+
+scatter_count_drawn :: proc(fr:^Frame_Render,batch:Scatter_Camera_Batch) {
+ if batch.weight>=0 {fr.stats.counts[.Scatter_Points]+=u64(batch.count)}
+ source,_:=mesh_lookup(fr.packs.meshes,batch.source.group.mesh)
+ if source!=nil && len(source.lod.tiers)>0 {fr.stats.lod[batch.tier].scatter_points+=u64(batch.count)}
+}
+
+scatter_source_box :: proc(table: ^Mesh_Table,mesh: ^Mesh)->Box {
+ box:=mesh.box
+ for tier in mesh.lod.tiers {
+  candidate:=box
+  if tier.impostor!=nil && tier.impostor.atlas!=nil && tier.impostor.atlas.radius>0 {a:=tier.impostor.atlas;candidate={a.center-a.radius,a.center+a.radius}}
+  if id,found:=mesh_table_find(table,tier.mesh);found {if m,ok:=mesh_lookup(table,id);ok {candidate=m.box}}
+  box.min=linalg.min(box.min,candidate.min);box.max=linalg.max(box.max,candidate.max)
+ }
+ return box
+}
+
+scatter_reserve_warning :: proc(fr:^Frame_Render) {
+ if "scatter_uniform_reserve" not_in fr.packs.logged_assets {pack_log_asset(fr.packs,"scatter_uniform_reserve","Scatter uniform reserve exhausted")}
+}
+
+scatter_range_tier :: proc(tiers: []Lod_Tier,near,far: f32)->int {
+ for tier,i in tiers {
+  if near<tier.until {
+   start:=max(tier.until*0.9,tiers[i-1].until if i>0 else 0)
+   return i if far<start else -1
+  }
+ }
+ return len(tiers)
+}
+
+scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) {
+ fr.scatter_camera=make([dynamic]Scatter_Camera_Batch,context.temp_allocator)
+ if fr.scatter_instances.allocator.procedure==nil {fr.scatter_instances=make([dynamic]Surface_Instance,context.temp_allocator)}
+ clear(&fr.scatter_instances)
+ planes:=frustum_from_matrix(view.view_proj)
+ for source in fr.scatter_batches {
+  group:=source.group
+  mesh,ok:=mesh_lookup(fr.packs.meshes,group.mesh)
+  if !ok {continue}
+  bounds:=scatter_source_box(fr.packs.meshes,mesh)
+  bounds.min=linalg.min(bounds.min,group.source_box.min);bounds.max=linalg.max(bounds.max,group.source_box.max)
+  if bounds!=group.source_box {
+   group.source_box=bounds
+   group.box={{max(f32),max(f32),max(f32)},{-max(f32),-max(f32),-max(f32)}}
+   for instance in source.placement.instances[group.first:group.first+group.count] {
+    model:Mat4
+    for c in 0..<4 {for r in 0..<4 {model[r,c]=instance.model[c][r]}}
+    point_box:=box_transform(bounds,model)
+    group.box.min=linalg.min(group.box.min,point_box.min);group.box.max=linalg.max(group.box.max,point_box.max)
    }
   }
-  if pass==.Colour && drawn { fr.stats.counts[.Scatter_Points]+=u64(batch.group.count) }
+  if !frustum_contains_box(planes,group.box) {fr.stats.counts[.Scatter_Culled_Frustum]+=u64(group.count);continue}
+  tiers:=mesh.lod.tiers
+  if len(tiers)==0 {append(&fr.scatter_camera,Scatter_Camera_Batch{source=source,mesh=mesh,first=group.first,count=group.count});fr.stats.counts[.Scatter_Groups_Whole]+=1;continue}
+  nearest,farthest:=f32(0),f32(0)
+  for axis in 0..<3 {eye:=view.camera.eye[axis];nearest+=math.pow(max(group.box.min[axis]-eye,eye-group.box.max[axis],0),2);farthest+=math.pow(max(abs(group.box.min[axis]-eye),abs(group.box.max[axis]-eye)),2)}
+  factor:=math.tan(view.camera.fov_y/2)/math.tan(f32(math.PI/6))
+  whole:=scatter_range_tier(tiers,math.sqrt(nearest)/group.max_scale*factor,math.sqrt(farthest)/group.min_scale*factor)
+  if whole==len(tiers) {fr.stats.counts[.Scatter_Culled_Distance]+=u64(group.count);continue}
+  if whole>=0 {
+   m,imp,tier:=lod_camera_pick(fr.packs.meshes,tiers,tiers[whole-1].until if whole>0 else 0)
+   if m!=nil || imp!=nil {append(&fr.scatter_camera,Scatter_Camera_Batch{source=source,mesh=m,impostor=imp,tier=tier,first=group.first,count=group.count})}
+   fr.stats.counts[.Scatter_Groups_Whole]+=1
+   continue
+  }
+  fr.stats.counts[.Scatter_Groups_Per_Point]+=1
+  staged:=make([dynamic]Scatter_Point_Pick,0,group.count*2,context.temp_allocator)
+  box:=group.source_box
+  for instance in source.placement.instances[group.first:group.first+group.count] {
+   scale:=linalg.length(instance.model[0].xyz)
+   model:Mat4
+   for c in 0..<4 {for r in 0..<4 {model[r,c]=instance.model[c][r]}}
+   center4:=model*[4]f32{(box.min.x+box.max.x)/2,(box.min.y+box.max.y)/2,(box.min.z+box.max.z)/2,1}
+   center:=center4.xyz
+   distance:=linalg.length(center-view.camera.eye)/scale*factor
+   if distance>=tiers[len(tiers)-1].until {fr.stats.counts[.Scatter_Culled_Distance]+=1;continue}
+   radius:=linalg.length(box.max-box.min)*scale/2
+   visible:=true
+   for plane in planes {if linalg.dot(plane.xyz,center)+plane.w < -radius*linalg.length(plane.xyz) {visible=false;break}}
+   if !visible {fr.stats.counts[.Scatter_Culled_Frustum]+=1;continue}
+   m,imp,tier:=lod_camera_pick(fr.packs.meshes,tiers,distance)
+   if m==nil && imp==nil {continue}
+   weight:=lod_fade_weight(tiers,tier,distance)
+   coarse:^Mesh;coarse_imp:^Lod_Impostor;coarse_tier:=-1
+   if weight!=0 && tier+1<len(tiers) {coarse,coarse_imp,coarse_tier=lod_camera_pick(fr.packs.meshes,tiers,tiers[tier].until);if coarse_tier!=tier+1 {weight=0}}
+   if weight!=0 {fr.stats.counts[.Scatter_In_Band]+=1}
+   append(&staged,Scatter_Point_Pick{instance,m,imp,tier,weight})
+   if weight!=0 && coarse_tier==tier+1 {append(&staged,Scatter_Point_Pick{instance,coarse,coarse_imp,coarse_tier,-weight})}
+  }
+  slice.sort_by(staged[:],proc(a,b:Scatter_Point_Pick)->bool {if a.tier!=b.tier {return a.tier<b.tier};return a.weight<b.weight})
+  for pick in staged {
+   last:=len(fr.scatter_camera)-1
+   if last<0 || !fr.scatter_camera[last].transient || fr.scatter_camera[last].source.group!=group || fr.scatter_camera[last].tier!=pick.tier || fr.scatter_camera[last].weight!=pick.weight {append(&fr.scatter_camera,Scatter_Camera_Batch{source=source,mesh=pick.mesh,impostor=pick.impostor,tier=pick.tier,weight=pick.weight,first=len(fr.scatter_instances),transient=true});last+=1}
+   fr.scatter_camera[last].count+=1
+   append(&fr.scatter_instances,pick.instance)
+  }
+ }
+ if upload && len(fr.scatter_instances)>0 && fr.submits.submit_scatter!=nil {
+  bytes:=len(fr.scatter_instances)*size_of(Surface_Instance)
+  if bytes>fr.scatter_transient_size {if fr.scatter_transient.id!=0 {sg.destroy_buffer(fr.scatter_transient)};fr.scatter_transient=sg.make_buffer({size=uint(bytes),usage={vertex_buffer=true,write_transient=true},label="Scatter camera instances"});fr.scatter_transient_size=bytes}
+  if sg.query_buffer_state(fr.scatter_transient)!=.VALID {
+   if "scatter_transient_failure" not_in fr.packs.logged_assets {pack_log_asset(fr.packs,"scatter_transient_failure","Scatter camera buffer allocation failed; per-point batches draw nothing")}
+   for i:=len(fr.scatter_camera)-1;i>=0;i-=1 {if fr.scatter_camera[i].transient {ordered_remove(&fr.scatter_camera,i)}}
+   sg.destroy_buffer(fr.scatter_transient);fr.scatter_transient={};fr.scatter_transient_size=0
+   return
+  }
+  fr.stats.counts[.Scatter_Upload_Bytes]+=u64(bytes)
+  sg.write_buffer_transient({dst={buffer=fr.scatter_transient},src={data={ptr=raw_data(fr.scatter_instances),size=uint(bytes)}}})
  }
 }
 
