@@ -41,11 +41,11 @@ prepare! = || {
 		# curl uses the OS trust store, including roots installed by a network proxy.
 		call!("curl", ["--fail", "--location", "--silent", "--show-error", "--connect-timeout", "30", "--max-time", "300", "--output", "${cache_dir}/download.tmp", url])?
 		bytes = cache.join("download.tmp").read_bytes!()?
-		verify(bytes, sha256, "download")?
+		verify({ bytes, expected: sha256, name: "download" })?
 		archive.write_bytes!(bytes)?
 		cache.join("download.tmp").delete!()?
 	}
-	verify(archive.read_bytes!()?, sha256, "cached archive")?
+	verify({ bytes: archive.read_bytes!()?, expected: sha256, name: "cached archive" })?
 	stage = cache.join("stage")
 	if stage.is_dir!() ?? Bool.False {
 		stage.delete_all!()?
@@ -55,7 +55,7 @@ prepare! = || {
 	Cmd.new("tar").args(["-xzf", archive_path.to_os_str()]).cwd(stage).call!()?
 	# Verify every member before replacing any installed asset.
 	for file in files {
-		verify(stage.join(file.path).read_bytes!()?, file.sha256, file.path)?
+		verify({ bytes: stage.join(file.path).read_bytes!()?, expected: file.sha256, name: file.path })?
 	}
 	assets = Path.utf8("examples/forest/assets")
 	for file in files {
@@ -71,8 +71,8 @@ prepare! = || {
 	Ok({})
 }
 
-verify : List(U8), Str, Str -> Try({}, [ChecksumMismatch(Str)])
-verify = |bytes, expected, name| {
+verify : { bytes : List(U8), expected : Str, name : Str } -> Try({}, [ChecksumMismatch(Str)])
+verify = |{ bytes, expected, name }| {
 	if Crypto.SHA256.hash(bytes).to_hex() == expected {
 		Ok({})
 	} else {
@@ -88,11 +88,11 @@ safe_path = |path| {
 call! : Str, List(Str) => Try({}, _)
 call! = |program, args| Cmd.new(OsStr.from_str(program)).args(args.map(OsStr.from_str)).call!()
 
-expect verify("asset".to_utf8(), "0000000000000000000000000000000000000000000000000000000000000000", "asset").is_err()
+expect verify({ bytes: "asset".to_utf8(), expected: "0000000000000000000000000000000000000000000000000000000000000000", name: "asset" }).is_err()
 
 expect {
 	bytes = "asset".to_utf8()
-	verify(bytes, Crypto.SHA256.hash(bytes).to_hex(), "asset") == Ok({})
+	verify({ bytes, expected: Crypto.SHA256.hash(bytes).to_hex(), name: "asset" }) == Ok({})
 }
 
 expect ["meshes/ash.glb", "SOURCES.md"].all(safe_path)
