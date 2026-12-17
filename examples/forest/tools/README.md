@@ -26,6 +26,7 @@ sh scripts/toolchain.sh run roc examples/forest/tools/generate.roc
 ```
 
 The [storage check](../../../docs/evidence/forest-asset-storage-2026-12-18.md) records preparation results.
+The [history check](../../../docs/evidence/forest-history-cleanup-2026-12-18.md) records size reduction and maps earlier evidence commits.
 
 The fixed seed is 73129.
 The Park-Miller generator uses multiplier 48271 and modulus 2147483647.
