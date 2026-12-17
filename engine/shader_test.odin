@@ -222,3 +222,39 @@ test_shader_post_interfaces_accept_declared_inputs_without_scene_colour :: proc(
  pkg,reason,ok:=shader_package_parse(shader_test_pack(metadata),context.allocator);testing.expectf(t,ok,"%v",reason)
  if ok { testing.expect(t,pkg.post);json.destroy_value(pkg.manifest) }
 }
+
+@(test)
+test_shader_prelude_mismatch_warns_once_and_keeps_the_asset :: proc(t: ^testing.T) {
+	for prelude in ([]string{"old", ""}) {
+		metadata := shader_test_manifest()
+		if prelude != "" {
+			metadata, _ = strings.replace(metadata, `"shaders":`, `"prelude":"old","shaders":`, 1, context.temp_allocator)
+		}
+		table: Shader_Table
+		shader_table_init(&table, context.allocator)
+		defer shader_table_destroy(&table)
+		id, reason, loaded := shader_add_bytes(&table, "shader/Old", shader_test_pack(metadata, allocator = context.allocator))
+		testing.expectf(t, loaded, "%v", reason)
+		if !loaded { continue }
+		s, _ := shader_lookup(&table, id)
+		testing.expect(t, s.prelude_warned)
+		warning_source := Shader{name = s.name, package_data = s.package_data}
+		warning := shader_prelude_warning(&warning_source)
+		testing.expect(t, strings.contains(warning, "shader/Old"))
+		testing.expect(t, strings.contains(warning, "rebuild"))
+		testing.expect_value(t, shader_prelude_warning(&warning_source), "")
+	}
+}
+
+@(test)
+test_shader_current_prelude_loads_without_a_warning :: proc(t: ^testing.T) {
+	metadata, _ := strings.replace(shader_test_manifest(), `"shaders":`, fmt.tprintf(`"prelude":"%v","shaders":`, shader_host_prelude()), 1, context.temp_allocator)
+	table: Shader_Table
+	shader_table_init(&table, context.allocator)
+	defer shader_table_destroy(&table)
+	id, reason, loaded := shader_add_bytes(&table, "shader/Current", shader_test_pack(metadata, allocator = context.allocator))
+	testing.expectf(t, loaded, "%v", reason)
+	if !loaded { return }
+	s, _ := shader_lookup(&table, id)
+	testing.expect_value(t, shader_prelude_warning(s), "")
+}

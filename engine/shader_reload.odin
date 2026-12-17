@@ -75,6 +75,7 @@ shader_candidate_validate :: proc(t: ^Shader_Table, candidate, active: ^Shader) 
 shader_candidate_publish :: proc(t: ^Shader_Table, slot, active_slot: int) -> u32 {
 	candidate := &t.assets[slot]
 	candidate.staged = false; candidate.live = true
+	if warning := shader_prelude_warning(candidate); warning != "" { system.eprintln(warning) }
 	if active_slot == 0 { return shader_id(t, slot) }
 	active := &t.assets[active_slot]
 	generation := active.generation

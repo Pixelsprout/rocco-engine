@@ -3,6 +3,7 @@ package engine
 import sg "../sokol-odin/sokol/gfx"
 import "arenas"
 import "core:encoding/json"
+import "core:fmt"
 import "core:mem"
 import "core:slice"
 import "core:strings"
@@ -32,6 +33,7 @@ Shader_Program :: struct { reflection: json.Object, handle: sg.Shader }
 Shader :: struct {
 	name: string,
 	live, staged, ready, failed, retiring, declared: bool,
+	prelude_warned: bool,
 	retire_after: u64,
 	generation: u16,
 	package_data: Shader_Package,
@@ -125,6 +127,7 @@ shader_add_bytes :: proc(t: ^Shader_Table, name: string, bytes: []byte) -> (id: 
 		if slot == 0 || s.live || s.staged || s.retiring || s.generation == max(u16) { continue }
 		s = {name = strings.clone(name, t.allocator), live = true, generation = s.generation, package_data = pkg, pipelines = make(map[Shader_Pipeline_Key]sg.Pipeline, t.allocator)}
 		if t.uploaded && !shader_upload(t, &s) { shader_table_remove(t, slot); return 0, "Shader GPU generation failed", false }
+		if warning := shader_prelude_warning(&s); warning != "" { system.eprintln(warning) }
 		return shader_id(t, slot), "", true
 	}
 	json.destroy_value(pkg.manifest, t.allocator)
@@ -284,4 +287,21 @@ shader_make_program :: proc(pkg: ^Shader_Package, reflection: json.Object) -> sg
  context.temp_allocator = arenas.allocator(&scratch)
  // Sokol consumes source and reflected names during make_shader.
  return sg.make_shader(shader_program_desc(pkg, reflection))
+}
+
+shader_prelude_warning :: proc(s: ^Shader) -> string {
+	if s.prelude_warned { return "" }
+	prelude := shader_text(shader_object(s.package_data.manifest)["prelude"])
+	if prelude == shader_host_prelude() { return "" }
+	s.prelude_warned = true
+	return fmt.tprintf("Shader %q uses a different Prelude; rebuild it with the current shader tools", s.name)
+}
+
+shader_host_prelude :: proc() -> string {
+	source :: #load("../platform/shader-tools/contract-v1/vertex.glsl", string) + "\x00" +
+		#load("../platform/shader-tools/contract-v1/surface.glsl", string) + "\x00" +
+		#load("../platform/shader-tools/contract-v1/post.glsl", string) + "\x00" +
+		#load("../platform/shader-tools/wrappers.py", string)
+	normalized, _ := strings.replace_all(source, "\r\n", "\n", context.temp_allocator)
+	return shader_hash_text(transmute([]byte)normalized)
 }

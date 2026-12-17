@@ -17,7 +17,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 from declarations import BuildError, Document, encode_parameter, validate
 from helpers import mesh_materials
-from build import write_changed
+from build import write_changed, prelude_fingerprint
 from package import BACKEND_MASK, FORMAT, HEADER, canonical, digest, fingerprint, parse_reflection, validate_reflection
 
 EXAMPLE = ROOT / "platform/shader-tools/tests/assets/example"
@@ -32,6 +32,21 @@ def target_input_filenames(source):
 
 
 class OutputTests(unittest.TestCase):
+    def test_prelude_identity_changes_with_shader_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            contract = Path(directory)
+            shutil.copytree(TOOLS / "contract-v1", contract, dirs_exist_ok=True)
+            original = prelude_fingerprint(contract)
+            self.assertRegex(original, r"^[0-9a-f]{64}$")
+            for name in ("vertex.glsl", "surface.glsl", "post.glsl"):
+                path = contract / name
+                before = path.read_bytes()
+                path.write_bytes(before + b"\n// changed\n")
+                self.assertNotEqual(prelude_fingerprint(contract), original)
+                path.write_bytes(before.replace(b"\n", b"\r\n"))
+                self.assertEqual(prelude_fingerprint(contract), original)
+                path.write_bytes(before)
+
     def test_target_inputs_include_every_versioned_shared_library(self):
         source = 'targets: { a: { inputs: ["lib.a", "start.o", app] }, b: { inputs: ["libXcursor.so.1", "libc.so.6", "libextra.so.42", "host.lib", app] } }'
         self.assertEqual(target_input_filenames(source), {"lib.a", "start.o", "libXcursor.so.1", "libc.so.6", "libextra.so.42", "host.lib"})
@@ -187,6 +202,7 @@ class PublishedCompilerTests(unittest.TestCase):
     def test_external_build_is_repeatable_and_has_all_resources_and_passes(self):
         self.run_build()
         manifest, payload = decode(self.out / "Foliage.shaderpack")
+        self.assertEqual(manifest["prelude"], prelude_fingerprint(TOOLS / "contract-v1"))
         self.assertEqual([s["slang"] for s in manifest["shaders"]], ["glsl430", "hlsl5", "metal_macos", "wgsl"])
         for backend in manifest["shaders"]:
             self.assertEqual(len(backend["programs"]), 9)

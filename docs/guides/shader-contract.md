@@ -593,6 +593,13 @@ A lane that changes meaning, a uniform block that changes size, and a binding th
 The host accepts one version and names both numbers when it rejects an asset.
 A hook input field never changes meaning; remove or rename it instead.
 
+The Shader manifest records the Prelude identity in its `prelude` field.
+The identity is SHA-256 of `vertex.glsl`, `surface.glsl`, `post.glsl`, and `wrappers.py`, in that order, separated by NUL bytes.
+The compiler and host normalize CRLF to LF before hashing.
+The host loads an asset with a different or missing identity and logs one warning per loaded generation.
+Rebuild that asset with the current shader tools.
+The Prelude identity does not affect the interface fingerprint or contract version.
+
 Free lanes:
 
 | Lane | Block | Passes | Use |
