@@ -1,8 +1,7 @@
 # Forest tree assets
 
 The user supplied the manual exports from [EZ-Tree](https://www.eztree.dev/).
-The user confirmed the Ash Medium preset.
-Aspen Medium, Oak Medium, and Pine Large are reference presets pending user confirmation.
+The user confirmed Ash Medium, Aspen Medium, Oak Medium, and Pine Large with unchanged settings and default seeds.
 Each species has a full mesh, a reduced mesh, and an LOD set.
 The meshes and replacement PNGs are downloaded from the pinned release bundle.
 Run `sh scripts/toolchain.sh run roc scripts/tools.roc forest-assets` from the repository root.
@@ -17,8 +16,10 @@ The checked upstream main revision is `dcf309bd86bd521083d9c70f01f2de45fdc7c457`
 The [upstream presets](https://github.com/dgreenheck/ez-tree/tree/dcf309bd86bd521083d9c70f01f2de45fdc7c457/src/lib/presets) are saved beside the meshes.
 The GLBs do not record the deployed website revision or seed.
 The reference revision does not establish the exact deployed exporter revision.
-The user confirmed unchanged Ash Medium settings, including its default seed.
-The other source files carry no independent seed metadata.
+The user confirmed unchanged preset settings and default seeds for all four species on 2026-12-18.
+The table records seeds from the reference presets; the GLBs contain no independent seed metadata.
+The release bundle keeps its original provenance snapshot.
+This README records the later confirmation without changing the pinned archive.
 
 | Species | Reference preset | Reference seed | Root scale |
 | --- | --- | ---: | ---: |
