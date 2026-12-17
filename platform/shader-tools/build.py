@@ -250,7 +250,8 @@ def main():
     parser.add_argument("--engine-impostor", type=Path)
     args = parser.parse_args()
     if args.engine_impostor:
-        with tempfile.TemporaryDirectory() as directory:
+        # Windows dependency paths must share the contract's drive.
+        with tempfile.TemporaryDirectory(dir=args.contract.resolve().parent) as directory:
             declaration = Path(directory) / "default.json"
             declaration.write_text(json.dumps({"contract":1,"shaders":[{"name":"ImpostorDefault","kind":"surface","max_displacement":0,"skinning":False,"instancing":True}]}))
             result = build(declaration, Path(directory)/"assets", Path(directory)/"helpers", args.contract, args.shdc, args.install)

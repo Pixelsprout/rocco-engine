@@ -17,7 +17,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 from declarations import BuildError, Document, encode_parameter, validate
 from helpers import mesh_materials
-from build import write_changed, prelude_fingerprint
+from build import main, write_changed, prelude_fingerprint
 from package import BACKEND_MASK, FORMAT, HEADER, canonical, digest, fingerprint, parse_reflection, validate_reflection
 
 EXAMPLE = ROOT / "platform/shader-tools/tests/assets/example"
@@ -32,6 +32,23 @@ def target_input_filenames(source):
 
 
 class OutputTests(unittest.TestCase):
+    def test_engine_impostor_keeps_dependencies_on_the_contract_drive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            contract = Path(directory) / "contract"
+            contract.mkdir()
+            output = Path(directory) / "default.shaderpack"
+
+            def compile_default(declaration, assets, helpers, contract_dir, compiler, install):
+                self.assertTrue(declaration.resolve().is_relative_to(contract.parent.resolve()))
+                assets.mkdir()
+                (assets / "ImpostorDefault.shaderpack").write_bytes(b"compiled")
+                return {"assets": [], "meshes": []}
+
+            with mock.patch("sys.argv", ["build.py", "--engine-impostor", str(output), "--contract", str(contract)]), \
+                    mock.patch("build.build", side_effect=compile_default):
+                main()
+            self.assertEqual(output.read_bytes(), b"compiled")
+
     def test_prelude_identity_changes_with_shader_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             contract = Path(directory)
