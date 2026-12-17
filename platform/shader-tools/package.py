@@ -155,7 +155,9 @@ def validate_program(p, backend, declaration, contract):
     expected_attrs = ("vec3", "vec4", "vec3", "vec2", "vec4", "uvec4", "vec4")
     if p["name"].startswith("instanced"):
         expected_attrs = ("vec3", "vec4", "vec3", "vec2", "vec4") + ("vec4",) * 4 + ("vec3",) * 3 + ("vec4",)
-    ceiling = 0 if declaration["kind"] == "post" else (13 if p["name"].startswith("instanced") else 7 if p["name"].startswith("skinned") else 5)
+    if p["name"].startswith("instanced_impostor"):
+        expected_attrs = ("vec4",) * 4 + ("vec3",) * 3 + ("vec4",)
+    ceiling = 8 if p["name"].startswith("instanced_impostor") else 0 if declaration["kind"] == "post" else (13 if p["name"].startswith("instanced") else 7 if p["name"].startswith("skinned") else 5)
     used = set()
     for a in attrs:
         fields(a, ("slot", "type", "base_type"), ("glsl_name", "hlsl_sem_name", "hlsl_sem_index"))
@@ -173,7 +175,9 @@ def validate_program(p, backend, declaration, contract):
     for b in p.get("uniform_blocks", []):
         fields(b, ("slot", "stage", "size", "struct_name", "inst_name"), ("glsl_uniforms", "hlsl_register_b_n", "msl_buffer_n", "wgsl_group0_binding_n"))
         slot = b["slot"]
-        integer(slot, 0, 5)
+        integer(slot, 0, 6)
+        if slot == 6 and "impostor" not in p["name"]:
+            raise BuildError("impostor transforms are unavailable in mesh programs")
         if slot in used or str(slot) not in sizes or b["size"] != sizes[str(slot)] or b["stage"] != ("vertex" if slot in (0, 3, 4) else "fragment"):
             raise BuildError("uniform block differs from platform contract")
         used.add(slot)

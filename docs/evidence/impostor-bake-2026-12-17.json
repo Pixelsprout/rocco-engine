@@ -1,0 +1,54 @@
+{
+  "impostor-final": {
+    "frames": 189,
+    "phase_max_us": {
+      "jobs": 393.25,
+      "buffers": 65.042,
+      "textures": 2748.166,
+      "atlas_frame": 472.875,
+      "post": 393.5,
+      "atlas_setup": 174.167
+    },
+    "coverage": {
+      "mip0_coverage": 0.26128,
+      "mip1_coverage": 0.26359,
+      "mip2_coverage": 0.26324,
+      "mip3_coverage": 0.26276,
+      "mip4_coverage": 0.26221
+    },
+    "maximum_row": {
+      "frame": "6",
+      "upload_us": "2748.166",
+      "units": "1",
+      "jobs": "0",
+      "phase": "textures"
+    },
+    "spans_upload_max_us": 2747.375
+  },
+  "impostor-final-custom": {
+    "frames": 190,
+    "phase_max_us": {
+      "jobs": 8687.791,
+      "buffers": 70.125,
+      "textures": 431.042,
+      "atlas_frame": 571.875,
+      "post": 611.708,
+      "atlas_setup": 73.084
+    },
+    "coverage": {
+      "mip0_coverage": 0.06227,
+      "mip1_coverage": 0.06233,
+      "mip2_coverage": 0.06224,
+      "mip3_coverage": 0.06207,
+      "mip4_coverage": 0.06104
+    },
+    "maximum_row": {
+      "frame": "2",
+      "upload_us": "8687.791",
+      "units": "1",
+      "jobs": "1",
+      "phase": "jobs"
+    },
+    "spans_upload_max_us": 8687.458
+  }
+}

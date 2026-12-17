@@ -285,7 +285,7 @@ seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
 	entries := make([]Manifest_Entry, len(lines), context.temp_allocator)
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)
-		entries[i] = {name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
+		entries[i] = {scatters = seam_chunk_scatters(s.packs, line), name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
 		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
 			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
 			if world, is_world := pack_line_world(s.packs, line); is_world {
@@ -388,6 +388,7 @@ seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_A
 @(private = "file")
 seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
 	switch k in kind {
+ case Prefab_File_Scatter: out={tag=.Scatter,payload={scatter={scatter=roc_str_from_slice(k.scatter),tint=seam_rgb(k.tint),glow=seam_rgb(k.glow),casts_shadow=k.casts_shadow}}}
 	case Prefab_File_Group:
 		out.tag = .Group
 	case Prefab_File_Marker:

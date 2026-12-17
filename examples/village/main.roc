@@ -424,26 +424,26 @@ expect view(init(Config.empty).model).nodes.is_empty()
 expect !ready(init(Config.empty).model)
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|asset| { name: asset, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	manifest = expected_assets.map(|asset| { name: asset, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain })
 	full = { ..start, loaded_packs: requests(start).map(|request| request.pack), manifest, prepared: read_village(manifest).prepared }
 	ready(full) and !view(full).nodes.is_empty() and view(full).ui.is_empty()
 }
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|asset| { name: asset, id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	manifest = expected_assets.map(|asset| { name: asset, id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain })
 	failed = loaded(start, "village", manifest)
 	!ready(failed) and view(failed).nodes.is_empty() and !view(failed).ui.is_empty()
 }
 
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain })
 	partial = { ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village-vegetation"), manifest }
 	!ready(partial)
 }
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name: if (name == "shader/VillageGround") "extra" else name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	manifest = expected_assets.map(|name| { name: if (name == "shader/VillageGround") "extra" else name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain })
 	!ready({ ..start, loaded_packs: requests(start).map(|request| request.pack), manifest })
 }
 
@@ -505,7 +505,7 @@ expect {
 	built = refresh_parts(ready_test_model)
 	changed_manifest = { ..built, manifest: built.manifest.map(|asset| { ..asset, id: 9 }) }
 	reloaded = loaded(changed_manifest, "repeat", [])
-	failed = loaded(built, "failed", [{ name: "failed", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }])
+	failed = loaded(built, "failed", [{ name: "failed", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }])
 	view(reloaded) == reference_view(reloaded) and reloaded.prepared.source.all(|placement| placement.draw.mesh == 9) and !ready(failed) and failed.parts == Unbuilt and view(failed) == reference_view(failed)
 }
 
@@ -728,8 +728,8 @@ waiting_for_village = {
 	{ ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village"), manifest: others.map(|name| { ..plain_entry, name, id: 4 }) }
 }
 
-plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(Vocabulary.PrefabNode)), World({ nodes : List(Vocabulary.PrefabNode), grid : Vocabulary.WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
-plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }
+plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(Vocabulary.PrefabNode)), World({ nodes : List(Vocabulary.PrefabNode), grid : Vocabulary.WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
+plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }
 
 unit : Vec3
 unit = { x: 1.0, y: 1.0, z: 1.0 }

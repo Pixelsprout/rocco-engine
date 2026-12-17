@@ -11,11 +11,15 @@ renderer_surface :: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Me
 	r := (^Renderer)(ctx)
 	surface := part.surface
 	layout := Shader_Layout.Skinned if skin != nil else .Instanced if r.instance_count > 0 else .Rigid
-	key := Shader_Pipeline_Key{pass, layout, part.material.alpha_mode, surface_cull(part.material, pass, pipeline)}
+	alpha := part.material.alpha_mode
+ if (pass == .Colour || r.pass == .Scene_Depth) && fs_params.environment_params.w != 0 && alpha == .Opaque { alpha = .Mask }
+ cull := surface_cull(part.material, pass, pipeline)
+ if (pass == .Colour || r.pass == .Scene_Depth) && fs_params.environment_params.w != 0 && part.material.alpha_mode == .Opaque { cull = .BACK }
+ key := Shader_Pipeline_Key{pass, layout, alpha, cull}
 	pip, ready := shader_pipeline(r.shaders, surface.shader, key)
 	if !ready { return }
 	if r.applied != pip { renderer_apply_pipeline(r, pip) }
-	program := surface.shader.programs[int(layout)*3+int(pass)]
+	program := surface.shader.programs[9 if pass == .Bake else int(layout)*3+int(pass)]
 	tex := mesh_part_textures(part, r.white, r.flat_normal)
 	diffuse, specular := r.environment.diffuse, r.environment.specular
 	views := [8]sg.View{tex.base.view, tex.metallic_roughness.view, r.shadow.texture, tex.emissive.view, tex.normal.view, tex.occlusion.view, diffuse.view, specular.view}
@@ -48,7 +52,9 @@ renderer_surface :: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Me
 	renderer_instance_bindings(r, &bindings)
 	sg.apply_bindings(bindings)
 	vs := Surface_Vertex_Params{mvp = vs_params.mvp, model = vs_params.model, normal_model = vs_params.normal_model, render_time = {surface.time, 0, 0, 0}, draw_info = surface.draw_info}
+	if pass==.Bake {vs.camera=r.lights.camera_pos}
 	fs := fs_params; fs.environment_params = r.environment.params
+ if pass == .Colour || r.pass == .Scene_Depth { fs.environment_params.w = fs_params.environment_params.w }
 	for block in shader_array(program.reflection["uniform_blocks"]) {
 		slot := shader_int(shader_object(block)["slot"])
 		data: sg.Range

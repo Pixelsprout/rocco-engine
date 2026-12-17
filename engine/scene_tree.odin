@@ -323,7 +323,7 @@ pairing_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) {
 		}
 		local := pose_of(g.pos, g.rot)
 		p.groups[g.id] = {parent = parent.id, local = local, world = pose_under(parent.id.grouped, parent.scene_world, local), no_world = parent.no_world}
-	case .Attach, .Light, .Collider, .Speaker, .Emitter, .Prefab:
+	case .Scatter, .Attach, .Light, .Collider, .Speaker, .Emitter, .Prefab:
 	}
 }
 

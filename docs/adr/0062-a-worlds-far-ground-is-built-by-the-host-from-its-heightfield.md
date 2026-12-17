@@ -87,3 +87,7 @@ World's Load (ADR 0052).
   impostor.
 - A full terrain LOD system stays out of scope. The Far ground has one
   resolution.
+
+## Evidence
+
+[The Image load check](../evidence/far-ground-review-2026-12-17.md) covers synchronous Loads, queued Loads, browser fetches and shared Image lifetime.

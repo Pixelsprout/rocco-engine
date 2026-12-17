@@ -216,7 +216,7 @@ expect Vegetation.field_nodes(Vegetation.empty, Vegetation.default).is_empty()
 
 ## Each field Draw takes its mesh's plant values from its mesh_info Marker.
 expect {
-	manifest = field_meshes.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	manifest = field_meshes.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain })
 	prepared = Vegetation.prepare(manifest, { nodes: field_markers, pack: "village" })
 	field = field_markers.keep_oks(|each| mesh_info(each.placed.node)).map(
 		|shape| {
@@ -237,7 +237,7 @@ expect {
 }
 
 expect {
-	manifest = field_meshes.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain })
+	manifest = field_meshes.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain })
 	original = Vegetation.prepare(manifest, { nodes: field_markers, pack: "village" })
 	reloaded = Vegetation.prepare(manifest.map(|asset| { ..asset, id: 9 }), { nodes: field_markers, pack: "village" })
 	[original.field, original.field_plain].all(
@@ -260,7 +260,7 @@ expect {
 ## A Marker gives its leaf slots, and a Draw with no Marker draws as authored.
 expect {
 	shapes = field_markers.keep_oks(|each| mesh_info(each.placed.node))
-	manifest = [{ name: "mesh/Barrel", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }]
+	manifest = [{ name: "mesh/Barrel", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }]
 	barrel = { path: [99], name: "Props/Barrel2", tags: [], properties: [], pos: { x: 1.0, y: 0.0, z: 2.0 }, rot: { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, scale: { x: 1.0, y: 1.0, z: 1.0 }, kind: Draw({ mesh: "mesh/Barrel", tint: { r: 1.0, g: 1.0, b: 1.0 }, glow: { r: 0.0, g: 0.0, b: 0.0 }, casts_shadow: Bool.True }) }
 	prepared = Vegetation.prepare(manifest, { nodes: [{ placed: { path: barrel.path, node: barrel, pos: barrel.pos, rot: barrel.rot, scale: barrel.scale }, group: 20 }], pack: "village" })
 	shapes.len() == 7 and shapes.all(|shape| shape.kind == Plant and shape.leaves == [{ name: "Leaves", index: 0 }, { name: "Flowers", index: 2 }])

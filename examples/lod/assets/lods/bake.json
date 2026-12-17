@@ -1,0 +1,1 @@
+{"tiers":[{"mesh":"primitive/sphere","until":5},{"impostor":{"grid":12,"size":1024},"until":100}]}

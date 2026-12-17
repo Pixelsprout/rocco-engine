@@ -297,8 +297,8 @@ fake_node : { path : List(U64), name : Str, kind : Vocabulary.PrefabKind, pos : 
 fake_node = |{ path, name, kind, pos, scale }| { path, name, tags: [], properties: [], pos, rot: placement.rot, scale, kind }
 
 # Each fake Manifest entry updates this one.
-plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : Vocabulary.WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
-plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }
+plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : Vocabulary.WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
+plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }
 
 unit : Vec3
 unit = { x: 1.0, y: 1.0, z: 1.0 }

@@ -1,0 +1,127 @@
+{
+  "asset_commit": "57502fc45a737fbd47d3f93871c65501a3296cf3",
+  "reference_eztree_commit": "dcf309bd86bd521083d9c70f01f2de45fdc7c457",
+  "exporter_revision": null,
+  "reference_seeds": {
+    "ash": 36330,
+    "aspen": 18020,
+    "oak": 35729,
+    "pine": 44166
+  },
+  "assets": [
+    {
+      "species": "ash",
+      "tier": 0,
+      "triangles": 11072,
+      "height": 20.0,
+      "root_scale": 0.4052038234247795,
+      "source_sha256": "1acd17b5718ca5a083b3a0316168432861e1c5e9a66e10566cf21acc5d49bf62",
+      "sha256": "f214927727ce5b89da0a9cfa541824d186a01be6d9bb718e331c1e655ade688f",
+      "leaf_sha256": "18bfedf2c798c28d0889b5d9c7f194676b3a5a2fb3d5a80ba288d679a2740e0d",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "ash",
+      "tier": 1,
+      "triangles": 4464,
+      "height": 20.265707881313602,
+      "root_scale": 0.4052038234247795,
+      "source_sha256": "c02f2b99eaf014e27b72cc2c240d2339f24e32c9b4e438e7acbe3e41ddf02fe8",
+      "sha256": "0f463c15fd63fa659e90f6542e05e55f3a7f9e05b76efaf18aac14347b571add",
+      "leaf_sha256": "18bfedf2c798c28d0889b5d9c7f194676b3a5a2fb3d5a80ba288d679a2740e0d",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "aspen",
+      "tier": 0,
+      "triangles": 7200,
+      "height": 16.0,
+      "root_scale": 0.22768019168479273,
+      "source_sha256": "7394d48509b57acf6041e96d4b0144eefa0325c4effb3fc1444172a48cb43dc7",
+      "sha256": "253752fcea97b813563437a52aa3dc3b5e53f7430fd5b811f4ea1e9bacba3d41",
+      "leaf_sha256": "3d44e53bca75f3beba9c19381a684d82ff0d87c6225ed20f26649fa9623abec8",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "aspen",
+      "tier": 1,
+      "triangles": 2594,
+      "height": 16.189230324108628,
+      "root_scale": 0.22768019168479273,
+      "source_sha256": "9578d682097b04dc0f46c6ef395a78b7080ec4b5719fa7f109969325fd1086a1",
+      "sha256": "bb8dacda7dc0450bd324338c538f3a9bd95b7d8675f0fcca0055713eb3ca9708",
+      "leaf_sha256": "3d44e53bca75f3beba9c19381a684d82ff0d87c6225ed20f26649fa9623abec8",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "oak",
+      "tier": 0,
+      "triangles": 13806,
+      "height": 18.0,
+      "root_scale": 0.2510873677606594,
+      "source_sha256": "512c9755a0dddaf3e9680a524bb953566c88bc38cd7731130384aee9c7060f08",
+      "sha256": "44546bb0ca3cba84fde7a29b27af3d7afe83c2946b1b2e2cfd2fc5c99842ac1c",
+      "leaf_sha256": "62d6d78537a7745c58dc58c77a30deb08764a5a3b7fe84ffebe8a46e9b815121",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "oak",
+      "tier": 1,
+      "triangles": 6694,
+      "height": 18.26523823435038,
+      "root_scale": 0.2510873677606594,
+      "source_sha256": "8a3b6961f7a8e141921332b8de967d52c3d1553ce99e692b539b421558cf68ee",
+      "sha256": "00f50f5c293ec792f5ec0109f5efb04cb4ae0d7a7c441c3c2c619e4a60b00ebc",
+      "leaf_sha256": "62d6d78537a7745c58dc58c77a30deb08764a5a3b7fe84ffebe8a46e9b815121",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "pine",
+      "tier": 0,
+      "triangles": 19392,
+      "height": 22.0,
+      "root_scale": 0.32109356818265333,
+      "source_sha256": "b5dc535b6a88057cb6048b099ea1b4988cb189630c777a9498d5c635eaa1eb74",
+      "sha256": "6c14fc9c10503af2ffecb5e240845f54a4a989182408fbe0abb4dff7b52133b2",
+      "leaf_sha256": "6d51299202355aa31b91ed13070253fc02b67f3faeffb162d4d5fe2545da7e69",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    },
+    {
+      "species": "pine",
+      "tier": 1,
+      "triangles": 7648,
+      "height": 22.274325400227827,
+      "root_scale": 0.32109356818265333,
+      "source_sha256": "564e540e1738e5fe743ed51722624e6fd5995b3b6d3730ed04939be929b1cd18",
+      "sha256": "c5c1a203f474f894a336c6663939411127f303cfaa41a1a86676a23d9501c7ee",
+      "leaf_sha256": "6d51299202355aa31b91ed13070253fc02b67f3faeffb162d4d5fe2545da7e69",
+      "cutoff": 0.5,
+      "accessors_unchanged": true,
+      "embedded_leaf_matches_png": true
+    }
+  ],
+  "cc0_archives": {
+    "LeafSet001_1K-PNG.zip": "2e4cf57d6e54a4c3a01dd52886661bafad29a903a689a4cbc485fef6bff85a26",
+    "LeafSet016_1K-PNG.zip": "b65c385285c053add2b7f776103db975e3d0e9579a58306e7630070ed1401af6",
+    "LeafSet019_1K-PNG.zip": "f98aadf62c982965ae1b6c26919448e3c98b7ed06cf91c349c83f18a7a9fb054"
+  },
+  "captures": {
+    "all-native-accepted.png": "4cb946f79f893c908a9184635e9a048c4c423882494466e459157670ac0bac70",
+    "all-web-accepted.png": "2492f5d2989cd79efd1f510378e8a61d6bead2e983c4e3f2e89cbc00a69f29de",
+    "pine-close-cutoff-half.png": "866f660a03a6b47bb90c49ee89bb38be873015dc01d5933f54e761a405ba3403"
+  }
+}

@@ -593,6 +593,13 @@ A lane that changes meaning, a uniform block that changes size, and a binding th
 The host accepts one version and names both numbers when it rejects an asset.
 A hook input field never changes meaning; remove or rename it instead.
 
+The Shader manifest records the Prelude identity in its `prelude` field.
+The identity is SHA-256 of `vertex.glsl`, `surface.glsl`, `post.glsl`, and `wrappers.py`, in that order, separated by NUL bytes.
+The compiler and host normalize CRLF to LF before hashing.
+The host loads an asset with a different or missing identity and logs one warning per loaded generation.
+Rebuild that asset with the current shader tools.
+The Prelude identity does not affect the interface fingerprint or contract version.
+
 Free lanes:
 
 | Lane | Block | Passes | Use |
@@ -620,3 +627,17 @@ Its grouped individual submissions add no resource credits or instance bytes.
 The instance stride remains 116 bytes.
 `roc examples/post/checks/post_check.roc` runs the selected-Group checks. CI does not run it.
 Local Metal results do not establish GL or D3D11 acceptance.
+
+## Impostor programs
+
+Surface packages can include `impostor_colour` and `impostor_selection`.
+Instancing packages also include `instanced_impostor_colour` and `instanced_impostor_selection`.
+These programs use the baked Surface and call `rocco_lighting`.
+They do not run Draw material or shader value overrides.
+Uniform slot 6 repeats the 256-byte engine transform block for fragment depth reconstruction.
+The instanced programs read the existing 116-byte Surface_Instance records at attribute slots 0 through 7.
+Older packages remain valid for mesh rendering.
+An impostor requires its bake and draw programs before its atlas becomes available.
+
+The built-in impostor package uses the same templates.
+The shader generator rebuilds `engine/shaders/impostor-default.shaderpack`.

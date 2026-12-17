@@ -67,6 +67,7 @@ Driver := [].{
 		Hello(Hello),
 		Step(Step),
 		Scene,
+		Stats,
 		Tell({ port : Str, message : Str }),
 		Screenshot(Str),
 		Quit,
@@ -150,6 +151,7 @@ Driver := [].{
 					])
 
 				Scene => [member("op", JsonValue.String("scene"))]
+				Stats => [member("op", JsonValue.String("stats"))]
 				Tell({ port, message }) => [member("op", JsonValue.String("tell")), member("port", JsonValue.String(port)), member("msg", JsonValue.String(message))]
 				Screenshot(path) => [member("op", JsonValue.String("screenshot")), member("path", JsonValue.String(path))]
 				Quit => [member("op", JsonValue.String("quit"))]

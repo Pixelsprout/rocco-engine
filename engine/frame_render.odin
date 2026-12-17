@@ -1,5 +1,6 @@
 package engine
 
+import sg "../sokol-odin/sokol/gfx"
 import "arenas"
 import "core:math"
 import "core:math/linalg"
@@ -80,6 +81,7 @@ Frame_Render_Submits :: struct {
 	submit:          Submit,
 	submit_lights:   Submit_Lights,
 	submit_surface: Submit_Surface,
+ submit_impostor: proc(ctx: rawptr, pass: Pass, options: ^Lod_Impostor, model,normal,view_proj: Mat4,tint,glow: [4]f32,weight:f32, buffer:sg.Buffer,first,count:int),
 	submit_depth: Submit,
 	submit_selection: Submit,
 	prepare_post: proc(ctx: rawptr, effects: []Resolved_Post) -> Post_Inputs,
@@ -91,6 +93,7 @@ Frame_Render_Submits :: struct {
 	// submit_instances calls, which take them in order.
 	upload_instances: proc(ctx: rawptr, instances: []Surface_Instance),
 	submit_instances: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mesh_Pipeline, view_proj: Mat4, fs: Fs_Params, instances: []Surface_Instance),
+	submit_scatter: proc(ctx: rawptr,pass: Surface_Pass,mesh: ^Mesh,part: ^Mesh_Part,pipeline: Mesh_Pipeline,view_proj: Mat4,fs: Fs_Params,buffer: sg.Buffer,first: int,instances: []Surface_Instance),
 	submit_sky:      Submit_Sky,
 	submit_environment: Submit_Environment,
 	submit_bloom:    Submit_Bloom,
@@ -130,7 +133,20 @@ Light_Drop :: enum {
 // its skin block at each change of Mesh_Pipeline. The host drops the Draws
 // past either limit, because a release sokol writes past a full buffer.
 Frame_Render :: struct {
+	scatter_cache: [dynamic]^Scatter_Cache,
+ scatter_batches: [dynamic]Scatter_Batch,
+ scatter_frame: u64,
+ scatter_camera: [dynamic]Scatter_Camera_Batch,
+ scatter_instances: [dynamic]Surface_Instance,
+ scatter_transient: sg.Buffer,
+ scatter_transient_size: int,
+ scatter_values: []Shader_Values,
 	packs: ^Packs,
+ lod_meshes: ^Mesh_Table,
+ scene_values: []Shader_Values,
+ camera_view_proj: Mat4,
+	stats: Frame_Stats,
+ lod_stats: [dynamic]Lod_Counts,
 	render_time: f32,
 	pairing:            Pairing,
 	particles:          ^Particles,
@@ -167,6 +183,13 @@ Draw_Transform :: struct {
 // is the mesh box in the Sun's view space; only the shadow pass of 2 to 4
 // cascades fills it. A Draw with a shadow_count of 0 casts no shadow.
 Placed :: struct {
+ impostor: ^Lod_Impostor,
+ lod: ^Mesh,
+ lod_tier: int,
+ lod_hidden: bool,
+ lod_weight: f32,
+ lod_scaled_distance: f32,
+ source_draw: Draw,
 	draw_id: u64,
 	mesh:         ^Mesh,
 	box: Box,
@@ -211,6 +234,7 @@ Blend_Draw :: struct {
 // What the Frame's walk of the current Scene gathers.
 @(private = "file")
 Frame_Walk :: struct {
+ view: Frame_View,
 	fr:           ^Frame_Render,
 	meshes:       ^Mesh_Table,
 	scene_values: []Shader_Values,
@@ -228,6 +252,7 @@ Frame_Walk :: struct {
 // The mesh of a Draw that fits the Frame, and the parts of it that fit.
 @(private = "file")
 Frame_Room :: struct {
+ impostor: ^Lod_Impostor,
 	mesh:     ^Mesh,
 	fallback: bool,
 	parts:    []Mesh_Part,
@@ -255,7 +280,10 @@ Frame_View :: struct {
 }
 
 frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32, cascades: int, perm: mem.Allocator) {
-	fr.draw_capacity = draws
+ fr.scatter_cache=make([dynamic]^Scatter_Cache,perm)
+ fr.scatter_instances=make([dynamic]Surface_Instance,perm)
+	fr.lod_stats = make([dynamic]Lod_Counts, perm)
+ fr.draw_capacity = draws
 	fr.shadow_map = shadow_map
 	fr.cascades = cascades
 	fr.allocator = perm
@@ -266,10 +294,14 @@ frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32
 }
 
 frame_render_destroy :: proc(fr: ^Frame_Render) {
-	arenas.destroy(&fr.instance_scratch)
+	delete(fr.scatter_instances)
+ if fr.scatter_transient.id!=0 {sg.destroy_buffer(fr.scatter_transient)}
+ arenas.destroy(&fr.instance_scratch)
+ for cache in fr.scatter_cache { scatter_placement_destroy(&cache.active,fr.allocator); scatter_placement_destroy(&cache.pending,fr.allocator); free(cache,fr.allocator) }; delete(fr.scatter_cache)
 	pairing_destroy(&fr.pairing)
 	delete(fr.skins, fr.allocator)
 	delete(fr.placed)
+ delete(fr.lod_stats)
 	delete(fr.attach_logged)
 }
 
@@ -311,6 +343,23 @@ frame_render_draw :: proc(
 	spans: ^Span_Sink = nil,
 	submit := true,
 ) {
+	fr.stats = {}
+ if fr.packs!=nil { fr.stats.counts[.Scatter_Upload_Bytes]=fr.packs.scatter_upload_bytes; fr.packs.scatter_upload_bytes=0 }
+ fr.scatter_frame+=1
+ for i:=len(fr.scatter_cache)-1; i>=0; i-=1 {
+  cache:=fr.scatter_cache[i]
+  if cache.used+1<fr.scatter_frame { scatter_placement_destroy(&cache.active,fr.allocator); scatter_placement_destroy(&cache.pending,fr.allocator); free(cache,fr.allocator); ordered_remove(&fr.scatter_cache,i) }
+ }
+ fr.scatter_batches=make([dynamic]Scatter_Batch,context.temp_allocator)
+ fr.scatter_values=curr.shader_values.elements[:curr.shader_values.length]
+ fr.camera_view_proj=view.view_proj
+ fr.lod_meshes = meshes
+ fr.scene_values = curr.shader_values.elements[:curr.shader_values.length]
+ tier_count := 0
+ for m in meshes.meshes[:meshes.count] { if m.live { tier_count = max(tier_count, len(m.lod.tiers)) } }
+ resize(&fr.lod_stats, tier_count)
+ for &count in fr.lod_stats { count = {} }
+ fr.stats.lod = fr.lod_stats[:]
 	span := span_open()
 	if submit && fr.packs != nil {
 		shader_table_frame(&fr.packs.shaders)
@@ -319,6 +368,7 @@ frame_render_draw :: proc(
 	pairing_build(&fr.pairing, prev.nodes.elements[:prev.nodes.length])
 	clear(&fr.placed)
 	frame_walk := Frame_Walk {
+ view = view,
 		fr = fr,
 		meshes = meshes,
 		scene_values = curr.shader_values.elements[:curr.shader_values.length],
@@ -347,6 +397,7 @@ frame_render_draw :: proc(
 		}
 	}
 	tree_walk_attached(&walk)
+ scatter_camera_prepare(fr,view,submit)
 	if frame_walk.part_draws_seen > fr.draw_capacity && !fr.draws_logged {
 		fr.draws_logged = true
 		system.eprintfln("a Scene's Draws need %v mesh part draws; the host draws the first %v", frame_walk.part_draws_seen, fr.draw_capacity)
@@ -394,16 +445,24 @@ frame_render_draw :: proc(
 	if fr.submits.submit_environment != nil { fr.submits.submit_environment(fr.submits.ctx, sky) }
 
 	when ODIN_OS == .Darwin { render_diagnostics_begin(fr, view) }
-	if gathered.has_sun && placed_casts(fr.placed[:]) {
+	if gathered.has_sun && (placed_casts(fr.placed[:]) || len(fr.scatter_batches)>0) {
 		frame_render_shadow(fr, &lights, gathered.directionals[0].pos.xyz, view, &span, shadow)
 	}
 
+ // Cascades use the original placements; camera fades add a second tier afterward.
+ lod_camera_fades(fr, view, frame_walk.scene_values)
 	frame_render_begin_pass(fr, .Main, 0, env.clear, &span)
 	fr.submits.submit_lights(fr.submits.ctx, lights, clusters)
 	camera_frustum := frustum_from_matrix(view.view_proj)
 	draw_params := make([]Draw_Params, len(fr.placed), context.temp_allocator)
 	for &p, i in fr.placed {
-		p.camera_visible = p.skin != nil || frustum_contains_box(camera_frustum, box_transform(placed_box(&p), p.model))
+		p.camera_visible = !p.lod_hidden && (p.skin != nil || frustum_contains_box(camera_frustum, box_transform(placed_box(&p), p.model)))
+		if p.camera_visible {
+			fr.stats.counts[.Draws_Visible] += 1
+ if p.lod != nil { fr.stats.lod[p.lod_tier].draws += 1 }
+		} else if !p.lod_hidden {
+			fr.stats.counts[.Draws_Culled_Frustum] += 1
+		}
 		draw_params[i] = frame_render_draw_params(&p, view)
 	}
 	when ODIN_OS == .Darwin { render_diagnostics_visible(draw_params) }
@@ -420,6 +479,9 @@ frame_render_draw :: proc(
 			}
 		}
 	}
+	frame_render_impostors(fr,draw_params,view.view_proj,.Main)
+ frame_render_far_ground(fr, view.view_proj, .Colour)
+ frame_render_scatters(fr,view.view_proj,.Colour)
 	if has_sky {
 		fr.submits.submit_sky(fr.submits.ctx, sky, {view_proj = view.view_proj}, sky_fs_params(sky, env))
 	}
@@ -473,12 +535,14 @@ frame_render_draw_params :: proc(p: ^Placed, view: Frame_View) -> Draw_Params {
 placed_draw_params :: proc(p: ^Placed, view_proj: Mat4) -> (vs: Vs_Params, fs: Fs_Params) {
  fs.tint = [4]f32{1, 1, 1, 1} if p.fallback else {p.tint.r, p.tint.g, p.tint.b, 1}
  fs.glow = [4]f32{} if p.fallback else {max(p.glow.r, 0), max(p.glow.g, 0), max(p.glow.b, 0), 0}
+ fs.environment_params.w = p.lod_weight
  vs = {mvp = view_proj * p.model, model = p.model, normal_model = draw_normal_matrix(p.transform)}
  return
 }
 
 frame_render_part_params :: proc(base: Fs_Params, part: ^Mesh_Part, resolved_alpha_policy := false) -> (params: Fs_Params) {
  material := part.material
+ if base.environment_params.w != 0 && material.alpha_mode == .Opaque { material.alpha_mode = .Mask; material.alpha_cutoff = 0 }
  params = base
  params.material = {material.roughness, material.metallic, 1 if material.unlit else 0, material.alpha_cutoff}
  params.emissive = {material.emissive.x, material.emissive.y, material.emissive.z, 0}
@@ -524,8 +588,10 @@ placed_has_blend :: proc(p: ^Placed) -> bool {
 
 @(private = "file")
 frame_render_submit_parts :: proc(fr: ^Frame_Render, d: Draw_Params, pipeline: Mesh_Pipeline) {
+ if d.p.impostor!=nil {return}
+
 	for &part in d.p.parts {
-		if p, ok := part_pipeline(part.material); ok && p == pipeline {
+		if p, ok := lod_colour_pipeline(d.p, part.material); ok && p == pipeline {
 			frame_render_submit_part(fr, d, &part, pipeline)
 		}
 	}
@@ -534,6 +600,8 @@ frame_render_submit_parts :: proc(fr: ^Frame_Render, d: Draw_Params, pipeline: M
 // The Blend parts of a Draw keep their file order.
 @(private = "file")
 frame_render_submit_blend_parts :: proc(fr: ^Frame_Render, d: Draw_Params) {
+ if d.p.impostor!=nil {return}
+
 	for &part in d.p.parts {
 		for pipeline in blend_submits(part.material) {
 			frame_render_submit_part(fr, d, &part, pipeline)
@@ -614,7 +682,9 @@ frame_render_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) 
 		}
 	case .Light:
 		light_gather(fw.fr, &fw.lights, light_under(node.payload.light, parent))
-	case .Group, .Attach, .Collider, .Speaker, .Emitter, .Prefab:
+	case .Scatter:
+  scatter_visit(fw.fr,&node.payload.scatter,parent)
+ case .Group, .Attach, .Collider, .Speaker, .Emitter, .Prefab:
 	}
 }
 
@@ -646,7 +716,37 @@ frame_attach_joint :: proc(walk: ^Tree_Walk, config: ^Attach_Config) -> (world: 
 @(private = "file")
 frame_room :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw) -> (room: Frame_Room, fits: bool) {
 	mesh, fallback := mesh_resolve(fw.meshes, d.mesh, d.id)
-	parts := surface_reuse_parts(&fw.surfaces, fw.fr.packs, d, mesh, fw.scene_values, fw.fr.render_time)
+ lod_part_budget := 0
+ for tier in mesh.lod.tiers {if tier.impostor!=nil {lod_part_budget=max(lod_part_budget,1)}}
+ for tier in mesh.lod.tiers {
+  if id, found := mesh_table_find(fw.meshes, tier.mesh); found {
+   candidate, live := mesh_lookup(fw.meshes, id)
+   if live && !mesh_skinned(candidate) {
+    needed := 0
+    needed=2*max(len(candidate.parts),len(candidate.surface_parts))
+    lod_part_budget = max(lod_part_budget, needed)
+   }
+  }
+ }
+ lod_part_budget *= 2
+ if lod_part_budget > fw.fr.draw_capacity - fw.part_draws_placed {
+  fw.part_draws_seen += lod_part_budget
+  return {}, false
+ }
+ source_lod:=mesh.lod
+ if len(mesh.lod.tiers) > 0 {
+  mesh, _ = lod_pick(fw.meshes, mesh.lod.tiers, 0)
+  if mesh == nil {
+   ready:=false
+   for tier in source_lod.tiers {if tier.impostor!=nil && tier.impostor.atlas!=nil && tier.impostor.atlas.ready {ready=true;break}}
+   if !ready {return {},false}
+   mesh=&fw.meshes.meshes[Primitive.Cube]
+  }
+ }
+	parts: []Mesh_Part
+ if source, ok := mesh_lookup(fw.meshes, d.mesh); ok && len(source.lod.tiers)>0 {
+  parts=mesh.parts
+ } else {parts=surface_reuse_parts(&fw.surfaces,fw.fr.packs,d,mesh,fw.scene_values,fw.fr.render_time)}
 	left := fw.fr.draw_capacity - fw.part_draws_placed
 	count, counted := 0, 0
 	for part, i in parts {
@@ -676,19 +776,44 @@ frame_room :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw) -> (room: Frame_Room
 		fw.skinned_placed += 1
 		fw.skin_blocks += blocks
 	}
-	fw.part_draws_placed += counted
+	fw.part_draws_placed += max(counted, lod_part_budget)
 	return {mesh = mesh, fallback = fallback, parts = parts[:count], skin = skin}, true
 }
 
 @(private = "file")
 frame_place :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw, room: Frame_Room, x: Draw_Transform, selected := false) {
+ room := room
+ lod: ^Mesh
+ tier := -1
+ hidden := false
+ scaled_distance := f32(0)
+ if original, ok := mesh_lookup(fw.meshes, d.mesh); ok && len(original.lod.tiers) > 0 {
+  lod = original
+  source_box:=room.mesh.box
+  for tier in lod.lod.tiers {if tier.impostor!=nil && tier.impostor.atlas!=nil && tier.impostor.atlas.ready {a:=tier.impostor.atlas;source_box={min=a.center-a.radius,max=a.center+a.radius};break}}
+  center := box_transform(source_box, draw_model_matrix(x))
+  distance := lod_distance(v3_length((center.min + center.max) * 0.5 - fw.view.camera.eye), x.scale, fw.view.camera.fov_y)
+  picked: ^Mesh
+  scaled_distance = distance
+  options: ^Lod_Impostor
+  picked, options, tier = lod_camera_pick(fw.meshes, lod.lod.tiers, distance)
+  if options!=nil {picked=room.mesh}
+  room.impostor=options
+  hidden = picked == nil
+  if hidden { if distance>=lod.lod.tiers[len(lod.lod.tiers)-1].until {fw.fr.stats.counts[.Draws_Culled_Distance] += 1} } else {
+   room.mesh = picked
+   if options==nil {room.parts = lod_resolve_parts(fw.fr.packs, d, picked, fw.scene_values, fw.fr.render_time)} else {room.parts=room.mesh.parts}
+  }
+ }
  box := room.mesh.box
+ if room.impostor!=nil {a:=room.impostor.atlas;box={min=a.center-a.radius,max=a.center+a.radius}}
  displacement := f32(0)
  for part in room.parts { if part.surface != nil { displacement = max(displacement, part.surface.shader.package_data.max_displacement) } }
  box.min -= displacement; box.max += displacement
 	append(
 		&fw.fr.placed,
 		Placed {
+ impostor=room.impostor, lod = lod, lod_tier = tier, lod_hidden = hidden, lod_scaled_distance = scaled_distance, source_draw = d^,
 			mesh = room.mesh,
 			draw_id = d.id,
 			selected = selected,
@@ -702,7 +827,7 @@ frame_place :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw, room: Frame_Room, x
 			ground = draw_ground(d),
 			model = draw_model_matrix(x),
 			skin = room.skin,
-			shadow_count = parts_shadow_count(room.parts) if d.casts_shadow else 0,
+			shadow_count = parts_shadow_count(room.parts) if d.casts_shadow && room.impostor==nil else 0,
 		},
 	)
 }
@@ -721,13 +846,20 @@ frame_render_pose :: proc(fr: ^Frame_Render, meshes: ^Mesh_Table) {
 // Distance 0 keeps the legacy single-map fit. A finite view range uses
 // camera slices, including with one cascade.
 frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]f32, view: Frame_View, span: ^Span_Tick, settings := SHADOW_DEFAULT) {
-	distance := shadow_distance(settings, fr.cascades)
+ original_placed := fr.placed
+ defer fr.placed = original_placed
+ distance := shadow_distance(settings, fr.cascades)
 	if distance == 0 {
-		light_view_proj := shadow_view_proj(to_light, fr.placed[:])
+ fr.placed = lod_shadow_placed(fr, original_placed[:], view, 0, 0)
+  casters:=len(fr.scatter_batches)>0
+  for p in fr.placed {if p.shadow_count>0 {casters=true;break}}
+  if !casters {lights.shadow={};return}
+		light_view_proj := scatter_shadow_projection(fr,to_light,fr.placed[:])
 		lights.shadow = {1, 0, settings.normal_bias, 0}
 		lights.light_view_proj[0] = light_view_proj
 		frame_render_begin_pass(fr, .Shadow, 0, {}, span)
-		frame_render_shadow_parts(fr, light_view_proj)
+		frame_render_shadow_parts(fr, light_view_proj, tier_cascade = 0)
+ frame_render_scatters(fr,light_view_proj,.Shadow)
 		fr.submits.end_pass(fr.submits.ctx)
 		return
 	}
@@ -740,11 +872,15 @@ frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]
 	}
 	splits := cascade_splits(SCENE_NEAR, distance, fr.cascades, settings.distribution)
 	for i in 0 ..< fr.cascades {
+ fr.placed = lod_shadow_placed(fr, original_placed[:], view, cascade_slice_near(splits, SCENE_NEAR, i, settings.blend), i)
+ for &p in fr.placed { if p.shadow_count > 0 { p.light_box = light_box(light_view, p.model, placed_box(&p)) } }
 		sphere := cascade_sphere(view.camera, view.aspect, cascade_slice_near(splits, SCENE_NEAR, i, settings.blend), splits[i])
 		cascade := cascade_view(light_view, sphere, fr.shadow_map, fr.placed[:], shadow_filter_radius(settings.filter))
+  scatter_cascade_fit(fr,&cascade,light_view)
 		lights.light_view_proj[i] = cascade.view_proj
 		frame_render_begin_pass(fr, .Shadow, i, {}, span)
-		frame_render_shadow_parts(fr, cascade.view_proj, &cascade)
+		frame_render_shadow_parts(fr, cascade.view_proj, &cascade, i)
+ frame_render_scatters(fr,cascade.view_proj,.Shadow,cascade_slice_near(splits, SCENE_NEAR, i, settings.blend),i,view.camera.fov_y)
 		fr.submits.end_pass(fr.submits.ctx)
 	}
 	forward := v3_normalize(view.camera.target - view.camera.eye)
@@ -755,8 +891,14 @@ frame_render_shadow :: proc(fr: ^Frame_Render, lights: ^Fs_Lights, to_light: [3]
 
 // Opaque ranges precede all fragment-discard work in each cascade.
 @(private = "file")
-frame_render_shadow_parts :: proc(fr: ^Frame_Render, light_view_proj: Mat4, cascade: ^Cascade_View = nil) {
-	for pipeline in SCENE_ORDER_PIPELINES {
+frame_render_shadow_parts :: proc(fr: ^Frame_Render, light_view_proj: Mat4, cascade: ^Cascade_View = nil, tier_cascade := 0) {
+ for p in fr.placed {
+  if p.lod != nil && p.shadow_count > 0 && (cascade == nil || cascade_covers(cascade^, p.light_box)) {
+   fr.stats.lod[p.lod_tier].casters[tier_cascade] += 1
+   fr.stats.lod[p.lod_tier].triangles[tier_cascade] += u64(p.shadow_count / 3)
+  }
+ }
+ for pipeline in SCENE_ORDER_PIPELINES {
 		if fr.submits.submit_instances != nil { frame_render_instances(fr, .Shadow, pipeline, light_view_proj, cascade) }
 		order := Placed_Order{placed = fr.placed[:]}
 		for p in placed_next(&order) {
@@ -1060,9 +1202,9 @@ frame_render_depth :: proc(fr: ^Frame_Render, draws: []Draw_Params, view_proj: M
     continue
    }
    for d in draws {
-    if !d.p.camera_visible || (d.p.skin != nil) != skinned { continue }
+    if d.p.impostor!=nil || !d.p.camera_visible || (d.p.skin != nil) != skinned { continue }
     for &part in d.p.parts {
-     selected, writes := part_pipeline(part.material)
+     selected, writes := lod_colour_pipeline(d.p, part.material)
      if !writes || selected != pipeline { continue }
      fs := frame_render_part_params(d.fs_params, &part)
      if part.surface != nil {
@@ -1072,6 +1214,9 @@ frame_render_depth :: proc(fr: ^Frame_Render, draws: []Draw_Params, view_proj: M
    }
   }
  }
+ frame_render_impostors(fr,draws,view_proj,.Scene_Depth)
+ frame_render_far_ground(fr, view_proj, .Selection)
+ frame_render_scatters(fr,view_proj,.Selection)
  fr.submits.end_pass(fr.submits.ctx)
 }
 
@@ -1081,10 +1226,11 @@ frame_render_selection :: proc(fr: ^Frame_Render, draws: []Draw_Params, span: ^S
 	for skinned in ([2]bool{false, true}) {
 		for pipeline in SCENE_ORDER_PIPELINES {
 			for d in draws {
-				if !d.p.selected || !d.p.camera_visible || (d.p.skin != nil) != skinned { continue }
+				if d.p.impostor!=nil || !d.p.selected || !d.p.camera_visible || (d.p.skin != nil) != skinned { continue }
 				for &part in d.p.parts {
 					if selection_pipeline(part.material) != pipeline { continue }
-					fs := frame_render_part_params(d.fs_params, &part)
+					base := d.fs_params; base.environment_params.w = 0
+					fs := frame_render_part_params(base, &part)
 					if part.surface != nil {
 						if fr.submits.submit_surface != nil { fr.submits.submit_surface(fr.submits.ctx, .Selection, d.p.mesh, &part, pipeline, d.vs_params, fs, d.p.skin) }
 					} else if fr.submits.submit_selection != nil { fr.submits.submit_selection(fr.submits.ctx, d.p.mesh, &part, pipeline, d.vs_params, fs, d.p.skin) }
@@ -1092,6 +1238,7 @@ frame_render_selection :: proc(fr: ^Frame_Render, draws: []Draw_Params, span: ^S
 			}
 		}
 	}
+	if len(draws)>0 {frame_render_impostors(fr,draws,fr.camera_view_proj,.Selection)}
 	fr.submits.end_pass(fr.submits.ctx)
 }
 

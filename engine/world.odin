@@ -26,6 +26,9 @@ World :: struct {
 	heightfield: u32,
 	tile_step:   int,
 	tile_corner: [2]i32,
+ far_ground: []Far_Ground_Piece,
+ far_image: u32,
+ far_placements: [dynamic]Draw_Transform,
 }
 
 // names are the asset names of the square's nodes, once each. They belong to
@@ -86,7 +89,8 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 		}
 		local := Prefab_Space{node.pos, quaternion(w = node.rot[3], x = node.rot[0], y = node.rot[1], z = node.rot[2]), node.scale}
 		spaces[i] = prefab_compose(parent, local)
-		if _, is_group := node.kind.(Prefab_File_Group); is_group {
+		_,is_scatter:=node.kind.(Prefab_File_Scatter)
+		if _, is_group := node.kind.(Prefab_File_Group); is_group || is_scatter {
 			continue
 		}
 		cells[i] = {column = i32(math.floor(spaces[i].pos.x / size)), row = i32(math.floor(spaces[i].pos.z / size))}
@@ -126,7 +130,8 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 		names[i] = make([dynamic]string, context.temp_allocator)
 	}
 	for node, i in asset.nodes {
-		if _, is_group := node.kind.(Prefab_File_Group); is_group {
+		_,is_scatter:=node.kind.(Prefab_File_Scatter)
+		if _, is_group := node.kind.(Prefab_File_Group); is_group || is_scatter {
 			world.square_of[i] = -1
 			continue
 		}
@@ -146,6 +151,7 @@ world_add :: proc(p: ^Packs, prefab: u32, asset: ^Prefab_Asset) {
 	for &square, i in world.squares {
 		square.names = slice.clone(names[i][:], p.allocator)
 	}
+	far_ground_init(p, &world, asset.far_ground)
 	append(&p.worlds, world)
 	p.world_revision += 1
 }
@@ -196,6 +202,7 @@ world_drop :: proc(p: ^Packs, prefab: u32) {
 }
 
 world_destroy :: proc(p: ^Packs, world: ^World) {
+ far_ground_destroy(p, world)
 	for square in world.squares {
 		delete(square.chunk, p.allocator)
 		delete(square.names, p.allocator)

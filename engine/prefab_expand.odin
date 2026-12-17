@@ -123,6 +123,7 @@ prefab_buffers_destroy :: proc(b: ^Prefab_Buffers) {
 // itself comes back. The copies live in buffers, which this call reuses, so
 // buffers must not hold the expansion that is still prev.
 prefab_expand :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Roc_List(Node) {
+	far_ground_place(nodes, packs)
 	buffers.taken = 0
 	cache.step += 1
 	cache.used = 0
@@ -310,6 +311,9 @@ prefab_build_asset :: proc(b: ^Prefab_Build, asset: ^Prefab_Asset, outer: Prefab
 		append(&open, Prefab_Open{node = i32(i), tree = i32(len(b.tree))})
 		append(&b.tree, Prefab_Tree_Node{id = id, leaf_first = i32(len(b.leaves))})
 		switch k in node.kind {
+		case Prefab_File_Scatter:
+   if world!=nil { b.packs.scatter_cells[id]=world.size }
+   append(&b.leaves,Node{tag=.Scatter,payload={scatter={id=id,scatter=prefab_name_id(b,k.scatter),pos=to_vec3(space.pos),rot=to_quat(space.rot),tint=prefab_rgb(k.tint),glow=prefab_rgb(k.glow),casts_shadow=k.casts_shadow}}})
 		case Prefab_File_Group, Prefab_File_Marker:
 		case Prefab_File_Draw:
 			draw := Draw {
@@ -394,7 +398,8 @@ prefab_name_id :: proc(b: ^Prefab_Build, name: string) -> u32 {
 	}
 	id: u32
 	#partial switch pack_kind(name) {
-	case .Mesh:
+ case .Scatter: id,_=scatter_find(b.packs,name)
+	case .Mesh, .Lod:
 		if b.packs.meshes != nil {
 			id, _ = mesh_table_find(b.packs.meshes, name)
 		}
@@ -532,6 +537,7 @@ prefab_replacement :: proc(node: Node, id: u64, scale: [3]f32, buffers: ^Prefab_
 	}
 	root := Prefab_Space{rot = 1, scale = scale}
 	switch out.tag {
+ case .Scatter: out.payload.scatter.pos=to_vec3(vec3_array(out.payload.scatter.pos)*scale)
 	case .Draw:
 		d := &out.payload.draw
 		space := prefab_compose(root, {vec3_array(d.pos), quat_of(d.rot), vec3_array(d.scale)})
@@ -574,6 +580,7 @@ prefab_replacement :: proc(node: Node, id: u64, scale: [3]f32, buffers: ^Prefab_
 @(private = "file")
 prefab_take_id :: proc(node: ^Node, id: u64) {
 	#partial switch node.tag {
+ case .Scatter: if node.payload.scatter.id==0 { node.payload.scatter.id=id }
 	case .Draw:
 		if node.payload.draw.id == 0 {
 			node.payload.draw.id = id

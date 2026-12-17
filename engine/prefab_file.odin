@@ -9,11 +9,11 @@ import "core:strings"
 
 PREFAB_FILE_VERSION :: 1
 @(rodata)
-PREFAB_FILE_KEYS := [?]string{"rocco_prefab", "chunks", "nodes"}
+PREFAB_FILE_KEYS := [?]string{"rocco_prefab", "chunks", "far_ground", "nodes"}
 @(rodata)
-PREFAB_NODE_KEYS := [?]string{"id", "name", "tags", "properties", "pos", "rot", "scale", "children", "group", "draw", "light", "collider", "speaker", "prefab", "marker"}
+PREFAB_NODE_KEYS := [?]string{"id", "name", "tags", "properties", "pos", "rot", "scale", "children", "group", "draw", "light", "collider", "speaker", "scatter", "prefab", "marker"}
 @(rodata)
-PREFAB_KIND_KEYS := [?]string{"group", "draw", "light", "collider", "speaker", "prefab", "marker"}
+PREFAB_KIND_KEYS := [?]string{"group", "draw", "light", "collider", "speaker", "scatter", "prefab", "marker"}
 @(rodata)
 PREFAB_PROPERTY_KEYS := [?]string{"name", "bool", "i64", "f32", "str", "vec3", "rgba", "asset"}
 
@@ -25,6 +25,7 @@ Prefab_Asset :: struct {
 	nodes:       []Prefab_File_Node,
 	chunk_size:  f32,
 	heightfield: string,
+ far_ground: Far_Ground_Options,
 }
 
 // `parent` is the index of the parent in `Prefab_Asset.nodes`, or -1 for a root.
@@ -59,6 +60,7 @@ Prefab_Property_Value :: union {
 Prefab_Asset_Name :: distinct string
 
 Prefab_File_Kind :: union {
+	Prefab_File_Scatter,
 	Prefab_File_Group,
 	Prefab_File_Draw,
 	Prefab_File_Light,
@@ -67,6 +69,8 @@ Prefab_File_Kind :: union {
 	Prefab_File_Instance,
 	Prefab_File_Marker,
 }
+
+Prefab_File_Scatter :: struct { scatter: string, tint,glow: [3]f32, casts_shadow: bool }
 
 Prefab_File_Group :: struct {}
 
@@ -176,6 +180,8 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 		}
 	}
 
+	ground, ground_err := far_ground_parse(root["far_ground"], allocator)
+	if ground_err != "" { return {}, ground_err }
 	r := Prefab_File_Reader {
 		nodes     = make([dynamic]Prefab_File_Node, allocator),
 		ids       = make(map[u64]struct{}, allocator),
@@ -184,11 +190,11 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 	defer delete(r.ids)
 	for node in nodes {
 		if err = prefab_file_read_node(&r, node, -1); err != "" {
-			prefab_asset_destroy({nodes = r.nodes[:]}, allocator)
+			prefab_asset_destroy({nodes = r.nodes[:], far_ground = ground}, allocator)
 			return {}, err
 		}
 	}
-	return {nodes = r.nodes[:], chunk_size = chunk_size, heightfield = strings.clone(heightfield, allocator)}, ""
+	return {nodes = r.nodes[:], chunk_size = chunk_size, heightfield = strings.clone(heightfield, allocator), far_ground = ground}, ""
 }
 
 // Frees every string and list in the asset, `name` included, so `name` must
@@ -207,6 +213,7 @@ prefab_asset_destroy :: proc(asset: Prefab_Asset, allocator := context.allocator
 		}
 		delete(node.properties, allocator)
 		#partial switch kind in node.kind {
+		case Prefab_File_Scatter: delete(kind.scatter,allocator)
 		case Prefab_File_Draw: delete(kind.mesh, allocator)
 		case Prefab_File_Speaker: delete(kind.sound, allocator)
 		case Prefab_File_Instance: delete(kind.prefab, allocator)
@@ -215,6 +222,7 @@ prefab_asset_destroy :: proc(asset: Prefab_Asset, allocator := context.allocator
 	delete(asset.nodes, allocator)
 	delete(asset.name, allocator)
 	delete(asset.heightfield, allocator)
+ delete(asset.far_ground.image, allocator)
 }
 
 // Every mesh, sound, Prefab and asset property the asset names, once each, in
@@ -227,6 +235,7 @@ prefab_asset_names :: proc(a: Prefab_Asset, allocator := context.allocator) -> [
 	}
 	for node in a.nodes {
 		#partial switch kind in node.kind {
+		case Prefab_File_Scatter: add(&names,kind.scatter)
 		case Prefab_File_Draw: add(&names, kind.mesh)
 		case Prefab_File_Speaker: add(&names, kind.sound)
 		case Prefab_File_Instance: add(&names, kind.prefab)
@@ -310,6 +319,18 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		name, is_string := value.(json.String)
 		if !is_string { return fmt.tprintf("%s: prefab must be an asset name", at) }
 		node.kind = Prefab_File_Instance{prefab = strings.clone(name, r.allocator)}
+ case "scatter":
+  o,object:=value.(json.Object)
+  if !object { return "scatter must be an object" }
+  if err:=prefab_file_unknown_key(o,{"scatter","tint","glow","casts_shadow"},at); err!="" { return err }
+  name,ok:=o["scatter"].(json.String)
+  if !ok || !strings.has_prefix(name,SCATTER_PREFIX) { return "scatter.scatter needs a scatter/ name" }
+  data:=Prefab_File_Scatter{scatter=strings.clone(name,r.allocator),tint={1,1,1},casts_shadow=true}
+  node.kind=data
+  if v,has:=o["tint"]; has && !prefab_file_numbers(v,data.tint[:]) { return "scatter.tint needs three numbers" }
+  if v,has:=o["glow"]; has && !prefab_file_numbers(v,data.glow[:]) { return "scatter.glow needs three numbers" }
+  if v,has:=o["casts_shadow"]; has { b,valid:=v.(json.Boolean); if !valid { return "scatter.casts_shadow needs a boolean" }; data.casts_shadow=b }
+  node.kind=data
 	case "draw":
 		o, is_object := value.(json.Object)
 		if !is_object { return fmt.tprintf("%s: draw must be an object", at) }

@@ -64,16 +64,23 @@ def main():
     end = wind.rfind("}")
     (source / "wind.glsl").write_text(wind[:end] + check + wind[end:])
     asset_build.build(source / "shaders.json", assets, out / "helpers", compiler=args.shdc)
+    default_source = source / "default.json"
+    default_source.write_text(json.dumps({"contract": 1, "shaders": [{"name": "ImpostorDefault", "kind": "surface", "max_displacement": 0, "skinning": False, "instancing": True}]}))
+    asset_build.build(default_source, assets, out / "default-helpers", compiler=args.shdc)
     combined = {"shaders": [{"slang": backend, "programs": []} for backend in proof.BACKENDS]}
     payload = bytearray()
     hashes = {}
-    for name in ("Foliage", "Outline"):
+    for name in ("Foliage", "Outline", "ImpostorDefault"):
         path = assets / (name + ".shaderpack")
         manifest, code = decode(path)
         hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         for shader, target in zip(manifest["shaders"], combined["shaders"]):
             for program in shader["programs"]:
+                if name == "ImpostorDefault" and "impostor" not in program["name"] and program["name"] != "surface_bake":
+                    continue
                 program = copy.deepcopy(program)
+                if name == "ImpostorDefault":
+                    program["name"] = "default_" + program["name"]
                 for stage in ("vertex_func", "fragment_func"):
                     program[stage]["offset"] += len(payload)
                 target["programs"].append(program)
@@ -90,9 +97,9 @@ def main():
     (out / "native.log").write_text(result.stdout)
     print(result.stdout, end="")
     result.check_returncode()
-    if "PASS: 11 production shader variants" not in result.stdout:
+    if "PASS: 21 production shader variants" not in result.stdout:
         raise RuntimeError("production shader proof did not finish")
-    (out / "native-evidence.json").write_text(json.dumps({"host": sys.platform, "result": "passed", "variants": 11,
+    (out / "native-evidence.json").write_text(json.dumps({"host": sys.platform, "result": "passed", "variants": 21,
         "instanced_attributes": 13, "world_inputs": "GPU selection coverage: position, origin, inverse direction basis, and local displacement bound for rotated nonuniform rigid, skinned, and two instanced models",
         "frames": 3, "packages": hashes, "log": result.stdout}, indent=2) + "\n")
 

@@ -28,9 +28,11 @@ static sg_shader_desc descriptors[PROOF_PROGRAM_COUNT];
 typedef struct { float model[16], normal[9], tint[4]; } instance;
 
 static sg_buffer vertices, instances;
-static sg_view shadow_texture, normal_texture, environment_texture, white_view, colour_view, hdr_view, depth_view, selected_views[2], post_views[4], storage_views[3];
+static sg_view impostor_normal, shadow_texture, normal_texture, environment_texture, white_view, colour_view, hdr_view, depth_view, selected_views[2], post_views[4], storage_views[3];
 static sg_sampler sampler, comparison_sampler;
 static sg_image outline_output, selection_output;
+static sg_view bake_normal_view, bake_colour_view;
+static sg_image bake_output;
 static int frames, errors;
 
 static void log_item(const char *tag, uint32_t level, uint32_t item, const char *message,
@@ -179,6 +181,9 @@ static void init(void) {
     environment_texture = sg_make_view(&(sg_view_desc){.texture.image=environment_image});
     const uint32_t flat_normal = 0xffff8080;
     sg_image normal_image = sg_make_image(&(sg_image_desc){.width=1,.height=1,.pixel_format=SG_PIXELFORMAT_RGBA8,.data=SG_RANGE(flat_normal)});
+    const uint32_t atlas_normal = 0x80ff8080;
+    sg_image atlas_image = sg_make_image(&(sg_image_desc){.width=1,.height=1,.pixel_format=SG_PIXELFORMAT_RGBA8,.data=SG_RANGE(atlas_normal)});
+    impostor_normal=sg_make_view(&(sg_view_desc){.texture.image=atlas_image});
     normal_texture = sg_make_view(&(sg_view_desc){.texture.image=normal_image});
     sg_image shadow_image = sg_make_image(&(sg_image_desc){.type=SG_IMAGETYPE_ARRAY,.num_slices=4,.width=1,.height=1,.pixel_format=SG_PIXELFORMAT_DEPTH,.usage.depth_stencil_attachment=true});
     shadow_texture = sg_make_view(&(sg_view_desc){.texture.image=shadow_image});
@@ -219,6 +224,10 @@ static void init(void) {
         if (n==0) { selection_output = selected; }
         selected_views[n] = sg_make_view(&(sg_view_desc){.color_attachment.image=selected});
     }
+    bake_output=sg_make_image(&(sg_image_desc){.width=16,.height=16,.pixel_format=SG_PIXELFORMAT_RGBA8,.usage.color_attachment=true});
+    bake_colour_view=sg_make_view(&(sg_view_desc){.color_attachment.image=bake_output});
+    sg_image bake_normal = sg_make_image(&(sg_image_desc){.width=16,.height=16,.pixel_format=SG_PIXELFORMAT_RGBA8,.usage.color_attachment=true});
+    bake_normal_view=sg_make_view(&(sg_view_desc){.color_attachment.image=bake_normal});
     for (int i=0; i<PROOF_PROGRAM_COUNT; i++) {
         descriptors[i] = proof_desc(i, sg_query_backend());
         sg_shader shader = sg_make_shader(&descriptors[i]);
@@ -227,14 +236,17 @@ static void init(void) {
         sg_pipeline_desc p = {.shader=shader,.sample_count=1,
                              .colors[0].pixel_format=shadow ? SG_PIXELFORMAT_NONE : SG_PIXELFORMAT_RGBA8,
                              .depth={.pixel_format=SG_PIXELFORMAT_DEPTH,.compare=SG_COMPAREFUNC_GREATER_EQUAL,.write_enabled=true}};
-        if (strstr(proof_names[i], "selection")) {
+        if (strstr(proof_names[i], "surface_bake")) {
+            p.color_count=2;
+            p.colors[0].pixel_format=p.colors[1].pixel_format=SG_PIXELFORMAT_RGBA8;
+        } else if (strstr(proof_names[i], "selection")) {
             p.color_count = 2;
             p.colors[0].pixel_format = SG_PIXELFORMAT_R8;
             p.colors[1].pixel_format = SG_PIXELFORMAT_R32F;
         } else if (!shadow && !strstr(proof_names[i], "post_ldr")) {
             p.colors[0].pixel_format = SG_PIXELFORMAT_RGBA16F;
         }
-        if (strstr(proof_names[i], "post")) {
+        if (strstr(proof_names[i], "post_")) {
             p.depth.pixel_format = SG_PIXELFORMAT_NONE;
             p.depth.write_enabled = false;
             p.depth.compare = SG_COMPAREFUNC_ALWAYS;
@@ -262,6 +274,17 @@ static void init(void) {
                 p.layout.attrs[a].offset=a<=8 ? (a-5)*16 : a<=11 ? 64+(a-9)*12 : 100;
             }
         }
+        if (strstr(proof_names[i], "impostor")) {
+            memset(&p.layout,0,sizeof(p.layout));
+            if (strstr(proof_names[i], "instanced")) {
+                p.layout.buffers[0].stride=sizeof(instance);
+                p.layout.buffers[0].step_func=SG_VERTEXSTEP_PER_INSTANCE;
+                for (int a=0;a<8;a++) {
+                    p.layout.attrs[a].format=a>=4 && a<=6 ? SG_VERTEXFORMAT_FLOAT3 : SG_VERTEXFORMAT_FLOAT4;
+                    p.layout.attrs[a].offset=a<4 ? a*16 : a<7 ? 64+(a-4)*12 : 100;
+                }
+            }
+        }
         pipelines[i] = sg_make_pipeline(&p);
         require(sg_query_pipeline_state(pipelines[i])==SG_RESOURCESTATE_VALID, proof_names[i]);
     }
@@ -270,7 +293,7 @@ static void init(void) {
 static void frame(void) {
     for (int i=0; i<PROOF_PROGRAM_COUNT; i++) {
         int shadow = strstr(proof_names[i], "shadow") != NULL;
-        int post = strstr(proof_names[i], "post") != NULL;
+        int post = strstr(proof_names[i], "post_") != NULL;
         sg_pass pass = {.action.depth={.load_action=SG_LOADACTION_CLEAR,.clear_value=0},
                         .attachments.depth_stencil=post ? (sg_view){0} : depth_view};
         if (strstr(proof_names[i], "selection")) {
@@ -279,13 +302,21 @@ static void frame(void) {
         } else if (!shadow) {
             pass.attachments.colors[0]=strstr(proof_names[i], "post_ldr") ? colour_view : hdr_view;
         }
+        int bake = strstr(proof_names[i], "surface_bake") != NULL;
+        if (bake) {
+            pass.attachments.colors[0]=bake_colour_view;
+            pass.attachments.colors[1]=bake_normal_view;
+            pass.action.colors[0]=(sg_color_attachment_action){.load_action=SG_LOADACTION_CLEAR,.clear_value={0,0,0,0}};
+        }
         sg_begin_pass(&pass);
         sg_apply_pipeline(pipelines[i]);
         sg_bindings bindings = {0};
-        if (!post) { bindings.vertex_buffers[0]=vertices; }
+        int impostor = strstr(proof_names[i], "impostor") != NULL;
+        if (!post && !impostor) { bindings.vertex_buffers[0]=vertices; }
         if (strstr(proof_names[i], "instanced")) { bindings.vertex_buffers[1]=instances; }
+        if (impostor && strstr(proof_names[i], "instanced")) { bindings.vertex_buffers[0]=instances; bindings.vertex_buffers[1]=(sg_buffer){0}; }
         for (int n=0; n<SG_MAX_VIEW_BINDSLOTS; n++) {
-            if (descriptors[i].views[n].texture.stage) { bindings.views[n]=post ? post_views[n] : n==2 ? shadow_texture : n==4 ? normal_texture : (n==6 || n==7) ? environment_texture : white_view; }
+            if (descriptors[i].views[n].texture.stage) { bindings.views[n]=post ? post_views[n] : n==2 ? shadow_texture : n==4 ? (impostor ? impostor_normal : normal_texture) : (n==6 || n==7) ? environment_texture : white_view; }
             if (descriptors[i].views[n].storage_buffer.stage) { bindings.views[n]=storage_views[n-12]; }
         }
         for (int n=0; n<SG_MAX_SAMPLER_BINDSLOTS; n++) {
@@ -326,20 +357,41 @@ static void frame(void) {
             if (n==3) { for (int m=0; m<64; m++) { identity(values+m*16); } }
             if (n==4) { values[0]=10; }
             if (n==5 && post) { values[0]=1; values[1]=0.25f; values[2]=0; values[3]=1; values[4]=frames==1 ? 0 : 1; }
+            if (impostor && (n==0 || n==6)) {
+                memset(values,0,sizeof(values));
+                for (int m=0;m<3;m++) { identity(values+m*16); }
+                values[49]=2; values[54]=0.25f; values[55]=0.45f; values[58]=3;
+            }
+            if (bake && n==1) { values[3]=frames==0 ? 0.4f : frames==1 ? 0.6f : 0.8f; values[7]=frames==0 ? 0.3f : 0.7f; values[18]=1; }
+            if (bake && n==4) { values[0]=0; }
             sg_apply_uniforms(n, &(sg_range){.ptr=values,.size=size});
         }
         sg_draw(0,post ? 3 : 6,strstr(proof_names[i], "instanced") ? 2 : 1);
         sg_end_pass();
+        if (bake) {
+            sg_commit();
+            unsigned char pixels[16*16*4];
+            read_pixels(bake_output,pixels,4);
+            int covered=0;
+            for (int at=0;at<256;at++) { covered+=pixels[at*4+3]>240; }
+            require(frames==1 ? covered==0 : covered>0,"bake stores unit coverage after each material cutoff");
+            printf("PASS: %s opacity/cutoff frame %d\n",proof_names[i],frames);
+        }
         if (strstr(proof_names[i], "selection")) {
             sg_commit();
-            check_world_inputs(proof_names[i]);
+            if (impostor) {
+                unsigned char coverage[16*16];
+                read_pixels(selection_output,coverage,1);
+                int covered=0; for (int at=0;at<256;at++) { covered+=coverage[at]>240; }
+                require(covered>0,"impostor coverage and atlas depth reach the target");
+            } else { check_world_inputs(proof_names[i]); }
         }
     }
     sg_commit();
     check_outline();
     require(errors==0, "graphics validation log");
     if (++frames==3) {
-        printf("PASS: 11 production shader variants created, bound and drawn for 3 frames\n");
+        printf("PASS: 21 production shader variants created, bound and drawn for 3 frames\n");
         fflush(stdout);
         sapp_quit();
     }

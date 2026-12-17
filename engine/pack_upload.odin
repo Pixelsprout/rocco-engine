@@ -28,6 +28,8 @@ Upload_Pass_Stats :: struct {
 // The Load jobs and what they wait for. Only the main thread touches it,
 // except the pool's queues.
 Pack_Uploads :: struct {
+ bake_uniform_bytes: int,
+ bake_deferred: bool,
 	// Oldest first, each job whose result the pass has not taken. The pass
 	// takes results in this order, so N workers load as 0 do.
 	jobs:          [dynamic]^Load_Job,
@@ -70,6 +72,9 @@ Load_Wait :: struct {
 // A Sound has no job: it waits here only for its fetch, and loads with the
 // Manifest.
 Asset_Load :: struct {
+ bake: ^Impostor_Load,
+ source_job: ^Load_Job,
+ bake_transferred: bool,
 	name:         string,
 	kind:         Asset_Kind,
 	job:          ^Load_Job,
@@ -81,6 +86,7 @@ Asset_Load :: struct {
 	// A mesh's buffers, one per upload unit, until its table takes them.
 	buffers:      Mesh_Buffers,
 	buffers_made: int,
+ scatter_id: u32,
 }
 
 // One texture key that assets wait for. A key the cache holds needs no
@@ -123,6 +129,8 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 	u := &p.uploads
 	u.peak_bytes = u.waiting_bytes
 	u.job_time = 0
+ u.bake_uniform_bytes=0
+ u.bake_deferred=false
 	start := time.tick_now()
 	if load_pool_workers(&u.pool) > 0 {
 		pack_take_results(p, wait = false)
@@ -155,7 +163,7 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 	}
 	stats.peak_bytes = u.peak_bytes
 	stats.job_time = u.job_time
-	stats.fetching = pack_fetch_waiting(p)
+	stats.fetching = pack_fetch_waiting(p) || u.bake_deferred
 	return done[:], stats
 }
 
@@ -275,7 +283,14 @@ pack_load_hold :: proc(p: ^Packs, load: ^Pending_Load, asset: Held_Asset, name: 
 		pack_refs(p, asset)^ += 1
 		append(&load.wait.held, asset)
 	}
-	if asset.kind == .Prefab {
+	if asset.kind == .Scatter {
+  for point in p.scatters[asset.id-1].data.points { pack_load_want(p,load,point.mesh) }
+ }
+ if asset.kind==.Lod {
+  mesh,ok:=mesh_lookup(p.meshes,asset.id)
+  if ok {for tier in mesh.lod.tiers {if tier.impostor!=nil && tier.impostor.shader!="" {pack_load_want(p,load,tier.impostor.shader)}}}
+ }
+ if asset.kind == .Prefab {
 		pack_load_expand(p, load, name, asset.id)
 	}
 }
@@ -290,6 +305,7 @@ pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) 
 		return
 	}
 	if prefab.chunk_size > 0 && slice.contains(load.assets, name) {
+		if prefab.far_ground.image != "" { pack_load_want(p, load, prefab.far_ground.image) }
 		if prefab.heightfield != "" {
 			pack_load_want(p, load, prefab.heightfield)
 		}
@@ -451,10 +467,17 @@ pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 		owner.ran = true
 		pack_fetch_release(p, owner)
 		if job.reason != "" {
+   if job.kind==.Bake_Source {
+    if slice.contains(p.on_disk,job.name) {system.eprintfln("LOD %q could not bake its impostor: %v",owner.name,job.reason)}
+    return
+   }
 			pack_asset_settle(p, owner, 0, job.reason, .Failed)
 			return
 		}
-		pack_asset_read(p, owner)
+  if job.kind == .Bake_Source {
+   set:=&owner.job.output.(Lod_Set)
+   set.source=job.output.(Mesh_Data)
+  } else {pack_asset_read(p, owner)}
 	case ^Texture_Wait:
 		owner.ran = true
 		if job.reason != "" {
@@ -468,7 +491,30 @@ pack_job_done :: proc(p: ^Packs, job: ^Load_Job) {
 // Looks up each texture key of a read result. A miss queues a decode job.
 @(private = "file")
 pack_asset_read :: proc(p: ^Packs, a: ^Asset_Load) {
+ if data,ok:=a.job.output.(Scatter_Data); ok {
+  for &load in p.pending { if a.name in load.wait.seen { for point in data.points { pack_load_want(p,&load,point.mesh) } } }
+ }
 	#partial switch read in a.job.output {
+ case Lod_Set:
+  for tier in read.tiers {
+   if tier.impostor==nil {continue}
+   for &load in p.pending {
+    if slice.contains(load.wait.assets[:],a) && tier.impostor.shader!="" {pack_load_want(p,&load,tier.impostor.shader)}
+   }
+  }
+  for tier in read.tiers {
+   if tier.impostor==nil {continue}
+   source:=read.tiers[0].mesh
+   a.source_job=load_job_new(.Bake_Source,.Mesh,p.mesh_dir,source,nil,p.allocator)
+   a.source_job.owner=a
+   old_name,old_kind:=a.name,a.kind
+   a.name,a.kind=source,.Mesh
+   pack_fetch_want(p,a)
+   a.name,a.kind=old_name,old_kind
+   a.ran=false
+   pack_job_queue(p,a.source_job)
+   break
+  }
 	case Mesh_Data:
 		a.textures = make([]^Texture_Wait, len(read.textures), p.allocator)
 		a.ordinary = make([]^Texture_Wait, len(read.textures), p.allocator)
@@ -593,6 +639,29 @@ pack_upload_unit :: proc(p: ^Packs) -> bool {
 					return true
 				}
 			}
+   if a.kind==.Scatter {
+    if a.scatter_id==0 {
+     a.scatter_id=scatter_add(p,a.name,a.job.output.(Scatter_Data))
+     p.scatters[a.scatter_id-1].live=false
+     p.scatters[a.scatter_id-1].base=scatter_placement_build(p,a.scatter_id,POSE_IDENTITY,{1,1,1},{},128)
+    }
+    if p.meshes.uploaded {
+     bytes,done:=scatter_placement_upload(&p.scatters[a.scatter_id-1].base)
+     p.scatter_upload_bytes+=u64(bytes)
+     if p.scatters[a.scatter_id-1].base.failed { pack_asset_settle(p,a,0,"Scatter GPU buffer allocation failed",.Failed); return true }
+     if !done { return true }
+    }
+   }
+   if a.kind == .Lod && p.meshes.uploaded {
+    if pack_table_full(p,.Lod) {pack_asset_settle(p,a,0,"",.Full);return true}
+    bytes:=impostor_uniform_bytes(a)
+    if bytes>IMPOSTOR_UNIFORM_BYTES {pack_asset_settle(p,a,0,"impostor bake uniform reserve exhausted",.Failed);return true}
+    if bytes>IMPOSTOR_UNIFORM_BYTES-p.uploads.bake_uniform_bytes {p.uploads.bake_deferred=true;continue}
+    p.uploads.bake_uniform_bytes+=bytes
+    finished, reason := impostor_load_unit(p,a)
+    if reason != "" { pack_asset_settle(p,a,0,reason,.Failed);return true }
+    if !finished { return true }
+   }
 			id, reason, outcome := pack_asset_add(p, a)
 			pack_asset_settle(p, a, id, reason, outcome)
 			return true
@@ -646,9 +715,13 @@ pack_texture_ready :: proc(p: ^Packs, w: ^Texture_Wait) -> bool {
 
 @(private = "file")
 pack_asset_ready :: proc(p: ^Packs, a: ^Asset_Load) -> bool {
-	if !a.ran {
-		return false
-	}
+	if !a.ran { return false }
+ if data,ok:=a.job.output.(Scatter_Data); ok {
+  for point in data.points { if _,pending:=p.uploads.assets[point.mesh]; pending { return false } }
+ }
+ if a.kind==.Lod {
+  for tier in a.job.output.(Lod_Set).tiers {if tier.impostor!=nil && tier.impostor.shader in p.uploads.assets {return false}}
+ }
 	for w in a.textures {
 		if !pack_texture_ready(p, w) { return false }
 	}
@@ -682,7 +755,10 @@ pack_asset_settle :: proc(p: ^Packs, a: ^Asset_Load, id: u32, reason: string, ou
 
 @(private = "file")
 pack_asset_free :: proc(p: ^Packs, a: ^Asset_Load) {
+ if a.scatter_id!=0 && !p.scatters[a.scatter_id-1].live { scatter_asset_destroy(p,&p.scatters[a.scatter_id-1]) }
 	u := &p.uploads
+ impostor_load_destroy(p,a)
+ pack_job_release(p,&a.source_job)
 	if found, ok := u.assets[a.name]; ok && found == a {
 		delete_key(&u.assets, a.name)
 	}
@@ -795,6 +871,12 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 	job := a.job
 	ok := true
 	#partial switch a.kind {
+ case .Scatter: id=a.scatter_id; p.scatters[id-1].live=true
+ case .Lod:
+ set := job.output.(Lod_Set)
+ lod_validate_names(p, set)
+ id, ok = lod_table_add(p.meshes, a.name, set)
+ a.bake_transferred=ok
 	case .Mesh:
 		id, reason, ok = pack_mesh_add(p, a)
 	case .Image:
@@ -901,7 +983,8 @@ pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok
 @(private = "file")
 pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, found: bool) {
 	switch kind {
-	case .Mesh:
+ case .Scatter: return scatter_find(p,name)
+	case .Mesh, .Lod:
 		return mesh_table_find(p.meshes, name)
 	case .Sky:
 		return sky_table_find(p.skies, name)
@@ -925,7 +1008,8 @@ pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, 
 @(private = "file")
 pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 	switch kind {
-	case .Mesh:
+ case .Scatter: return len(p.scatters)>=SLOT_LIMIT
+	case .Mesh, .Lod:
 		return mesh_table_full(p.meshes)
 	case .Sky:
 		return sky_table_full(p.skies)
@@ -947,7 +1031,10 @@ pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 @(private = "file")
 pack_dir :: proc(p: ^Packs, kind: Asset_Kind) -> string {
 	switch kind {
-	case .Mesh:
+ case .Scatter: return fmt.tprintf("%v/scatters",strings.trim_suffix(p.mesh_dir,"/meshes"))
+	case .Lod:
+ return fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes"))
+ case .Mesh:
 		return p.mesh_dir
 	case .Sky:
 		return p.sky_dir

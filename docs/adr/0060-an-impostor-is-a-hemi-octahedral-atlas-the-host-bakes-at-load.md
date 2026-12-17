@@ -5,6 +5,7 @@ Status: accepted, 2026-12-15. Prototyped for the Forest at distance map
 ADR 0058.
 Amended by: ADR 0064 (an impostor never casts), for `casts_shadow` and
 the shadows an impostor receives.
+Amended 2026-12-17: an impostor tier can name its Surface shader.
 
 ## Context
 
@@ -31,10 +32,15 @@ view, and crossed cards. It baked each atlas at load.
 - An **impostor** is a camera-facing quad that samples a hemi-octahedral
   atlas of its mesh and blends the three frames closest to the view
   direction. Bake options go in the tier's `impostor` object: `grid`
-  (frames per side) and `size` (atlas pixels per side).
+  (frames per side), `size` (atlas pixels per side), and optional `shader`
+  (a Shader asset name, such as `shader/tree`). Without `shader`, the bake
+  and impostor draw use the built-in hooks.
 - The atlas has two maps: base colour with coverage, and object-space
   normal with depth. Metallic, roughness and occlusion come from the mesh's
   material constants.
+  Each source material applies its Mask cutoff before the bake stores unit coverage.
+  Atlas filtering and drawing use the common 0.5 threshold.
+  This preserves accepted fragments when source materials use different cutoffs.
 - **The bake.** A Load of an LOD set bakes its impostor. The Load decodes
   the first mesh tier on a worker, uploads it, bakes, then frees it. The
   full mesh is a transient input of the bake, not a resident asset. If a
@@ -46,18 +52,22 @@ view, and crossed cards. It baked each atlas at load.
   keep the coverage of the base level.
 - Until its bake ends, the impostor tier is not loaded, and the ADR 0058
   fallback draws the closest loaded tier.
-- **Lighting.** The bake runs the mesh's `rocco_vertex` and
+- **Lighting.** The bake runs the selected shader's `rocco_vertex` and
   `rocco_surface` hooks and writes the Surface fields to the two maps. The
   impostor draw reads the maps into a Surface and calls `rocco_lighting`.
   These are two new Prelude variants. They add programs and change no hook,
   so the contract version stays the same (ADR 0048).
+- The LOD Load holds the selected Shader asset. The bake uses its declared
+  defaults and the source mesh's imported materials and textures.
+  A shader without the required programs logs an error and leaves the
+  impostor tier unloaded. Draw overrides do not select the bake shader.
 - **Depth.** The impostor always writes the depth that its atlas holds for
   the dominant frame. It meets the ground and other Draws as a volume, not
   a flat quad.
 - **Draw fields.** `tint` multiplies the atlas base colour, and `glow` adds
   emission, as on a mesh. A `material` override and `shader_values` do
   nothing on the impostor tier: the bake belongs to the LOD set and uses
-  the mesh's own materials and default values. `casts_shadow` is open.
+  the imported materials and the selected shader's defaults. `casts_shadow` is open.
 - The host sets the Camera position in the `camera` lane of uniform
   slot 0, which the impostor vertex stage needs.
 

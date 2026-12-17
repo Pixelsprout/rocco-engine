@@ -390,12 +390,26 @@ void main() {
 @end
 
 // Discards after every sample, so D3D keeps uniform control flow around them.
+@block lod_dither
+float lod_bayer(vec2 pixel) {
+    const int values[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    ivec2 p = ivec2(pixel) & ivec2(3);
+    return (float(values[p.y * 4 + p.x]) + 0.5) / 16.0;
+}
+@end
+
 @fs mask_fs
+@include_block lod_dither
 @include_block surface
 
 out vec4 frag_color;
 
 void main() {
+    float weight = environment_params.w;
+    if (weight != 0.0) {
+        bool fine = lod_bayer(gl_FragCoord.xy) < abs(weight);
+        if ((weight > 0.0) != fine) { discard; }
+    }
     vec4 color = surface_color(false);
     if (color.a < material.w) {
         discard;
@@ -410,7 +424,9 @@ void main() {
 out vec4 frag_color;
 
 void main() {
-    frag_color = surface_color(true);
+    float weight = environment_params.w;
+    float alpha = weight == 0.0 ? 1.0 : (weight > 0.0 ? weight : 1.0 + weight);
+    frag_color = surface_color(true) * alpha;
 }
 @end
 
@@ -1018,12 +1034,14 @@ in vec2 uv;
 out vec2 shadow_uv;
 out float shadow_alpha;
 flat out float shadow_cutoff;
+flat out float lod_weight;
 
 void main() {
     gl_Position = light_mvp * vec4(pos, 1.0);
     shadow_uv = uv;
     shadow_alpha = col.a * shadow_material.y;
     shadow_cutoff = shadow_material.x;
+    lod_weight = shadow_material.z;
 }
 @end
 
@@ -1041,24 +1059,29 @@ in vec4 joint_weights;
 out vec2 shadow_uv;
 out float shadow_alpha;
 flat out float shadow_cutoff;
+flat out float lod_weight;
 
 void main() {
     gl_Position = light_mvp * (skin_matrix(joint_ids, joint_weights) * vec4(pos, 1.0));
     shadow_uv = uv;
     shadow_alpha = col.a * shadow_material.y;
     shadow_cutoff = shadow_material.x;
+    lod_weight = shadow_material.z;
 }
 @end
 
 @fs coverage_fs
+@include_block lod_dither
 layout(binding = 0) uniform texture2D base_tex;
 layout(binding = 0) uniform sampler base_smp;
 in vec2 shadow_uv;
 in float shadow_alpha;
 flat in float shadow_cutoff;
+flat in float lod_weight;
 layout(location=0) out float coverage;
 layout(location=1) out float device_depth;
 void main() {
+    if (lod_weight != 0.0 && ((lod_weight > 0.0) != (lod_bayer(gl_FragCoord.xy) < abs(lod_weight)))) { discard; }
     float alpha = texture(sampler2D(base_tex, base_smp), shadow_uv).a * shadow_alpha;
     if (shadow_cutoff >= 0.0 && alpha < shadow_cutoff) { discard; }
     coverage = 1.0;
@@ -1146,4 +1169,28 @@ void main() {
 @end
 @program instanced_shadow_mask instanced_shadow_mask_vs shadow_mask_fs
 
-@program instanced_coverage instanced_shadow_mask_vs coverage_fs
+@vs instanced_coverage_vs
+@glsl_options fixup_clipspace
+@include_block shadow_vs_params
+layout(location = 0) in vec3 pos;
+layout(location = 1) in vec4 col;
+layout(location = 2) in vec2 uv;
+layout(location = 3) in vec4 instance_model0;
+layout(location = 4) in vec4 instance_model1;
+layout(location = 5) in vec4 instance_model2;
+layout(location = 6) in vec4 instance_model3;
+layout(location = 7) in vec4 instance_tint;
+out vec2 shadow_uv;
+out float shadow_alpha;
+flat out float shadow_cutoff;
+flat out float lod_weight;
+void main() {
+    mat4 placement = mat4(instance_model0, instance_model1, instance_model2, instance_model3);
+    gl_Position = light_mvp * placement * vec4(pos, 1.0);
+    shadow_uv = uv;
+    shadow_alpha = col.a * instance_tint.a;
+    shadow_cutoff = shadow_material.x;
+    lod_weight = shadow_material.z;
+}
+@end
+@program instanced_coverage instanced_coverage_vs coverage_fs

@@ -60,6 +60,7 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	s.seam.particles = &s.particles
 	s.frame_render.particles = &s.particles
 	s.renderer.shaders = &s.packs.shaders
+ s.renderer.packs=&s.packs
 	s.frame_render.packs = &s.packs
 	clock_init(&s.clock, s.launch.step_hz)
 	seam_init(&s.seam, run_command, host_config(s, options), &s.packs, &s.audio)
@@ -89,6 +90,7 @@ host_open_headless :: proc(s: ^State, submits: Frame_Render_Submits) -> mem.Allo
 
 // The Seam drops the Model and its Scenes before the tables that their ids name.
 host_destroy :: proc(s: ^State) {
+ shader_table_destroy(&s.renderer.impostor_defaults)
 	seam_shutdown(&s.seam)
 	roc_decref(s.launch)
 	packs_destroy(&s.packs)

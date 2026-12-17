@@ -21,7 +21,7 @@ BLOOM_UNIFORM_SLOTS :: BLOOM_MIP_LIMIT
 // sokol takes the uniform buffer size as a C int, so uniform_buffer_size must
 // fit one. The limit takes MAX_CASCADES for every game.
 DRAW_LIMIT ::
-	((1 << 31 - 1) / UNIFORM_ALIGN - UNIFORM_SPARE_SLOTS - (3 + MAX_CASCADES) * SKINNED_DRAW_LIMIT * size_of(Skin_Params) / UNIFORM_ALIGN) /
+	((1 << 31 - 1) / UNIFORM_ALIGN - UNIFORM_SPARE_SLOTS - IMPOSTOR_UNIFORM_BYTES / UNIFORM_ALIGN - 4 * FAR_GROUND_PIECE_LIMIT - SCATTER_UNIFORM_SLOTS - (3 + MAX_CASCADES) * SKINNED_DRAW_LIMIT * size_of(Skin_Params) / UNIFORM_ALIGN) /
 	(14 + MAX_CASCADES * 4)
 
 #assert(size_of(Vs_Params) <= UNIFORM_ALIGN && size_of(Shadow_Vs_Params) <= UNIFORM_ALIGN && size_of(Fs_Params) <= 128 && size_of(Fs_Lights) <= 512)
@@ -49,6 +49,8 @@ Mesh_Shaders :: struct {
 }
 
 Renderer :: struct {
+ impostor_defaults: Shader_Table,
+ packs: ^Packs,
 	depth_pips, skinned_depth_pips: [Mesh_Pipeline]sg.Pipeline,
 	pips:               [Mesh_Pipeline]sg.Pipeline,
 	instanced_pips, instanced_shadow_pips, instanced_depth_pips: [Mesh_Pipeline]sg.Pipeline,
@@ -125,7 +127,7 @@ view_pool_size :: proc(capacity: Capacity) -> i32 {
 uniform_buffer_size :: proc(capacity: Capacity, cascades: int) -> i32 {
 	skins := (3 + cascades) * skinned_draw_capacity(int(capacity.draws)) * size_of(Skin_Params)
 	slots := 14 + cascades * 4
-	return i32((slots * int(capacity.draws) + UNIFORM_SPARE_SLOTS) * UNIFORM_ALIGN + skins)
+	return i32(IMPOSTOR_UNIFORM_BYTES + (slots * int(capacity.draws) + UNIFORM_SPARE_SLOTS + 4 * FAR_GROUND_PIECE_LIMIT + SCATTER_UNIFORM_SLOTS) * UNIFORM_ALIGN + skins)
 }
 
 skinned_draw_capacity :: proc(draws: int) -> int {
@@ -136,6 +138,8 @@ skinned_draw_capacity :: proc(draws: int) -> int {
 // sample count and the formats, or sokol rejects the pipelines. The sample
 // count comes from the Launch.
 renderer_init :: proc(r: ^Renderer, launch: Launch) {
+ renderer_impostor_init(r,launch)
+ r.meshes.bake_renderer=r
 	cluster_sizes := [3]uint{MAX_POINT_LIGHTS * size_of(Packed_Light), CLUSTER_COUNT * size_of(Cluster_Range), CLUSTER_INDEX_LIMIT * size_of(u32)}
 	for size, i in cluster_sizes {
 		r.cluster_buffers[i] = sg.make_buffer({size = size, usage = {storage_buffer = true, write_transient = true}})
@@ -541,6 +545,7 @@ renderer_draw :: proc(ctx: rawptr, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mesh
 	vs := vs_params
 	fs := fs_params
 	fs.environment_params = r.environment.params
+ fs.environment_params.w = fs_params.environment_params.w
 	sg.apply_uniforms(UB_vs_params, {ptr = &vs, size = size_of(Vs_Params)})
 	if !r.has_material || fs != r.applied_material {
 		sg.apply_uniforms(UB_fs_params, {ptr = &fs, size = size_of(Fs_Params)})
@@ -598,12 +603,14 @@ renderer_submits :: proc(r: ^Renderer) -> Frame_Render_Submits {
 		submit_lights = renderer_lights,
 		upload_clusters = renderer_upload_clusters,
 		submit_surface = renderer_surface,
+ submit_impostor = renderer_impostor,
 		submit_depth = renderer_depth,
 		submit_selection = renderer_selection,
 		prepare_post = renderer_prepare_post,
 		submit_post = renderer_post,
 		upload_instances = renderer_upload_instances,
 		submit_instances = renderer_instances,
+ submit_scatter = renderer_scatter,
 		submit_sky = renderer_sky,
 		submit_environment = renderer_environment,
 		submit_bloom = renderer_bloom,
@@ -623,7 +630,7 @@ renderer_depth :: proc(ctx: rawptr, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mes
  bindings := sg.Bindings{vertex_buffers = {0 = mesh.surface_vertices if part.raw_colour else mesh.vertices}, index_buffer = mesh.indices, views = {VIEW_base_tex = tex.view}, samplers = {SMP_base_smp = tex.sampler}}
  renderer_instance_bindings(r, &bindings)
  sg.apply_bindings(bindings)
- params := Shadow_Vs_Params{light_mvp = vs_params.mvp, shadow_material = {fs_params.material.w if part.material.alpha_mode == .Mask else -1, fs_params.tint.a, 0, 0}}
+ params := Shadow_Vs_Params{light_mvp = vs_params.mvp, shadow_material = {fs_params.material.w if part.material.alpha_mode == .Mask else -1, fs_params.tint.a, fs_params.environment_params.w, 0}}
  sg.apply_uniforms(UB_shadow_vs_params, {ptr = &params, size = size_of(params)})
  sg.draw(part.first, part.count, max(r.instance_count, 1))
 }

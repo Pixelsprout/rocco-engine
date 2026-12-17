@@ -237,6 +237,7 @@ surface_values_resolve :: proc(p: ^Packs, part: ^Mesh_Part, material: ^Shader_Va
 	if p.shaders.uploaded && !post {
 		layout := Shader_Layout.Skinned if skinned else .Rigid
 		for pass in Surface_Pass {
+   if pass==.Bake {continue}
 			if ODIN_OS == .Freestanding && pass == .Selection { continue }
 			cull := surface_cull(part.material, pass, .Blend if part.material.alpha_mode == .Blend else .Opaque)
 			if _, ok := shader_pipeline(&p.shaders, s, {pass, layout, part.material.alpha_mode, cull}); !ok { return {}, "Surface pipeline creation or capacity failed" }

@@ -17,7 +17,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 from declarations import BuildError, Document, encode_parameter, validate
 from helpers import mesh_materials
-from build import write_changed
+from build import main, write_changed, prelude_fingerprint
 from package import BACKEND_MASK, FORMAT, HEADER, canonical, digest, fingerprint, parse_reflection, validate_reflection
 
 EXAMPLE = ROOT / "platform/shader-tools/tests/assets/example"
@@ -32,6 +32,38 @@ def target_input_filenames(source):
 
 
 class OutputTests(unittest.TestCase):
+    def test_engine_impostor_keeps_dependencies_on_the_contract_drive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            contract = Path(directory) / "contract"
+            contract.mkdir()
+            output = Path(directory) / "default.shaderpack"
+
+            def compile_default(declaration, assets, helpers, contract_dir, compiler, install):
+                self.assertTrue(declaration.resolve().is_relative_to(contract.parent.resolve()))
+                assets.mkdir()
+                (assets / "ImpostorDefault.shaderpack").write_bytes(b"compiled")
+                return {"assets": [], "meshes": []}
+
+            with mock.patch("sys.argv", ["build.py", "--engine-impostor", str(output), "--contract", str(contract)]), \
+                    mock.patch("build.build", side_effect=compile_default):
+                main()
+            self.assertEqual(output.read_bytes(), b"compiled")
+
+    def test_prelude_identity_changes_with_shader_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            contract = Path(directory)
+            shutil.copytree(TOOLS / "contract-v1", contract, dirs_exist_ok=True)
+            original = prelude_fingerprint(contract)
+            self.assertRegex(original, r"^[0-9a-f]{64}$")
+            for name in ("vertex.glsl", "surface.glsl", "post.glsl"):
+                path = contract / name
+                before = path.read_bytes()
+                path.write_bytes(before + b"\n// changed\n")
+                self.assertNotEqual(prelude_fingerprint(contract), original)
+                path.write_bytes(before.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+                self.assertEqual(prelude_fingerprint(contract), original)
+                path.write_bytes(before)
+
     def test_target_inputs_include_every_versioned_shared_library(self):
         source = 'targets: { a: { inputs: ["lib.a", "start.o", app] }, b: { inputs: ["libXcursor.so.1", "libc.so.6", "libextra.so.42", "host.lib", app] } }'
         self.assertEqual(target_input_filenames(source), {"lib.a", "start.o", "libXcursor.so.1", "libc.so.6", "libextra.so.42", "host.lib"})
@@ -187,9 +219,10 @@ class PublishedCompilerTests(unittest.TestCase):
     def test_external_build_is_repeatable_and_has_all_resources_and_passes(self):
         self.run_build()
         manifest, payload = decode(self.out / "Foliage.shaderpack")
+        self.assertEqual(manifest["prelude"], prelude_fingerprint(TOOLS / "contract-v1"))
         self.assertEqual([s["slang"] for s in manifest["shaders"]], ["glsl430", "hlsl5", "metal_macos", "wgsl"])
         for backend in manifest["shaders"]:
-            self.assertEqual(len(backend["programs"]), 9)
+            self.assertEqual(len(backend["programs"]), 14)
             for program in backend["programs"]:
                 for function in (program["vertex_func"], program["fragment_func"]):
                     code = payload[function["offset"]:function["offset"] + function["size"]]
@@ -198,9 +231,12 @@ class PublishedCompilerTests(unittest.TestCase):
                 sizes = {b["slot"]: b["size"] for b in program.get("uniform_blocks", [])}
                 self.assertEqual(sizes[0], 256)
                 self.assertEqual(sizes[1], 96)
-                self.assertEqual(sizes[4], 256)
+                if "impostor" in program["name"]:
+                    self.assertEqual(sizes[6], 256)
+                else:
+                    self.assertEqual(sizes[4], 256)
                 if program["name"].startswith("instanced"):
-                    self.assertEqual(len(program["attrs"]), 13)
+                    self.assertEqual(len(program["attrs"]), 8 if "impostor" in program["name"] else 13)
                 if program["name"].endswith("colour"):
                     self.assertEqual(sizes[2], 512)
                     storage = [v["storage_buffer"] for v in program["views"] if "storage_buffer" in v]
@@ -267,8 +303,8 @@ class PublishedCompilerTests(unittest.TestCase):
         self.assertEqual(manifest["interface"]["surface"]["max_displacement"], 0.25)
         for backend in manifest["shaders"]:
             for layout in ("surface", "skinned", "instanced"):
-                variants = [p for p in backend["programs"] if p["name"].startswith(layout + "_")]
-                self.assertEqual(len(variants), 3)
+                variants = [p for p in backend["programs"] if p["name"].startswith(layout + "_") and "impostor" not in p["name"]]
+                self.assertEqual(len(variants), 4 if layout == "surface" else 3)
                 sources = [payload[p["vertex_func"]["offset"]:p["vertex_func"]["offset"] + p["vertex_func"]["size"]] for p in variants]
                 self.assertEqual(sources[0], sources[1])
                 self.assertEqual(sources[0], sources[2])
@@ -301,7 +337,7 @@ class PublishedCompilerTests(unittest.TestCase):
         (self.game / "shaders.json").write_text(json.dumps(source))
         self.run_build()
         manifest, _ = decode(self.out / "Plain.shaderpack")
-        self.assertEqual(len(manifest["shaders"][0]["programs"]), 3)
+        self.assertEqual(len(manifest["shaders"][0]["programs"]), 6)
         self.assertEqual(manifest["interface"]["surface"]["parameters"], [])
         post, _ = decode(self.out / "Outline.shaderpack")
         self.assertEqual([p["name"] for p in post["shaders"][0]["programs"]], ["post_ldr"])
@@ -331,7 +367,7 @@ class PublishedCompilerTests(unittest.TestCase):
                        lambda p: p["attrs"][0].update(type="vec4"),
                        lambda p: p["views"][0]["texture"].update(slot=15)):
             changed = copy.deepcopy(reflection)
-            mutate(changed["shaders"][0]["programs"][0])
+            mutate(next(p for p in changed["shaders"][0]["programs"] if p["name"] == "surface_colour"))
             with self.assertRaises(BuildError):
                 validate_reflection(changed, declaration, contract)
         wgsl = [s["slang"] for s in reflection["shaders"]].index("wgsl")
@@ -339,7 +375,7 @@ class PublishedCompilerTests(unittest.TestCase):
                        lambda p: p["views"][0]["texture"].update(wgsl_group1_binding_n=40),
                        lambda p: p["samplers"][0].update(wgsl_group1_binding_n=p["samplers"][0]["slot"])):
             changed = copy.deepcopy(reflection)
-            mutate(changed["shaders"][wgsl]["programs"][0])
+            mutate(next(p for p in changed["shaders"][wgsl]["programs"] if p["name"] == "surface_colour"))
             with self.assertRaises(BuildError):
                 validate_reflection(changed, declaration, contract)
 

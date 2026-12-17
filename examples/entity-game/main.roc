@@ -856,7 +856,7 @@ pi = 3.1415927
 
 # What the engine would hand loaded on this machine.
 manifest : Manifest
-manifest = [{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }]
+manifest = [{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }]
 
 test_meshes : MeshIds
 test_meshes = resolve_meshes(manifest)
@@ -963,6 +963,7 @@ leaves_under = |parent, node| match node {
 	# Only the host poses a Skin, so a test cannot place an Attach's children.
 	Attach(_, _) => []
 	Draw(d) => [Draw(in_world(parent, d))]
+	Scatter(s) => [Scatter(in_world(parent, s))]
 	Collider(c) => [Collider(in_world(parent, c))]
 	Light(Point(l)) => [Light(Point({ ..l, pos: Pose.compose(parent, { pos: l.pos, rot: Quat.identity }).pos }))]
 	Light(Directional(l)) => [Light(Directional({ ..l, dir: Quat.rotate(l.dir, parent.rot) }))]

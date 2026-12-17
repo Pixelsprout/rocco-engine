@@ -96,5 +96,5 @@ expect {
 }
 expect init(Config.empty).commands == [Load({ pack: "cards", assets: [] })]
 expect init({ ..Config.empty, assets: ["mesh/card"] }).commands == [Load({ pack: "cards", assets: ["mesh/card"] })]
-expect loaded(init({ ..Config.empty, assets: ["mesh/card"] }).model, "cards", [{ name: "mesh/card", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain }]).card_mesh == 4
+expect loaded(init({ ..Config.empty, assets: ["mesh/card"] }).model, "cards", [{ name: "mesh/card", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }]).card_mesh == 4
 expect loaded(init(Config.empty).model, "cards", []).card_mesh == Mesh.primitive(Plane)

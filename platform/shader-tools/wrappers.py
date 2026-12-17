@@ -130,16 +130,77 @@ class Composer:
             self.append(f"@fs {render_pass}_fs")
             self.game_resources("fragment")
             self.template("surface.glsl", {}, {"@@SURFACE_HOOK@@": "surface", "@@LIGHTING_HOOK@@": "lighting"})
+            self.append('float lod_bayer(vec2 pixel) {\n    const int values[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);\n    ivec2 p = ivec2(pixel) & ivec2(3);\n    return (float(values[p.y * 4 + p.x]) + 0.5) / 16.0;\n}\n')
             if render_pass == "colour":
-                self.append("out vec4 frag_colour;\nvoid main() {\nvec4 c = surface_color(maps.z == 2.0);\nif (maps.z == 1.0 && c.a < material.w) { discard; }\nfrag_colour = c;\n}")
+                self.append("out vec4 frag_colour;\nvoid main() {\nvec4 c = surface_color(maps.z == 2.0);\nif (maps.z == 1.0 && c.a < material.w) { discard; }\nif (maps.z == 2.0) { c *= environment_params.w == 0.0 ? 1.0 : (environment_params.w > 0.0 ? environment_params.w : 1.0 + environment_params.w); } else { float weight = environment_params.w;     if (weight != 0.0) {         bool fine = lod_bayer(gl_FragCoord.xy) < abs(weight);         if ((weight > 0.0) != fine) { discard; }     } }\nfrag_colour = c;\n}")
             elif render_pass == "shadow":
                 self.append("void main() { float a = surface_coverage(); if (maps.z == 1.0 && a < material.w) { discard; } }")
             else:
-                self.append("layout(location=0) out float selected_coverage;\nlayout(location=1) out float selected_depth;\nvoid main() { float a = surface_coverage(); if (maps.z == 1.0 && a < material.w) { discard; } selected_coverage = 1.0; selected_depth = gl_FragCoord.z; }")
+                self.append("layout(location=0) out float selected_coverage;\nlayout(location=1) out float selected_depth;\nvoid main() { if (environment_params.w != 0.0 && ((environment_params.w > 0.0) != (lod_bayer(gl_FragCoord.xy) < abs(environment_params.w)))) { discard; } float a = surface_coverage(); if (maps.z == 1.0 && a < material.w) { discard; } selected_coverage = 1.0; selected_depth = gl_FragCoord.z; }")
             self.append("@end")
         for layout in layouts:
             for render_pass in ("colour", "shadow", "selection"):
                 self.append(f"@program {layout}_{render_pass} {layout}_vs {render_pass}_fs")
+
+    def bake(self):
+        self.append("@fs bake_fs")
+        self.game_resources("fragment")
+        self.template("surface.glsl", {}, {"@@SURFACE_HOOK@@": "surface", "@@LIGHTING_HOOK@@": "lighting"})
+        self.append("""layout(location=0) out vec4 atlas_base;
+layout(location=1) out vec4 atlas_normal_depth;
+void main() {
+    Surface s = imported_surface();
+    rocco_surface(s, surface_input());
+    if (s.opacity < (maps.z == 1.0 ? material.w : 0.001)) { discard; }
+    // Atlas alpha records geometric coverage after the source material cutoff.
+    atlas_base = vec4(s.base_colour, 1.0);
+    atlas_normal_depth = vec4(safe_normalize(s.normal) * 0.5 + 0.5, gl_FragCoord.z);
+}
+""")
+        self.append("@end\n@program surface_bake surface_vs bake_fs")
+
+    def impostor(self, instanced=False):
+        prefix = "instanced_impostor" if instanced else "impostor"
+        self.append(f"@vs {prefix}_vs\n@glsl_options fixup_clipspace")
+        self.dependencies.update(self.contract_dir / name for name in ("impostor_vertex.glsl", "impostor_fragment.glsl"))
+        vertex = (self.contract_dir / "impostor_vertex.glsl").read_text()
+        if instanced:
+            inputs = "\n".join(f"layout(location={i}) in vec4 instance_model_{i}; flat out vec4 imp_model_{i};" for i in range(4))
+            inputs += "\n" + "\n".join(f"layout(location={4+i}) in vec3 instance_normal_{i}; flat out vec3 imp_normal_{i};" for i in range(3))
+            inputs += "\nlayout(location=7) in vec4 instance_tint; flat out vec4 imp_tint;"
+            vertex = vertex.replace("void main() {", inputs + "\nvoid main() {\nmat4 world_model=mat4(instance_model_0,instance_model_1,instance_model_2,instance_model_3);\n" + "\n".join(f"imp_model_{i}=instance_model_{i};" for i in range(4)) + "\n" + "\n".join(f"imp_normal_{i}=instance_normal_{i};" for i in range(3)) + "\nimp_tint=instance_tint;")
+            vertex = vertex.replace("inverse(model)","inverse(world_model)").replace("mvp*model*", "mvp*world_model*")
+        self.append(vertex)
+        self.append("@end")
+        for render_pass in ("colour", "selection"):
+            self.append(f"@fs {prefix}_{render_pass}_fs")
+            self.game_resources("fragment")
+            source = (self.contract_dir / "surface.glsl").read_text()
+            source = re.sub(r"^(?:flat )?in [^;]+;", "", source, flags=re.M)
+            source = source.replace("@@SURFACE_HOOK@@", "void rocco_surface(inout Surface s, SurfaceInput i) {}")
+            source = source.replace("Surface imported_surface() {", "Surface mesh_imported_surface() {")
+            source = source.replace("    rocco_surface(s, surface_input());", "")
+            self.append("vec4 v_col; vec3 v_nrm; vec3 v_geometry; vec3 v_world; vec2 v_uv; vec4 v_tng; float v_time; vec4 v_instance_tint; vec4 imp_base; vec3 imp_nrm; bool imp_keep; float imp_depth;")
+            source = source.replace("SurfaceInput surface_input()", "Surface imported_surface();\nSurfaceInput surface_input()")
+            before, after = source.split("@@LIGHTING_HOOK@@")
+            self.append(before)
+            self.hook("lighting")
+            self.append(after)
+            fragment = (self.contract_dir / "impostor_fragment.glsl").read_text()
+            if instanced:
+                fragment = fragment.replace("mat4 imp_model; mat4 imp_normal;", "mat4 imp_uniform_model; mat4 imp_uniform_normal;")
+                inputs = "\n".join(f"flat in vec4 imp_model_{i};" for i in range(4)) + "\n" + "\n".join(f"flat in vec3 imp_normal_{i};" for i in range(3)) + "\nflat in vec4 imp_tint; mat4 imp_model;mat4 imp_normal;"
+                fragment = fragment.replace("in vec3 imp_plane;", "in vec3 imp_plane;\n"+inputs)
+                fragment = fragment.replace("void impostor_sample() {", "void impostor_sample() {\nimp_model=mat4(imp_model_0,imp_model_1,imp_model_2,imp_model_3);imp_normal=mat4(vec4(imp_normal_0,0),vec4(imp_normal_1,0),vec4(imp_normal_2,0),vec4(0,0,0,1));")
+                fragment = fragment.replace("imp_base=ba*w.x+bb*w.y+bc*w.z;", "imp_base=(ba*w.x+bb*w.y+bc*w.z)*imp_tint;")
+            self.append(fragment)
+            self.append("Surface imported_surface() { Surface s; s.base_colour=imp_base.rgb*tint.rgb; s.opacity=imp_base.a*tint.a; s.occlusion=1.0; s.metallic=material.y; s.roughness=material.x; s.emission=emissive.rgb+glow.rgb; s.normal=imp_nrm; s.unlit=material.z!=0.0; return s; }")
+            if render_pass == "colour":
+                self.append("out vec4 frag_colour; void main() { impostor_sample(); vec4 colour = surface_color(false); if (!imp_keep) { discard; } gl_FragDepth=imp_depth; frag_colour = colour; }")
+            else:
+                self.append("layout(location=0) out float selected_coverage; layout(location=1) out float selected_depth; void main() { impostor_sample(); if (!imp_keep) { discard; } gl_FragDepth=imp_depth; selected_coverage=1.0; selected_depth=imp_depth; }")
+            self.append("@end")
+            self.append(f"@program {prefix}_{render_pass} {prefix}_vs {prefix}_{render_pass}_fs")
 
     def post(self):
         self.append("@vs post_vs")
@@ -161,6 +222,10 @@ class Composer:
     def compose(self):
         if self.declaration["kind"] == "surface":
             self.surface()
+            self.bake()
+            self.impostor()
+            if self.declaration.get("instancing", True):
+                self.impostor(True)
         else:
             self.post()
         return "\n".join(self.lines) + "\n"

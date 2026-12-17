@@ -60,6 +60,7 @@ Node_Tag :: Roc_VocabularyNode_Tag
 Group :: Roc_VocabularyNode_Group
 Attach :: Roc_VocabularyNode_Attach
 Attach_Config :: Roc_VocabularyNode_Attach_0
+Scatter_Node :: Roc_VocabularyNode_Scatter
 Draw :: Roc_VocabularyNode_Draw
 Draw_Pose :: Roc_VocabularyNode_Draw_Pose
 Collider :: Roc_VocabularyNode_Collider
@@ -113,3 +114,7 @@ Text_Wrap :: Roc_VocabularyElement_Text_Wrap
 Emitter :: Roc_VocabularyNode_Emitter
 Particle_Blend :: Roc_VocabularyNode_Emitter_Blend
 Burst_Command :: Roc_Init_Commands_Burst
+
+Manifest_Scatter :: Roc_Loaded_Arg2_Scatters
+Manifest_Scatter_Mesh :: Roc_Loaded_Arg2_Scatters_Meshes
+Manifest_Scatter_Point :: Roc_Loaded_Arg2_Scatters_Meshes_Points

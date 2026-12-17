@@ -308,8 +308,8 @@ placement = { pos: { x: 10.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: { x: 1.0, y
 fake_node : { path : List(U64), kind : PrefabKind, pos : Vec3, rot : Quat, scale : Vec3 } -> PrefabNode
 fake_node = |{ path, kind, pos, rot, scale }| { path, name: "", tags: [], properties: [], pos, rot, scale, kind }
 
-fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
-fake_entry = |name, prefab_nodes| { name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Prefab(prefab_nodes) }
+fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
+fake_entry = |name, prefab_nodes| { name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Prefab(prefab_nodes) }
 
 # Two levels: prefab/outer places prefab/inner with a quarter turn about +y,
 # and prefab/inner turns its Draw a quarter about +x. The expected numbers
@@ -332,7 +332,7 @@ yard = [
 		],
 	),
 	inner,
-	{ name: "mesh/box", id: 9, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain },
+	{ name: "mesh/box", id: 9, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain },
 ]
 
 is_near : Prefab.Placed, { pos : Vec3, rot : Quat, scale : Vec3 } -> Bool

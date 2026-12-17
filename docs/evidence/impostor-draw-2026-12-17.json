@@ -1,0 +1,1 @@
+{"source":"c5c8dfa","engine_tests":1103,"spans_modes":[false,true],"shader_tests":54,"shader_skips":2,"native_legacy_variants":11,"repeat_sha256":"d796499ef991accb9f697bbc39782042297df44b5aa5e41875ee6ad52905a10d","repeat_identical":true,"tier_1_casters":1,"draws_in_band":2,"native":true,"webgpu":true,"persistent_instances":2,"offset_range_verified":true,"acne_visible":false}

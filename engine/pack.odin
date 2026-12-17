@@ -18,7 +18,9 @@ Manifest_Line :: struct {
 }
 
 Asset_Kind :: enum {
+	Scatter,
 	Mesh,
+ Lod,
 	Sky,
 	Sound,
 	Image,
@@ -68,6 +70,9 @@ Pack_Loader :: struct {
 // Config.assets.
 // sound_files maps each Sound name to its file in sound_dir.
 Packs :: struct {
+	scatters: [dynamic]Scatter_Asset,
+ scatter_cells: map[u64]f32,
+ scatter_upload_bytes: u64,
 	meshes:         ^Mesh_Table,
 	skies:          ^Sky_Table,
 	images:         ^Image_Table,
@@ -131,10 +136,10 @@ asset_path :: proc(kind: Asset_Kind, dir, name: string) -> string {
 	stem := name[strings.index_byte(name, '/') + 1:]
 	#partial switch kind {
 	case .Mesh:
-		return fmt.tprintf("%v/%v.glb", dir, stem)
+			return fmt.tprintf("%v/%v.glb", dir, stem)
 	case .Image, .Heightfield:
 		return fmt.tprintf("%v/%v.png", dir, stem)
-	case .Prefab:
+	case .Scatter, .Lod, .Prefab:
 		return fmt.tprintf("%v/%v.json", dir, stem)
 	case .Shader:
 		return fmt.tprintf("%v/%v.shaderpack", dir, stem)
@@ -160,7 +165,12 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	shader_dir := fmt.aprintf("%v/shaders", assets_dir, allocator = allocator)
 	shader_names := shader_names_on_disk(shader_dir, allocator)
 	defer delete(shader_names, allocator)
-	mesh_names := mesh_names_on_disk(mesh_dir, allocator)
+	lod_names := lod_names_on_disk(fmt.tprintf("%v/lods", assets_dir), allocator)
+ defer delete(lod_names, allocator)
+ scatter_names := lod_names_on_disk(fmt.tprintf("%v/scatters", assets_dir), allocator)
+ for &name in scatter_names { old:=name; name=strings.concatenate({"scatter/", strings.trim_prefix(old,"lod/")},allocator); delete(old,allocator) }
+ defer delete(scatter_names,allocator)
+ mesh_names := mesh_names_on_disk(mesh_dir, allocator)
 	defer delete(mesh_names, allocator)
 	sky_names := sky_names_on_disk(sky_dir, allocator)
 	defer delete(sky_names, allocator)
@@ -177,6 +187,8 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	heightfield_names := heightfield_names_on_disk(heightfield_dir, allocator)
 	defer delete(heightfield_names, allocator)
 	p^ = {
+		scatters = make([dynamic]Scatter_Asset,allocator),
+ scatter_cells=make(map[u64]f32,allocator),
 		mesh_dir       = mesh_dir,
 		sky_dir        = sky_dir,
 		sound_dir      = sound_dir,
@@ -185,7 +197,7 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		shaders = {allocator = allocator},
 		prefab_dir     = prefab_dir,
 		heightfield_dir = heightfield_dir,
-		on_disk        = slice.concatenate([][]string{mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
+		on_disk        = slice.concatenate([][]string{scatter_names, lod_names, mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
 		sound_files    = sound_files,
 		loaded         = make(map[string][]Held_Asset, allocator),
 		pending        = make([dynamic]Pending_Load, allocator),
@@ -231,6 +243,7 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(names, p.allocator); delete(pack, p.allocator)
 	}
 	delete(p.shader_requests)
+	for &asset in p.scatters { scatter_asset_destroy(p,&asset) }; delete(p.scatters); delete(p.scatter_cells)
 	shader_table_destroy(&p.shaders)
 	delete(p.shader_dir, p.allocator)
 	prefab_table_destroy(&p.prefabs)
@@ -360,7 +373,14 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 			pack_loader_walk_chunk(&l, line.id)
 		}
 	}
-	p.loaded[strings.clone(pack, p.allocator)] = l.held[:]
+	for i:=0;i<len(l.held);i+=1 {
+  held:=l.held[i]
+  if held.kind!=.Lod {continue}
+  mesh,valid:=mesh_lookup(p.meshes,held.id)
+  if !valid {continue}
+  for tier in mesh.lod.tiers {if tier.impostor!=nil && tier.impostor.shader!="" {pack_loader_add(&l,who,tier.impostor.shader)}}
+ }
+ p.loaded[strings.clone(pack, p.allocator)] = l.held[:]
 	if p.shader_requests == nil { p.shader_requests = make(map[string][]string, p.allocator) }
 	p.shader_requests[strings.clone(pack, p.allocator)] = l.requests[:]
 	if len(l.requests) > 0 { p.shader_revision_set = false }
@@ -467,7 +487,8 @@ pack_asset_release :: proc(p: ^Packs, asset: Held_Asset) {
 		return
 	}
 	switch asset.kind {
-	case .Mesh:
+ case .Scatter: scatter_asset_destroy(p,&p.scatters[asset.id-1])
+	case .Mesh, .Lod:
 		mesh_table_remove(p.meshes, mesh_slot(asset.id))
 	case .Sky:
 		sky_table_remove(p.skies, sky_slot(asset.id))
@@ -501,6 +522,9 @@ pack_loader_add :: proc(l: ^Pack_Loader, who, name: string) -> Held_Asset {
 			l.p.world_revision += 1
 		}
 	}
+ if asset.kind==.Scatter && asset.id!=0 {
+  for point in l.p.scatters[asset.id-1].data.points { pack_loader_add(l,who,point.mesh) }
+ }
 	return asset
 }
 
@@ -606,9 +630,9 @@ pack_take :: proc(p: ^Packs, pack: string) -> (name: string, held: []Held_Asset,
 // never unloads.
 pack_refcounted :: proc(asset: Held_Asset) -> bool {
 	switch asset.kind {
-	case .Mesh:
+	case .Mesh, .Lod:
 		return mesh_slot(asset.id) >= len(Primitive)
-	case .Sky, .Sound, .Image, .Shader, .Prefab, .Heightfield, .Chunk:
+	case .Scatter, .Sky, .Sound, .Image, .Shader, .Prefab, .Heightfield, .Chunk:
 		return asset.id != 0
 	case .Unknown:
 		return false
@@ -618,7 +642,8 @@ pack_refcounted :: proc(asset: Held_Asset) -> bool {
 
 pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 	switch asset.kind {
-	case .Mesh:
+ case .Scatter: return &p.scatters[asset.id-1].refs
+	case .Mesh, .Lod:
 		return &p.mesh_refs[mesh_slot(asset.id)]
 	case .Sky:
 		return &p.sky_refs[sky_slot(asset.id)]
@@ -643,7 +668,7 @@ pack_refs :: proc(p: ^Packs, asset: Held_Asset) -> ^int {
 // failed once is not read again, but a full table can empty, so a name that
 // found it full tries again.
 // who names the asker in a log line, such as `pack "room"`.
-@(private = "file")
+@(private)
 pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	kind := pack_kind(name)
 	if kind == .Unknown {
@@ -661,11 +686,13 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	full: bool
 	full_reason: string
 	switch kind {
+ case .Scatter: found_id,found=scatter_find(p,name); dir=scatter_dir(p)
 	case .Unknown, .Chunk:
 		unreachable()
-	case .Mesh:
+	case .Mesh, .Lod:
 		found_id, found = mesh_table_find(p.meshes, name)
 		dir, full = p.mesh_dir, mesh_table_full(p.meshes)
+ if kind == .Lod { dir = fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes")) }
 	case .Sky:
 		found_id, found = sky_table_find(p.skies, name)
 		dir, full = p.sky_dir, sky_table_full(p.skies)
@@ -708,7 +735,7 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		if name not_in p.logged_full {
 			p.logged_full[strings.clone(name, p.allocator)] = {}
 			switch kind {
-			case .Mesh:
+			case .Mesh, .Lod:
 				full_reason = mesh_table_full_reason(p.meshes)
 			case .Sky:
 				full_reason = sky_table_full_reason(p.skies)
@@ -718,6 +745,7 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 				full_reason = image_table_full_reason(p.images)
 			case .Shader:
 				full_reason = "the Shader asset table is full"
+			case .Scatter: full_reason="the Scatter table is full"
 			case .Prefab:
 				full_reason = fmt.tprintf("the Prefab table is full at %v Prefabs", SLOT_LIMIT - 1)
 			case .Heightfield:
@@ -733,8 +761,14 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	reason: string
 	ok: bool
 	switch kind {
-	case .Mesh:
-		id, reason, ok = mesh_load_file(p.meshes, p.mesh_dir, name)
+ case .Scatter:
+  bytes,err:=system.read_entire_file(asset_path(kind,dir,name),context.temp_allocator)
+  if err==nil { data:Scatter_Data; data,reason=scatter_parse(bytes,context.temp_allocator); if reason=="" { id=scatter_add(p,name,data); ok=true } } else { reason=system.error_string(err) }
+	case .Mesh, .Lod:
+		if kind == .Lod {
+ bytes, err := system.read_entire_file(asset_path(.Lod, dir, name), context.temp_allocator)
+ if err == nil { set: Lod_Set; set, reason = lod_parse(bytes, context.temp_allocator); if reason == "" { lod_validate_names(p, set); id, ok = lod_table_add(p.meshes, name, set) } } else { reason = system.error_string(err) }
+ } else { id, reason, ok = mesh_load_file(p.meshes, p.mesh_dir, name) }
 	case .Sky:
 		id, reason, ok = sky_load_dir(p.skies, p.sky_dir, name)
 	case .Sound:
@@ -760,7 +794,10 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 // Recognises the known kind prefixes. A name with none of them is Unknown.
 pack_kind :: proc(name: string) -> Asset_Kind {
 	switch {
-	case strings.has_prefix(name, SHADER_PREFIX):
+	case strings.has_prefix(name, SCATTER_PREFIX): return .Scatter
+	case strings.has_prefix(name, LOD_PREFIX):
+ return .Lod
+ case strings.has_prefix(name, SHADER_PREFIX):
 		return .Shader
 	case strings.has_prefix(name, SKY_PREFIX):
 		return .Sky
@@ -780,7 +817,6 @@ pack_kind :: proc(name: string) -> Asset_Kind {
 	return .Unknown
 }
 
-@(private = "file")
 pack_log_asset :: proc(p: ^Packs, name, message: string) {
 	p.logged_assets[strings.clone(name, p.allocator)] = {}
 	system.eprintfln("%v; its id is 0", message)
@@ -794,7 +830,8 @@ pack_asset_lookup :: proc(p: ^Packs, pack, name: string) -> (Held_Asset, bool) {
  id: u32
  found: bool
  switch kind {
- case .Mesh: id, found = mesh_table_find(p.meshes, name)
+ case .Scatter: id,found=scatter_find(p,name)
+ case .Mesh, .Lod: id, found = mesh_table_find(p.meshes, name)
  case .Sky: id, found = sky_table_find(p.skies, name)
  case .Image: id, found = image_table_find(p.images, name)
  case .Sound: id, found = sound_table_find(&p.audio.sounds, name)

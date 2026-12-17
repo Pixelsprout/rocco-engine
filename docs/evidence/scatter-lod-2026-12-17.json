@@ -1,0 +1,1 @@
+{"native":"Metal","web":"Chrome WebGPU","visible_scatter_tiers":3,"engine_tests":1107,"spans_configurations":[false,true],"stress_points":100000,"stress_staged_instances":200000,"stress_placements":2,"stress_batches":4,"stress_frame_arena_bytes":67108864,"shadow_buffers":"persistent only","captures":["raw/scatter-lod-native.png","raw/scatter-lod-web.png"]}

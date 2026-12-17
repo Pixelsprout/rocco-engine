@@ -15,6 +15,7 @@ Load_Job_Kind :: enum u8 {
 	Decode_Texture,
 	Decode_Image,
 	Decode_Sky,
+ Bake_Source,
 }
 
 // A Pack Image's two copies from one decode: pixels is bled sRGB, linear is
@@ -36,6 +37,8 @@ Image_Read :: struct {
 File_Read :: distinct []byte
 
 Load_Output :: union {
+ Scatter_Data,
+ Lod_Set,
 	Mesh_Data,
 	Image_Read,
 	Sky_Read,
@@ -114,6 +117,17 @@ load_job_run :: proc(job: ^Load_Job) {
 	switch job.kind {
 	case .Read:
 		job.output, job.notes, reason = load_job_read(job.asset, job.dir, job.name, arena)
+ case .Bake_Source:
+  if strings.has_prefix(job.name,PRIMITIVE_PREFIX) {
+   for primitive in Primitive { if PRIMITIVE_NAMES[primitive]==job.name {job.output=primitive_build(primitive,arena);break} }
+  } else {
+   bytes,err:=system.read_entire_file(asset_path(.Mesh,job.dir,job.name),arena)
+   if err!=nil {reason=system.error_string(err);break}
+   data,_,error:=glb_parse(bytes,arena)
+   if error!=.None {reason=GLB_ERROR_REASONS[error];break}
+   if len(data.influences)>0 {reason="an impostor source cannot be skinned";break}
+   job.output=data
+  }
 	case .Decode_Texture:
 		width, height, rgba, ok := png_decode(job.pngs[0])
 		if !ok {
@@ -183,7 +197,16 @@ load_job_read :: proc(kind: Asset_Kind, dir, name: string, allocator: mem.Alloca
 		field, reason, ok = heightfield_read(dir, name, allocator)
 		if !ok { return nil, {}, reason }
 		return field, {}, ""
-	case .Prefab:
+	case .Scatter:
+ bytes,err:=system.read_entire_file(asset_path(kind,dir,name),allocator)
+ if err!=nil { return nil,{},system.error_string(err) }; data,why:=scatter_parse(bytes,allocator); return data,{},why
+ case .Lod:
+ bytes, err := system.read_entire_file(asset_path(kind, dir, name), allocator)
+ if err != nil { return nil, {}, system.error_string(err) }
+ set, why := lod_parse(bytes, allocator)
+ if why != "" { return set, {}, why }
+ return set, {}, ""
+ case .Prefab:
 		path := asset_path(kind, dir, name)
 		bytes, read_err := system.read_entire_file(path, allocator)
 		if read_err != nil {

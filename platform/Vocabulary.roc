@@ -91,7 +91,7 @@ Vocabulary := [].{
 	## - `draws`: mesh part draws per Frame. A Draw uses one for each distinct
 	##   material of its mesh, so a primitive uses 1 and a mesh with three
 	##   materials uses up to 3. A double-sided Blend material uses 2. Above
-	##   zero and at most 278653. The uniform buffer grows with it.
+	##   zero and at most 273191. The uniform buffer grows with it.
 	## - `groups`: the Groups per Scene that the host pairs to interpolate.
 	##   Above zero and at most 1048576. Past it, the host pairs the first
 	##   Groups.
@@ -140,7 +140,15 @@ Vocabulary := [].{
 	## `Heightfield` with the square's Heightfield tile, or `Plain` for a
 	## square without one. A World whose heightfield cannot be cut into tiles
 	## lists the heightfield after its own entry, with the whole grid.
-	Manifest : List({ name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+	## One placed Scatter point in metres, with yaw in radians and uniform scale.
+	ScatterPoint : { x : F32, y : F32, z : F32, yaw : F32, scale : F32 }
+
+	## Points in one Chunk, grouped by Scatter and mesh asset names.
+	ChunkScatter : { scatter : Str, meshes : List({ mesh : Str, points : List(ScatterPoint) }) }
+
+	## Chunk entries include their square’s Scatter points alongside other content.
+	## Other entries have an empty scatters list.
+	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## The squares of a World, as the World's Manifest entry gives them. A
 	## square holds the nodes whose origin lies in it. Square (0, 0) spans
@@ -180,7 +188,7 @@ Vocabulary := [].{
 	## - `Speaker`: a sound at the node.
 	## - `Prefab`: another Prefab, placed at the node.
 	## - `Marker`: a named Pose with tags and properties. It draws nothing.
-	PrefabKind : [Group, Draw({ mesh : Str, tint : Rgb, glow : Rgb, casts_shadow : Bool }), Light(Light), Collider([Box(Vec3), Sphere(F32), Capsule({ radius : F32, half_height : F32 })]), Speaker({ sound : Str, gain : F32, pitch : F32, range : F32, repeat : [Loop, Once] }), Prefab(Str), Marker]
+	PrefabKind : [Scatter({ scatter : Str, tint : Rgb, glow : Rgb, casts_shadow : Bool }), Group, Draw({ mesh : Str, tint : Rgb, glow : Rgb, casts_shadow : Bool }), Light(Light), Collider([Box(Vec3), Sphere(F32), Capsule({ radius : F32, half_height : F32 })]), Speaker({ sound : Str, gain : F32, pitch : F32, range : F32, repeat : [Loop, Once] }), Prefab(Str), Marker]
 
 	## A grid of heights from a heightfield asset.
 	##
@@ -286,6 +294,9 @@ Vocabulary := [].{
 	## - `shader_values`: generated Draw-scope values. Scene-scope values belong in `Scene.shader_values`.
 	##   Invalid assignments omit affected parts from every related pass and write a development log.
 	Draw : { id : U64, mesh : U32, pos : Vec3, scale : Vec3, rot : Quat, scale_rot : Quat, tint : Rgb, glow : Rgb, pose : Pose, ground : { feet : List(Str) }, casts_shadow : Bool, material : Material.Override, materials : List(Shader.SlotAssignment), slot_materials : List(Material.SlotOverride), shader_values : List(Shader.Values) }
+
+	## Static points from a Scatter asset. Pose and colours rebuild its persistent buffer.
+	Scatter : { id : U64, scatter : U32, pos : Vec3, rot : Quat, tint : Rgb, glow : Rgb, casts_shadow : Bool, material : Material.Override, shader_values : List(Shader.Values) }
 
 	## The Clips that pose a skinned mesh in one Draw. Your Model owns every
 	## value. The host samples both Clips and mixes them by `fade`. Start from
@@ -465,7 +476,7 @@ Vocabulary := [].{
 	## interpolates between the two world Poses. A game with no Groups writes a
 	## flat list of leaves. The type is nominal, because only a nominal
 	## recursive union crosses the seam.
-	Node := [Group({ id : U64, pos : Vec3, rot : Quat, selected : Bool }, List(Node)), Attach({ draw : U64, joint : Str }, List(Node)), Draw(Draw), Light(Light), Collider(Collider), Speaker(Speaker), Emitter(Emitter), Prefab({ id : U64, prefab : U32, pos : Vec3, rot : Quat, scale : Vec3, changes : List([Replace(List(U64), Node), Hide(List(U64))]) })].{
+	Node := [Group({ id : U64, pos : Vec3, rot : Quat, selected : Bool }, List(Node)), Attach({ draw : U64, joint : Str }, List(Node)), Draw(Draw), Scatter(Scatter), Light(Light), Collider(Collider), Speaker(Speaker), Emitter(Emitter), Prefab({ id : U64, prefab : U32, pos : Vec3, rot : Quat, scale : Vec3, changes : List([Replace(List(U64), Node), Hide(List(U64))]) })].{
 
 		## Two Nodes are equal when their tags, payloads and children are
 		## equal. A nominal type gets no `==` of its own.
@@ -475,6 +486,7 @@ Vocabulary := [].{
 				(Group(group_a, children_a), Group(group_b, children_b)) => group_a == group_b and children_a == children_b
 				(Attach(attach_a, children_a), Attach(attach_b, children_b)) => attach_a == attach_b and children_a == children_b
 				(Draw(draw_a), Draw(draw_b)) => draw_a == draw_b
+				(Scatter(scatter_a), Scatter(scatter_b)) => scatter_a == scatter_b
 				(Light(light_a), Light(light_b)) => light_a == light_b
 				(Collider(collider_a), Collider(collider_b)) => collider_a == collider_b
 				(Speaker(speaker_a), Speaker(speaker_b)) => speaker_a == speaker_b

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "url": "https://github.com/Pixelsprout/rocco-engine/releases/download/forest-assets-v1/forest-assets-v1.tar.gz",
+  "sha256": "746c8365e7085e366fdd87ab8f4ab2c4989ba4b91687861199edc2ee1c2c295f",
+  "bytes": 53877161,
+  "files": [
+    {
+      "path": "SOURCES.md",
+      "sha256": "271e162f37d1fb167c2624b1463a2bb57920ac384016c026bb065f31d462849c",
+      "bytes": 5952
+    },
+    {
+      "path": "images/ash-leaves.png",
+      "sha256": "18bfedf2c798c28d0889b5d9c7f194676b3a5a2fb3d5a80ba288d679a2740e0d",
+      "bytes": 479064
+    },
+    {
+      "path": "images/aspen-leaves.png",
+      "sha256": "3d44e53bca75f3beba9c19381a684d82ff0d87c6225ed20f26649fa9623abec8",
+      "bytes": 637999
+    },
+    {
+      "path": "images/oak-leaves.png",
+      "sha256": "62d6d78537a7745c58dc58c77a30deb08764a5a3b7fe84ffebe8a46e9b815121",
+      "bytes": 628560
+    },
+    {
+      "path": "images/pine-leaves.png",
+      "sha256": "6d51299202355aa31b91ed13070253fc02b67f3faeffb162d4d5fe2545da7e69",
+      "bytes": 1209835
+    },
+    {
+      "path": "meshes/ash-lod0.glb",
+      "sha256": "f214927727ce5b89da0a9cfa541824d186a01be6d9bb718e331c1e655ade688f",
+      "bytes": 4775104
+    },
+    {
+      "path": "meshes/ash-lod1.glb",
+      "sha256": "0f463c15fd63fa659e90f6542e05e55f3a7f9e05b76efaf18aac14347b571add",
+      "bytes": 4485976
+    },
+    {
+      "path": "meshes/aspen-lod0.glb",
+      "sha256": "253752fcea97b813563437a52aa3dc3b5e53f7430fd5b811f4ea1e9bacba3d41",
+      "bytes": 7948920
+    },
+    {
+      "path": "meshes/aspen-lod1.glb",
+      "sha256": "bb8dacda7dc0450bd324338c538f3a9bd95b7d8675f0fcca0055713eb3ca9708",
+      "bytes": 7785148
+    },
+    {
+      "path": "meshes/oak-lod0.glb",
+      "sha256": "44546bb0ca3cba84fde7a29b27af3d7afe83c2946b1b2e2cfd2fc5c99842ac1c",
+      "bytes": 5243256
+    },
+    {
+      "path": "meshes/oak-lod1.glb",
+      "sha256": "00f50f5c293ec792f5ec0109f5efb04cb4ae0d7a7c441c3c2c619e4a60b00ebc",
+      "bytes": 4824072
+    },
+    {
+      "path": "meshes/pine-lod0.glb",
+      "sha256": "3624c77250c649cb9b2219d4ece25830a92f87523fdb139139efefa06876063e",
+      "bytes": 8901548
+    },
+    {
+      "path": "meshes/pine-lod1.glb",
+      "sha256": "882331ded461f9c3354b895e32c5bd0697ff9e66c48f62350256dffe22a54586",
+      "bytes": 8447680
+    }
+  ]
+}
