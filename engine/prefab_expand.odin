@@ -123,6 +123,7 @@ prefab_buffers_destroy :: proc(b: ^Prefab_Buffers) {
 // itself comes back. The copies live in buffers, which this call reuses, so
 // buffers must not hold the expansion that is still prev.
 prefab_expand :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Roc_List(Node) {
+	far_ground_place(nodes, packs)
 	buffers.taken = 0
 	cache.step += 1
 	cache.used = 0

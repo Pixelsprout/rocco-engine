@@ -17,3 +17,9 @@ A cascade picks its tier from the cascade's near distance.
 
 Use the Bridge `stats` op to read visible Draws per tier and casters per cascade.
 The Spans CSV includes the same counters.
+
+The ground World keeps its Far ground while the near square's Chunk loads.
+The grey square is the near mesh. The green squares are Far ground.
+Their shared edge has no gap on native or WebGPU.
+See [Far ground](../../guide/streaming.md) for the World fields and resource reserve.
+The [verification report](../../docs/evidence/far-ground-2026-12-17.md) records the checks.

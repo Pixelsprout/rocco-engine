@@ -766,3 +766,5 @@ the number of its assets that are loaded.
 [Primitive]: https://pixelsprout.dev/projects/rocco/api/mesh/#Mesh.Primitive
 [Heightfield.find]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.find
 [Heightfield.grid]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.grid
+
+A World can build [Far ground](streaming.md) from its Heightfield for squares whose Chunks are not loaded.

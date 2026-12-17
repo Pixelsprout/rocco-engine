@@ -290,6 +290,7 @@ pack_load_expand :: proc(p: ^Packs, load: ^Pending_Load, name: string, id: u32) 
 		return
 	}
 	if prefab.chunk_size > 0 && slice.contains(load.assets, name) {
+		if prefab.far_ground.image != "" { pack_load_want(p, load, prefab.far_ground.image) }
 		if prefab.heightfield != "" {
 			pack_load_want(p, load, prefab.heightfield)
 		}

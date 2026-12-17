@@ -9,7 +9,7 @@ import "core:strings"
 
 PREFAB_FILE_VERSION :: 1
 @(rodata)
-PREFAB_FILE_KEYS := [?]string{"rocco_prefab", "chunks", "nodes"}
+PREFAB_FILE_KEYS := [?]string{"rocco_prefab", "chunks", "far_ground", "nodes"}
 @(rodata)
 PREFAB_NODE_KEYS := [?]string{"id", "name", "tags", "properties", "pos", "rot", "scale", "children", "group", "draw", "light", "collider", "speaker", "prefab", "marker"}
 @(rodata)
@@ -25,6 +25,7 @@ Prefab_Asset :: struct {
 	nodes:       []Prefab_File_Node,
 	chunk_size:  f32,
 	heightfield: string,
+ far_ground: Far_Ground_Options,
 }
 
 // `parent` is the index of the parent in `Prefab_Asset.nodes`, or -1 for a root.
@@ -176,6 +177,8 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 		}
 	}
 
+	ground, ground_err := far_ground_parse(root["far_ground"], allocator)
+	if ground_err != "" { return {}, ground_err }
 	r := Prefab_File_Reader {
 		nodes     = make([dynamic]Prefab_File_Node, allocator),
 		ids       = make(map[u64]struct{}, allocator),
@@ -184,11 +187,11 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 	defer delete(r.ids)
 	for node in nodes {
 		if err = prefab_file_read_node(&r, node, -1); err != "" {
-			prefab_asset_destroy({nodes = r.nodes[:]}, allocator)
+			prefab_asset_destroy({nodes = r.nodes[:], far_ground = ground}, allocator)
 			return {}, err
 		}
 	}
-	return {nodes = r.nodes[:], chunk_size = chunk_size, heightfield = strings.clone(heightfield, allocator)}, ""
+	return {nodes = r.nodes[:], chunk_size = chunk_size, heightfield = strings.clone(heightfield, allocator), far_ground = ground}, ""
 }
 
 // Frees every string and list in the asset, `name` included, so `name` must
@@ -215,6 +218,7 @@ prefab_asset_destroy :: proc(asset: Prefab_Asset, allocator := context.allocator
 	delete(asset.nodes, allocator)
 	delete(asset.name, allocator)
 	delete(asset.heightfield, allocator)
+ delete(asset.far_ground.image, allocator)
 }
 
 // Every mesh, sound, Prefab and asset property the asset names, once each, in

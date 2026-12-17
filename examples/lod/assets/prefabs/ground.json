@@ -1,0 +1,18 @@
+{
+  "rocco_prefab": 1,
+  "chunks": {
+    "size": 16,
+    "heightfield": "heightfield/ground"
+  },
+  "far_ground": {
+    "cell": 8,
+    "image": "image/ground",
+    "tint": [
+      0.7,
+      0.8,
+      0.65
+    ],
+    "roughness": 0.9
+  },
+  "nodes": []
+}

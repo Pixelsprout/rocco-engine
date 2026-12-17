@@ -444,6 +444,7 @@ frame_render_draw :: proc(
 			}
 		}
 	}
+	frame_render_far_ground(fr, view.view_proj, .Colour)
 	if has_sky {
 		fr.submits.submit_sky(fr.submits.ctx, sky, {view_proj = view.view_proj}, sky_fs_params(sky, env))
 	}
@@ -1146,6 +1147,7 @@ frame_render_depth :: proc(fr: ^Frame_Render, draws: []Draw_Params, view_proj: M
    }
   }
  }
+ frame_render_far_ground(fr, view_proj, .Selection)
  fr.submits.end_pass(fr.submits.ctx)
 }
 
