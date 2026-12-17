@@ -1,0 +1,32 @@
+{
+  "commit": "1cb0e08",
+  "machine": "Apple M5, arm64, macOS27.2.1 (26B131)",
+  "engine_tests": 1108,
+  "shader_tests": 55,
+  "shader_skips": 2,
+  "native_variants": 21,
+  "native_frames": 3,
+  "regression": [
+    {
+      "opacity": 0.4,
+      "cutoff": 0.3,
+      "expected": "unit coverage"
+    },
+    {
+      "opacity": 0.6,
+      "cutoff": 0.7,
+      "expected": "discarded"
+    },
+    {
+      "opacity": 0.8,
+      "cutoff": 0.7,
+      "expected": "unit coverage"
+    }
+  ],
+  "files": {
+    "examples/forest/assets/meshes/pine-lod0.glb": "3624c77250c649cb9b2219d4ece25830a92f87523fdb139139efefa06876063e",
+    "examples/forest/assets/meshes/pine-lod1.glb": "882331ded461f9c3354b895e32c5bd0697ff9e66c48f62350256dffe22a54586",
+    "docs/evidence/raw/impostor-coverage/pine-native.png": "3e65cbf192435834cb94f9c4ce199cde23740d7e4090df64ea19940fa0b6306a",
+    "docs/evidence/raw/impostor-coverage/pine-web.png": "c9df035b5d5638c34b0f03f2089bedd6fbabf3a61328258fc64a5054a2d090ae"
+  }
+}

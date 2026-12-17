@@ -43,6 +43,7 @@ All leaves use Mask transparency and double-sided rendering.
 Pine retains its exported cutoff 0.3.
 The other species retain cutoff 0.5.
 The bake applies each material cutoff before it stores atlas coverage.
+The [coverage check](../../../../docs/evidence/impostor-mask-coverage-2026-12-18.md) records the source-cutoff restoration and regression.
 The prepared geometry, indices, normals, and UVs match the supplied accessor bytes exactly.
 The standalone leaf PNGs also match the embedded replacement images exactly.
 
