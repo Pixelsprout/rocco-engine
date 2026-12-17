@@ -40,8 +40,9 @@ Both tiers use one root scale to preserve trunk and branch alignment.
 Larger reduced leaf cards increase the LOD1 bounds slightly.
 Aspen LOD1 has 2,594 triangles, which rounds to the specified 2.6k.
 All leaves use Mask transparency and double-sided rendering.
-All prepared leaves use cutoff 0.5.
-Pine changes from the exported cutoff 0.3 to preserve foliage through the impostor bake and mip thresholds.
+Pine retains its exported cutoff 0.3.
+The other species retain cutoff 0.5.
+The bake applies each material cutoff before it stores atlas coverage.
 The prepared geometry, indices, normals, and UVs match the supplied accessor bytes exactly.
 The standalone leaf PNGs also match the embedded replacement images exactly.
 
@@ -82,7 +83,7 @@ The Aspen material retains its exported yellow tint.
 7. Combine the CC0 color and opacity maps into leaf card images.
 8. Replace the embedded leaf image with the matching PNG.
 9. Preserve the geometry and UVs.
-10. Set the Pine leaf cutoff to 0.5.
+10. Preserve each source material cutoff.
 11. Check the bounds, indices, triangle counts, and replacement images.
 12. Load both tiers and bake each impostor on native and WebGPU.
 

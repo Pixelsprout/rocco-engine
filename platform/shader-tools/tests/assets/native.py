@@ -76,7 +76,7 @@ def main():
         hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         for shader, target in zip(manifest["shaders"], combined["shaders"]):
             for program in shader["programs"]:
-                if program["name"] == "surface_bake" or name == "ImpostorDefault" and "impostor" not in program["name"]:
+                if name == "ImpostorDefault" and "impostor" not in program["name"] and program["name"] != "surface_bake":
                     continue
                 program = copy.deepcopy(program)
                 if name == "ImpostorDefault":
@@ -97,9 +97,9 @@ def main():
     (out / "native.log").write_text(result.stdout)
     print(result.stdout, end="")
     result.check_returncode()
-    if "PASS: 19 production shader variants" not in result.stdout:
+    if "PASS: 21 production shader variants" not in result.stdout:
         raise RuntimeError("production shader proof did not finish")
-    (out / "native-evidence.json").write_text(json.dumps({"host": sys.platform, "result": "passed", "variants": 19,
+    (out / "native-evidence.json").write_text(json.dumps({"host": sys.platform, "result": "passed", "variants": 21,
         "instanced_attributes": 13, "world_inputs": "GPU selection coverage: position, origin, inverse direction basis, and local displacement bound for rotated nonuniform rigid, skinned, and two instanced models",
         "frames": 3, "packages": hashes, "log": result.stdout}, indent=2) + "\n")
 

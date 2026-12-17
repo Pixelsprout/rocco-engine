@@ -38,6 +38,9 @@ view, and crossed cards. It baked each atlas at load.
 - The atlas has two maps: base colour with coverage, and object-space
   normal with depth. Metallic, roughness and occlusion come from the mesh's
   material constants.
+  Each source material applies its Mask cutoff before the bake stores unit coverage.
+  Atlas filtering and drawing use the common 0.5 threshold.
+  This preserves accepted fragments when source materials use different cutoffs.
 - **The bake.** A Load of an LOD set bakes its impostor. The Load decodes
   the first mesh tier on a worker, uploads it, bakes, then frees it. The
   full mesh is a transient input of the bake, not a resident asset. If a
