@@ -1,0 +1,19 @@
+# LOD sets
+
+Build the host with `roc scripts/build.roc host`.
+Build the example with `roc scripts/build.roc game lod`.
+
+The three Draws name one LOD set. The near tier is a cube. The middle tier is a sphere. The far tier is a cylinder.
+
+The JSON file in `assets/lods/` lists each tier and its distance limit.
+Load the LOD set and each mesh tier in your base Pack.
+The LOD set does not load its mesh tiers.
+Primitives need no Load.
+
+The host scales distance by the largest Draw scale axis and the camera field of view.
+The last distance limit culls the Draw.
+An unloaded tier uses the nearest loaded tier, with coarser tiers first.
+A cascade picks its tier from the cascade's near distance.
+
+Use the Bridge `stats` op to read visible Draws per tier and casters per cascade.
+The Spans CSV includes the same counters.

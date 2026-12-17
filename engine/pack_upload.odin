@@ -795,6 +795,10 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 	job := a.job
 	ok := true
 	#partial switch a.kind {
+ case .Lod:
+ set := job.output.(Lod_Set)
+ lod_validate_names(p, set)
+ id, ok = lod_table_add(p.meshes, a.name, set)
 	case .Mesh:
 		id, reason, ok = pack_mesh_add(p, a)
 	case .Image:
@@ -901,7 +905,7 @@ pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok
 @(private = "file")
 pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, found: bool) {
 	switch kind {
-	case .Mesh:
+	case .Mesh, .Lod:
 		return mesh_table_find(p.meshes, name)
 	case .Sky:
 		return sky_table_find(p.skies, name)
@@ -925,7 +929,7 @@ pack_table_find :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> (id: u32, 
 @(private = "file")
 pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 	switch kind {
-	case .Mesh:
+	case .Mesh, .Lod:
 		return mesh_table_full(p.meshes)
 	case .Sky:
 		return sky_table_full(p.skies)
@@ -947,7 +951,9 @@ pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 @(private = "file")
 pack_dir :: proc(p: ^Packs, kind: Asset_Kind) -> string {
 	switch kind {
-	case .Mesh:
+	case .Lod:
+ return fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes"))
+ case .Mesh:
 		return p.mesh_dir
 	case .Sky:
 		return p.sky_dir
