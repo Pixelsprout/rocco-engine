@@ -41,3 +41,7 @@ If either reserve is exhausted, the host logs the failure once.
 The uniform reserve reduces the maximum `capacity.draws` to 273191.
 
 The [Scatter evidence report](../../docs/evidence/scatter-2026-12-17.md) records its checks.
+
+The World also places a Scatter with an authored translation.
+The near Chunk's loaded callback reads `Scatter.find` and logs its point count once.
+[The callback check](../../docs/evidence/scatter-manifest-2026-12-17.md) records the native result.
