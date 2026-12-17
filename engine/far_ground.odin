@@ -134,29 +134,37 @@ far_ground_destroy :: proc(p: ^Packs, world: ^World) {
   delete(mesh.parts,p.allocator)
  }
  delete(world.far_ground,p.allocator)
+ delete(world.far_placements)
  if world.far_image != 0 { pack_asset_release(p,{.Image,world.far_image}) }
+ world.far_ground=nil; world.far_image=0; world.far_placements=nil
 }
 
 frame_render_far_ground :: proc(fr: ^Frame_Render, view_proj: Mat4, pass: Surface_Pass) {
  if fr.packs == nil { return }
  p := fr.packs
+ submitted := 0
  for &world in p.worlds {
   if len(world.far_ground) > 0 && world.far_ground[0].mesh.vertices.id == 0 && p.meshes.uploaded {
    if !far_ground_upload(p, &world) { continue }
   }
   resident := world_resident(p,&world)
+  for transform in world.far_placements {
+  model := mat4_translate(transform.position) * mat4_from_quat(transform.rotation) * mat4_scale(transform.scale)
   for &piece in world.far_ground {
    mesh := &piece.mesh
-   if resident[piece.square] || !frustum_contains_box(frustum_from_matrix(view_proj),mesh.box) { continue }
+   if submitted == FAR_GROUND_PIECE_LIMIT { return }
+   if resident[piece.square] || !frustum_contains_box(frustum_from_matrix(view_proj),box_transform(mesh.box,model)) { continue }
+   submitted += 1
    if mesh.vertices.id == 0 { continue }
    part := &mesh.parts[0]
    if image,ok := image_lookup(p.images,world.far_image); ok { part.texture={image=image.image,view=image.view,sampler=p.images.linear} }
    fs := frame_render_part_params(Fs_Params{tint={1,1,1,1}},part)
-   vs := Vs_Params{mvp=view_proj,model=mat4_identity(),normal_model=mat4_identity()}
+   vs := Vs_Params{mvp=view_proj*model,model=model,normal_model=draw_normal_matrix(transform)}
    if pass == .Colour { fr.submits.submit(fr.submits.ctx,mesh,part,.Opaque,vs,fs,nil); fr.stats.counts[.Far_Ground_Pieces]+=1 }
    else if fr.submits.submit_depth != nil { fr.submits.submit_depth(fr.submits.ctx,mesh,part,.Opaque,vs,fs,nil) }
   }
  }
+}
 }
 
 far_ground_data_delete :: proc(data: Mesh_Data, allocator: mem.Allocator) {
@@ -181,4 +189,22 @@ far_ground_upload :: proc(p: ^Packs, world: ^World) -> bool {
  }
  for &piece in world.far_ground { far_ground_data_delete(piece.mesh.data,p.allocator); piece.mesh.data={} }
  return true
+}
+
+far_ground_place :: proc(nodes: Roc_List(Node), packs: ^Packs) {
+ if packs == nil { return }
+ for &world in packs.worlds { clear(&world.far_placements); world.far_placements.allocator=packs.allocator }
+ walk := Tree_Walk{visit=far_ground_place_visit,data=packs}
+ root := WALK_ROOT
+ tree_walk(&walk,nodes.elements[:nodes.length],&root)
+}
+
+far_ground_place_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) {
+ if node.tag != .Prefab || parent.no_world { return }
+ packs := (^Packs)(walk.data)
+ p := &node.payload.prefab
+ world,found := world_lookup(packs,p.prefab)
+ if !found { return }
+ pose := pose_compose(parent.world,pose_of(p.pos,p.rot))
+ append(&world.far_placements,Draw_Transform{position=pose.pos,rotation=pose.rot,scale=vec3_array(p.scale),scale_rotation=1})
 }

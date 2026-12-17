@@ -117,6 +117,7 @@ span_sink_init :: proc(sink: ^Span_Sink, path: string, frames: int, allocator: m
 span_sink_destroy :: proc(sink: ^Span_Sink) {
 	when SPANS {
 		delete(sink.path, sink.rows.allocator)
+		for row in sink.rows { delete(row.stats.lod, sink.rows.allocator) }
 		delete(sink.rows)
 	}
 }
@@ -172,6 +173,8 @@ span_load_jobs :: #force_inline proc(sink: ^Span_Sink, ran: time.Duration) {
 span_frame_end :: #force_inline proc(sink: ^Span_Sink, frame, steps: int, stats: Frame_Stats = {}) {
 	when SPANS {
 		sink.row.stats = stats
+ sink.row.stats.lod = make([]Lod_Counts, len(stats.lod), sink.rows.allocator)
+ copy(sink.row.stats.lod, stats.lod)
 		sink.row.frame = frame
 		sink.row.steps = steps
 		append(&sink.rows, sink.row)
@@ -215,14 +218,26 @@ span_csv :: proc(rows: []Span_Row, cost_us: f64, allocator: mem.Allocator) -> st
 	}
 	strings.write_string(&b, ",span_cost_us,upload_peak_bytes,load_jobs_us")
 	for name in FRAME_COUNT_NAMES { fmt.sbprintf(&b, ",%v", name) }
-	strings.write_byte(&b, '\n')
-	for row in rows {
+	tiers := 0
+ for row in rows { tiers = max(tiers, len(row.stats.lod)) }
+ for i in 0 ..< tiers {
+  fmt.sbprintf(&b, ",lod_draws_%v", i)
+  for c in 0 ..< MAX_CASCADES { fmt.sbprintf(&b, ",lod_casters_%v_%v,lod_shadow_triangles_%v_%v", c, i, c, i) }
+ }
+ strings.write_byte(&b, '\n')
+ for row in rows {
 		fmt.sbprintf(&b, "%v,%v", row.frame, row.steps)
 		for us in row.us {
 			fmt.sbprintf(&b, ",%.3f", us)
 		}
 		fmt.sbprintf(&b, ",%.4f,%v,%.3f", cost_us, row.upload_peak_bytes, row.load_jobs_us)
 		for count in row.stats.counts { fmt.sbprintf(&b, ",%v", count) }
+ for i in 0 ..< tiers {
+  count: Lod_Counts
+  if i < len(row.stats.lod) { count = row.stats.lod[i] }
+  fmt.sbprintf(&b, ",%v", count.draws)
+  for caster, c in count.casters { fmt.sbprintf(&b, ",%v,%v", caster, count.triangles[c]) }
+ }
 		strings.write_byte(&b, '\n')
 	}
 	return strings.to_string(b)

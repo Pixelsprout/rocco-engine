@@ -186,6 +186,7 @@ Box :: struct {
 }
 
 Mesh :: struct {
+ lod: Lod_Set,
 	name:             string,
 	data:             Mesh_Data, // Loaded files only, until the upload. Primitives build theirs at upload.
 	live:             bool,
@@ -438,7 +439,7 @@ mesh_table_upload :: proc(t: ^Mesh_Table) {
 		arenas.destroy(&scratch)
 	}
 	for &m in t.meshes[len(Primitive):t.count] {
-		if m.live {
+		if m.live && len(m.lod.tiers) == 0 {
 			if !mesh_upload_loaded(t, &m) {
 				system.eprintfln("mesh %q texture upload failed; drawing without textures", m.name)
 				mesh_upload(t, &m, m.data)
@@ -544,6 +545,7 @@ mesh_data_delete :: proc(t: ^Mesh_Table, data: Mesh_Data) {
 
 @(private = "file")
 mesh_loaded_delete :: proc(t: ^Mesh_Table, m: ^Mesh) {
+ for tier in m.lod.tiers { delete(tier.mesh, t.allocator); free(tier.impostor, t.allocator) }; delete(m.lod.tiers, t.allocator)
 	delete(m.name, t.allocator)
 	mesh_material_slots_delete(m.material_slots, t.allocator)
 	delete(m.vertex_colors, t.allocator)

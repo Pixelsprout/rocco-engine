@@ -1,0 +1,1 @@
+{"tiers":[{"mesh":"primitive/cube","until":8},{"mesh":"primitive/sphere","until":16},{"mesh":"primitive/cylinder","until":32}]}

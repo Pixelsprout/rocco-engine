@@ -35,9 +35,13 @@ test_span_csv_keeps_frame_counts_with_their_frame :: proc(t: ^testing.T) {
 	rows[1].stats.counts[.Draws_Culled_Frustum] = 7
 	csv := span_csv(rows, 0, context.temp_allocator)
 	lines := strings.split_lines(csv, context.temp_allocator)
-	testing.expect(t, strings.has_suffix(lines[0], ",draws_visible,draws_culled_frustum"))
-	testing.expect(t, strings.has_suffix(lines[1], ",3,0"))
-	testing.expect(t, strings.has_suffix(lines[2], ",0,7"))
+	header := strings.split(lines[0], ",", context.temp_allocator)
+ first := strings.split(lines[1], ",", context.temp_allocator)
+ second := strings.split(lines[2], ",", context.temp_allocator)
+ for name, i in header {
+  if name == "draws_visible" { testing.expect_value(t, first[i], "3"); testing.expect_value(t, second[i], "0") }
+  if name == "draws_culled_frustum" { testing.expect_value(t, first[i], "0"); testing.expect_value(t, second[i], "7") }
+ }
 }
 
 @(test)

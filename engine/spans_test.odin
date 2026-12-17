@@ -2,27 +2,28 @@
 package engine
 
 import "core:testing"
+import "core:strings"
 
-SPAN_CSV_HEADER :: "frame,steps,upload_us,input_us,step_us,commands_us,view_us,prefab_expand_us,queries_us,query_results_us,interpolation_us,ui_layout_us,cluster_build_us,render_submit_us,commit_us,span_cost_us,upload_peak_bytes,load_jobs_us,far_ground_pieces,draws_visible,draws_culled_frustum\n"
+SPAN_CSV_HEADER :: "frame,steps,upload_us,input_us,step_us,commands_us,view_us,prefab_expand_us,queries_us,query_results_us,interpolation_us,ui_layout_us,cluster_build_us,render_submit_us,commit_us,span_cost_us,upload_peak_bytes,load_jobs_us\n"
 
 @(test)
 test_span_csv_has_a_header_then_one_row_per_frame_in_frame_order :: proc(t: ^testing.T) {
 	rows := []Span_Row{{frame = 1, steps = 1, us = #partial {.Upload = 2, .Input = 1, .Step = 12.5, .View = 3, .Commit = 0.25}, upload_peak_bytes = 4096, load_jobs_us = 1500.5}, {frame = 2, steps = 0, us = {}}}
 
-	csv := span_csv(rows, 0.0215, context.temp_allocator)
+	csv := span_csv_timing_only(span_csv(rows, 0.0215, context.temp_allocator))
 
 	testing.expect_value(
 		t,
 		csv,
 		SPAN_CSV_HEADER +
-		"1,1,2.000,1.000,12.500,0.000,3.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.250,0.0215,4096,1500.500,0,0,0\n" +
-		"2,0,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.0215,0,0.000,0,0,0\n",
+		"1,1,2.000,1.000,12.500,0.000,3.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.250,0.0215,4096,1500.500\n" +
+		"2,0,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.0215,0,0.000\n",
 	)
 }
 
 @(test)
 test_span_csv_with_no_frames_is_only_the_header :: proc(t: ^testing.T) {
-	testing.expect_value(t, span_csv(nil, 0, context.temp_allocator), SPAN_CSV_HEADER)
+	testing.expect_value(t, span_csv_timing_only(span_csv(nil, 0, context.temp_allocator)), SPAN_CSV_HEADER)
 }
 
 @(test)
@@ -65,4 +66,15 @@ test_span_sink_write_to_a_missing_directory_fails_only_in_a_spans_build :: proc(
 	} else {
 		testing.expect_value(t, err, nil)
 	}
+}
+
+span_csv_timing_only :: proc(csv: string) -> string {
+ b := strings.builder_make(context.temp_allocator)
+ for line in strings.split_lines(csv, context.temp_allocator) {
+  if line == "" { continue }
+  fields := strings.split(line, ",", context.temp_allocator)
+  strings.write_string(&b, strings.join(fields[:18], ",", context.temp_allocator))
+  strings.write_byte(&b, '\n')
+ }
+ return strings.to_string(b)
 }

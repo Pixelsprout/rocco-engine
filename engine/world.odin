@@ -28,6 +28,7 @@ World :: struct {
 	tile_corner: [2]i32,
  far_ground: []Far_Ground_Piece,
  far_image: u32,
+ far_placements: [dynamic]Draw_Transform,
 }
 
 // names are the asset names of the square's nodes, once each. They belong to

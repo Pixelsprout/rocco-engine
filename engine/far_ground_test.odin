@@ -73,6 +73,7 @@ test_far_ground_releases_partial_gpu_allocation :: proc(t: ^testing.T) {
  pack_request(&f.packs,"land",{"prefab/land"})
  pack_upload_pass(&f.packs,context.temp_allocator)
  world := &f.packs.worlds[0]
+ f.packs.meshes.uploaded=false
  far_ground_init(&f.packs,world,{enabled=true,cell=1,tint={1,1,1},roughness=1})
  testing.expect_value(t,len(world.far_ground),2)
  gpu: Far_Ground_Failed_GPU
