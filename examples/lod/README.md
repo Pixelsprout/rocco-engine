@@ -17,3 +17,9 @@ A cascade picks its tier from the cascade's near distance.
 
 Use the Bridge `stats` op to read visible Draws per tier and casters per cascade.
 The Spans CSV includes the same counters.
+
+The orange Draw sits inside the first fade band. Its cube and sphere share complementary screen pixels.
+A fade uses sixteen fixed Bayer levels. Repeat Bridge steps keep the same pixels.
+Scene depth uses the same coverage. Selection uses the tier with the larger weight.
+The last tier fades to nothing before its cull distance.
+Bridge `stats` also reports `draws_in_band`.

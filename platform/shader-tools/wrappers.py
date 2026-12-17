@@ -130,12 +130,13 @@ class Composer:
             self.append(f"@fs {render_pass}_fs")
             self.game_resources("fragment")
             self.template("surface.glsl", {}, {"@@SURFACE_HOOK@@": "surface", "@@LIGHTING_HOOK@@": "lighting"})
+            self.append('float lod_bayer(vec2 pixel) {\n    const int values[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);\n    ivec2 p = ivec2(pixel) & ivec2(3);\n    return (float(values[p.y * 4 + p.x]) + 0.5) / 16.0;\n}\n')
             if render_pass == "colour":
-                self.append("out vec4 frag_colour;\nvoid main() {\nvec4 c = surface_color(maps.z == 2.0);\nif (maps.z == 1.0 && c.a < material.w) { discard; }\nfrag_colour = c;\n}")
+                self.append("out vec4 frag_colour;\nvoid main() {\nvec4 c = surface_color(maps.z == 2.0);\nif (maps.z == 1.0 && c.a < material.w) { discard; }\nif (maps.z == 2.0) { c *= environment_params.w == 0.0 ? 1.0 : (environment_params.w > 0.0 ? environment_params.w : 1.0 + environment_params.w); } else { float weight = environment_params.w;     if (weight != 0.0) {         bool fine = lod_bayer(gl_FragCoord.xy) < abs(weight);         if ((weight > 0.0) != fine) { discard; }     } }\nfrag_colour = c;\n}")
             elif render_pass == "shadow":
                 self.append("void main() { float a = surface_coverage(); if (maps.z == 1.0 && a < material.w) { discard; } }")
             else:
-                self.append("layout(location=0) out float selected_coverage;\nlayout(location=1) out float selected_depth;\nvoid main() { float a = surface_coverage(); if (maps.z == 1.0 && a < material.w) { discard; } selected_coverage = 1.0; selected_depth = gl_FragCoord.z; }")
+                self.append("layout(location=0) out float selected_coverage;\nlayout(location=1) out float selected_depth;\nvoid main() { if (environment_params.w != 0.0 && ((environment_params.w > 0.0) != (lod_bayer(gl_FragCoord.xy) < abs(environment_params.w)))) { discard; } float a = surface_coverage(); if (maps.z == 1.0 && a < material.w) { discard; } selected_coverage = 1.0; selected_depth = gl_FragCoord.z; }")
             self.append("@end")
         for layout in layouts:
             for render_pass in ("colour", "shadow", "selection"):
