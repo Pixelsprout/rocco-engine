@@ -29,6 +29,7 @@ step = |model, _input, _results, _dt| { model, commands: [] }
 
 view : Model -> Vocabulary.Scene
 view = |model| {
+	world = if (model.world == 0) [] else [Prefab({ id: 20, prefab: model.world, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: [] })]
 	ground = { ..Draw.default, id: 1, mesh: model.plane, pos: { x: 8.0, y: 0.0, z: 8.0 }, scale: { x: 16.0, y: 1.0, z: 16.0 }, tint: { r: 0.35, g: 0.38, b: 0.33 } }
 	cube = { ..Draw.default, id: 2, mesh: model.cube, pos: { x: -2.4, y: 0.5, z: 2.0 }, tint: { r: 0.9, g: 0.22, b: 0.03 } }
 	sphere = { ..Draw.default, id: 3, mesh: model.sphere, pos: { x: 0.0, y: 0.5, z: -6.0 }, tint: { r: 0.2, g: 0.5, b: 0.9 } }
@@ -36,14 +37,16 @@ view = |model| {
 	{
 		..Scene.empty,
 		camera: Cam.look_at({ x: 0.0, y: 6.0, z: 6.5 }, { x: 0.0, y: 0.7, z: 0.0 }),
-		nodes: [
-			Prefab({ id: 20, prefab: model.world, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: [] }),
-			Light(Light.ambient({ r: 0.3, g: 0.3, b: 0.35 })),
-			Light(Light.sun({ x: -0.4, y: -0.8, z: -0.45 }, { r: 4.0, g: 4.0, b: 4.0 })),
-			Draw(ground),
-			Draw(cube),
-			Draw(sphere),
-			Draw(cylinder),
-		],
+		nodes: List.join([
+			world,
+			[
+				Light(Light.ambient({ r: 0.3, g: 0.3, b: 0.35 })),
+				Light(Light.sun({ x: -0.4, y: -0.8, z: -0.45 }, { r: 4.0, g: 4.0, b: 4.0 })),
+				Draw(ground),
+				Draw(cube),
+				Draw(sphere),
+				Draw(cylinder),
+			],
+		]),
 	}
 }

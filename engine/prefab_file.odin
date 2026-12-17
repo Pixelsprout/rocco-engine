@@ -187,7 +187,7 @@ prefab_file_parse :: proc(text: string, allocator := context.allocator) -> (asse
 	defer delete(r.ids)
 	for node in nodes {
 		if err = prefab_file_read_node(&r, node, -1); err != "" {
-			prefab_asset_destroy({nodes = r.nodes[:]}, allocator)
+			prefab_asset_destroy({nodes = r.nodes[:], far_ground = ground}, allocator)
 			return {}, err
 		}
 	}

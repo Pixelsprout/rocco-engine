@@ -112,3 +112,49 @@ test_far_ground_reserve_is_shared_between_worlds :: proc(t: ^testing.T) {
  testing.expect_value(t,len(f.packs.logged_tiles),1)
  testing.expect_value(t,len(f.packs.worlds[0].far_ground),FAR_GROUND_PIECE_LIMIT)
 }
+
+@(test)
+test_far_ground_world_holds_its_image_until_unload :: proc(t: ^testing.T) {
+ defer free_all(context.temp_allocator)
+ files := make(map[string][]byte,context.temp_allocator)
+ files["prefabs/land.json"]=transmute([]byte)string(`{"rocco_prefab":1,"chunks":{"size":2,"heightfield":"heightfield/land"},"far_ground":{"cell":1,"image":"image/ground"},"nodes":[]}`)
+ files["heightfields/land.png"]=world_tile_test_png()
+ files["heightfields/land.json"]=transmute([]byte)string(WORLD_TILE_TEST_SIDECAR)
+ files["images/ground.png"]=png_make(1,1,PNG_RGBA,{255,255,255,255})
+ dir := temp_assets_dir(t,files)
+ defer os.remove_all(dir)
+ f: Upload_Fixture
+ upload_fixture_init(&f,dir)
+ defer upload_fixture_destroy(&f)
+ pack_request(&f.packs,"land",{"prefab/land"})
+ pack_upload_pass(&f.packs,context.temp_allocator)
+ id,found := image_table_find(f.packs.images,"image/ground")
+ testing.expect(t,found)
+ testing.expect_value(t,f.packs.worlds[0].far_image,id)
+ testing.expect_value(t,f.packs.image_refs[image_slot(id)],1)
+ pack_unload(&f.packs,"land")
+ _,found=image_table_find(f.packs.images,"image/ground")
+ testing.expect(t,!found)
+}
+
+@(test)
+test_far_ground_placements_follow_groups_and_clear_when_world_is_absent :: proc(t: ^testing.T) {
+ defer free_all(context.temp_allocator)
+ roc_heap_test_begin()
+ defer roc_heap_test_end()
+ f: Upload_Fixture
+ dir := world_tile_test_dir(t)
+ defer os.remove_all(dir)
+ upload_fixture_init(&f,dir)
+ defer upload_fixture_destroy(&f)
+ pack_request(&f.packs,"land",{"prefab/land"})
+ finished,_ := pack_upload_pass(&f.packs,context.temp_allocator)
+ id := finished[0].lines[0].id
+ far_ground_init(&f.packs,&f.packs.worlds[0],{enabled=true,cell=1})
+ nodes := []Node{node_group(9,{4,0,5},IDENTITY,{{tag=.Prefab,payload={prefab={prefab=id,pos={x=2},rot={w=1},scale={1,1,1}}}}})}
+ far_ground_place(Roc_List(Node){elements=raw_data(nodes),length=uint(len(nodes))},&f.packs)
+ testing.expect_value(t,len(f.packs.worlds[0].far_placements),1)
+ testing.expect_value(t,f.packs.worlds[0].far_placements[0].position,[3]f32{6,0,5})
+ far_ground_place({},&f.packs)
+ testing.expect_value(t,len(f.packs.worlds[0].far_placements),0)
+}

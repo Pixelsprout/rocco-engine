@@ -101,11 +101,12 @@ far_ground_init :: proc(p: ^Packs, world: ^World, options: Far_Ground_Options) {
  used, needed := 0, 0
  for each in p.worlds { used += len(each.far_ground) }
  for square in world.squares { if square.tile { needed += 1 } }
- if used + needed > FAR_GROUND_PIECE_LIMIT {
+ side := f64(world.size/options.cell)
+ if used + needed > FAR_GROUND_PIECE_LIMIT || (side+1)*(side+1)+16*side > 65536 {
   key := fmt.tprintf("far_ground_resources/%v",world.name)
   if key not_in p.logged_tiles {
    p.logged_tiles[strings.clone(key,p.allocator)]={}
-   system.eprintfln("World %q cannot allocate Far ground: the host reserve of %v pieces is exhausted",world.name,FAR_GROUND_PIECE_LIMIT)
+   system.eprintfln("World %q cannot allocate Far ground: the host buffer or piece reserve (%v pieces) is exhausted",world.name,FAR_GROUND_PIECE_LIMIT)
   }
   if world.far_image != 0 { pack_asset_release(p,{.Image,world.far_image}); world.far_image=0 }
   return
@@ -152,7 +153,14 @@ frame_render_far_ground :: proc(fr: ^Frame_Render, view_proj: Mat4, pass: Surfac
   model := mat4_translate(transform.position) * mat4_from_quat(transform.rotation) * mat4_scale(transform.scale)
   for &piece in world.far_ground {
    mesh := &piece.mesh
-   if submitted == FAR_GROUND_PIECE_LIMIT { return }
+   if submitted == FAR_GROUND_PIECE_LIMIT {
+    key := fmt.tprintf("far_ground_submits/%v",world.name)
+    if key not_in p.logged_tiles {
+     p.logged_tiles[strings.clone(key,p.allocator)]={}
+     system.eprintfln("World %q exhausts the Far ground uniform reserve; remaining pieces draw nothing",world.name)
+    }
+    return
+   }
    if resident[piece.square] || !frustum_contains_box(frustum_from_matrix(view_proj),box_transform(mesh.box,model)) { continue }
    submitted += 1
    if mesh.vertices.id == 0 { continue }
@@ -204,7 +212,7 @@ far_ground_place_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Pare
  packs := (^Packs)(walk.data)
  p := &node.payload.prefab
  world,found := world_lookup(packs,p.prefab)
- if !found { return }
+ if !found || len(world.far_ground) == 0 { return }
  pose := pose_compose(parent.world,pose_of(p.pos,p.rot))
  append(&world.far_placements,Draw_Transform{position=pose.pos,rotation=pose.rot,scale=vec3_array(p.scale),scale_rotation=1})
 }
