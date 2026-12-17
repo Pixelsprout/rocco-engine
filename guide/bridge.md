@@ -925,3 +925,27 @@ script with `set -e` stops at the first failed request. It needs roc and
 nothing else.
 
 [Gamepad]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Gamepad
+
+## stats
+
+Send `{"op":"stats"}` to read the last Frame's render counts:
+
+```sh
+roc scripts/tools.roc bridge --port 7878 stats
+```
+
+```json
+{"ok":true,"frame":42,"stats":{"draws_visible":3,"draws_culled_frustum":2}}
+```
+
+`draws_visible` counts placed Draws that pass the Camera frustum test.
+`draws_culled_frustum` counts placed Draws that fail that test.
+A skinned Draw passes this test without culling.
+Each Draw counts once, regardless of its parts or passes.
+The host resets the counts for each Frame.
+Before the first Frame, the counts are zero.
+A Headless run submits no render work, so its counts are zero.
+
+The Spans CSV records the same counts as columns on each Frame's row.
+The native and web Bridge return the same count fields.
+The `stats` reply contains no timings, including on the web.

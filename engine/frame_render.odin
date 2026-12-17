@@ -131,6 +131,7 @@ Light_Drop :: enum {
 // past either limit, because a release sokol writes past a full buffer.
 Frame_Render :: struct {
 	packs: ^Packs,
+	stats: Frame_Stats,
 	render_time: f32,
 	pairing:            Pairing,
 	particles:          ^Particles,
@@ -311,6 +312,7 @@ frame_render_draw :: proc(
 	spans: ^Span_Sink = nil,
 	submit := true,
 ) {
+	fr.stats = {}
 	span := span_open()
 	if submit && fr.packs != nil {
 		shader_table_frame(&fr.packs.shaders)
@@ -404,6 +406,11 @@ frame_render_draw :: proc(
 	draw_params := make([]Draw_Params, len(fr.placed), context.temp_allocator)
 	for &p, i in fr.placed {
 		p.camera_visible = p.skin != nil || frustum_contains_box(camera_frustum, box_transform(placed_box(&p), p.model))
+		if p.camera_visible {
+			fr.stats.counts[.Draws_Visible] += 1
+		} else {
+			fr.stats.counts[.Draws_Culled_Frustum] += 1
+		}
 		draw_params[i] = frame_render_draw_params(&p, view)
 	}
 	when ODIN_OS == .Darwin { render_diagnostics_visible(draw_params) }

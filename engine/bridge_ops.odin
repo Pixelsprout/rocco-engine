@@ -31,6 +31,7 @@ BRIDGE_OPS := [?]Bridge_Op_Entry {
 	{"quit", bridge_op_quit},
 	{"step", bridge_op_step},
 	{"scene", bridge_op_scene},
+	{"stats", bridge_op_stats},
 	{"screenshot", bridge_op_screenshot},
 	{"tell", bridge_op_tell},
 	{"inject", bridge_op_inject},
@@ -584,4 +585,11 @@ bridge_number :: proc(value: json.Value) -> (number: f32, ok: bool) {
 		return f32(n), true
 	}
 	return 0, false
+}
+
+bridge_op_stats :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	bridge_reply_field(reply, "frame", s.frame_count)
+	strings.write_string(reply, `,"stats":`)
+	frame_stats_json(reply, s.frame_render.stats)
+	return .Read, ""
 }

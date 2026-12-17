@@ -55,6 +55,7 @@ Span :: enum u8 {
 // whose results the pass took ran: on workers, or with 0 workers inside the
 // upload Span. So it is not a Span, and no Frame total adds it.
 Span_Row :: struct {
+	stats: Frame_Stats,
 	frame:  int,
 	steps:  int,
 	us:     [Span]f64,
@@ -168,8 +169,9 @@ span_load_jobs :: #force_inline proc(sink: ^Span_Sink, ran: time.Duration) {
 	}
 }
 
-span_frame_end :: #force_inline proc(sink: ^Span_Sink, frame, steps: int) {
+span_frame_end :: #force_inline proc(sink: ^Span_Sink, frame, steps: int, stats: Frame_Stats = {}) {
 	when SPANS {
+		sink.row.stats = stats
 		sink.row.frame = frame
 		sink.row.steps = steps
 		append(&sink.rows, sink.row)
@@ -211,13 +213,17 @@ span_csv :: proc(rows: []Span_Row, cost_us: f64, allocator: mem.Allocator) -> st
 	for name in SPAN_NAMES {
 		fmt.sbprintf(&b, ",%v_us", name)
 	}
-	strings.write_string(&b, ",span_cost_us,upload_peak_bytes,load_jobs_us\n")
+	strings.write_string(&b, ",span_cost_us,upload_peak_bytes,load_jobs_us")
+	for name in FRAME_COUNT_NAMES { fmt.sbprintf(&b, ",%v", name) }
+	strings.write_byte(&b, '\n')
 	for row in rows {
 		fmt.sbprintf(&b, "%v,%v", row.frame, row.steps)
 		for us in row.us {
 			fmt.sbprintf(&b, ",%.3f", us)
 		}
-		fmt.sbprintf(&b, ",%.4f,%v,%.3f\n", cost_us, row.upload_peak_bytes, row.load_jobs_us)
+		fmt.sbprintf(&b, ",%.4f,%v,%.3f", cost_us, row.upload_peak_bytes, row.load_jobs_us)
+		for count in row.stats.counts { fmt.sbprintf(&b, ",%v", count) }
+		strings.write_byte(&b, '\n')
 	}
 	return strings.to_string(b)
 }
