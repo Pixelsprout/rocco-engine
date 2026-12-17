@@ -279,7 +279,7 @@ frame_render_scatters :: proc(fr: ^Frame_Render,view_proj: Mat4,pass: Surface_Pa
   source:=batch.source
   buffer:=source.placement.buffer
   instances:=source.placement.instances
-  if batch.transient {buffer=fr.scatter_transient;instances=fr.scatter_instances[:]}
+  if batch.transient {buffer=fr.scatter_transient.buffer;instances=fr.scatter_instances[:]}
   if batch.impostor!=nil {
    if batch.impostor.shader!="" {
     id,found:=shader_table_find(&fr.packs.shaders,batch.impostor.shader)
@@ -384,7 +384,7 @@ scatter_range_tier :: proc(tiers: []Lod_Tier,near,far: f32)->int {
  return len(tiers)
 }
 
-scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) {
+scatter_camera_prepare :: proc(fr: ^Frame_Render, view: Frame_View) {
  fr.scatter_camera=make([dynamic]Scatter_Camera_Batch,context.temp_allocator)
  if fr.scatter_instances.allocator.procedure==nil {fr.scatter_instances=make([dynamic]Surface_Instance,context.temp_allocator)}
  clear(&fr.scatter_instances)
@@ -467,18 +467,39 @@ scatter_camera_prepare :: proc(fr: ^Frame_Render,view: Frame_View,upload: bool) 
    offsets[pick.batch] += 1
   }
  }
- if upload && len(fr.scatter_instances)>0 && fr.submits.submit_scatter!=nil {
-  bytes:=len(fr.scatter_instances)*size_of(Surface_Instance)
-  if bytes>fr.scatter_transient_size {if fr.scatter_transient.id!=0 {sg.destroy_buffer(fr.scatter_transient)};fr.scatter_transient=sg.make_buffer({size=uint(bytes),usage={vertex_buffer=true,write_transient=true},label="Scatter camera instances"});fr.scatter_transient_size=bytes}
-  if sg.query_buffer_state(fr.scatter_transient)!=.VALID {
-   if "scatter_transient_failure" not_in fr.packs.logged_assets {pack_log_asset(fr.packs,"scatter_transient_failure","Scatter camera buffer allocation failed; per-point batches draw nothing")}
-   for i:=len(fr.scatter_camera)-1;i>=0;i-=1 {if fr.scatter_camera[i].transient {ordered_remove(&fr.scatter_camera,i)}}
-   sg.destroy_buffer(fr.scatter_transient);fr.scatter_transient={};fr.scatter_transient_size=0
-   return
-  }
-  fr.stats.counts[.Scatter_Upload_Bytes]+=u64(bytes)
-  sg.write_buffer_transient({dst={buffer=fr.scatter_transient},src={data={ptr=raw_data(fr.scatter_instances),size=uint(bytes)}}})
- }
+}
+
+scatter_camera_upload :: proc(fr: ^Frame_Render) {
+	if len(fr.scatter_instances) == 0 || fr.submits.upload_scatter == nil { return }
+	if !fr.submits.upload_scatter(fr.submits.ctx, &fr.scatter_transient, fr.scatter_instances[:]) {
+		if "scatter_transient_failure" not_in fr.packs.logged_assets {
+			pack_log_asset(fr.packs, "scatter_transient_failure", "Scatter camera buffer allocation failed; per-point batches draw nothing")
+		}
+		for i := len(fr.scatter_camera) - 1; i >= 0; i -= 1 {
+			if fr.scatter_camera[i].transient { ordered_remove(&fr.scatter_camera, i) }
+		}
+		return
+	}
+	fr.stats.counts[.Scatter_Upload_Bytes] += u64(len(fr.scatter_instances) * size_of(Surface_Instance))
+}
+
+renderer_upload_scatter :: proc(ctx: rawptr, slot: ^Instance_Slot, instances: []Surface_Instance) -> bool {
+	if len(instances) > slot.capacity {
+		if slot.buffer.id != 0 { sg.destroy_buffer(slot.buffer) }
+		slot.capacity = instance_slot_capacity(slot.capacity, len(instances))
+		slot.buffer = sg.make_buffer({
+			size = uint(slot.capacity * size_of(Surface_Instance)),
+			usage = {vertex_buffer = true, write_transient = true},
+			label = "Scatter camera instances",
+		})
+		if sg.query_buffer_state(slot.buffer) != .VALID {
+			sg.destroy_buffer(slot.buffer)
+			slot^ = {}
+			return false
+		}
+	}
+	buffer_write(slot.buffer, instances)
+	return true
 }
 
 @(private = "file")

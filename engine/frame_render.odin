@@ -86,13 +86,13 @@ Frame_Render_Submits :: struct {
 	submit_selection: Submit,
 	prepare_post: proc(ctx: rawptr, effects: []Resolved_Post) -> Post_Inputs,
 	submit_post: proc(ctx: rawptr, effects: []Resolved_Post, location: Post_Location, time: f32),
-	// Runs before the first pass, because a surface shader in any pass can
-	// read the clusters.
+	// Surface shaders can read clusters from the first shadow draw.
 	upload_clusters: proc(ctx: rawptr, clusters: Cluster_Frame),
 	// Takes every instance of one frame_render_instances call before its
 	// submit_instances calls, which take them in order.
 	upload_instances: proc(ctx: rawptr, instances: []Surface_Instance),
 	submit_instances: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mesh_Pipeline, view_proj: Mat4, fs: Fs_Params, instances: []Surface_Instance),
+	upload_scatter: proc(ctx: rawptr, slot: ^Instance_Slot, instances: []Surface_Instance) -> bool,
 	submit_scatter: proc(ctx: rawptr,pass: Surface_Pass,mesh: ^Mesh,part: ^Mesh_Part,pipeline: Mesh_Pipeline,view_proj: Mat4,fs: Fs_Params,buffer: sg.Buffer,first: int,instances: []Surface_Instance),
 	submit_sky:      Submit_Sky,
 	submit_environment: Submit_Environment,
@@ -133,13 +133,13 @@ Light_Drop :: enum {
 // its skin block at each change of Mesh_Pipeline. The host drops the Draws
 // past either limit, because a release sokol writes past a full buffer.
 Frame_Render :: struct {
+	pending_clusters: Maybe(Cluster_Frame),
 	scatter_cache: [dynamic]^Scatter_Cache,
  scatter_batches: [dynamic]Scatter_Batch,
  scatter_frame: u64,
  scatter_camera: [dynamic]Scatter_Camera_Batch,
  scatter_instances: [dynamic]Surface_Instance,
- scatter_transient: sg.Buffer,
- scatter_transient_size: int,
+	scatter_transient: Instance_Slot,
  scatter_values: []Shader_Values,
 	packs: ^Packs,
  lod_meshes: ^Mesh_Table,
@@ -295,7 +295,7 @@ frame_render_init :: proc(fr: ^Frame_Render, draws, groups: int, shadow_map: u32
 
 frame_render_destroy :: proc(fr: ^Frame_Render) {
 	delete(fr.scatter_instances)
- if fr.scatter_transient.id!=0 {sg.destroy_buffer(fr.scatter_transient)}
+ if fr.scatter_transient.buffer.id!=0 {sg.destroy_buffer(fr.scatter_transient.buffer)}
  arenas.destroy(&fr.instance_scratch)
  for cache in fr.scatter_cache { scatter_placement_destroy(&cache.active,fr.allocator); scatter_placement_destroy(&cache.pending,fr.allocator); free(cache,fr.allocator) }; delete(fr.scatter_cache)
 	pairing_destroy(&fr.pairing)
@@ -397,7 +397,7 @@ frame_render_draw :: proc(
 		}
 	}
 	tree_walk_attached(&walk)
- scatter_camera_prepare(fr,view,submit)
+ scatter_camera_prepare(fr, view)
 	if frame_walk.part_draws_seen > fr.draw_capacity && !fr.draws_logged {
 		fr.draws_logged = true
 		system.eprintfln("a Scene's Draws need %v mesh part draws; the host draws the first %v", frame_walk.part_draws_seen, fr.draw_capacity)
@@ -435,7 +435,7 @@ frame_render_draw :: proc(
 	clusters := cluster_build(gathered.points[:], view, window.size * window.dpi)
 	lights.cluster_grid = clusters.grid
 	if clusters.overflow { light_drop(fr, .Cluster_Over_Limit) }
-	if fr.submits.upload_clusters != nil { fr.submits.upload_clusters(fr.submits.ctx, clusters) }
+	if fr.submits.upload_clusters != nil { fr.pending_clusters = clusters }
 	span = span_close(spans, .Cluster_Build, span)
 	lights.fog_color, lights.fog_ramp = fog_uniform(env.fog)
 	lights.fog_color.w = shadow_filter_radius(shadow.filter)
@@ -452,6 +452,7 @@ frame_render_draw :: proc(
  // Cascades use the original placements; camera fades add a second tier afterward.
  lod_camera_fades(fr, view, frame_walk.scene_values)
 	frame_render_begin_pass(fr, .Main, 0, env.clear, &span)
+	scatter_camera_upload(fr)
 	fr.submits.submit_lights(fr.submits.ctx, lights, clusters)
 	camera_frustum := frustum_from_matrix(view.view_proj)
 	draw_params := make([]Draw_Params, len(fr.placed), context.temp_allocator)
@@ -970,6 +971,11 @@ frame_render_begin_pass :: proc(fr: ^Frame_Render, pass: Pass, view: int, clear_
 	waited := span_open()
 	fr.submits.begin_pass(fr.submits.ctx, pass, view, clear_colour)
 	span^ = span_skip(span^, waited)
+	// Metal can still read the previous contents of transient buffers until begin_pass returns.
+	if clusters, pending := fr.pending_clusters.(Cluster_Frame); pending {
+		fr.submits.upload_clusters(fr.submits.ctx, clusters)
+		fr.pending_clusters = nil
+	}
 }
 
 // An orthographic view from the Sun over the box of every placed Draw that

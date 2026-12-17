@@ -124,7 +124,7 @@ scatter_lod_points_split_by_tier_fade_and_cull :: proc(t: ^testing.T) {
  for &group in placement.groups {append(&batches,Scatter_Batch{&placement,&group,Draw{mesh=id,casts_shadow=true}})}
  fr:=Frame_Render{packs=&p,scatter_batches=batches,stats={lod=make([]Lod_Counts,2,context.temp_allocator)}}
  camera:=Camera_Pose{eye={0,0,0},target={0,0,-1},up={0,1,0},fov_y=1.04719755}
- scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
+ scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)})
  frame_render_scatters(&fr,scene_view_proj(camera,1),.Colour)
  testing.expect_value(t,fr.stats.counts[.Scatter_Points],u64(3))
  testing.expect_value(t,fr.stats.counts[.Scatter_In_Band],u64(1))
@@ -144,7 +144,7 @@ scatter_lod_points_split_by_tier_fade_and_cull :: proc(t: ^testing.T) {
  testing.expect_value(t,fr.stats.counts[.Scatter_Points],u64(1))
 
  table.meshes[Primitive.Cube].box={{-3,-3,-3},{3,3,3}}
- scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
+ scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)})
  testing.expect_value(t,placement.groups[0].source_box.max.x,f32(3))
  testing.expect(t,placement.groups[0].box.min.z<=-43)
 
@@ -167,7 +167,7 @@ scatter_shadow_uses_persistent_range_outside_camera_and_finer_mesh :: proc(t: ^t
  batches:=make([dynamic]Scatter_Batch,context.temp_allocator)
  append(&batches,Scatter_Batch{&placement,&group,Draw{mesh=id,casts_shadow=true}})
  proof:Scatter_Shadow_Proof
- fr:=Frame_Render{packs=&p,scatter_batches=batches,scatter_transient={id=999},stats={lod=make([]Lod_Counts,3,context.temp_allocator)},submits={ctx=&proof,submit_scatter=proc(ctx:rawptr,pass:Surface_Pass,mesh:^Mesh,part:^Mesh_Part,pipeline:Mesh_Pipeline,view:Mat4,fs:Fs_Params,buffer:sg.Buffer,first:int,instances:[]Surface_Instance){
+ fr:=Frame_Render{packs=&p,scatter_batches=batches,scatter_transient={buffer={id=999}},stats={lod=make([]Lod_Counts,3,context.temp_allocator)},submits={ctx=&proof,submit_scatter=proc(ctx:rawptr,pass:Surface_Pass,mesh:^Mesh,part:^Mesh_Part,pipeline:Mesh_Pipeline,view:Mat4,fs:Fs_Params,buffer:sg.Buffer,first:int,instances:[]Surface_Instance){
   proof:=(^Scatter_Shadow_Proof)(ctx)
   proof.calls+=1;proof.points=len(instances);proof.buffer=buffer;proof.mesh=mesh;proof.weight=fs.environment_params.w
  }}}
@@ -209,7 +209,7 @@ scatter_lod_stages_one_hundred_thousand_fades_within_frame_arena :: proc(t:^test
  defer arenas.destroy(&arena)
  context.temp_allocator=arenas.allocator(&arena)
  camera:=Camera_Pose{target={0,0,-1},up={0,1,0},fov_y=1.04719755}
- scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)},false)
+ scatter_camera_prepare(&fr,{camera=camera,view_proj=scene_view_proj(camera,1)})
  testing.expect_value(t,len(fr.scatter_instances),200_000)
  testing.expect_value(t, len(fr.scatter_camera), 2)
  testing.expect_value(t, fr.stats.counts[.Scatter_In_Band], u64(100_000))
@@ -253,7 +253,7 @@ scatter_fade_batches_keep_trees_from_every_square :: proc(t: ^testing.T) {
 	fr := Frame_Render{packs = &packs, scatter_batches = batches, stats = {lod = stats[:]}}
 	camera := Camera_Pose{target = {0, 0, -1}, up = {0, 1, 0}, fov_y = 1.04719755}
 	view := scene_view_proj(camera, 1)
-	scatter_camera_prepare(&fr, {camera = camera, view_proj = view}, false)
+	scatter_camera_prepare(&fr, {camera = camera, view_proj = view})
 	frame_render_scatters(&fr, view, .Colour)
 
 	points := u64(len(groups) * len(instances))
@@ -291,4 +291,43 @@ scatter_shadow_culls_outside_ranges_within_a_square :: proc(t: ^testing.T) {
 	fr := Frame_Render{packs = &packs, scatter_batches = batches, stats = {lod = stats[:]}}
 	frame_render_scatters(&fr, mat4_identity(), .Shadow)
 	testing.expect_value(t, fr.stats.lod[0].scatter_casters[0], u64(1))
+}
+
+@(test)
+scatter_transient_upload_waits_for_first_pass :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	p: Packs
+	packs_init(&p, "missing-scatter-assets", context.allocator)
+	p.meshes = &f.meshes
+	defer packs_destroy(&p)
+	f.fr.packs = &p
+	lod_table_add(&f.meshes, "lod/tree", {tiers = []Lod_Tier{{mesh = "primitive/cube", until = 10}, {mesh = "primitive/sphere", until = 30}}})
+	id := scatter_add(&p, "scatter/test", {points = []Scatter_Point{{mesh = "lod/tree", pos = {0, 0, -9.5}, scale = 1}}})
+	node := Node{tag = .Scatter, payload = {scatter = {id = 71, scatter = id, rot = {w = 1}, tint = {1, 1, 1}, casts_shadow = true}}}
+	f.fr.submits.upload_clusters = proc(ctx: rawptr, clusters: Cluster_Frame) {
+		r := (^Recorder)(ctx)
+		r.cluster_uploads += 1
+		if len(r.passes) != 1 || r.pass_ends != 0 { r.early_uploads += 1 }
+	}
+	f.fr.submits.upload_scatter = proc(ctx: rawptr, slot: ^Instance_Slot, instances: []Surface_Instance) -> bool {
+		r := (^Recorder)(ctx)
+		r.scatter_uploads += 1
+		if len(r.passes) == 0 || r.passes[len(r.passes)-1].pass != .Main || r.lights_calls != 0 { r.early_uploads += 1 }
+		return true
+	}
+	for frame in 0 ..< 4 {
+		nodes := make([dynamic]Node, context.temp_allocator)
+		if frame % 2 == 0 { append(&nodes, ..light_nodes({light_sun({y = -1}, {r = 1})})) }
+		append(&nodes, node)
+		scene := scene_lit(nil, nil)
+		scene.nodes = roc_list_view(nodes[:])
+		frame_fixture_draw(&f, scene, scene, 0)
+		testing.expect_value(t, f.rec.passes[0].pass, Pass.Shadow if frame % 2 == 0 else Pass.Main)
+		testing.expect_value(t, f.rec.cluster_uploads, frame + 1)
+		testing.expect_value(t, f.rec.scatter_uploads, frame + 1)
+		testing.expect_value(t, f.rec.early_uploads, 0)
+	}
 }
