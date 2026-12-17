@@ -6,24 +6,38 @@ import "core:slice"
 import "core:strings"
 import "system"
 
-// MESH_PREFIX plus the stem of each .glb file in dir, sorted. These are the mesh names a Load can ask for.
 mesh_names_on_disk :: proc(dir: string, allocator: mem.Allocator) -> []string {
-	entries, err := system.read_all_directory_by_path(dir, context.temp_allocator)
-	if err != nil {
-		if err != .Not_Exist {
-			system.eprintfln("cannot read %v: %v; no mesh can load from it", dir, system.error_string(err))
-		}
-		return nil
-	}
-
-	names := make([dynamic]string, 0, len(entries), allocator)
-	for e in entries {
-		if e.type != .Directory && system.ext(e.name) == ".glb" && system.stem(e.name) != "" {
-			append(&names, strings.concatenate({MESH_PREFIX, system.stem(e.name)}, allocator))
-		}
-	}
+	names := make([dynamic]string, allocator)
+	mesh_names_collect(dir, "", &names)
 	slice.sort(names[:])
 	return names[:]
+}
+
+mesh_names_collect :: proc(dir, relative: string, names: ^[dynamic]string) {
+	path := dir
+	if relative != "" {
+		path = strings.concatenate({dir, "/", relative}, context.temp_allocator)
+	}
+	entries, err := system.read_all_directory_by_path(path, context.temp_allocator)
+	if err != nil {
+		if err != .Not_Exist {
+			system.eprintfln("cannot read %v: %v; no mesh can load from it", path, system.error_string(err))
+		}
+		return
+	}
+
+	for e in entries {
+		prefix := relative
+		if prefix != "" {
+			prefix = strings.concatenate({prefix, "/"}, context.temp_allocator)
+		}
+		if e.type == .Directory {
+			// Directory links have a separate type, so recursion cannot follow a link cycle.
+			mesh_names_collect(dir, strings.concatenate({prefix, e.name}, context.temp_allocator), names)
+		} else if system.ext(e.name) == ".glb" && system.stem(e.name) != "" {
+			append(names, strings.concatenate({MESH_PREFIX, prefix, system.stem(e.name)}, names.allocator))
+		}
+	}
 }
 
 // Loads dir/<name without mesh/>.glb into the next free slot. On failure the table does not

@@ -44,11 +44,14 @@ test_mesh_names_on_disk_are_each_glb_stem_in_sorted_order :: proc(t: ^testing.T)
 	files["a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
 	files["notes.txt"] = transmute([]byte)string("not a mesh")
 	files["sub/c.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	files["sub/a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	files["sub/deep/a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	files["folder.glb/notes.txt"] = nil
 	dir := temp_assets_dir(t, files)
 	defer os.remove_all(dir)
 
 	names := mesh_names_on_disk(dir, context.temp_allocator)
-	testing.expect(t, slice.equal(names, []string{"mesh/a", "mesh/b"}))
+	testing.expect(t, slice.equal(names, []string{"mesh/a", "mesh/b", "mesh/sub/a", "mesh/sub/c", "mesh/sub/deep/a"}))
 }
 
 @(test)
@@ -95,6 +98,57 @@ test_load_of_a_bare_mesh_name_gives_id_0 :: proc(t: ^testing.T) {
 	testing.expect_value(t, lines[2].id, u32(0))
 	testing.expect_value(t, len(p.logged_assets), 1)
 	testing.expect_value(t, table.count, len(Primitive) + 1)
+}
+
+@(test)
+test_pack_loads_nested_meshes_with_distinct_relative_names :: proc(t: ^testing.T) {
+	files := make(map[string][]byte, context.temp_allocator)
+	files["meshes/a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	files["meshes/ground/a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	files["meshes/ground/deep/a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+	dir := temp_assets_dir(t, files)
+	defer os.remove_all(dir)
+
+	table: Mesh_Table
+	mesh_table_init(&table, SMALL_MESHES + 3, context.allocator, context.allocator)
+	defer mesh_table_destroy(&table)
+	p: Packs
+	packs_init(&p, dir, context.allocator)
+	defer packs_destroy(&p)
+	skies: Sky_Table
+	images: Image_Table
+	audio: Audio
+	packs_attach(&p, &table, &skies, &images, &audio, context.allocator)
+
+	names := []string{"mesh/a", "mesh/ground/a", "mesh/ground/deep/a"}
+	lines, ok := pack_load(&p, "nested", names, context.temp_allocator)
+
+	testing.expect(t, ok)
+	testing.expect_value(t, len(lines), 3)
+	for line, i in lines {
+		testing.expect(t, line.id != 0)
+		testing.expect_value(t, table.meshes[mesh_slot(line.id)].name, names[i])
+	}
+	testing.expect(t, lines[0].id != lines[1].id && lines[1].id != lines[2].id && lines[0].id != lines[2].id)
+	testing.expect_value(t, len(p.logged_assets), 0)
+}
+
+when ODIN_OS != .Windows {
+	@(test)
+	test_mesh_discovery_does_not_follow_directory_link_cycles :: proc(t: ^testing.T) {
+		files := make(map[string][]byte, context.temp_allocator)
+		files["sub/a.glb"] = triangle_glb(TRIANGLE_PRIMITIVES)
+		dir := temp_assets_dir(t, files)
+		defer os.remove_all(dir)
+		link, _ := os.join_path({dir, "sub", "loop"}, context.temp_allocator)
+		err := os.symlink(dir, link)
+		testing.expect_value(t, err, nil)
+		if err != nil { return }
+
+		names := mesh_names_on_disk(dir, context.temp_allocator)
+
+		testing.expect(t, slice.equal(names, []string{"mesh/sub/a"}))
+	}
 }
 
 @(test)
