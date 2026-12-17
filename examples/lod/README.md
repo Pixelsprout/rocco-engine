@@ -23,3 +23,9 @@ The grey square is the near mesh. The green squares are Far ground.
 Their shared edge has no gap on native or WebGPU.
 See [Far ground](../../guide/streaming.md) for the World fields and resource reserve.
 The [verification report](../../docs/evidence/far-ground-2026-12-17.md) records the checks.
+
+The orange Draw sits inside the first fade band. Its cube and sphere share complementary screen pixels.
+A fade uses sixteen fixed Bayer levels. Repeat Bridge steps keep the same pixels.
+Scene depth uses the same coverage. Selection uses the tier with the larger weight.
+The last tier fades to nothing before its cull distance.
+Bridge `stats` also reports `draws_in_band`.

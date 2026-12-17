@@ -541,6 +541,7 @@ renderer_draw :: proc(ctx: rawptr, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mesh
 	vs := vs_params
 	fs := fs_params
 	fs.environment_params = r.environment.params
+ fs.environment_params.w = fs_params.environment_params.w
 	sg.apply_uniforms(UB_vs_params, {ptr = &vs, size = size_of(Vs_Params)})
 	if !r.has_material || fs != r.applied_material {
 		sg.apply_uniforms(UB_fs_params, {ptr = &fs, size = size_of(Fs_Params)})
@@ -623,7 +624,7 @@ renderer_depth :: proc(ctx: rawptr, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mes
  bindings := sg.Bindings{vertex_buffers = {0 = mesh.surface_vertices if part.raw_colour else mesh.vertices}, index_buffer = mesh.indices, views = {VIEW_base_tex = tex.view}, samplers = {SMP_base_smp = tex.sampler}}
  renderer_instance_bindings(r, &bindings)
  sg.apply_bindings(bindings)
- params := Shadow_Vs_Params{light_mvp = vs_params.mvp, shadow_material = {fs_params.material.w if part.material.alpha_mode == .Mask else -1, fs_params.tint.a, 0, 0}}
+ params := Shadow_Vs_Params{light_mvp = vs_params.mvp, shadow_material = {fs_params.material.w if part.material.alpha_mode == .Mask else -1, fs_params.tint.a, fs_params.environment_params.w, 0}}
  sg.apply_uniforms(UB_shadow_vs_params, {ptr = &params, size = size_of(params)})
  sg.draw(part.first, part.count, max(r.instance_count, 1))
 }

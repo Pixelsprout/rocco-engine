@@ -142,12 +142,14 @@ frame_render_instances :: proc(fr: ^Frame_Render, pass: Surface_Pass, pipeline: 
 		prepared := false
 		for &part in p.parts {
 			pp, ok := part_pipeline(part.material)
+   if pass != .Shadow { pp, ok = lod_colour_pipeline(p, part.material) }
 			if !ok || pp != pipeline { continue }
 			if !prepared {
 				if len(draw_params) > 0 { vs, base = draw_params[placed_index].vs_params, draw_params[placed_index].fs_params } else { vs, base = placed_draw_params(p, view_proj) }
 				prepared = true
 			}
-			fs := frame_render_part_params(base, &part)
+			if pass == .Shadow { base.environment_params.w = 0 }
+   fs := frame_render_part_params(base, &part)
 			if part.surface != nil && !shader_bool(shader_interface(part.surface.shader)["instancing"]) {
 				if fr.submits.submit_surface != nil { fr.submits.submit_surface(fr.submits.ctx, pass, p.mesh, &part, pipeline, vs, fs, nil) }
 				continue

@@ -173,6 +173,8 @@ Placed :: struct {
  lod: ^Mesh,
  lod_tier: int,
  lod_hidden: bool,
+ lod_weight: f32,
+ lod_scaled_distance: f32,
  source_draw: Draw,
 	draw_id: u64,
 	mesh:         ^Mesh,
@@ -416,6 +418,8 @@ frame_render_draw :: proc(
 		frame_render_shadow(fr, &lights, gathered.directionals[0].pos.xyz, view, &span, shadow)
 	}
 
+ // Cascades use the original placements; camera fades add a second tier afterward.
+ lod_camera_fades(fr, view, frame_walk.scene_values)
 	frame_render_begin_pass(fr, .Main, 0, env.clear, &span)
 	fr.submits.submit_lights(fr.submits.ctx, lights, clusters)
 	camera_frustum := frustum_from_matrix(view.view_proj)
@@ -498,12 +502,14 @@ frame_render_draw_params :: proc(p: ^Placed, view: Frame_View) -> Draw_Params {
 placed_draw_params :: proc(p: ^Placed, view_proj: Mat4) -> (vs: Vs_Params, fs: Fs_Params) {
  fs.tint = [4]f32{1, 1, 1, 1} if p.fallback else {p.tint.r, p.tint.g, p.tint.b, 1}
  fs.glow = [4]f32{} if p.fallback else {max(p.glow.r, 0), max(p.glow.g, 0), max(p.glow.b, 0), 0}
+ fs.environment_params.w = p.lod_weight
  vs = {mvp = view_proj * p.model, model = p.model, normal_model = draw_normal_matrix(p.transform)}
  return
 }
 
 frame_render_part_params :: proc(base: Fs_Params, part: ^Mesh_Part, resolved_alpha_policy := false) -> (params: Fs_Params) {
  material := part.material
+ if base.environment_params.w != 0 && material.alpha_mode == .Opaque { material.alpha_mode = .Mask; material.alpha_cutoff = 0 }
  params = base
  params.material = {material.roughness, material.metallic, 1 if material.unlit else 0, material.alpha_cutoff}
  params.emissive = {material.emissive.x, material.emissive.y, material.emissive.z, 0}
@@ -550,7 +556,7 @@ placed_has_blend :: proc(p: ^Placed) -> bool {
 @(private = "file")
 frame_render_submit_parts :: proc(fr: ^Frame_Render, d: Draw_Params, pipeline: Mesh_Pipeline) {
 	for &part in d.p.parts {
-		if p, ok := part_pipeline(part.material); ok && p == pipeline {
+		if p, ok := lod_colour_pipeline(d.p, part.material); ok && p == pipeline {
 			frame_render_submit_part(fr, d, &part, pipeline)
 		}
 	}
@@ -682,6 +688,7 @@ frame_room :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw) -> (room: Frame_Room
    }
   }
  }
+ lod_part_budget *= 2
  if lod_part_budget > fw.fr.draw_capacity - fw.part_draws_placed {
   fw.part_draws_seen += lod_part_budget
   return {}, false
@@ -733,11 +740,13 @@ frame_place :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw, room: Frame_Room, x
  lod: ^Mesh
  tier := -1
  hidden := false
+ scaled_distance := f32(0)
  if original, ok := mesh_lookup(fw.meshes, d.mesh); ok && len(original.lod.tiers) > 0 {
   lod = original
   center := box_transform(room.mesh.box, draw_model_matrix(x))
   distance := lod_distance(v3_length((center.min + center.max) * 0.5 - fw.view.camera.eye), x.scale, fw.view.camera.fov_y)
   picked: ^Mesh
+  scaled_distance = distance
   picked, tier = lod_pick(fw.meshes, lod.lod.tiers, distance)
   hidden = picked == nil
   if hidden { fw.fr.stats.counts[.Draws_Culled_Distance] += 1 } else {
@@ -752,7 +761,7 @@ frame_place :: #force_inline proc(fw: ^Frame_Walk, d: ^Draw, room: Frame_Room, x
 	append(
 		&fw.fr.placed,
 		Placed {
- lod = lod, lod_tier = tier, lod_hidden = hidden, source_draw = d^,
+ lod = lod, lod_tier = tier, lod_hidden = hidden, lod_scaled_distance = scaled_distance, source_draw = d^,
 			mesh = room.mesh,
 			draw_id = d.id,
 			selected = selected,
@@ -1137,7 +1146,7 @@ frame_render_depth :: proc(fr: ^Frame_Render, draws: []Draw_Params, view_proj: M
    for d in draws {
     if !d.p.camera_visible || (d.p.skin != nil) != skinned { continue }
     for &part in d.p.parts {
-     selected, writes := part_pipeline(part.material)
+     selected, writes := lod_colour_pipeline(d.p, part.material)
      if !writes || selected != pipeline { continue }
      fs := frame_render_part_params(d.fs_params, &part)
      if part.surface != nil {
@@ -1160,7 +1169,8 @@ frame_render_selection :: proc(fr: ^Frame_Render, draws: []Draw_Params, span: ^S
 				if !d.p.selected || !d.p.camera_visible || (d.p.skin != nil) != skinned { continue }
 				for &part in d.p.parts {
 					if selection_pipeline(part.material) != pipeline { continue }
-					fs := frame_render_part_params(d.fs_params, &part)
+					base := d.fs_params; base.environment_params.w = 0
+					fs := frame_render_part_params(base, &part)
 					if part.surface != nil {
 						if fr.submits.submit_surface != nil { fr.submits.submit_surface(fr.submits.ctx, .Selection, d.p.mesh, &part, pipeline, d.vs_params, fs, d.p.skin) }
 					} else if fr.submits.submit_selection != nil { fr.submits.submit_selection(fr.submits.ctx, d.p.mesh, &part, pipeline, d.vs_params, fs, d.p.skin) }
