@@ -1,56 +1,96 @@
 # Forest tree assets
 
-## Ash Medium
+The user supplied the manual exports from [EZ-Tree](https://www.eztree.dev/).
+The geometry comes from Ash Medium, Aspen Medium, Oak Medium, and Pine Large exports.
+Each species has a full mesh, a reduced mesh, and an LOD set.
+No export script is included.
 
-The user supplied these exports from https://www.eztree.dev/.
-The user confirmed the Ash Medium preset with unchanged settings, including the seed.
-The upstream preset seed is `36330`.
-The reference revision checked on 2026-12-18 is `dcf309bd86bd521083d9c70f01f2de45fdc7c457`.
-The GLBs do not record their export revision.
+## Source and presets
+
+The checked upstream main revision is `dcf309bd86bd521083d9c70f01f2de45fdc7c457`.
+The [upstream presets](https://github.com/dgreenheck/ez-tree/tree/dcf309bd86bd521083d9c70f01f2de45fdc7c457/src/lib/presets) are saved beside the meshes.
+The GLBs do not record the deployed website revision or seed.
 The reference revision does not establish the exact deployed exporter revision.
-The checked [preset](https://github.com/dgreenheck/ez-tree/blob/dcf309bd86bd521083d9c70f01f2de45fdc7c457/src/lib/presets/ash_medium.json) is saved beside these meshes as `ash-preset.json`.
+The user confirmed unchanged Ash Medium settings, including its default seed.
+The other source files carry no independent seed metadata.
 
-| File | Triangles | Height |
+| Species | Reference preset | Reference seed | Root scale |
+| --- | --- | ---: | ---: |
+| Ash | Ash Medium | 36330 | 0.4052038234247795 |
+| Aspen | Aspen Medium | 18020 | 0.22768019168479273 |
+| Oak | Oak Medium | 35729 | 0.2510873677606594 |
+| Pine | Pine Large | 44166 | 0.32109356818265333 |
+
+## Prepared meshes
+
+| Mesh | Triangles | Height (m) |
 | --- | ---: | ---: |
-| `ash-lod0.glb` | 11,072 | 20.000 m |
-| `ash-lod1.glb` | 4,464 | 20.266 m |
+| `ash-lod0.glb` | 11,072 | 20.000 |
+| `ash-lod1.glb` | 4,464 | 20.266 |
+| `aspen-lod0.glb` | 7,200 | 16.000 |
+| `aspen-lod1.glb` | 2,594 | 16.189 |
+| `oak-lod0.glb` | 13,806 | 18.000 |
+| `oak-lod1.glb` | 6,694 | 18.265 |
+| `pine-lod0.glb` | 19,392 | 22.000 |
+| `pine-lod1.glb` | 7,648 | 22.274 |
 
-Both root nodes use the scale `0.4052038234247795`.
-LOD0 defines the nominal 20 m height.
-LOD1 uses the same scale to preserve the trunk and branch alignment.
-Its larger leaf cards extend the crown slightly.
-The imported leaves use Mask transparency with cutoff 0.5 and double-sided rendering.
+LOD0 defines each nominal height.
+Both tiers use one root scale to preserve trunk and branch alignment.
+Larger reduced leaf cards increase the LOD1 bounds slightly.
+Aspen LOD1 has 2,594 triangles, which rounds to the specified 2.6k.
+All leaves use Mask transparency and double-sided rendering.
+The cutoff is 0.5 for broadleaf trees and 0.3 for Pine.
+The prepared geometry, indices, normals, and UVs match the supplied accessor bytes exactly.
+The standalone leaf PNGs also match the embedded replacement images exactly.
 
-The source `tree.glb` has the same geometry as `tree_LOD0.glb`.
-The source LOD2 has 2,036 triangles.
-The forest specification uses LOD0, LOD1, and a baked impostor, so LOD2 is not included.
-The LOD set uses distances 30, 150, and 1500, with a 12-by-12 atlas at 2048 pixels.
+The LOD sets live in `../lods/trees/`.
+Each uses distances 30, 150, and 1500, with a 12-by-12 impostor atlas at 2048 pixels.
+The supplied LOD2 exports are omitted because the last forest tier uses a baked impostor.
+The engine finds mesh files directly inside this folder.
 
-Preparation used a temporary local script to add root-node scales.
-No export script is included in the repository.
-The geometry buffers and embedded textures are unchanged.
+## Leaf images and credit
 
-## Engine check
+The replacement images use ambientCG assets by Lennart Demes:
 
-A temporary native scene loaded both mesh tiers and baked the 2048-pixel impostor.
-The Bridge captured 120 steps at a 1920-by-1080 framebuffer.
-An agent inspected the capture and confirmed foliage, trunk geometry, shadows, and the distant impostor.
-The importer generated missing tangents for the bark normal map and reported that warning.
-Raw inspection data, the capture, and the log are in `docs/evidence/raw/tree-import/`.
+- [Leaf Set 001](https://ambientcg.com/view?id=LeafSet001): Ash and Aspen leaf cutouts.
+- [Leaf Set 016](https://ambientcg.com/view?id=LeafSet016): Oak leaf cutouts.
+- [Leaf Set 019](https://ambientcg.com/view?id=LeafSet019): Pine spray.
 
-## Pending export requirements
+ambientCG publishes these assets under [CC0 1.0 Universal](https://docs.ambientcg.com/license/).
+The sources are the `1K-PNG` downloads, with Color and Opacity maps combined into RGBA.
+The original exported leaf images are replaced completely.
+The bark maps retain the EZ-Tree source images under the MIT notice below.
 
-The original embedded leaf image remains in these prepared files.
-Its CC0 source is unverified, and the specified replacement is not complete.
-No ambientCG replacement or credit is claimed.
-The exact deployed EZ-Tree exporter revision remains unverified.
-Aspen Medium, Oak Medium, and Pine Large exports are also outstanding.
-The export ticket remains open.
+Ash and Aspen use different leaf crops from Leaf Set 001.
+Oak uses the upper-left leaf from Leaf Set 016.
+Fourteen rotated leaf copies and a painted stem form each hanging broadleaf cluster.
+Pine uses the bottom spray from Leaf Set 019, rotated 90 degrees and resized to fit the card.
+Each final image is 1024 by 1024 pixels with transparent card margins.
+The clusters follow the exported card orientation without changing UVs.
+The Aspen material retains its exported yellow tint.
+
+## Preparation checklist
+
+1. Select the named preset on the recorded EZ-Tree revision.
+2. Keep the seed fixed for both tiers.
+3. Export LOD0 and LOD1 by hand.
+4. Measure the full mesh height from its positions.
+5. Divide the target height by the full mesh height.
+6. Apply that scale to each scene root in both tiers.
+7. Combine the CC0 color and opacity maps into leaf card images.
+8. Replace the embedded leaf image with the matching PNG.
+9. Preserve the geometry, UVs, materials, and alpha settings.
+10. Check the bounds, indices, triangle counts, and replacement images.
+11. Load both tiers and bake each impostor on native and WebGPU.
+
+The supplied website exports completed steps 1 to 3 before preparation.
+The website revision remains unrecorded, so this checklist cannot establish byte-for-byte export reproduction.
+The [asset check report](../../../../docs/evidence/forest-tree-assets-2026-12-18.md) records the preparation checks and preview commands.
+The host generates missing bark tangents and reports the source export limitation.
 
 ## Upstream notice
 
-The following notice comes from [EZ-Tree's license](https://github.com/dgreenheck/ez-tree/blob/main/LICENSE).
-It does not establish a separate CC0 source for the embedded leaf image.
+The following notice comes from [EZ-Tree's license](https://github.com/dgreenheck/ez-tree/blob/dcf309bd86bd521083d9c70f01f2de45fdc7c457/LICENSE).
 
 MIT License
 
