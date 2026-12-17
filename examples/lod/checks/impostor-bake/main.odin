@@ -50,6 +50,7 @@ init :: proc "c" () {
  engine.packs_init(&packs,os.args[1],context.allocator)
  engine.packs_attach(&packs,&renderer.meshes,&renderer.skies,&renderer.images,&audio,context.allocator)
  renderer.shaders=&packs.shaders
+ renderer.packs=&packs
  engine.renderer_init(&renderer,launch)
  debug_sampler=sg.make_sampler({min_filter=.NEAREST,mag_filter=.NEAREST,mipmap_filter=.NEAREST})
  target=engine.target_layer_make({768,384},1,.RGBA8,"atlas-evidence","",readable=true)
@@ -129,6 +130,7 @@ cleanup :: proc "c" () {
  context=saved
  engine.span_sink_write(&spans)
  engine.span_sink_destroy(&spans)
+ engine.shader_table_destroy(&renderer.impostor_defaults)
  engine.packs_destroy(&packs)
  engine.mesh_table_destroy(&renderer.meshes)
  engine.sky_table_destroy(&renderer.skies)

@@ -205,7 +205,7 @@ class PublishedCompilerTests(unittest.TestCase):
         self.assertEqual(manifest["prelude"], prelude_fingerprint(TOOLS / "contract-v1"))
         self.assertEqual([s["slang"] for s in manifest["shaders"]], ["glsl430", "hlsl5", "metal_macos", "wgsl"])
         for backend in manifest["shaders"]:
-            self.assertEqual(len(backend["programs"]), 10)
+            self.assertEqual(len(backend["programs"]), 14)
             for program in backend["programs"]:
                 for function in (program["vertex_func"], program["fragment_func"]):
                     code = payload[function["offset"]:function["offset"] + function["size"]]
@@ -214,9 +214,12 @@ class PublishedCompilerTests(unittest.TestCase):
                 sizes = {b["slot"]: b["size"] for b in program.get("uniform_blocks", [])}
                 self.assertEqual(sizes[0], 256)
                 self.assertEqual(sizes[1], 96)
-                self.assertEqual(sizes[4], 256)
+                if "impostor" in program["name"]:
+                    self.assertEqual(sizes[6], 256)
+                else:
+                    self.assertEqual(sizes[4], 256)
                 if program["name"].startswith("instanced"):
-                    self.assertEqual(len(program["attrs"]), 13)
+                    self.assertEqual(len(program["attrs"]), 8 if "impostor" in program["name"] else 13)
                 if program["name"].endswith("colour"):
                     self.assertEqual(sizes[2], 512)
                     storage = [v["storage_buffer"] for v in program["views"] if "storage_buffer" in v]
@@ -283,7 +286,7 @@ class PublishedCompilerTests(unittest.TestCase):
         self.assertEqual(manifest["interface"]["surface"]["max_displacement"], 0.25)
         for backend in manifest["shaders"]:
             for layout in ("surface", "skinned", "instanced"):
-                variants = [p for p in backend["programs"] if p["name"].startswith(layout + "_")]
+                variants = [p for p in backend["programs"] if p["name"].startswith(layout + "_") and "impostor" not in p["name"]]
                 self.assertEqual(len(variants), 4 if layout == "surface" else 3)
                 sources = [payload[p["vertex_func"]["offset"]:p["vertex_func"]["offset"] + p["vertex_func"]["size"]] for p in variants]
                 self.assertEqual(sources[0], sources[1])
@@ -317,7 +320,7 @@ class PublishedCompilerTests(unittest.TestCase):
         (self.game / "shaders.json").write_text(json.dumps(source))
         self.run_build()
         manifest, _ = decode(self.out / "Plain.shaderpack")
-        self.assertEqual(len(manifest["shaders"][0]["programs"]), 4)
+        self.assertEqual(len(manifest["shaders"][0]["programs"]), 6)
         self.assertEqual(manifest["interface"]["surface"]["parameters"], [])
         post, _ = decode(self.out / "Outline.shaderpack")
         self.assertEqual([p["name"] for p in post["shaders"][0]["programs"]], ["post_ldr"])
@@ -347,7 +350,7 @@ class PublishedCompilerTests(unittest.TestCase):
                        lambda p: p["attrs"][0].update(type="vec4"),
                        lambda p: p["views"][0]["texture"].update(slot=15)):
             changed = copy.deepcopy(reflection)
-            mutate(changed["shaders"][0]["programs"][0])
+            mutate(next(p for p in changed["shaders"][0]["programs"] if p["name"] == "surface_colour"))
             with self.assertRaises(BuildError):
                 validate_reflection(changed, declaration, contract)
         wgsl = [s["slang"] for s in reflection["shaders"]].index("wgsl")
@@ -355,7 +358,7 @@ class PublishedCompilerTests(unittest.TestCase):
                        lambda p: p["views"][0]["texture"].update(wgsl_group1_binding_n=40),
                        lambda p: p["samplers"][0].update(wgsl_group1_binding_n=p["samplers"][0]["slot"])):
             changed = copy.deepcopy(reflection)
-            mutate(changed["shaders"][wgsl]["programs"][0])
+            mutate(next(p for p in changed["shaders"][wgsl]["programs"] if p["name"] == "surface_colour"))
             with self.assertRaises(BuildError):
                 validate_reflection(changed, declaration, contract)
 

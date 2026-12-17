@@ -133,7 +133,7 @@ frame_render_instances :: proc(fr: ^Frame_Render, pass: Surface_Pass, pipeline: 
 	placed_count := len(draw_params) if len(draw_params) > 0 else len(fr.placed)
 	for placed_index in 0 ..< placed_count {
 		p := draw_params[placed_index].p if len(draw_params) > 0 else &fr.placed[placed_index]
-		if p.skin != nil { continue }
+		if p.skin != nil || p.impostor!=nil { continue }
 		if pass == .Shadow {
 			if p.shadow_count == 0 || cascade != nil && !cascade_covers(cascade^, p.light_box) { continue }
 		} else if !p.camera_visible { continue }

@@ -25,11 +25,11 @@ SHADER_ENGINE_VERTEX_SIZE :: 256
 SHADER_ENGINE_SKIN_SIZE :: 4096
 SHADER_GAME_VERTEX_SIZE :: 256
 @(rodata)
-SHADER_UNIFORM_SIZES := [6]int{SHADER_ENGINE_VERTEX_SIZE, 96, 512, SHADER_ENGINE_SKIN_SIZE, SHADER_GAME_VERTEX_SIZE, 256}
+SHADER_UNIFORM_SIZES := [7]int{SHADER_ENGINE_VERTEX_SIZE, 96, 512, SHADER_ENGINE_SKIN_SIZE, SHADER_GAME_VERTEX_SIZE, 256, 256}
 @(rodata)
 SHADER_BACKENDS := [4]string{"glsl430", "hlsl5", "metal_macos", "wgsl"}
 @(rodata)
-SHADER_PROGRAM_NAMES := [10]string{"surface_colour", "surface_shadow", "surface_selection", "skinned_colour", "skinned_shadow", "skinned_selection", "instanced_colour", "instanced_shadow", "instanced_selection", "surface_bake"}
+SHADER_PROGRAM_NAMES := [14]string{"surface_colour", "surface_shadow", "surface_selection", "skinned_colour", "skinned_shadow", "skinned_selection", "instanced_colour", "instanced_shadow", "instanced_selection", "surface_bake", "impostor_colour", "impostor_selection", "instanced_impostor_colour", "instanced_impostor_selection"}
 @(rodata)
 SHADER_PARAMETER_TYPES := [7]string{"Bool", "Colour", "Mat4", "F32", "Vec2", "Vec3", "Vec4"}
 @(rodata)
@@ -277,13 +277,13 @@ shader_manifest_validate :: proc(v: ^Shader_Validation, pkg: ^Shader_Package) ->
 		for input in shader_array(post["inputs"]) { name := shader_text(input); if !slice.contains([]string{"scene_colour", "scene_depth", "selection_coverage", "selection_depth"}, name) || inputs[name] { return shader_fail(v, "invalid Post input") }; inputs[name] = true }
 		if len(expected) == 0 || len(inputs) == 0 { return shader_fail(v, "Post requires a location and an input") }
 	} else {
-		for name, i in SHADER_PROGRAM_NAMES { if i >= 3 && i < 6 && !shader_bool(surface["skinning"]) || i >= 6 && i < 9 && !shader_bool(surface["instancing"]) { continue }; append(&expected, name) }
+		for name, i in SHADER_PROGRAM_NAMES { if i >= 3 && i < 6 && !shader_bool(surface["skinning"]) || (i >= 6 && i < 9 || i>=12) && !shader_bool(surface["instancing"]) { continue }; append(&expected, name) }
 	}
 	reference := make(map[string]Shader_Requirements, context.temp_allocator)
 	for backend, i in shader_array(root["shaders"]) {
 		if !shader_fields(v, backend, {"slang", "programs"}) { return false }
 		b := shader_object(backend)
-		if shader_text(b["slang"]) != SHADER_BACKENDS[i] || !shader_list(v, b["programs"], 10) || (len(shader_array(b["programs"])) != len(expected) && (pkg.post || len(shader_array(b["programs"])) != len(expected)-1)) { return shader_fail(v, "incomplete shader variants") }
+		if shader_text(b["slang"]) != SHADER_BACKENDS[i] || !shader_list(v, b["programs"], len(SHADER_PROGRAM_NAMES)) || (len(shader_array(b["programs"])) != len(expected) && (pkg.post || len(shader_array(b["programs"])) < len(expected)-5)) { return shader_fail(v, "incomplete shader variants") }
 		used := make(map[string]bool, context.temp_allocator)
 		for program in shader_array(b["programs"]) {
 			name := shader_text(shader_object(program)["name"])
@@ -292,7 +292,7 @@ shader_manifest_validate :: proc(v: ^Shader_Validation, pkg: ^Shader_Package) ->
 			budget := shader_requirements(shader_object(program))
 			if i == 0 { reference[name] = budget } else if reference[name] != budget { return shader_fail(v, "backend resource budgets differ") }
 		}
-  for name in expected {if name!="surface_bake" && !used[name] {return shader_fail(v,"missing required shader variant")}}
+  for name in expected {if name!="surface_bake" && !strings.contains(name,"impostor_") && !used[name] {return shader_fail(v,"missing required shader variant")}}
 
 	}
 	return true
@@ -367,7 +367,7 @@ shader_program_validate :: proc(v: ^Shader_Validation, value: json.Value, backen
 		if a, exists := p[key]; exists { if !shader_list(v, a, 16) { return false } }
 	}
 	attrs: [13]bool
-	ceiling := 0 if pkg.post else 13 if strings.has_prefix(name, "instanced") else 7 if strings.has_prefix(name, "skinned") else 5
+	ceiling := 8 if strings.has_prefix(name,"instanced_impostor") else 0 if pkg.post else 13 if strings.has_prefix(name, "instanced") else 7 if strings.has_prefix(name, "skinned") else 5
 	for attr in shader_array(p["attrs"]) {
 		if !shader_fields(v, attr, {"slot", "type", "base_type"}, {"glsl_name", "hlsl_sem_name", "hlsl_sem_index"}) { return false }
 		a := shader_object(attr); slot := shader_int(a["slot"])
@@ -375,15 +375,17 @@ shader_program_validate :: proc(v: ^Shader_Validation, value: json.Value, backen
 		type := "vec4"
 		if slot == 0 || slot == 2 || ceiling == 13 && slot >= 9 && slot <= 11 { type = "vec3" }
 		if slot == 3 { type = "vec2" }; if ceiling == 7 && slot == 5 { type = "uvec4" }
+		if strings.has_prefix(name,"instanced_impostor") {type="vec3" if slot>=4 && slot<=6 else "vec4"}
 		if shader_text(a["type"]) != type || shader_text(a["base_type"]) != ("UInt" if type == "uvec4" else "Float") { return shader_fail(v, "vertex attribute differs from engine layout") }
 		for key in ([]string{"glsl_name", "hlsl_sem_name"}) { if x, has := a[key]; has && !shader_identifier(shader_text(x)) { return shader_fail(v, "invalid attribute identifier") } }
 		if x, has := a["hlsl_sem_index"]; has && (shader_int(x) < 0 || shader_int(x) > 15) { return shader_fail(v, "invalid attribute semantic index") }
 	}
-	blocks: [6]bool
+	blocks: [7]bool
 	for block in shader_array(p["uniform_blocks"]) {
 		if !shader_fields(v, block, {"slot", "stage", "size", "struct_name", "inst_name"}, {"glsl_uniforms", "hlsl_register_b_n", "msl_buffer_n", "wgsl_group0_binding_n"}) { return false }
 		b := shader_object(block); slot := shader_int(b["slot"])
-		if slot < 0 || slot >= 6 || blocks[slot] { return shader_fail(v, "invalid uniform block slot") }; blocks[slot] = true
+		if slot < 0 || slot >= 7 || blocks[slot] { return shader_fail(v, "invalid uniform block slot") }; blocks[slot] = true
+		if slot==6 && !strings.contains(name,"impostor") {return shader_fail(v,"impostor transforms are unavailable in mesh programs")}
 		if slot == 2 && !strings.has_suffix(name,"_colour") { return shader_fail(v,"lighting uniforms are unavailable in coverage passes") }
 		size := SHADER_UNIFORM_SIZES[slot]
 		if pkg.post { if slot != 1 && slot != 5 { return shader_fail(v, "invalid Post uniform block") }; if slot == 1 { size = 128 } }

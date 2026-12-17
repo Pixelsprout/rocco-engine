@@ -49,6 +49,8 @@ Mesh_Shaders :: struct {
 }
 
 Renderer :: struct {
+ impostor_defaults: Shader_Table,
+ packs: ^Packs,
 	depth_pips, skinned_depth_pips: [Mesh_Pipeline]sg.Pipeline,
 	pips:               [Mesh_Pipeline]sg.Pipeline,
 	instanced_pips, instanced_shadow_pips, instanced_depth_pips: [Mesh_Pipeline]sg.Pipeline,
@@ -136,6 +138,7 @@ skinned_draw_capacity :: proc(draws: int) -> int {
 // sample count and the formats, or sokol rejects the pipelines. The sample
 // count comes from the Launch.
 renderer_init :: proc(r: ^Renderer, launch: Launch) {
+ renderer_impostor_init(r,launch)
  r.meshes.bake_renderer=r
 	cluster_sizes := [3]uint{MAX_POINT_LIGHTS * size_of(Packed_Light), CLUSTER_COUNT * size_of(Cluster_Range), CLUSTER_INDEX_LIMIT * size_of(u32)}
 	for size, i in cluster_sizes {
@@ -600,6 +603,7 @@ renderer_submits :: proc(r: ^Renderer) -> Frame_Render_Submits {
 		submit_lights = renderer_lights,
 		upload_clusters = renderer_upload_clusters,
 		submit_surface = renderer_surface,
+ submit_impostor = renderer_impostor,
 		submit_depth = renderer_depth,
 		submit_selection = renderer_selection,
 		prepare_post = renderer_prepare_post,

@@ -73,8 +73,8 @@ def main():
         hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         for shader, target in zip(manifest["shaders"], combined["shaders"]):
             for program in shader["programs"]:
-                # The MRT bake uses the offscreen fixture in examples/lod/checks.
-                if program["name"] == "surface_bake":
+                # Atlas programs need the initialized atlases in the examples/lod/checks fixtures.
+                if program["name"] == "surface_bake" or "impostor" in program["name"]:
                     continue
                 program = copy.deepcopy(program)
                 for stage in ("vertex_func", "fragment_func"):
