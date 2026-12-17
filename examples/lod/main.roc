@@ -11,22 +11,22 @@ import pf.Scatter
 import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest]
 
-Model : { scatter : U32, world : U32, cube : U32, sphere : U32, plane : U32, cylinder : U32 }
+Model : { points : U64, reported : Bool, scatter : U32, world : U32, cube : U32, sphere : U32, plane : U32, cylinder : U32 }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "LOD sets", width: 800, height: 600 } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { scatter: 0, world: 0, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), plane: Mesh.primitive(Plane), cylinder: Mesh.primitive(Cylinder) }
+	model = { points: 0, reported: Bool.False, scatter: 0, world: 0, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), plane: Mesh.primitive(Plane), cylinder: Mesh.primitive(Cylinder) }
 	{ model, commands: [Load({ pack: "shapes", assets: ["scatter/shapes", "lod/shapes", "prefab/ground"] }), Load({ pack: "near", assets: ["chunk/ground/0_0"] })] }
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, pack, manifest| if (pack == "near") model else { ..model, scatter: Mesh.resolve(manifest, "scatter/shapes"), world: Mesh.resolve(manifest, "prefab/ground"), cube: Mesh.resolve(manifest, "lod/shapes"), sphere: Mesh.resolve(manifest, "lod/shapes"), cylinder: Mesh.resolve(manifest, "lod/shapes") }
+loaded = |model, pack, manifest| if (pack == "near") { ..model, points: Scatter.find(manifest, "chunk/ground/0_0").fold(0, |count, scatter| count + scatter.meshes.fold(0, |total, mesh| total + mesh.points.len())) } else { ..model, scatter: Mesh.resolve(manifest, "scatter/shapes"), world: Mesh.resolve(manifest, "prefab/ground"), cube: Mesh.resolve(manifest, "lod/shapes"), sphere: Mesh.resolve(manifest, "lod/shapes"), cylinder: Mesh.resolve(manifest, "lod/shapes") }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, _input, _results, _dt| { model, commands: [] }
+step = |model, _input, _results, _dt| if (model.points > 0 and !model.reported) { model: { ..model, reported: Bool.True }, commands: [Log("Chunk Scatter points: ${model.points.to_str()}")] } else { model, commands: [] }
 
 view : Model -> Vocabulary.Scene
 view = |model| {

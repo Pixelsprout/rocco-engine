@@ -422,12 +422,13 @@ Roc_Loaded_Arg2 :: struct {
 	content: Roc_Loaded_Arg2_Content,
 	clips: Roc_List(Roc_Loaded_Arg2_Clips),
 	name: Roc_Str,
+	scatters: Roc_List(Roc_Loaded_Arg2_Scatters),
 	duration: f32,
 	id: u32,
 	size: Roc_Loaded_Arg2_Size,
 }
 
-#assert(size_of(Roc_Loaded_Arg2) == (136 when ROC_POINTER_64 else 96))
+#assert(size_of(Roc_Loaded_Arg2) == (160 when ROC_POINTER_64 else 112))
 #assert(align_of(Roc_Loaded_Arg2) == 8)
 #assert(offset_of(Roc_Loaded_Arg2, content) == 0)
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.content)) == (72 when ROC_POINTER_64 else 56))
@@ -435,11 +436,13 @@ Roc_Loaded_Arg2 :: struct {
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.clips)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Loaded_Arg2, name) == (96 when ROC_POINTER_64 else 68))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.name)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Loaded_Arg2, duration) == (120 when ROC_POINTER_64 else 80))
+#assert(offset_of(Roc_Loaded_Arg2, scatters) == (120 when ROC_POINTER_64 else 80))
+#assert(size_of(type_of(Roc_Loaded_Arg2{}.scatters)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Loaded_Arg2, duration) == (144 when ROC_POINTER_64 else 92))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.duration)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2, id) == (124 when ROC_POINTER_64 else 84))
+#assert(offset_of(Roc_Loaded_Arg2, id) == (148 when ROC_POINTER_64 else 96))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.id)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2, size) == (128 when ROC_POINTER_64 else 88))
+#assert(offset_of(Roc_Loaded_Arg2, size) == (152 when ROC_POINTER_64 else 100))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.size)) == 8)
 
 Roc_Loaded_Arg2_Content_Tag :: enum u8 {
@@ -890,6 +893,51 @@ Roc_Loaded_Arg2_Clips :: struct {
 #assert(size_of(type_of(Roc_Loaded_Arg2_Clips{}.duration)) == 4)
 #assert(offset_of(Roc_Loaded_Arg2_Clips, id) == (28 when ROC_POINTER_64 else 16))
 #assert(size_of(type_of(Roc_Loaded_Arg2_Clips{}.id)) == 4)
+
+Roc_Loaded_Arg2_Scatters :: struct {
+	meshes: Roc_List(Roc_Loaded_Arg2_Scatters_Meshes),
+	scatter: Roc_Str,
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Scatters) == (48 when ROC_POINTER_64 else 24))
+#assert(align_of(Roc_Loaded_Arg2_Scatters) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Loaded_Arg2_Scatters, meshes) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters{}.meshes)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Loaded_Arg2_Scatters, scatter) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters{}.scatter)) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Loaded_Arg2_Scatters_Meshes :: struct {
+	mesh: Roc_Str,
+	points: Roc_List(Roc_Loaded_Arg2_Scatters_Meshes_Points),
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Scatters_Meshes) == (48 when ROC_POINTER_64 else 24))
+#assert(align_of(Roc_Loaded_Arg2_Scatters_Meshes) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes, mesh) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes{}.mesh)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes, points) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes{}.points)) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Loaded_Arg2_Scatters_Meshes_Points :: struct {
+	scale: f32,
+	x: f32,
+	y: f32,
+	yaw: f32,
+	z: f32,
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Scatters_Meshes_Points) == 20)
+#assert(align_of(Roc_Loaded_Arg2_Scatters_Meshes_Points) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes_Points, scale) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes_Points{}.scale)) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes_Points, x) == 4)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes_Points{}.x)) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes_Points, y) == 8)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes_Points{}.y)) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes_Points, yaw) == 12)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes_Points{}.yaw)) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes_Points, z) == 16)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes_Points{}.z)) == 4)
 
 Roc_Loaded_Arg2_Size :: struct {
 	h: u32,
@@ -2689,6 +2737,7 @@ roc_loaded_arg2_decref :: proc(value: Roc_Loaded_Arg2) {
 	roc_loaded_arg2_content_decref(value.content)
 	roc_list_decref_roc_loaded_arg2_clips(value.clips)
 	roc_str_decref(value.name)
+	roc_list_decref_roc_loaded_arg2_scatters(value.scatters)
 }
 
 roc_loaded_arg2_content_decref :: proc(value: Roc_Loaded_Arg2_Content) {
@@ -2764,6 +2813,16 @@ roc_loaded_arg2_content_world_grid_decref :: proc(value: Roc_Loaded_Arg2_Content
 
 roc_loaded_arg2_clips_decref :: proc(value: Roc_Loaded_Arg2_Clips) {
 	roc_str_decref(value.name)
+}
+
+roc_loaded_arg2_scatters_decref :: proc(value: Roc_Loaded_Arg2_Scatters) {
+	roc_list_decref_roc_loaded_arg2_scatters_meshes(value.meshes)
+	roc_str_decref(value.scatter)
+}
+
+roc_loaded_arg2_scatters_meshes_decref :: proc(value: Roc_Loaded_Arg2_Scatters_Meshes) {
+	roc_str_decref(value.mesh)
+	roc_list_decref_roc_loaded_arg2_scatters_meshes_points(value.points)
 }
 
 roc_step_arg1_decref :: proc(value: Roc_Step_Arg1) {
@@ -3024,6 +3083,30 @@ roc_list_from_slice_roc_loaded_arg2_clips :: proc(elems: []Roc_Loaded_Arg2_Clips
 	return roc_list_from_slice_with(elems, true)
 }
 
+roc_list_decref_roc_loaded_arg2_scatters :: proc(list: Roc_List(Roc_Loaded_Arg2_Scatters)) {
+	roc_list_decref_elements(list, roc_loaded_arg2_scatters_decref)
+}
+
+roc_list_from_slice_roc_loaded_arg2_scatters :: proc(elems: []Roc_Loaded_Arg2_Scatters) -> Roc_List(Roc_Loaded_Arg2_Scatters) {
+	return roc_list_from_slice_with(elems, true)
+}
+
+roc_list_decref_roc_loaded_arg2_scatters_meshes :: proc(list: Roc_List(Roc_Loaded_Arg2_Scatters_Meshes)) {
+	roc_list_decref_elements(list, roc_loaded_arg2_scatters_meshes_decref)
+}
+
+roc_list_from_slice_roc_loaded_arg2_scatters_meshes :: proc(elems: []Roc_Loaded_Arg2_Scatters_Meshes) -> Roc_List(Roc_Loaded_Arg2_Scatters_Meshes) {
+	return roc_list_from_slice_with(elems, true)
+}
+
+roc_list_decref_roc_loaded_arg2_scatters_meshes_points :: proc(list: Roc_List(Roc_Loaded_Arg2_Scatters_Meshes_Points)) {
+	roc_list_decref_flat(list)
+}
+
+roc_list_from_slice_roc_loaded_arg2_scatters_meshes_points :: proc(elems: []Roc_Loaded_Arg2_Scatters_Meshes_Points) -> Roc_List(Roc_Loaded_Arg2_Scatters_Meshes_Points) {
+	return roc_list_from_slice_with(elems, false)
+}
+
 roc_list_decref_roc_step_arg1_gamepads :: proc(list: Roc_List(Roc_Step_Arg1_Gamepads)) {
 	roc_list_decref_elements(list, roc_step_arg1_gamepads_decref)
 }
@@ -3198,6 +3281,8 @@ roc_decref :: proc {
 	roc_loaded_arg2_content_world_decref,
 	roc_loaded_arg2_content_world_grid_decref,
 	roc_loaded_arg2_clips_decref,
+	roc_loaded_arg2_scatters_decref,
+	roc_loaded_arg2_scatters_meshes_decref,
 	roc_step_arg1_decref,
 	roc_step_arg1_gamepads_decref,
 	roc_step_arg1_pointer_decref,
@@ -3240,6 +3325,9 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_loaded_arg2_content_prefab_properties,
 	roc_list_decref_roc_loaded_arg2_content_world_grid_squares,
 	roc_list_decref_roc_loaded_arg2_clips,
+	roc_list_decref_roc_loaded_arg2_scatters,
+	roc_list_decref_roc_loaded_arg2_scatters_meshes,
+	roc_list_decref_roc_loaded_arg2_scatters_meshes_points,
 	roc_list_decref_roc_step_arg1_gamepads,
 	roc_list_decref_u8,
 	roc_list_decref_roc_step_arg2_contacts,
@@ -3271,6 +3359,9 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_loaded_arg2_content_prefab_properties,
 	roc_list_from_slice_roc_loaded_arg2_content_world_grid_squares,
 	roc_list_from_slice_roc_loaded_arg2_clips,
+	roc_list_from_slice_roc_loaded_arg2_scatters,
+	roc_list_from_slice_roc_loaded_arg2_scatters_meshes,
+	roc_list_from_slice_roc_loaded_arg2_scatters_meshes_points,
 	roc_list_from_slice_roc_step_arg1_gamepads,
 	roc_list_from_slice_u8,
 	roc_list_from_slice_roc_step_arg2_contacts,

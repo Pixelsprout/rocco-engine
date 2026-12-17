@@ -20,3 +20,23 @@ The host reserves GPU buffers and uniforms for 4096 Far ground pieces across all
 If a World exceeds the remaining reserve, the host logs a resource error and draws no Far ground for that World.
 A GPU allocation failure releases that World's incomplete Far ground.
 The reserve does not use `capacity.meshes` or `capacity.draws`.
+
+### Read Scatter points
+
+Each Chunk Manifest entry has `scatters`, grouped by Scatter and mesh asset names.
+The Scatter asset's own entry has no points.
+`Scatter.find` reads the square by its full Chunk name:
+
+```roc
+loaded = |model, _pack, manifest| {
+    trees = Scatter.find(manifest, "chunk/forest/0_0")
+    { ..model, trees }
+}
+```
+
+Each mesh group has `points`, with `x`, `y`, `z`, `yaw`, and `scale`.
+Use these positions with the collide package and a trunk radius for each mesh.
+Points include authored World node and Group poses.
+They use the World file's coordinates, as Heightfield tiles do.
+Later Scene placement does not rewrite a Manifest that `loaded` already received.
+A square includes its lower x/z edges and excludes its upper edges.
