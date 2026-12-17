@@ -163,14 +163,14 @@ lod_resolve_parts :: proc(p: ^Packs, draw: ^Draw, mesh: ^Mesh, values: []Shader_
   materials := make([]type_of(draw.materials.elements[0]), int(draw.materials.length), context.temp_allocator)
   count := 0
   for &assignment in draw.materials.elements[:draw.materials.length] {
-   if surface_slot_valid(p, &assignment.slot, &selected, mesh) { materials[count] = assignment^; count += 1 }
+   if surface_slot_valid(p, &assignment.slot, &selected, mesh) { materials[count] = assignment; count += 1 }
   }
   selected.materials.elements = raw_data(materials)
   selected.materials.length = uint(count)
   slots := make([]type_of(draw.slot_materials.elements[0]), int(draw.slot_materials.length), context.temp_allocator)
   count = 0
   for &assignment in draw.slot_materials.elements[:draw.slot_materials.length] {
-   if surface_slot_valid(p, &assignment.slot, &selected, mesh) { slots[count] = assignment^; count += 1 }
+   if surface_slot_valid(p, &assignment.slot, &selected, mesh) { slots[count] = assignment; count += 1 }
   }
   selected.slot_materials.elements = raw_data(slots)
   selected.slot_materials.length = uint(count)
