@@ -179,7 +179,7 @@ void main() {
             source = source.replace("@@SURFACE_HOOK@@", "void rocco_surface(inout Surface s, SurfaceInput i) {}")
             source = source.replace("Surface imported_surface() {", "Surface mesh_imported_surface() {")
             source = source.replace("    rocco_surface(s, surface_input());", "")
-            self.append("vec4 v_col; vec3 v_nrm; vec3 v_geometry; vec3 v_world; vec2 v_uv; vec4 v_tng; float v_time; vec4 v_instance_tint; vec4 imp_base; vec3 imp_nrm;")
+            self.append("vec4 v_col; vec3 v_nrm; vec3 v_geometry; vec3 v_world; vec2 v_uv; vec4 v_tng; float v_time; vec4 v_instance_tint; vec4 imp_base; vec3 imp_nrm; bool imp_keep; float imp_depth;")
             source = source.replace("SurfaceInput surface_input()", "Surface imported_surface();\nSurfaceInput surface_input()")
             before, after = source.split("@@LIGHTING_HOOK@@")
             self.append(before)
@@ -195,9 +195,9 @@ void main() {
             self.append(fragment)
             self.append("Surface imported_surface() { Surface s; s.base_colour=imp_base.rgb*tint.rgb; s.opacity=imp_base.a*tint.a; s.occlusion=1.0; s.metallic=material.y; s.roughness=material.x; s.emission=emissive.rgb+glow.rgb; s.normal=imp_nrm; s.unlit=material.z!=0.0; return s; }")
             if render_pass == "colour":
-                self.append("out vec4 frag_colour; void main() { impostor_sample(); frag_colour = surface_color(false); }")
+                self.append("out vec4 frag_colour; void main() { impostor_sample(); vec4 colour = surface_color(false); if (!imp_keep) { discard; } gl_FragDepth=imp_depth; frag_colour = colour; }")
             else:
-                self.append("layout(location=0) out float selected_coverage; layout(location=1) out float selected_depth; void main() { impostor_sample(); selected_coverage=1.0; selected_depth=gl_FragDepth; }")
+                self.append("layout(location=0) out float selected_coverage; layout(location=1) out float selected_depth; void main() { impostor_sample(); if (!imp_keep) { discard; } gl_FragDepth=imp_depth; selected_coverage=1.0; selected_depth=imp_depth; }")
             self.append("@end")
             self.append(f"@program {prefix}_{render_pass} {prefix}_vs {prefix}_{render_pass}_fs")
 

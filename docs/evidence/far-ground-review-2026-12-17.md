@@ -8,7 +8,7 @@ The fix resolves the Image through the shared asset loader before retaining its 
 The loader preserves failed-fetch and prepared-upload rules.
 Nested Worlds still expand as plain Prefabs, without Far ground.
 
-Machine: Darwin arm64. Toolchains: Odin `dev-2026-11:9a6991685`, Roc `0.1.0-RC2`.
+Machine: Darwin arm64. Toolchains: Odin `dev-2026-11:9a6991685`, Roc `0.1.0`.
 Base commit: `75e0308479cf8bdd9ebd6c3c3793132b521192f3`.
 The commit containing this report contains the checked changes.
 

@@ -33,12 +33,12 @@ void impostor_sample() {
  vec4 ba,bb,bc,na,nb,nc;vec3 pa,pb,pc;
  imp_frame(a,ba,na,pa);imp_frame(b,bb,nb,pb);imp_frame(c,bc,nc,pc);
  imp_base=ba*w.x+bb*w.y+bc*w.z;
- if(imp_base.a<0.5)discard;
+ imp_keep=imp_base.a>=0.5;
  float weight=environment_params.w;
- if(weight!=0.0&&((weight>0.0)!=(imp_bayer()<abs(weight))))discard;
+ imp_keep=imp_keep && (weight==0.0 || ((weight>0.0)==(imp_bayer()<abs(weight))));
  vec3 local=w.x>=w.y&&w.x>=w.z?pa:(w.y>=w.z?pb:pc);
  v_world=(imp_model*vec4(local,1)).xyz;
- vec4 clip=imp_mvp*vec4(v_world,1);gl_FragDepth=clip.z/clip.w;
+ vec4 clip=imp_mvp*vec4(v_world,1);imp_depth=clip.z/clip.w;
  imp_nrm=normalize((imp_normal*vec4((na.rgb*w.x+nb.rgb*w.y+nc.rgb*w.z)*2.0-1.0,0)).xyz);
  v_nrm=imp_nrm;v_geometry=imp_nrm;v_col=vec4(1);v_uv=vec2(0);v_tng=vec4(1,0,0,1);v_time=0;v_instance_tint=vec4(1);
 }
