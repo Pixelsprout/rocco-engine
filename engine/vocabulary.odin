@@ -60,6 +60,7 @@ Node_Tag :: Roc_VocabularyNode_Tag
 Group :: Roc_VocabularyNode_Group
 Attach :: Roc_VocabularyNode_Attach
 Attach_Config :: Roc_VocabularyNode_Attach_0
+Scatter_Node :: Roc_VocabularyNode_Scatter
 Draw :: Roc_VocabularyNode_Draw
 Draw_Pose :: Roc_VocabularyNode_Draw_Pose
 Collider :: Roc_VocabularyNode_Collider

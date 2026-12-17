@@ -258,7 +258,7 @@ test_prefab_file_reads_the_village :: proc(t: ^testing.T) {
 			case Prefab_File_Group: groups += 1
 			case Prefab_File_Instance: placed += 1
 			case Prefab_File_Marker: if len(node.tags) == 1 && node.tags[0] == "mesh_info" { mesh_info += 1 }
-			case Prefab_File_Light, Prefab_File_Speaker:
+			case Prefab_File_Scatter, Prefab_File_Light, Prefab_File_Speaker:
 			}
 		}
 	}

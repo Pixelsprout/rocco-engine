@@ -963,6 +963,7 @@ leaves_under = |parent, node| match node {
 	# Only the host poses a Skin, so a test cannot place an Attach's children.
 	Attach(_, _) => []
 	Draw(d) => [Draw(in_world(parent, d))]
+	Scatter(s) => [Scatter(in_world(parent, s))]
 	Collider(c) => [Collider(in_world(parent, c))]
 	Light(Point(l)) => [Light(Point({ ..l, pos: Pose.compose(parent, { pos: l.pos, rot: Quat.identity }).pos }))]
 	Light(Directional(l)) => [Light(Directional({ ..l, dir: Quat.rotate(l.dir, parent.rot) }))]

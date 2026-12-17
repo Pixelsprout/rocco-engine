@@ -146,7 +146,8 @@ pack_asset_paths :: proc(p: ^Packs, kind: Asset_Kind, name: string, allocator :=
 	exact: []string
 	folder: string
 	#partial switch kind {
-	case .Lod:
+	case .Scatter: exact={asset_path(kind,scatter_dir(p),name)}
+ case .Lod:
  exact = {asset_path(kind, fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes")), name)}
  case .Mesh:
 		exact = {asset_path(kind, p.mesh_dir, name)}

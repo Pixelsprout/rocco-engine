@@ -768,3 +768,18 @@ the number of its assets that are loaded.
 [Heightfield.grid]: https://pixelsprout.dev/projects/rocco/api/platform/Heightfield/#Heightfield.grid
 
 A World can build [Far ground](streaming.md) from its Heightfield for squares whose Chunks are not loaded.
+
+A Scatter asset lives at `assets/scatters/<stem>.json` with a `scatter/<stem>` name:
+
+```json
+{"meshes":[{"mesh":"mesh/tree","points":[[0,0,0,0,1]]}]}
+```
+
+Each point gives x, y, z, yaw in radians, and positive uniform scale.
+A Load holds the meshes that the Scatter names.
+An LOD name holds the LOD set; load its mesh tiers separately.
+Place its id with `Scatter({ ..Scatter.default, scatter: id })`.
+A Scatter has Pose, tint, glow, material, shadow, and shader values for all points.
+Blend parts draw nothing and log once.
+Scatter points do not consume `capacity.draws`.
+The host reserves 256 placements and 4096 part batches per pass, and logs reserve exhaustion once.

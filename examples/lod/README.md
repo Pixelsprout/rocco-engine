@@ -29,3 +29,15 @@ A fade uses sixteen fixed Bayer levels. Repeat Bridge steps keep the same pixels
 Scene depth uses the same coverage. Selection uses the tier with the larger weight.
 The last tier fades to nothing before its cull distance.
 Bridge `stats` also reports `draws_in_band`.
+
+The four green cubes come from `scatter/shapes`.
+The host draws their sealed instance buffer without adding Draw entries.
+A Scatter node starts from `Scatter.default` and names the asset id from its Manifest.
+Changing its Pose or colours builds a new buffer while the old buffer draws.
+Scatter points cast shadows but do not enter selection coverage.
+
+The host reserves 256 simultaneous Scatter placements and 4096 part batches per pass.
+If either reserve is exhausted, the host logs the failure once.
+The uniform reserve reduces the maximum `capacity.draws` to 273191.
+
+The [Scatter evidence report](../../docs/evidence/scatter-2026-12-17.md) records its checks.
