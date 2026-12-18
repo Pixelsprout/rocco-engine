@@ -45,3 +45,5 @@ The default 960 × 540 window uses high DPI. Pass `--full-hd` for a 1920 × 1080
 See the [asset preparation guide](tools/README.md) and [tree sources](assets/meshes/README.md).
 
 The [M5 selection report](../../docs/evidence/forest-selection-m5-2026-12-18.md) compares tree and shadow counts with the budget.
+
+The [M5 timing report](../../docs/evidence/forest-gate-m5-2026-12-18.md) gives the windowed results with and without shadows.
