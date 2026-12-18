@@ -71,6 +71,32 @@ For `off`, I replaced `Light.sun` with `Light.directional` in a game copy.
 For `reduced`, I used the original light and changed the second tier in all four LOD files.
 For `short`, I also changed `Scene.shadow.distance`.
 
+These commands reproduce the variants from the repository root with the same probe host.
+Use a fresh output directory for a repeat measurement.
+
+```sh
+out="$PWD/docs/evidence/raw/forest-m5"
+cp -R examples/forest/assets "$out/assets"
+mkdir examples/forest_probe
+cp examples/forest/main.roc examples/forest/Player.roc examples/forest_probe/
+cd examples/forest_probe
+export ROCCO_HEADLESS=1 ROCCO_EXIT_AFTER_FRAMES=2520
+sed -i '' 's/Light.sun(/Light.directional(/' main.roc
+roc build --target=arm64mac --output=./off.bin main.roc
+ROCCO_ASSETS=../forest/assets ROCCO_SPANS_CSV="$out/off.csv" ./off.bin
+
+for species in ash aspen oak pine; do
+  sed -i '' 's/"until": 150$/"until": 100/' "$out/assets/lods/trees/$species.json"
+done
+export ROCCO_ASSETS="$out/assets"
+ROCCO_SPANS_CSV="$out/reduced.csv" ../forest/forest.bin
+sed -i '' 's/Light.directional(/Light.sun(/; s/distance: 150.0/distance: 100.0/' main.roc
+roc build --target=arm64mac --output=./short.bin main.roc
+ROCCO_SPANS_CSV="$out/short.csv" ./short.bin
+cd "$out"
+python3 summarize.py
+```
+
 ## Windowed gate still required
 
 Build the unmodified host with `roc scripts/build.roc host --release --spans`.
