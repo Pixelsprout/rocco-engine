@@ -43,3 +43,5 @@ The first request lets the Packs load. The second request runs the 1.8 m eye-hei
 The default 960 × 540 window uses high DPI. Pass `--full-hd` for a 1920 × 1080 window with high DPI off.
 
 See the [asset preparation guide](tools/README.md) and [tree sources](assets/meshes/README.md).
+
+The [M5 selection report](../../docs/evidence/forest-selection-m5-2026-12-18.md) compares tree and shadow counts with the budget.

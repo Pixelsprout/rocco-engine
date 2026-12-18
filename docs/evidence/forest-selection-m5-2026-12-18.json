@@ -1,0 +1,114 @@
+{
+  "mode": "Headless selection only",
+  "frames": 2400,
+  "columns": [
+    "median",
+    "p95"
+  ],
+  "runs": {
+    "selection": {
+      "scatter_points_0": [
+        45.0,
+        51.0
+      ],
+      "scatter_points_1": [
+        572.0,
+        621.0
+      ],
+      "scatter_points_2": [
+        29294.0,
+        46917.0
+      ],
+      "view_triangles": [
+        3628985.0,
+        3962286.0
+      ],
+      "scatter_casters_": [
+        6426.0,
+        6606.05
+      ],
+      "scatter_shadow_triangles_": [
+        39621075.0,
+        41306434.2
+      ]
+    },
+    "off": {
+      "scatter_points_0": [
+        45.0,
+        51.0
+      ],
+      "scatter_points_1": [
+        572.0,
+        621.0
+      ],
+      "scatter_points_2": [
+        29294.0,
+        46917.0
+      ],
+      "view_triangles": [
+        3628985.0,
+        3962286.0
+      ],
+      "scatter_casters_": [
+        0.0,
+        0.0
+      ],
+      "scatter_shadow_triangles_": [
+        0.0,
+        0.0
+      ]
+    },
+    "reduced": {
+      "scatter_points_0": [
+        45.0,
+        51.0
+      ],
+      "scatter_points_1": [
+        269.0,
+        298.0
+      ],
+      "scatter_points_2": [
+        29535.0,
+        47242.0
+      ],
+      "view_triangles": [
+        2033719.0,
+        2270112.0
+      ],
+      "scatter_casters_": [
+        6426.0,
+        6606.05
+      ],
+      "scatter_shadow_triangles_": [
+        39621075.0,
+        41306434.2
+      ]
+    },
+    "short": {
+      "scatter_points_0": [
+        45.0,
+        51.0
+      ],
+      "scatter_points_1": [
+        269.0,
+        298.0
+      ],
+      "scatter_points_2": [
+        29535.0,
+        47242.0
+      ],
+      "view_triangles": [
+        2033719.0,
+        2270112.0
+      ],
+      "scatter_casters_": [
+        3262.0,
+        3349.0
+      ],
+      "scatter_shadow_triangles_": [
+        25492590.0,
+        26508725.3
+      ]
+    }
+  }
+}
