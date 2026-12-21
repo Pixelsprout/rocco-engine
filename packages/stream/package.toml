@@ -1,0 +1,4 @@
+description = "World streaming policy for rocco games: loads and unloads chunks from the player's position, nearest first"
+tags = ["rocco", "game-engine", "gamedev", "streaming", "open-world", "3d"]
+license = "UPL-1.0"
+docs = "https://pixelsprout.dev/projects/rocco/docs/"
