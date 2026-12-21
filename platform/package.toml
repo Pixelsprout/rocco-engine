@@ -1,0 +1,4 @@
+description = "Roc platform for a 3D game engine written in Odin: pure Roc game logic over a model, with the host doing rendering, UI and sound"
+tags = ["rocco", "game-engine", "gamedev", "3d", "odin", "wasm", "audio", "ui"]
+license = "UPL-1.0"
+docs = "https://pixelsprout.dev/projects/rocco/docs/"
