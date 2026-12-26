@@ -1,0 +1,4 @@
+description = "WebSocket client for rocco games: a pure connection state over the Ports of the websocket extension"
+tags = ["rocco", "game-engine", "gamedev", "websocket", "networking", "multiplayer"]
+license = "UPL-1.0"
+docs = "https://pixelsprout.dev/projects/rocco/docs/"
