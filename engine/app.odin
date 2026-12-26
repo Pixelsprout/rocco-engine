@@ -39,6 +39,9 @@ State :: struct {
 	spans:             Span_Sink,
 	capture:           Capture_Sink,
 	bridge:            Bridge,
+	// What the tell op and the extensions send, waiting for the next step.
+	ports:             Port_Queue,
+	extensions:        Extensions,
 	audio:             Audio,
 	// The pointer of the last step taken, for the hit test after the layout.
 	pointer:           Ui_Pointer,
@@ -96,6 +99,7 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		mode = mode,
 		exit_after_frames = exit_after_frames,
 		assets_dir = assets_dir_from_env(),
+		extensions_dir = extensions_dir_from_env(),
 		seed = seed_from_env(),
 		args = args_from_env(),
 		spans_csv = spans_csv_from_env(exit_after_frames),

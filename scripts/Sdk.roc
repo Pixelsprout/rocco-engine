@@ -36,7 +36,7 @@ Sdk := [].{
 
 	# The one list of the platform and the packages that a release bundles and
 	# documents. A package comes after each package that it imports.
-	package_names = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller", "stream"]
+	package_names = ["platform", "linalg", "mesh", "ui", "camera", "collide", "controller", "stream", "websocket"]
 
 	parse : List(Str) -> Try(Command, [Usage])
 	parse = |args| match args {
@@ -471,12 +471,12 @@ expect {
 ## The package folders must match the bundle list, in any order.
 expect {
 	actual = [
-		check_package_list(["camera", "collide", "controller", "linalg", "mesh", "stream", "ui"]),
+		check_package_list(["camera", "collide", "controller", "linalg", "mesh", "stream", "ui", "websocket"]),
 		check_package_list(["camera", "collide", "linalg", "mesh", "ui"]),
 	]
 	expected = [
 		Ok({}),
-		Err(PackageListDiffers({ folders: ["camera", "collide", "linalg", "mesh", "platform", "ui"], listed: ["camera", "collide", "controller", "linalg", "mesh", "platform", "stream", "ui"] })),
+		Err(PackageListDiffers({ folders: ["camera", "collide", "linalg", "mesh", "platform", "ui"], listed: ["camera", "collide", "controller", "linalg", "mesh", "platform", "stream", "ui", "websocket"] })),
 	]
 	actual == expected
 }

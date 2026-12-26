@@ -331,6 +331,7 @@ Roc_Init_Commands_Tell :: struct {
 
 Roc_Launch_Arg0 :: Roc_Init_Arg0
 Roc_Launch :: struct {
+	extensions: Roc_List(Roc_Str),
 	window: Roc_Launch_Window,
 	capacity: Roc_Launch_Capacity,
 	shadow_cascades: u32,
@@ -338,17 +339,19 @@ Roc_Launch :: struct {
 	step_hz: u32,
 }
 
-#assert(size_of(Roc_Launch) == (88 when ROC_POINTER_64 else 68))
+#assert(size_of(Roc_Launch) == (112 when ROC_POINTER_64 else 80))
 #assert(align_of(Roc_Launch) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Launch, window) == 0)
+#assert(offset_of(Roc_Launch, extensions) == 0)
+#assert(size_of(type_of(Roc_Launch{}.extensions)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Launch, window) == (24 when ROC_POINTER_64 else 12))
 #assert(size_of(type_of(Roc_Launch{}.window)) == (40 when ROC_POINTER_64 else 24))
-#assert(offset_of(Roc_Launch, capacity) == (40 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Launch, capacity) == (64 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Launch{}.capacity)) == 32)
-#assert(offset_of(Roc_Launch, shadow_cascades) == (72 when ROC_POINTER_64 else 56))
+#assert(offset_of(Roc_Launch, shadow_cascades) == (96 when ROC_POINTER_64 else 68))
 #assert(size_of(type_of(Roc_Launch{}.shadow_cascades)) == 4)
-#assert(offset_of(Roc_Launch, shadow_map) == (76 when ROC_POINTER_64 else 60))
+#assert(offset_of(Roc_Launch, shadow_map) == (100 when ROC_POINTER_64 else 72))
 #assert(size_of(type_of(Roc_Launch{}.shadow_map)) == 4)
-#assert(offset_of(Roc_Launch, step_hz) == (80 when ROC_POINTER_64 else 64))
+#assert(offset_of(Roc_Launch, step_hz) == (104 when ROC_POINTER_64 else 76))
 #assert(size_of(type_of(Roc_Launch{}.step_hz)) == 4)
 
 Roc_Launch_Window :: struct {
@@ -2726,6 +2729,7 @@ roc_init_commands_tell_decref :: proc(value: Roc_Init_Commands_Tell) {
 }
 
 roc_launch_decref :: proc(value: Roc_Launch) {
+	roc_list_decref_roc_str(value.extensions)
 	roc_launch_window_decref(value.window)
 }
 

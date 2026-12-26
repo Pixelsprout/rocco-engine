@@ -280,7 +280,7 @@ odin_rule = |odin_package| match odin_package {
 	# this define. CI builds it the same way.
 	"scripts/gpu-timing-check" => { builds: Cross(["windows_amd64"]), defines: ["-define:ROCCO_D3D_GPU_TIMING=true"] }
 	# The web host builds these for wasm32, so check that target too.
-	"engine" | "engine/arenas" | "engine/system" => { builds: Cross(ci_targets.append("freestanding_wasm32")), defines: [] }
+	"engine" | "engine/arenas" | "engine/system" | "extensions/abi" => { builds: Cross(ci_targets.append("freestanding_wasm32")), defines: [] }
 	_ => { builds: Cross(ci_targets), defines: [] }
 }
 

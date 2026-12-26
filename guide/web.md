@@ -256,6 +256,8 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   4 KB loses its last words, and the page's console says so. The Seed is 0,
   and the `ROCCO_*` switches such as `ROCCO_HEADLESS` and `ROCCO_EXIT_AFTER_FRAMES`
   do nothing.
+- **Extensions.** A page loads no shared library, so a game whose
+  `Launch.extensions` names one stops at the start.
 - **The Bridge.** A page cannot listen on a socket, so it connects out to
   a Relay. The next section shows how.
 - **Vsync.** The browser draws on its own refresh, so the page ignores a

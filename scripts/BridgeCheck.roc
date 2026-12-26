@@ -1,12 +1,16 @@
+import pf.Duration
 import pf.Env
 import pf.OsStr
 import pf.Path
+import pf.Sleep
 import pf.Stderr
 import pf.Stdout
+import pf.Tcp
 import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
+import ws.Server
 
 BridgeCheck := [].{
 	usage =
@@ -18,6 +22,8 @@ BridgeCheck := [].{
 		\\
 		\\  bridge-echo           tells, ui.over, ui.scroll, picks, and a real click
 		\\                        injected with devices on
+		\\  websocket             its extension connects to a server in this check,
+		\\                        and sends and receives over the real socket
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -92,6 +98,7 @@ drive_games! = |{ out, suffix, tmp }| {
 	log_dir = tmp.display()
 	io = BridgeIo.checks
 	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
+	check_websocket!(io, { suffix, log_dir })?
 	Checks.run_game!(io, { game: "tutorial/03-moving", suffix, log_dir, drive!: |bridge| drive_moving!(bridge, shot) })?
 	Checks.run_game!(io, { game: "tutorial/08-sound", suffix, log_dir, drive!: drive_sound! })?
 	Checks.run_game!(io, { game: "tutorial/09-gamepad", suffix, log_dir, drive!: drive_gamepad! })?
@@ -465,6 +472,79 @@ drive_echo! = |bridge| {
 	drive_echo_devices!(bridge)?
 	_ = send!(bridge, Quit)?
 	Ok({})
+}
+
+# The game gets the URL of a server that this check runs in the same thread. The
+# extension also works while the Bridge holds the game between two requests, so
+# the server can wait for the game's bytes here.
+check_websocket! = |io, { suffix, log_dir }| {
+	listener = Tcp.listen!("127.0.0.1", 0, socket_wait)?
+	url = "ws://127.0.0.1:${listener.local_port!()?.to_str()}/"
+	Checks.run_game!(io, { game: "websocket", suffix, args: [url], log_dir, drive!: |bridge| drive_websocket!(bridge, listener) })
+}
+
+drive_websocket! = |bridge, listener| {
+	_ = send!(bridge, Hello({}))?
+	dialled = commands_of(send!(bridge, Step({ tap: ["Space"] }))?)?
+	check!(dialled.is_empty(), "websocket: Space sends nothing before the connection opens: ${list_text(dialled)}")?
+
+	link = listener.accept!({ accept_timeout: After(socket_wait), io_timeout: socket_wait })?
+	accepted = Server.accept!(socket_transport, link, {}) ? |problem| CheckFailed("websocket: the handshake: ${Str.inspect(problem)}")
+	step_until_note!(bridge, "Connected. Space turns the cube")?
+
+	sent = commands_of(send!(bridge, Step({ tap: ["Space"] }))?)?
+	check!(sent == [tell_command("websocket", "text 1.1 turn")], "websocket: Space Tells the extension: ${list_text(sent)}")?
+	(asked, message) = accepted.conn.receive!() ? |problem| CheckFailed("websocket: the server receives: ${Str.inspect(problem)}")
+	check!(message == Text("turn"), "websocket: the server gets the game's message: ${Str.inspect(message)}")?
+
+	still = cube_rotation!(bridge)?
+	answered = asked.send!(message) ? |problem| CheckFailed("websocket: the server sends: ${Str.inspect(problem)}")
+	step_until!(bridge, "the server's message turns the cube", || Ok(cube_rotation!(bridge)? != still))?
+
+	closing = answered.close!(4001, "bye") ? |problem| CheckFailed("websocket: the server closes: ${Str.inspect(problem)}")
+	step_until_note!(bridge, "Closed with 4001 bye. R connects again")?
+	ended = closing.receive!().map_ok(|(_, late)| late)
+	check!(ended == Err(Closed({ code: 4001, reason: "", by: Us, clean: Bool.True })), "websocket: the game's side answers the close: ${Str.inspect(ended)}")?
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
+socket_transport = {
+	write_bytes!: |conn, bytes| match conn.write_bytes!(bytes) {
+		Ok({}) => Ok(conn)
+		Err(problem) => Err(TcpFailed(Str.inspect(problem)))
+	},
+	read_up_to!: |conn, count| match conn.read_up_to!(count) {
+		Ok([]) => Ok((conn, End))
+		Ok(bytes) => Ok((conn, Data(bytes)))
+		# receive! waits again after TimedOut, so a silent game would hang the check.
+		Err(problem) => Err(TcpFailed(Str.inspect(problem)))
+	},
+}
+
+socket_wait : Duration
+socket_wait = Duration.seconds(30)
+
+step_until_note! = |bridge, note| step_until!(bridge, "the game shows \"${note}\"", || Ok(ui_strings(Checks.items_at(send!(bridge, Scene)?, ["scene", "ui"])?).contains(note)))
+
+# The bytes arrive a moment after the call that sent them, so this steps until
+# they do, for about 5 seconds.
+step_until! = |bridge, message, is_done!| {
+	var $tries = 0
+	while !is_done!()? {
+		if $tries == 500 {
+			return Err(CheckFailed("${message}: not after ${$tries.to_str()} steps"))
+		}
+		$tries = $tries + 1
+		Sleep.millis!(10)?
+		_ = send!(bridge, Step({}))?
+	}
+	check!(Bool.True, message)
+}
+
+cube_rotation! = |bridge| {
+	draws = Checks.items_at(send!(bridge, Scene)?, ["scene", "nodes"])?.keep_oks(|node| node.get("Draw"))
+	Checks.field(draws.first() ?? JsonValue.Null, ["rot"])
 }
 
 # bridge-echo casts its Raycast in the Scene of the click step, so the pick
