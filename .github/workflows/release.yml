@@ -43,11 +43,18 @@ jobs:
         run: |
           roc scripts/build.roc host --release
           roc scripts/build.roc inputs --release
+          roc scripts/build.roc extension websocket
 
       - uses: actions/upload-artifact@v4
         with:
           name: target-arm64mac
           path: platform/targets/arm64mac/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-arm64mac
+          path: examples/websocket/extensions/websocket.dylib
           if-no-files-found: error
 
   linux:
@@ -73,12 +80,18 @@ jobs:
       - name: Build the host and inputs in the Linux image
         run: |
           docker run --rm -v "$PWD":/work rocco-linux sh -c \
-            'sh scripts/linux/build-sokol.sh && sh scripts/linux/build-miniaudio.sh && roc scripts/build.roc host --release && roc scripts/build.roc inputs --release'
+            'sh scripts/linux/build-sokol.sh && sh scripts/linux/build-miniaudio.sh && roc scripts/build.roc host --release && roc scripts/build.roc inputs --release && roc scripts/build.roc extension websocket'
 
       - uses: actions/upload-artifact@v4
         with:
           name: target-x64glibc
           path: platform/targets/x64glibc/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-x64glibc
+          path: examples/websocket/extensions/websocket.so
           if-no-files-found: error
 
   windows:
@@ -121,6 +134,7 @@ jobs:
         run: |
           roc scripts/build.roc host --release
           roc scripts/build.roc inputs --release
+          roc scripts/build.roc extension websocket
 
       # The bundle holds only the files platform/main.roc names, not debug info.
       - uses: actions/upload-artifact@v4
@@ -129,6 +143,12 @@ jobs:
           path: |
             platform/targets/x64win/
             !platform/targets/x64win/*.pdb
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-x64win
+          path: examples/websocket/extensions/websocket.dll
           if-no-files-found: error
 
   web:
@@ -235,6 +255,11 @@ jobs:
           path: platform/targets/wasm32
       - uses: actions/download-artifact@v5
         with:
+          pattern: extension-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/extensions
+      - uses: actions/download-artifact@v5
+        with:
           name: tour-artifacts
           path: ${{ runner.temp }}/tour
 
@@ -254,6 +279,11 @@ jobs:
           # A game outside a checkout downloads rocco_web.py to make its Web build.
           echo "$PWD/scripts/rocco_web.py" >> "$RUNNER_TEMP/assets"
           echo "--url=rocco_web=$RELEASE_BASE/rocco_web.py" >> "$RUNNER_TEMP/urls"
+          # A game that names an extension ships its library for each OS.
+          for library in websocket.so websocket.dylib websocket.dll; do
+            test -f "$RUNNER_TEMP/extensions/$library"
+            echo "$RUNNER_TEMP/extensions/$library" >> "$RUNNER_TEMP/assets"
+          done
           cat "$RUNNER_TEMP/urls"
 
       # docs --check also fails on an item with no ## comment or a stale guide page.

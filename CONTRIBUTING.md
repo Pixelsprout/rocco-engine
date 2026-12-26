@@ -149,14 +149,15 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | `host` | When `engine/` changes. | `odin build engine -build-mode:static -debug -define:ROCCO_TRACK_ALLOC=true -vet -strict-style` into `platform/targets/<target>/`. With `--release`, it uses `-o:speed` and drops `-debug` and `ROCCO_TRACK_ALLOC`. `--release --track-alloc` keeps `ROCCO_TRACK_ALLOC`, which turns on the host tracking allocator and its leak report at exit. `--spans` and `--release --spans` add `-define:ROCCO_SPANS=true`, which turns on the Span timers. The step deletes the old library first. |
 | `inputs` | Once, and after a sokol, Clay, miniaudio or SDK update. | Copies the debug sokol archives, Clay's `clay.a` and the debug miniaudio archive into `platform/targets/<target>/`. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
 | `game <name>` | When anything changes. | `roc build` in `examples/<name>/`. The binary takes the name of the last folder, so `game tutorial/01-window` writes `examples/tutorial/01-window/01-window.bin`. |
+| `extension <name>` | When a file in `extensions/<name>/` or `extensions/abi/` changes. | `odin build extensions/<name> -build-mode:dll`, which writes the shared library into `examples/<name>/extensions/`, where the example of that name looks for it. |
 | `shaders` | When a file in `engine/shaders/` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin` and `engine/shader_particles.odin`. Then `scripts/SokolShdc.roc` moves the GL storage buffers of the clustered sources to bindings 0 to 2. It runs the `sokol-shdc` in `ROCCO_SHDC`, or else the one on `PATH`, and skips if there is neither. If a step fails, both files keep their old bytes. CI runs it on each OS and fails if a file changes. |
 | `font` | When the bake tool or the font changes. | `odin run scripts/font_bake`, which writes `engine/font_baked.odin` from `scripts/fonts/AtkinsonHyperlegible-Regular.ttf`. Keeps the committed file if `odin` is not on `PATH` or the tool fails. On Linux, build Odin's stb libraries first with `"$(odin root)/vendor/stb/src/build_stb.sh"`. Then runs `font-table`. |
 | `font-table` | When `engine/font_baked.odin` changes. | Writes `packages/ui/Font.roc`, the advances and the kern pairs that `Ui.measure` reads, from `engine/font_baked.odin`. `all` runs it, so CI fails on a stale file. |
 | `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `roc scripts/tools.roc host-check` fails if either file is stale. |
-| `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide`, `packages/controller` and `packages/stream`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
+| `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide`, `packages/controller`, `packages/stream` and `packages/websocket`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
 | `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `roc scripts/tools.roc alloc-check` and `roc scripts/tools.roc host-check` read them. |
 | `bench <game>[,<game>...] [n...] [--windowed]` | To measure one or more bench games. | `host --release --spans`, `inputs --release` and `roc build` in each `bench/<game>/`. Then it runs one sweep over N from 64 to 16,384 in powers of two, or only the N given, with all games and N in one shuffled order. See "Benchmarks". A Spans host stops any run without `ROCCO_SPANS_CSV` and `ROCCO_EXIT_AFTER_FRAMES`, so run `all` again before you run the examples. |
-| `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`. With `--release`, it passes `--release` to `host` and `inputs`. |
+| `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `extension websocket`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game websocket`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`. With `--release`, it passes `--release` to `host` and `inputs`. |
 
 Use debug for local work. Use `--release` for CI and the bundle, so CI tests
 the files that ship. `platform/main.roc` names the sokol archives with no
@@ -194,7 +195,7 @@ authoring proof.
 
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
-pong, bridge-echo, glow, mask, widgets and each tutorial chapter for one
+pong, bridge-echo, websocket, glow, mask, widgets and each tutorial chapter for one
 frame, runs the Bridge check and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
 diff and runs the audit. The Linux job runs
 `scripts/linux/in-container.sh --release` in the Docker image and runs the
@@ -211,10 +212,12 @@ fourth job runs the generator tests, regenerates the Linux stubs
 and fails on a diff.
 
 `.github/workflows/release.yml` runs on each `v*` tag. Each OS builds its
-host and inputs with `--release` and uploads `platform/targets/<target>/`. A
+host and inputs with `--release` and uploads `platform/targets/<target>/`. It
+also builds the websocket extension, and the release holds each library, such
+as `websocket.so`. A
 Linux job runs `roc scripts/tools.roc sdk bundle`, which runs `roc bundle` for the platform
 and for `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`,
-`packages/collide`, `packages/controller` and `packages/stream`. It publishes each bundle in a
+`packages/collide`, `packages/controller`, `packages/stream` and `packages/websocket`. It publishes each bundle in a
 prerelease, named `<name>-<hash>.tar.zst`. `roc bundle` takes no file outside
 the package folder, so in a package that imports a sibling, such as
 `../linalg/main.roc`, `sdk bundle --base` points the import at the
@@ -584,6 +587,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `examples/entity-game/` | A game with entities: WASD moves the player, the camera follows, pickups open a door. Its meshes are in `assets/meshes/` and its sky in `assets/sky/meadow/`. |
 | `examples/pong/` | Two-player pong: W and S move the left paddle, UP and DOWN the right, SPACE pauses. Its `Scene.ui` shows the score, a banner when paused or won, and the keys. It is the UI test for CI. |
 | `examples/bridge-echo/` | A game for the Bridge check: it Listens on the port `echo` and Tells each message back. |
+| `examples/websocket/` | Two games on one server turn the same cube. It uses `packages/websocket` and the websocket extension, and the Bridge check drives it against a server of its own. |
 | `examples/glow/` | A dark Scene with a glowing window and two orbs. Each orb is a glowing sphere with a Point Light that lights the floor. A ribbed panel with a normal map and an occlusion map hangs on the wall, and a small light circles in front of it. The Scene has bloom with a strength of 0.2. T cycles the tone map from Aces to AgX to Neutral, and B turns the bloom off and on. |
 | `examples/glow/source/make_panel.py` | Builds `panel.glb`, the ribbed panel, with its normal map, its packed occlusion, roughness and metallic image, and `TANGENT`. Run it from the repository root with `python3 examples/glow/source/make_panel.py`. A rerun writes the same bytes. |
 | `examples/mask/` | Cutout parts under a Sun. A double-sided and a single-sided chain-link fence stand in front of a red and a blue cube, a double-sided leaf turns above Pip, and Pip walks a circle with round holes in its shell. The camera circles the Scene. Space stops and starts the motion, and Left and Right turn the camera. |
@@ -603,6 +607,9 @@ does not call it again. After a change to `launch`, restart the game.
 | `packages/collide/` | The collide package for same-step collision in `step`. `Solids` files boxes and spheres in a grid and pushes a capsule out of them. `Ground` answers the surface under a point from a plane, a height grid, the resident Heightfield tiles of a World or the tops of Solids. It imports `packages/linalg`. Games import it as `import collide.Solids` and `import collide.Ground`. |
 | `packages/controller/` | The controller package for a third-person character. `Controller.step` turns an Intent into a move over a Ground and around Solids in the same step: walk, gallop, jump, glide, coyote time, the jump buffer, step-up, Stick to ground and the slope limit. Tuning sets the numbers. It imports `packages/collide` and `packages/linalg`. Games import it as `import controller.Controller`. |
 | `packages/stream/` | The Streaming policy for a World. `Streaming.update` takes the player's position and returns the Chunks to unload, then the Chunks to load, nearest first, under the `max_requests` and `max_chunks` caps. It imports nothing. Games import it as `import stream.Streaming`. |
+| `packages/websocket/` | The websocket package holds one WebSocket connection as a pure value. It makes the Tells for the websocket extension and reads its messages. It imports `Base64` from the released `roc-websocket` package. Games import it as `import websocket.WebSocket`. |
+| `extensions/abi/` | The C ABI between the host and an extension, as an Odin package. See ADR 0065. |
+| `extensions/websocket/` | The websocket extension: a WebSocket client on the port `websocket`. `client.odin` holds the connections and never touches the ABI, so its tests run without a host. |
 | `packages/mesh/` | The mesh package resolves mesh ids from the manifest with `primitive` and `resolve`, Clip ids and durations with `clip` and `clip_duration`, and a fade Clip's time at the main Clip's phase with `synced_time`. Games import it as `import mesh.Mesh as Mesh`. |
 | `packages/ui/` | The UI package for the `Scene.ui` tree. Games write `Panel(config, [...])` and `Text(...)` themselves and take the configs from here: `default_panel` holds Clay's defaults, `default_text` the Text defaults, and `float_at`, `panel`, `label` and `pad_all` are small helpers. `measure`, `fit` and `wrap` measure, cut and wrap text with the host's font numbers. Games import it as `import ui.Ui`. The widget modules `Button`, `Focus`, `Dropdown`, `Accordion` and `Scroll`, with `Widget` for their shared types, keep their state in the game's Model and return a `Ui.Node`. The game turns it into an Element with `Node.build`. |
 | `bench/model-size/` | The idiomatic Model size bench game: `step` moves N entities, N from the first Arg, and `view` always returns 100 Draws. The Seed places the entities. |
