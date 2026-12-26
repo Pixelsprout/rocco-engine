@@ -150,7 +150,7 @@ test_bridge_scene_after_a_step_that_delivered_shows_no_ports :: proc(t: ^testing
 	err := bridge_open(&s.bridge, 0, context.allocator)
 	testing.expect_value(t, err, nil)
 	defer bridge_close(&s.bridge)
-	bridge_ports_push(&s.bridge.ports, "town", "hello")
+	port_queue_push(&s.ports, "town", "hello")
 	step_request := strings.builder_make(context.temp_allocator)
 	testing.expect_value(t, bridge_handle(&s, `{"op":"step"}`, &step_request), Bridge_Next.Hold)
 
