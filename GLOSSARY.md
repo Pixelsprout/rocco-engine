@@ -878,20 +878,24 @@ shipped output only. See ADR 0044.
 _Avoid_: import, compile, cook, convert
 
 **Editor**:
-A Rocco app that launches a game and inspects or edits its run over the Bridge.
+A composition of Mods for authoring a game's Prefabs and inspecting its run.
 _Avoid_: IDE, studio, inspector, tool
 
 **Shell**:
-The Editor app itself, which lays out the Panes and composes the Tools.
+The app that composes the Editor's Mods and lays out its Panes.
 _Avoid_: frame, host, workspace, window
 
+**Mod**:
+A stock or custom part of an Editor that contributes UI and behavior
+through a defined interface with the Shell.
+
 **Pane**:
-One rectangle of the Shell's layout, filled by one Tool.
+One rectangle of the Shell's layout where a Mod can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
 **Tool**:
-A Roc package for one editing job, such as the Files Tool. Its core names no
-Rocco type, so any Roc app can use it; a Pane shows it through `packages/ui`.
+A Roc package for one editing job, such as browsing files. Its core names
+no Rocco type, so a Mod or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
 
 **Scene pane**:
