@@ -3,19 +3,23 @@ import linalg.Vec3
 
 Properties :: {}.{
 	Input : List([Position(Vec3.Vec3)])
-	Output : Editor.Output(Properties)
+	Step : Editor.Output(Properties, { observed : Editor.Selection })
 	View : [NoSelection, Group(Editor.Group)]
 
-	init : {} -> Output
-	init = |_| { model: {}, observed: NoSelection, commands: [] }
+	init : {} -> Editor.Output(Properties, {})
+	init = |_| { model: {}, commands: [] }
 
-	step : Properties, { context : Editor.Context, input : Input } -> Output
+	step : Properties, { context : Editor.Context, input : Input } -> Step
 	step = |model, { context, input }| {
 		commands = match context.selection {
 			NoSelection => []
 			Selected(path) => input.map(|Position(pos)| SetPosition(path, pos))
 		}
-		{ model, observed: context.selection, commands }
+		{
+			model,
+			observed: context.selection,
+			commands,
+		}
 	}
 
 	view : Properties, Editor.Context -> View

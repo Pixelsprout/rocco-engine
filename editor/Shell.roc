@@ -3,23 +3,43 @@ import Properties
 import Tree
 
 ## The default Editor composition. Input has already been routed to each Pane.
-Shell :: { context : Editor.Context, tree : Tree, properties : Properties }.{
+Shell :: {
+	context : Editor.Context,
+	tree : Tree,
+	properties : Properties,
+}.{
 	Input : { tree : Tree.Input, properties : Properties.Input }
-	View : { tree : Tree.View, properties : Properties.View, preview : Editor.Context }
+	View : {
+		tree : Tree.View,
+		properties : Properties.View,
+		preview : Editor.Context,
+	}
 
 	init : Editor.Prefab -> Shell
-	init = |prefab| compose({ prefab, selection: NoSelection }, { tree: Tree.init({}), properties: Properties.init({}) }).model
+	init = |prefab| {
+		context = { prefab, selection: NoSelection }
+		compose(context, { tree: Tree.init({}), properties: Properties.init({}) }).model
+	}
 
-	## The step reports the snapshot and the Commands already handled here.
-	## Only the Model carries over to the next Fixed step.
-	Step : { model : Shell, observed : { tree : Editor.Selection, properties : Editor.Selection }, commands : List(Editor.Command) }
+	## The stock Mods report which selection they saw during this step.
+	## Commands are already handled here. Only the Model carries over.
+	Step : {
+		model : Shell,
+		observed : { tree : Editor.Selection, properties : Editor.Selection },
+		commands : List(Editor.Command),
+	}
 
 	step : Shell, Input -> Step
 	step = |shell, input| {
 		context = shell.context
 		tree = shell.tree.step({ context, input: input.tree })
 		properties = shell.properties.step({ context, input: input.properties })
-		compose(context, { tree, properties })
+		result = compose(context, { tree, properties })
+		{
+			model: result.model,
+			commands: result.commands,
+			observed: { tree: tree.observed, properties: properties.observed },
+		}
 	}
 
 	view : Shell -> View
@@ -30,22 +50,33 @@ Shell :: { context : Editor.Context, tree : Tree, properties : Properties }.{
 	}
 }
 
-compose : Editor.Context, { tree : Tree.Output, properties : Properties.Output } -> Shell.Step
+Mods(t, p) : { tree : Editor.Output(Tree, t), properties : Editor.Output(Properties, p) }
+
+compose : Editor.Context, Mods(t, p) -> Editor.Output(Shell, {})
 compose = |context, { tree, properties }| {
 	commands = List.join([tree.commands, properties.commands])
-	{
-		model: { context: commands.fold(context, apply), tree: tree.model, properties: properties.model },
-		observed: { tree: tree.observed, properties: properties.observed },
-		commands,
+	model = {
+		context: commands.fold(context, apply),
+		tree: tree.model,
+		properties: properties.model,
 	}
+	{ model, commands }
 }
 
 apply : Editor.Context, Editor.Command -> Editor.Context
-apply = |context, command| match command {
-	Select(path) => if (context.prefab.groups.any(|group| group.path == path)) { ..context, selection: Selected(path) } else context
-	SetPosition(path, pos) => {
-		prefab = context.prefab
-		groups = prefab.groups.map(|group| if (group.path == path) { ..group, pos } else group)
-		{ ..context, prefab: { ..prefab, groups } }
+apply = |context, command| {
+	prefab = context.prefab
+	match command {
+		Select(path) => match Editor.resolve(prefab, path) {
+			Ok(_) => { ..context, selection: Selected(path) }
+			Err(NotFound) => context
+		}
+		SetPosition(path, pos) => match Editor.resolve(prefab, path) {
+			Ok({ group, index }) => {
+				groups = prefab.groups.set(index, { ..group, pos }) ?? crash "Shell.apply: invalid Group index"
+				{ ..context, prefab: { ..prefab, groups } }
+			}
+			Err(NotFound) => context
+		}
 	}
 }

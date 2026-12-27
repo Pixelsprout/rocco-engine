@@ -2,13 +2,13 @@ import Editor
 
 Tree :: {}.{
 	Input : List([Click(Editor.Path)])
-	Output : Editor.Output(Tree)
+	Step : Editor.Output(Tree, { observed : Editor.Selection })
 	View : { rows : List({ path : Editor.Path, name : Str }), selection : Editor.Selection }
 
-	init : {} -> Output
-	init = |_| { model: {}, observed: NoSelection, commands: [] }
+	init : {} -> Editor.Output(Tree, {})
+	init = |_| { model: {}, commands: [] }
 
-	step : Tree, { context : Editor.Context, input : Input } -> Output
+	step : Tree, { context : Editor.Context, input : Input } -> Step
 	step = |model, { context, input }| {
 		model,
 		observed: context.selection,

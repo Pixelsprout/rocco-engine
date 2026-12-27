@@ -241,7 +241,9 @@ checks_for = |{ changed, os }| {
 		}
 	# The Dockerfile holds the Roc pin, and the text corpus test writes
 	# packages/ui/TextCorpus.roc.
-	package_tests = if (touches(|file| file.starts_with("packages/") or file.starts_with("editor/") or file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")) [TestPackages] else []
+	package_changed = touches(starts_with_any(["packages/", "editor/"]))
+	input_changed = touches(|file| file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")
+	package_tests = if (package_changed or input_changed) [TestPackages] else []
 	List.join([odin, roc_lint, link, package_tests])
 }
 
