@@ -20,15 +20,38 @@ own Scene. No village game process is needed.
 1. Click **HouseA** in the tree. The Group and its local transform appear
    in Properties. The cyan highlight covers the nested house and all ten
    windows authored alongside it in the village.
-2. Click **Open source Prefab** to inspect `prefab/house_a` by itself.
-   The windows belong to the village and stay there.
-3. Click **Back to village** to reopen the village with no selection.
+2. In Properties, use **X**, **Y** and **Z** to move by 0.5 units,
+   **Yaw** to turn by 15 degrees about local Y, and **Scale** to change
+   all three scale components by 0.125. Scale stays positive. Rotation
+   is shown as a quaternion in XYZW order. The house and windows use
+   village coordinates, so turning and scaling pivot around the Group
+   origin at the village origin.
+3. Select another Group to see HouseA without its highlight. Its edits
+   stay in the preview.
+4. Select HouseA and click **Open source Prefab** to inspect the original
+   `prefab/house_a` by itself. The windows belong to the village.
+   **Back to village** clears selection and keeps your edits.
 
-This view is read-only. Selecting a Group and opening its source leave
-both files unchanged.
+Edits last until you close the Editor. Neither Prefab file changes.
 
-Run `roc test examples/editor/main.roc` to check loading, selection and
-navigation. To capture the same interaction with the [Bridge](../../guide/bridge.md),
-use the default 1280 by 720 window. Step twice with the pointer at
-`87,112`, then tap Left there. Step once at `1140,321`, then tap Left
-there. The Bridge drives only the Editor during this check.
+## Repeat the placement check
+
+Run `roc test examples/editor/main.roc` for the pointer and Scene tests.
+For the real village, use the [Bridge](../../guide/bridge.md) with the
+default 1280 by 720 window. For each row, step with the pointer at the
+given coordinates, then tap Left there. Use two steps before the first tap
+to let the Pack load.
+
+| Button | Pointer | Result |
+| --- | --- | --- |
+| HouseA | `87,112` | Position (0, 0, 0), identity rotation, unit scale |
+| X + | `1180,160` | Position (0.5, 0, 0) |
+| Yaw + | `1180,355` | Rotation (0, 0.131, 0, 0.991) |
+| Scale + | `1180,458` | Scale (1.125, 1.125, 1.125) |
+| Open source Prefab | `1140,558` | Original house without the village windows |
+
+Before opening the source, inspect the village Prefab Changes in `scene`.
+The 40 nested Draws, ten window Draws and one box Collider all have
+Paths starting with HouseA's local id `9057650765bacd2f` (hex). The box
+center is approximately (-6.1635, 3.375, 2.9502) and its half extents
+are (3.375, 3.375, 2.25).

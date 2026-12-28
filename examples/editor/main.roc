@@ -1,5 +1,6 @@
 app [init, launch, loaded, step, view] {
 	editor: "../../editor/main.roc",
+	linalg: "../../packages/linalg/main.roc",
 	mesh: "../../packages/mesh/main.roc",
 	pf: platform "../../platform/main.roc",
 	roc: "0.1.0",
@@ -7,6 +8,7 @@ app [init, launch, loaded, step, view] {
 }
 
 import Panes
+import Preview
 import editor.Editor
 import editor.Shell
 import mesh.Mesh
@@ -33,7 +35,7 @@ Model : {
 	camera : Vocabulary.Camera,
 	sources : List({ path : Editor.Path, name : Str }),
 	document : Panes.Document,
-	highlights : List({ path : Editor.Path, draw : Vocabulary.Draw }),
+	changes : List(Preview.Change),
 }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
@@ -55,20 +57,29 @@ launch = |_config| {
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	model: {
-		..open_prefab([], village),
+		..open_prefab([], Village),
 		preview: Loading,
 	},
 	commands: [Load({ pack: "editor", assets: [village] })],
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |_model, _pack, manifest| open_prefab(manifest, village)
+loaded = |_model, _pack, manifest| open_prefab(manifest, Village)
 
-open_prefab : Manifest, Str -> Model
-open_prefab = |manifest, name| {
+Destination : [Village, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
+
+open_prefab : Manifest, Destination -> Model
+open_prefab = |manifest, destination| {
+	name = match destination {
+		Source(child, _) => child
+		_ => village
+	}
 	nodes = Prefab.nodes(manifest, name)
 	document : Panes.Document
-	document = if (name == village) Village else House(nodes.len())
+	document = match destination {
+		Source(_, parent) => House({ node_count: nodes.len(), parent })
+		_ => Village
+	}
 	groups = nodes.keep_oks(
 		|node| match node.kind {
 			Group => Ok({
@@ -81,30 +92,6 @@ open_prefab = |manifest, name| {
 			_ => Err(Other)
 		},
 	)
-	# Replace takes the composed Pose in the open Prefab's space. Keep only
-	# the Draws a Group can highlight. The host expands everything else.
-	highlights = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
-		|placed| match placed.node.kind {
-			Draw(d) if groups.any(|group| placed.path.starts_with(group.path)) => Ok({
-				path: placed.path,
-				draw: {
-					..Draw.default,
-					mesh: Mesh.resolve(manifest, d.mesh),
-					pos: placed.pos,
-					rot: placed.rot,
-					scale: placed.scale,
-					tint: d.tint,
-					casts_shadow: d.casts_shadow,
-					glow: {
-						r: 0.0,
-						g: 0.55,
-						b: 0.65,
-					},
-				},
-			})
-			_ => Err(Other)
-		},
-	)
 	sources = nodes.keep_oks(
 		|node| match node.kind {
 			Prefab(child) if node.path.len() > 1 and Mesh.resolve(manifest, child) != 0 =>
@@ -112,15 +99,22 @@ open_prefab = |manifest, name| {
 			_ => Err(Other)
 		},
 	)
+	shell = match destination {
+		Back(parent) => Shell.init(parent)
+		_ => Shell.init({ name, groups })
+	}
 	{
-		shell: Shell.init({ name, groups }),
+		shell,
 		preview: match Mesh.resolve(manifest, name) {
 			0 => Missing
 			id => Ready(id)
 		},
 		manifest,
 		buttons: Button.idle,
-		highlights,
+		changes: match destination {
+			Back(_) => Preview.changes(manifest, shell.view().preview)
+			_ => []
+		},
 		sources,
 		camera: camera(document, nodes),
 		document,
@@ -173,41 +167,41 @@ source_for = |model, selection| match selection {
 }
 
 # Resolve the click against the view that supplied the hit. Only the
-# authored Path (or a document name) survives into the write.
-route : Model, List(Widget.Event) -> [Tree(List([Click(Editor.Path)])), Open(Str)]
+# authored Path travels in a transform Command.
+route : Model, List(Widget.Event) -> [Edit(Shell.Input), Open(Destination)]
 route = |model, events| {
 	if events.is_empty() {
-		return Tree([])
+		return Edit({ tree: [], properties: [] })
 	}
 	panes = model.shell.view()
-	if model.document != Village and events.contains(Clicked(Panes.back_id)) {
-		return Open(village)
+	match model.document {
+		House({ parent, .. }) if events.contains(Clicked(Panes.back_id)) => return Open(Back(parent))
+		_ => {}
 	}
 	match (panes.preview.selection, source_for(model, panes.preview.selection)) {
-		(Selected(path), Source(name)) if events.contains(Clicked(Panes.open_id(path))) => Open(name)
-		_ => Tree(
-			panes.tree.rows.keep_oks(
+		(Selected(path), Source(name)) if events.contains(Clicked(Panes.open_id(path))) => Open(Source(name, panes.preview.prefab))
+		_ => Edit({
+			properties: Panes.edits(panes.properties, events),
+			tree: panes.tree.rows.keep_oks(
 				|row| if (events.contains(Clicked(Panes.row_id(row.path)))) Ok(Click(row.path)) else Err(Idle),
 			),
-		)
+		})
 	}
 }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, _dt| {
 	pointer = model.buttons.update({ input, results })
-	action = route(model, pointer.events)
-	tree = match action {
-		Tree(clicks) => clicks
-		Open(_) => []
-	}
-	next = model.shell.step({ tree, properties: [] })
-	updated = match action {
-		Open(name) => open_prefab(model.manifest, name)
-		Tree(_) => {
-			..model,
-			shell: next.model,
-			buttons: pointer.buttons,
+	updated = match route(model, pointer.events) {
+		Open(destination) => open_prefab(model.manifest, destination)
+		Edit(routed) => {
+			next = model.shell.step(routed)
+			changes = if next.commands.is_empty() {
+				model.changes
+			} else {
+				Preview.changes(model.manifest, next.model.view().preview)
+			}
+			{ ..model, shell: next.model, buttons: pointer.buttons, changes }
 		}
 	}
 	{ model: updated, commands: [] }
@@ -230,12 +224,6 @@ view = |model| {
 		Ready(found) => found
 	}
 	panes = model.shell.view()
-	changes = match panes.preview.selection {
-		NoSelection => []
-		Selected(path) => model.highlights.keep_oks(
-			|item| if (item.path.starts_with(path)) Ok(Replace(item.path, Draw(item.draw))) else Err(Other),
-		)
-	}
 	placement = Prefab.identity
 	{
 		..Scene.empty,
@@ -304,7 +292,7 @@ view = |model| {
 				pos: placement.pos,
 				rot: placement.rot,
 				scale: placement.scale,
-				changes,
+				changes: model.changes,
 			}),
 		],
 	}
@@ -439,21 +427,24 @@ click = |model, text| {
 	Ok(step(model, input, results, 0.01).model)
 }
 
+village_changes : Vocabulary.Scene -> List(Preview.Change)
+village_changes = |scene| scene.nodes.join_map(
+	|node| match node {
+		Prefab(p) if p.prefab == 19 => p.changes
+		_ => []
+	},
+)
+
 ## Selecting HouseA keeps the village open and highlights only its nested wall and sibling window.
 expect {
 	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	scene = view(selected)
 	lines = labels(scene.ui, 0).map(|item| item.text)
-	highlighted = scene.nodes.join_map(
-		|node| match node {
-			Prefab(p) if p.prefab == 19 => p.changes.keep_oks(
-				|change| match change {
-					Replace(path, Draw(d)) if d.glow != Draw.default.glow => Ok({ path, x: d.pos.x })
-					_ => Err(Other)
-				},
-			)
-			_ => []
+	highlighted = village_changes(scene).keep_oks(
+		|change| match change {
+			Replace(path, Draw(d)) if d.glow != Draw.default.glow => Ok({ path, x: d.pos.x })
+			_ => Err(Other)
 		},
 	)
 	expected_draws : List({ path : Editor.Path, x : F32 })
@@ -535,4 +526,80 @@ expect {
 expect {
 	missing = loaded(init(Config.empty).model, "editor", [])
 	labels(view(missing).ui, 0).any(|line| line.text.contains("examples/village/assets"))
+}
+
+## Moving HouseA changes its local value, wall, window and box in the very next Scene.
+expect {
+	opened = loaded(init(Config.empty).model, "editor", assets)
+	selected = click(opened, "HouseA")?
+	moved = click(selected, "X +")?
+	scene = view(moved)
+	xs = village_changes(scene).keep_oks(
+		|change| match change {
+			Replace(path, Draw(d)) => Ok({ path, x: d.pos.x })
+			Replace(path, Collider(c)) => Ok({ path, x: c.pos.x })
+			_ => Err(Other)
+		},
+	)
+	{ position: labels(scene.ui, 0).any(|line| line.text == "4.5   2   1"), xs } == {
+		position: True,
+		xs: [
+			{ path: [11, 22, 33], x: 5.5 },
+			{ path: [11, 22, 66], x: 8.5 },
+			{ path: [11, 55], x: 5.5 },
+		],
+	}
+}
+
+## Six yaw steps turn local +X toward -Z. The wall, window and box turn together.
+expect {
+	opened = loaded(init(Config.empty).model, "editor", assets)
+	selected = click(opened, "HouseA")?
+	var $current = selected
+	for _ in (0.U64).until(6) {
+		$current = click($current, "Yaw +")?
+	}
+	scene = view($current)
+	turned = village_changes(scene).keep_oks(
+		|change| match change {
+			Replace(_, Draw(d)) => Ok(d.pos.z.abs() < 0.0001 and (d.rot.y - 0.707107).abs() < 0.0001)
+			Replace(_, Collider(c)) => Ok((c.pos.x - 5.0).abs() < 0.0001 and (c.pos.z + 3.0).abs() < 0.0001 and (c.rot.y - 0.707107).abs() < 0.0001)
+			_ => Err(Other)
+		},
+	)
+	{ displayed: labels(scene.ui, 0).any(|line| line.text == "0   0.707   0   0.707"), turned } == {
+		displayed: True,
+		turned: [True, True, True],
+	}
+}
+
+## Scaling survives a selection change. HouseA loses its glow but keeps its placement.
+expect {
+	opened = loaded(init(Config.empty).model, "editor", assets)
+	selected = click(opened, "HouseA")?
+	scaled = click(selected, "Scale +")?
+	switched = click(scaled, "HouseB")?
+	sizes = village_changes(view(switched)).keep_oks(
+		|change| match change {
+			Replace([11, ..], Draw(d)) if d.glow == Draw.default.glow => Ok(d.scale.x)
+			Replace([11, ..], Collider({ shape: Box(half), .. })) => Ok(half.x)
+			_ => Err(Other)
+		},
+	)
+	{ displayed: labels(view(scaled).ui, 0).any(|line| line.text == "1.125   1.125   1.125"), sizes } == {
+		displayed: True,
+		sizes: [1.125, 1.125, 1.125],
+	}
+}
+
+## Inspecting the shared house shows the original and keeps unsaved village edits on return.
+expect {
+	opened = loaded(init(Config.empty).model, "editor", assets)
+	selected = click(opened, "HouseA")?
+	moved = click(selected, "Z -")?
+	source = click(moved, "Open source Prefab")?
+	original = click(selected, "Open source Prefab")?
+	back = click(source, "Back to village")?
+	reselected = click(back, "HouseA")?
+	view(source) == view(original) and view(reselected).nodes == view(moved).nodes
 }

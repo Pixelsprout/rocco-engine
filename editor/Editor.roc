@@ -17,7 +17,7 @@ Editor := [].{
 	Prefab : { name : Str, groups : List(Group) }
 	Context : { prefab : Prefab, selection : Selection }
 
-	Command : [Select(Path), SetPosition(Path, Vec3.Vec3)]
+	Command : [Select(Path), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3)]
 	Output(model, extra) : {
 		model : model,
 		commands : List(Command),

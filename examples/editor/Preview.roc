@@ -1,0 +1,69 @@
+import editor.Editor
+import mesh.Mesh
+import pf.Collider
+import pf.Draw
+import pf.Prefab
+import pf.Vocabulary exposing [Manifest, Node]
+
+Preview := [].{
+	Change : [Replace(Editor.Path, Node), Hide(Editor.Path)]
+
+	## Compose the open document with its original dependencies. The host
+	## still expands every leaf outside the edited and highlighted Groups.
+	changes : Manifest, Editor.Context -> List(Change)
+	changes = |manifest, context| {
+		prefab = context.prefab
+		var $edited = []
+		var $nodes = []
+		for node in Prefab.nodes(manifest, prefab.name) {
+			local = match Editor.resolve(prefab, node.path) {
+				Ok({ group, index: _ }) => { ..node, pos: group.pos, rot: group.rot, scale: group.scale }
+				Err(NotFound) => node
+			}
+			if local != node {
+				$edited = $edited.append(node.path)
+			}
+			$nodes = $nodes.append(local)
+		}
+		edited = $edited
+		nodes = $nodes
+		document = manifest.map(
+			|entry| if (entry.name == prefab.name) { ..entry, content: Prefab(nodes) } else entry,
+		)
+		Prefab.world(document, { name: prefab.name, at: Prefab.identity }).keep_oks(
+			|placed| {
+				selected = match context.selection {
+					NoSelection => False
+					Selected(path) => placed.path.starts_with(path)
+				}
+				changed = edited.any(|path| placed.path.starts_with(path))
+				match placed.node.kind {
+					Draw(d) if selected or changed => Ok(
+						Replace(
+							placed.path,
+							Draw({
+								..Draw.default,
+								mesh: Mesh.resolve(manifest, d.mesh),
+								pos: placed.pos,
+								rot: placed.rot,
+								scale: placed.scale,
+								tint: d.tint,
+								casts_shadow: d.casts_shadow,
+								glow: if (selected) highlight else d.glow,
+							}),
+						),
+					)
+					Collider(Box(half)) if changed => {
+						# The village bakes composed scale into each box's half extents.
+						size = { x: half.x * placed.scale.x, y: half.y * placed.scale.y, z: half.z * placed.scale.z }
+						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
+					}
+					_ => Err(Other)
+				}
+			},
+		)
+	}
+}
+
+highlight : Vocabulary.Rgb
+highlight = { r: 0.0, g: 0.55, b: 0.65 }

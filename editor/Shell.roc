@@ -66,17 +66,20 @@ compose = |context, { tree, properties }| {
 apply : Editor.Context, Editor.Command -> Editor.Context
 apply = |context, command| {
 	prefab = context.prefab
+	edit = |path, update| match Editor.resolve(prefab, path) {
+		Ok({ group, index }) => {
+			groups = prefab.groups.set(index, update(group)) ?? crash "Shell.apply: invalid Group index"
+			{ ..context, prefab: { ..prefab, groups } }
+		}
+		Err(NotFound) => context
+	}
 	match command {
 		Select(path) => match Editor.resolve(prefab, path) {
 			Ok(_) => { ..context, selection: Selected(path) }
 			Err(NotFound) => context
 		}
-		SetPosition(path, pos) => match Editor.resolve(prefab, path) {
-			Ok({ group, index }) => {
-				groups = prefab.groups.set(index, { ..group, pos }) ?? crash "Shell.apply: invalid Group index"
-				{ ..context, prefab: { ..prefab, groups } }
-			}
-			Err(NotFound) => context
-		}
+		SetPosition(path, pos) => edit(path, |group| { ..group, pos })
+		SetRotation(path, rot) => edit(path, |group| { ..group, rot })
+		SetScale(path, scale) => edit(path, |group| { ..group, scale })
 	}
 }

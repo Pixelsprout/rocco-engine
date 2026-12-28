@@ -183,3 +183,16 @@ expect {
 		groups: [right, { ..left, pos: moved }],
 	}
 }
+
+## A simultaneous switch to HouseB cannot redirect HouseA's rotation or scale.
+expect {
+	selected = start.step(select_a).model
+	edited = selected.step({
+		tree: [Click(house_b.path)],
+		properties: [Rotation(Quat.identity), Scale(Vec3.one)],
+	})
+	edited.model.view().preview == {
+		selection: Selected(house_b.path),
+		prefab: { ..village, groups: [{ ..house_a, rot: Quat.identity, scale: Vec3.one }, house_b] },
+	}
+}
