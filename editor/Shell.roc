@@ -1,0 +1,82 @@
+import Editor
+import Properties
+import Tree
+
+## The default Editor composition. Input has already been routed to each Pane.
+Shell :: {
+	context : Editor.Context,
+	tree : Tree,
+	properties : Properties,
+}.{
+	Input : { tree : Tree.Input, properties : Properties.Input }
+	View : {
+		tree : Tree.View,
+		properties : Properties.View,
+		preview : Editor.Context,
+	}
+
+	init : Editor.Prefab -> Shell
+	init = |prefab| {
+		context = { prefab, selection: NoSelection }
+		compose(context, { tree: Tree.init({}), properties: Properties.init({}) }).model
+	}
+
+	## The stock Mods report which selection they saw during this step.
+	## Commands are already handled here. Only the Model carries over.
+	Step : {
+		model : Shell,
+		observed : { tree : Editor.Selection, properties : Editor.Selection },
+		commands : List(Editor.Command),
+	}
+
+	step : Shell, Input -> Step
+	step = |shell, input| {
+		context = shell.context
+		tree = shell.tree.step({ context, input: input.tree })
+		properties = shell.properties.step({ context, input: input.properties })
+		result = compose(context, { tree, properties })
+		{
+			model: result.model,
+			commands: result.commands,
+			observed: { tree: tree.observed, properties: properties.observed },
+		}
+	}
+
+	view : Shell -> View
+	view = |shell| {
+		tree: shell.tree.view(shell.context),
+		properties: shell.properties.view(shell.context),
+		preview: shell.context,
+	}
+}
+
+Mods(t, p) : { tree : Editor.Output(Tree, t), properties : Editor.Output(Properties, p) }
+
+compose : Editor.Context, Mods(t, p) -> Editor.Output(Shell, {})
+compose = |context, { tree, properties }| {
+	commands = List.join([tree.commands, properties.commands])
+	model = {
+		context: commands.fold(context, apply),
+		tree: tree.model,
+		properties: properties.model,
+	}
+	{ model, commands }
+}
+
+apply : Editor.Context, Editor.Command -> Editor.Context
+apply = |context, command| {
+	prefab = context.prefab
+	match command {
+		Select(path) => match Editor.resolve(prefab, path) {
+			Ok(_) => { ..context, selection: Selected(path) }
+			Err(NotFound) => context
+		}
+		SetPosition(path, pos) => match Editor.resolve(prefab, path) {
+			Ok({ group, index }) => {
+				groups = prefab.groups.set(index, { ..group, pos }) ?? crash "Shell.apply: invalid Group index"
+				{ ..context, prefab: { ..prefab, groups } }
+			}
+			Err(NotFound) => context
+		}
+	}
+}

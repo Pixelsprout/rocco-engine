@@ -241,7 +241,9 @@ checks_for = |{ changed, os }| {
 		}
 	# The Dockerfile holds the Roc pin, and the text corpus test writes
 	# packages/ui/TextCorpus.roc.
-	package_tests = if (touches(|file| file.starts_with("packages/") or file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")) [TestPackages] else []
+	package_changed = touches(starts_with_any(["packages/", "editor/"]))
+	input_changed = touches(|file| file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")
+	package_tests = if (package_changed or input_changed) [TestPackages] else []
 	List.join([odin, roc_lint, link, package_tests])
 }
 
@@ -371,6 +373,7 @@ expect {
 		\\build script: ${on_mac(["scripts/build.roc"])}
 		\\miniaudio script: ${on_mac(["scripts/miniaudio/miniaudio.c"])}
 		\\package: ${on_mac(["packages/ui/main.roc"])}
+		\\editor: ${on_mac(["editor/Shell.roc"])}
 		\\text corpus: ${on_mac(["engine/text_corpus_test.odin"])}
 		\\pins: ${on_mac(["scripts/linux/Dockerfile"])}
 		\\web pins: ${on_mac(["scripts/linux/Dockerfile.web"])}
@@ -383,6 +386,7 @@ expect {
 		\\build script: [LintRoc, LinkGame(KeepArchives)]
 		\\miniaudio script: [LinkGame(RebuildArchives)]
 		\\package: [LintRoc, TestPackages]
+		\\editor: [LintRoc, TestPackages]
 		\\text corpus: [CheckOdin, LinkGame(KeepArchives), TestPackages]
 		\\pins: [TestPackages]
 		\\web pins: []
