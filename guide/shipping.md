@@ -22,7 +22,7 @@ as markers in double braces. You can find the values in the notes of the
 This header names every bundle and the Roc version:
 
 ```roc
-app [init, launch, loaded, step, view] { cam: "{{camera_url}}", collide: "{{collide_url}}", controller: "{{controller_url}}", linalg: "{{linalg_url}}", mesh: "{{mesh_url}}", pf: platform "{{platform_url}}", roc: "{{roc_nightly}}", ui: "{{ui_url}}" }
+app [init, launch, loaded, step, view] { cam: "{{camera_url}}", collide: "{{collide_url}}", controller: "{{controller_url}}", linalg: "{{linalg_url}}", mesh: "{{mesh_url}}", pf: platform "{{platform_url}}", roc: "{{roc_nightly}}", ui: "{{ui_url}}", websocket: "{{websocket_url}}" }
 ```
 
 Name only the packages that your game imports:
@@ -36,6 +36,7 @@ Name only the packages that your game imports:
 | `cam` | `{{camera_url}}` | the [camera package][Camera]: `Cam.look_at`, `Cam.follow` and `Cam.orbit` |
 | `collide` | `{{collide_url}}` | the [collide package][Collide]: `Ground` and `Solids` |
 | `controller` | `{{controller_url}}` | the [controller package][Controller]: a third-person `Controller` |
+| `websocket` | `{{websocket_url}}` | the [websocket package][WebSocket]: a connection to a server, with the [websocket extension](extensions.md) |
 
 Each URL ends with a hash of the bundle. Roc checks the hash, so the files
 behind a URL cannot change. Take all of the URLs from one release. The ui
@@ -76,7 +77,9 @@ A few things to watch for:
 Ship these files together:
 
 - the binary,
-- the `assets/` folder, next to the binary.
+- the `assets/` folder, next to the binary,
+- the `extensions/` folder, next to the binary, if your game names an
+  [extension](extensions.md).
 
 When the player starts the binary by a path, such as `./my-game`, it finds
 `assets/` in its own folder.
@@ -96,3 +99,4 @@ The binary loads some libraries of the OS when it starts:
 [Camera]: https://pixelsprout.dev/projects/rocco/api/camera/
 [Collide]: https://pixelsprout.dev/projects/rocco/api/collide/
 [Controller]: https://pixelsprout.dev/projects/rocco/api/controller/
+[WebSocket]: https://pixelsprout.dev/projects/rocco/api/websocket/

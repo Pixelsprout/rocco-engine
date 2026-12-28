@@ -108,11 +108,15 @@ The [Launch], [Window] and [Capacity] types describe each field.
 | `capacity.ui_quads` | 16384 | No |
 | `capacity.sounds` | 64 | No |
 | `capacity.voices` | 64 | No |
+| `extensions` | `[]` | No |
 
 `shadow_cascades` goes from 1 to 4. One cascade fits one shadow map around
 every Draw. More cascades split the view through `Scene.shadow.distance` (150 units by default), so shadows
 near the camera are sharper, and each one costs another shadow map and
 another shadow pass.
+
+`extensions` names the shared libraries that the host loads beside the game.
+See [Extensions](extensions.md).
 
 [Running and debugging](running.md) explains the run modes. A field changes
 only when the game starts again. No [Scene] field changes a field of the

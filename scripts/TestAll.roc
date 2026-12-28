@@ -78,6 +78,7 @@ odin_tests = [
 	{ program: "odin", args: ["test", "engine/arenas", "-debug", "-vet", "-strict-style"] },
 	# wasm32 builds use the heap arenas, so a native run tests them too.
 	{ program: "odin", args: ["test", "engine/arenas", "-debug", "-vet", "-strict-style", "-define:ROCCO_ARENAS_HEAP=true"] },
+	{ program: "odin", args: ["test", "extensions/websocket", "-debug", "-vet", "-strict-style"] },
 ]
 
 # roc test still prints that its tests passed when roc check fails, so each

@@ -7,6 +7,7 @@ Host_Options :: struct {
 	mode:              Run_Mode,
 	exit_after_frames: int, // 0 runs forever
 	assets_dir:        string,
+	extensions_dir:    string,
 	seed:              u64,
 	args:              []string,
 	spans_csv:         string,
@@ -43,6 +44,15 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 		packs_destroy(&s.packs)
 		return
 	}
+	port_queue_init(&s.ports, context.allocator)
+	rule, ok = extensions_load(&s.extensions, s.launch.extensions, options.extensions_dir, &s.ports, context.allocator)
+	if !ok {
+		field = "extensions"
+		port_queue_destroy(&s.ports)
+		roc_decref(s.launch)
+		packs_destroy(&s.packs)
+		return
+	}
 	when EXPECTED_BACKEND == .WGPU {
 		s.launch.window.samples = msaa_webgpu(s.launch.window.samples)
 	}
@@ -58,6 +68,7 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	frame_render_init(&s.frame_render, int(capacity.draws), int(capacity.groups), s.launch.shadow_map, int(s.launch.shadow_cascades), perm)
 	particles_init(&s.particles, perm)
 	s.seam.particles = &s.particles
+	s.seam.extensions = &s.extensions
 	s.frame_render.particles = &s.particles
 	s.renderer.shaders = &s.packs.shaders
  s.renderer.packs=&s.packs
@@ -90,6 +101,8 @@ host_open_headless :: proc(s: ^State, submits: Frame_Render_Submits) -> mem.Allo
 
 // The Seam drops the Model and its Scenes before the tables that their ids name.
 host_destroy :: proc(s: ^State) {
+	extensions_shutdown(&s.extensions)
+	port_queue_destroy(&s.ports)
  shader_table_destroy(&s.renderer.impostor_defaults)
 	seam_shutdown(&s.seam)
 	roc_decref(s.launch)

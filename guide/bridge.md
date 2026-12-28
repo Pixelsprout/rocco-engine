@@ -413,7 +413,8 @@ The game reads a port only while it Listens on it. To Listen, put
 `Port.listen("echo")` in `Scene.queries` in each `view`. In `step`,
 `Port.messages(results, "echo")` gives the messages of the port, in the
 order the host got them. To send a message back, return
-`Port.tell("echo", msg)` as a Command. The host does not act on a `Tell`.
+`Port.tell("echo", msg)` as a Command. The host acts on a `Tell` only if an
+[extension](extensions.md) owns its port.
 It writes it in `commands` in the `step` reply, as it writes every Command.
 
 A `Log("text")` Command arrives in `commands` the same way, as

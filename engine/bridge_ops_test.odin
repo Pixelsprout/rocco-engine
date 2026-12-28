@@ -225,7 +225,7 @@ test_bridge_screenshot_bad_requests_reply_an_error :: proc(t: ^testing.T) {
 test_bridge_tell_queues_the_message_and_replies_the_count_on_the_port :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	s: State
-	defer bridge_ports_destroy(&s.bridge.ports)
+	defer port_queue_destroy(&s.ports)
 
 	reply, next := driver_answer(t, &s, `{"op":"tell","port":"town","msg":"hi"}`)
 	expect_field(t, reply, "ok", true)
@@ -234,14 +234,14 @@ test_bridge_tell_queues_the_message_and_replies_the_count_on_the_port :: proc(t:
 
 	reply, _ = driver_answer(t, &s, `{"op":"tell","port":"town","msg":"hi"}`)
 	expect_field(t, reply, "queued", i64(2))
-	testing.expect_value(t, len(s.bridge.ports.queue), 2)
+	testing.expect_value(t, len(s.ports.queue), 2)
 }
 
 @(test)
 test_bridge_tell_bad_requests_reply_an_error_and_queue_nothing :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	s: State
-	defer bridge_ports_destroy(&s.bridge.ports)
+	defer port_queue_destroy(&s.ports)
 
 	cases := []struct {
 		request, error: string,
@@ -257,20 +257,20 @@ test_bridge_tell_bad_requests_reply_an_error_and_queue_nothing :: proc(t: ^testi
 		expect_error(t, reply, c.error)
 		testing.expect_value(t, next, Bridge_Next.Read)
 	}
-	testing.expect_value(t, len(s.bridge.ports.queue), 0)
+	testing.expect_value(t, len(s.ports.queue), 0)
 }
 
 @(test)
 test_bridge_tell_on_a_full_queue_replies_an_error :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	s: State
-	defer bridge_ports_destroy(&s.bridge.ports)
-	big := strings.repeat("x", BRIDGE_PORTS_MAX_BYTES - len("town"), context.temp_allocator)
-	_, push_error := bridge_ports_push(&s.bridge.ports, "town", big)
+	defer port_queue_destroy(&s.ports)
+	big := strings.repeat("x", PORT_QUEUE_MAX_BYTES - len("town"), context.temp_allocator)
+	_, push_error := port_queue_push(&s.ports, "town", big)
 	testing.expect_value(t, push_error, "")
 
 	reply, _ := driver_answer(t, &s, `{"op":"tell","port":"town","msg":"hi"}`)
 
 	expect_error(t, reply, "the port queue is full")
-	testing.expect_value(t, len(s.bridge.ports.queue), 1)
+	testing.expect_value(t, len(s.ports.queue), 1)
 }

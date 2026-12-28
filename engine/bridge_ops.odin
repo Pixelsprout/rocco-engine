@@ -261,7 +261,7 @@ bridge_op_tell :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 		return .Read, `"msg" must be a string`
 	}
 	queued: int
-	queued, error = bridge_ports_push(&s.bridge.ports, port, msg)
+	queued, error = port_queue_push(&s.ports, port, msg)
 	if error != "" {
 		return .Read, error
 	}

@@ -443,6 +443,7 @@ bundle_urls = [
 	{ name: "collide", url: "${base}/collide-FFF.tar.zst" },
 	{ name: "controller", url: "${base}/controller-GGG.tar.zst" },
 	{ name: "stream", url: "${base}/stream-HHH.tar.zst" },
+	{ name: "websocket", url: "${base}/websocket-III.tar.zst" },
 	{ name: "rocco_web", url: "${base}/rocco_web.py" },
 ]
 
@@ -459,6 +460,7 @@ expect {
 		\\  "collide_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/collide-FFF.tar.zst",
 		\\  "controller_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/controller-GGG.tar.zst",
 		\\  "stream_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/stream-HHH.tar.zst",
+		\\  "websocket_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/websocket-III.tar.zst",
 		\\  "rocco_web_url": "https://github.com/Pixelsprout/rocco-engine/releases/download/v0.2.0/rocco_web.py",
 		\\  "roc_nightly": "0.1.0"
 		\\}
@@ -472,7 +474,7 @@ expect {
 	docs_markers({ roc_pin: "0.1.0", urls }) == Err(NoUrl(["mesh", "rocco_web"]))
 }
 
-assets = ["platform-AAA.tar.zst", "linalg-BBB.tar.zst", "mesh-CCC.tar.zst", "ui-DDD.tar.zst", "camera-EEE.tar.zst", "collide-FFF.tar.zst", "controller-GGG.tar.zst", "stream-HHH.tar.zst", "rocco_web.py", "docs.tar.gz"]
+assets = ["platform-AAA.tar.zst", "linalg-BBB.tar.zst", "mesh-CCC.tar.zst", "ui-DDD.tar.zst", "camera-EEE.tar.zst", "collide-FFF.tar.zst", "controller-GGG.tar.zst", "stream-HHH.tar.zst", "websocket-III.tar.zst", "rocco_web.py", "docs.tar.gz"]
 
 packed_members = List.join([
 	Sdk.package_names.map(|name| [name, "${name}/index.html", "${name}/Module", "${name}/Module/index.html"]).join(),
@@ -488,6 +490,7 @@ packed_markers = [
 	{ key: "collide_url", value: "${base}/collide-FFF.tar.zst" },
 	{ key: "controller_url", value: "${base}/controller-GGG.tar.zst" },
 	{ key: "stream_url", value: "${base}/stream-HHH.tar.zst" },
+	{ key: "websocket_url", value: "${base}/websocket-III.tar.zst" },
 	{ key: "rocco_web_url", value: "${base}/rocco_web.py" },
 	{ key: "roc_nightly", value: "0.1.0" },
 ]

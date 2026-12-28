@@ -45,12 +45,17 @@ Vocabulary := [].{
 	##   view up to Scene.shadow.distance (150 by default), so near shadows are sharp and far ones
 	##   are coarse. Each cascade is one more `shadow_map` by `shadow_map` map.
 	## - `capacity`: the table sizes. No Scene field replaces them.
+	## - `extensions`: the names of the shared libraries that the host loads
+	##   before `init`. `"websocket"` loads `extensions/websocket.so` beside the
+	##   game, or `.dylib` on macOS and `.dll` on Windows. A library that does
+	##   not load ends the run. A web build loads none, so any name ends the run.
 	Launch : {
 		window : Window,
 		step_hz : U32,
 		shadow_map : U32,
 		shadow_cascades : U32,
 		capacity : Capacity,
+		extensions : List(Str),
 	}
 
 	## The window that a Launch opens. As in Launch, a field with no note about
@@ -689,7 +694,8 @@ Vocabulary := [].{
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
 	##   the rules of a Speaker, but `at` is in the world. Build one with
 	##   `Sound.play`.
-	## - `Tell`: send a message to a port. The host does nothing with it, and a
+	## - `Tell`: send a message to a port. An extension that owns the port gets
+	##   it. For any other port the host does nothing with it, and a
 	##   Driver reads it in the `step` reply. Build one with `Port.tell`.
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If

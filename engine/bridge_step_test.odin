@@ -385,7 +385,7 @@ test_bridge_delivers_queued_messages_to_the_next_step_that_listens :: proc(t: ^t
 	step_run_open(t, &r, {{tag = .Listen, payload = {listen = roc_str_from_slice("town")}}})
 	defer step_run_close(&r)
 
-	bridge_ports_push(&r.s.bridge.ports, "town", "hello")
+	port_queue_push(&r.s.ports, "town", "hello")
 	step_run_request(t, &r, `{"op":"step"}`)
 	testing.expect_value(t, g_fake.ports_len, 1)
 	testing.expect_value(t, g_fake.ports[0], Fake_Port{"town", "hello"})
@@ -407,7 +407,7 @@ test_bridge_messages_queued_between_drivers_reach_the_next_driver_s_step :: proc
 	// one connection, so the first Driver must be accepted before the second dials.
 	step_run_send(t, &r, `{"op":"hello"}`)
 	driver_read_reply(t, r.driver)
-	bridge_ports_push(&r.s.bridge.ports, "town", "kept")
+	port_queue_push(&r.s.ports, "town", "kept")
 	net.close(r.driver)
 	r.driver = driver_dial(t, bridge_transport_port(&r.s.bridge.transport))
 	step_run_request(t, &r, `{"op":"step"}`)

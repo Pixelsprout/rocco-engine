@@ -51,8 +51,6 @@ Bridge :: struct {
 	loaded:       strings.Builder,
 	// The alloc line fields of the last step, for the step op's reply.
 	alloc:        Alloc_Report,
-	// The tell op's messages for the next step.
-	ports:        Bridge_Ports,
 	// The path of a screenshot whose reply waits for the read-back.
 	shot_path:    strings.Builder,
 }
@@ -116,7 +114,6 @@ bridge_open :: proc(b: ^Bridge, port: int, allocator: mem.Allocator) -> Bridge_O
 	b.commands = strings.builder_make(allocator)
 	b.loaded = strings.builder_make(allocator)
 	b.shot_path = strings.builder_make(allocator)
-	bridge_ports_init(&b.ports, allocator)
 	b.on = true
 	return nil
 }
@@ -141,7 +138,6 @@ bridge_close :: proc(b: ^Bridge) {
 	strings.builder_destroy(&b.commands)
 	strings.builder_destroy(&b.loaded)
 	strings.builder_destroy(&b.shot_path)
-	bridge_ports_destroy(&b.ports)
 	b.on = false
 }
 

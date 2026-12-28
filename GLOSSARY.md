@@ -842,6 +842,11 @@ _Avoid_: publish, emit, send event
 The Query that asks for the messages sent to a Port since the last step.
 _Avoid_: subscription, subscribe, topic
 
+**Extension**:
+A shared library that the host loads beside the game because
+`Launch.extensions` names it. It owns one or more Ports.
+_Avoid_: plugin, addon, mod, native module, package
+
 **Link**:
 A Port whose far end is another run's Bridge.
 _Avoid_: connection, socket, client

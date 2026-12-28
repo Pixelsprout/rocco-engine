@@ -15,7 +15,7 @@
 #define ROC_TYPE(name, size) typedef struct { uint8_t b[size]; } name
 ROC_TYPE(Roc_Init_Arg0, 32);
 ROC_TYPE(Roc_Init, 16);
-ROC_TYPE(Roc_Launch, 68);
+ROC_TYPE(Roc_Launch, 80);
 ROC_TYPE(Roc_Str, 12);
 ROC_TYPE(Roc_List, 12);
 ROC_TYPE(Roc_Step_Arg1, 108);

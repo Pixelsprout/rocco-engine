@@ -44,6 +44,8 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	if !fetching {
 		clock_add_frame(&s.clock, bridge_clock_time(&s.bridge, frame_time))
 	}
+	// A paused Bridge Frame polls too, so a connection stays alive.
+	extensions_poll(&s.extensions)
 	steps := 0
 	for dt in clock_next_step(&s.clock) {
 		// seam_step consumes the results. Every step of a Frame gets the ui
@@ -51,15 +53,15 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		if steps > 0 {
 			seam_set_ui(&s.seam, ui_results(&s.ui))
 		}
+		// curr is the Scene the window shows, whose QueryResults this step
+		// gets, so a tell followed by a step is delivered in it.
+		seam_set_ports(&s.seam, port_queue_deliver(&s.ports, s.seam.curr.queries.elements[:s.seam.curr.queries.length]))
 		before := roc_heap_counters()
 		// Under the Bridge, the real devices reach step only after the Driver
 		// turns devices on in hello. The debug camera always reads the latch.
 		step_input: Step_Input
 		commands_json: ^strings.Builder
 		if s.bridge.on {
-			// curr is the Scene the window shows, whose QueryResults this
-			// step gets, so a tell followed by a step is delivered in it.
-			seam_set_ports(&s.seam, bridge_ports_deliver(&s.bridge.ports, s.seam.curr.queries.elements[:s.seam.curr.queries.length]))
 			step_input = bridge_input_take(&s.bridge, &s.input, &s.input_buffers, platform.window)
 			commands_json = &s.bridge.commands
 		} else {

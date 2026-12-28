@@ -107,6 +107,7 @@ Set a variable before the command, for example
 | `ROCCO_NO_GAMEPADS=1` | Reads no gamepads. `Input.gamepads` stays empty, even with a pad connected. The Bridge pads still reach the game. |
 | `ROCCO_ALLOC_REPORT=1` | Prints one line for each fixed step: the Roc allocations, frees and reallocations, the live blocks, and the time of `step` and `view` in microseconds. |
 | `ROCCO_ASSETS=path` | Gives the path of the `assets` folder. See [Assets and Packs](assets.md). |
+| `ROCCO_EXTENSIONS=path` | Gives the path of the `extensions` folder. See [Extensions](extensions.md). |
 | `ROCCO_LOAD_WORKERS=N` | Sets the number of threads that read and decode assets for Loads, from 0 to 64. `0` does that work on the main thread. The default is the core count minus 2, from 1 to 6. A web build always uses 0. |
 
 The host checks the values of `ROCCO_SEED`, `ROCCO_EXIT_AFTER_FRAMES`,

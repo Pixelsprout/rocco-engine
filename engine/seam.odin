@@ -24,6 +24,8 @@ Seam :: struct {
 	packs:       ^Packs,
 	audio:       ^Audio,
 	particles:   ^Particles,
+	// nil runs no extension.
+	extensions:  ^Extensions,
 	model:       rawptr,
 	// prev is the Scene before curr. The host interpolates between them.
 	prev:     Scene,
@@ -247,8 +249,14 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 			append(&pending, command.payload.play)
 		case .Burst:
 			particles_burst(s.particles, command.payload.burst)
-		case .Tell, .Log:
-			// A Driver reads each from the step reply.
+		case .Tell:
+			// A Driver reads it from the step reply too.
+			if s.extensions != nil {
+				tell := &command.payload.tell
+				extensions_tell(s.extensions, roc_str_string(&tell.port), roc_str_string(&tell.msg))
+			}
+		case .Log:
+			// A Driver reads it from the step reply.
 		}
 	}
 	for line in game_log_lines(commands.elements[:commands.length]) {
