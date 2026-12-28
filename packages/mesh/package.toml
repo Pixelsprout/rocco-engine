@@ -1,0 +1,4 @@
+description = "Maps mesh names to the mesh ids that a rocco Draw carries, including the built-in primitives"
+tags = ["rocco", "game-engine", "gamedev", "3d", "mesh", "rendering"]
+license = "UPL-1.0"
+docs = "https://pixelsprout.dev/projects/rocco/docs/"

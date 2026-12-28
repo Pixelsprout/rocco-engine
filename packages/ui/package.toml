@@ -1,0 +1,4 @@
+description = "Game UI widgets for rocco: button, dropdown, accordion, scroll and focus handling, kept in your Model and rendered as a Ui node tree"
+tags = ["rocco", "game-engine", "gamedev", "ui", "widgets", "gui"]
+license = "UPL-1.0"
+docs = "https://pixelsprout.dev/projects/rocco/docs/"

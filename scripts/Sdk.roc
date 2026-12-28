@@ -194,14 +194,15 @@ bundle_one! = |job| {
 	Ok({ file, archive })
 }
 
-# The .roc files of the package, then for the platform each shipped file
-# under its tool folders, as paths relative to the package folder.
+# main.roc, package.toml, the other .roc files of the package, then for the
+# platform each shipped file under its tool folders, as paths relative to the
+# package folder.
 package_inputs! : Str, Path.Path => Try(List(Str), _)
 package_inputs! = |name, source| {
 	var $modules = []
 	for entry in source.list!()? {
 		file = entry.filename()?.display()
-		if file.ends_with(".roc") and entry.is_file!()? {
+		if file.ends_with(".roc") and file != "main.roc" and entry.is_file!()? {
 			$modules = $modules.append(file)
 		}
 	}
@@ -211,8 +212,14 @@ package_inputs! = |name, source| {
 			$tools = $tools.concat(Text.sort(walk!(source, folder)?.keep_if(is_shipped)))
 		}
 	}
-	Ok(Text.sort($modules).concat($tools))
+	Ok(List.join([package_metadata_inputs, Text.sort($modules), $tools]))
 }
+
+# Talon reads package.toml next to main.roc at the root of a bundle for the
+# package's description, tags, licence and docs link, so roc bundle gets it
+# right after main.roc. See
+# https://github.com/roc-talon/talon/blob/main/docs/package-metadata.md
+package_metadata_inputs = ["main.roc", "package.toml"]
 
 # Each file under folder, as a path relative to root with / separators.
 walk! : Path.Path, Str => Try(List(Str), _)

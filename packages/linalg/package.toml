@@ -1,0 +1,4 @@
+description = "3D vectors, unit quaternions and poses for rocco games, with the same record shapes as the engine's Vocabulary types"
+tags = ["rocco", "linear-algebra", "math", "quaternion", "3d", "gamedev"]
+license = "UPL-1.0"
+docs = "https://pixelsprout.dev/projects/rocco/docs/"
