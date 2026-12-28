@@ -122,9 +122,18 @@ Field : { label : Str, value : Str, rows : List(List(Control)) }
 fields : Editor.Group -> List(Field)
 fields = |group| {
 	pos = group.pos
+	move = |step| step * 0.5
 	pair = |{ key, title, adjust }| [
-		{ id: Prefab.node_id(key, group.path), title: "${title} -", edit: adjust(-1.0) },
-		{ id: Prefab.node_id(key + 1, group.path), title: "${title} +", edit: adjust(1.0) },
+		{
+			id: Prefab.node_id(key * 2, group.path),
+			title: "${title} -",
+			edit: adjust(-1.0),
+		},
+		{
+			id: Prefab.node_id(key * 2 + 1, group.path),
+			title: "${title} +",
+			edit: adjust(1.0),
+		},
 	]
 	rot = group.rot
 	[
@@ -132,22 +141,40 @@ fields = |group| {
 			label: "Local position   /   XYZ",
 			value: vector(pos),
 			rows: [
-				pair({ key: 3, title: "X", adjust: |step| Position({ ..pos, x: pos.x + step * 0.5 }) }),
-				pair({ key: 5, title: "Y", adjust: |step| Position({ ..pos, y: pos.y + step * 0.5 }) }),
-				pair({ key: 7, title: "Z", adjust: |step| Position({ ..pos, z: pos.z + step * 0.5 }) }),
+				pair({
+					key: 2,
+					title: "X",
+					adjust: |step| Position({ ..pos, x: pos.x + move(step) }),
+				}),
+				pair({
+					key: 3,
+					title: "Y",
+					adjust: |step| Position({ ..pos, y: pos.y + move(step) }),
+				}),
+				pair({
+					key: 4,
+					title: "Z",
+					adjust: |step| Position({ ..pos, z: pos.z + move(step) }),
+				}),
 			],
 		},
 		{
 			label: "Rotation   /   XYZW",
 			value: "${decimal(rot.x)}   ${decimal(rot.y)}   ${decimal(rot.z)}   ${decimal(rot.w)}",
-			rows: [pair({ key: 9, title: "Yaw", adjust: |step| Rotation(turn(rot, step)) })],
+			rows: [
+				pair({
+					key: 5,
+					title: "Yaw",
+					adjust: |step| Rotation(turn(rot, step)),
+				}),
+			],
 		},
 		{
 			label: "Scale",
 			value: vector(group.scale),
 			rows: [
 				pair({
-					key: 11,
+					key: 6,
 					title: "Scale",
 					adjust: |step| {
 						next = Vec3.add(group.scale, Vec3.scale(Vec3.one, step * 0.125))
@@ -164,7 +191,12 @@ turn : Quat.Quat, F32 -> Quat.Quat
 turn = |rot, step| {
 	q = Quat.mul(rot, Quat.from_yaw(step * 3.1415927 / 12.0))
 	length = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
-	{ x: q.x / length, y: q.y / length, z: q.z / length, w: q.w / length }
+	{
+		x: q.x / length,
+		y: q.y / length,
+		z: q.z / length,
+		w: q.w / length,
+	}
 }
 
 decimal : F32 -> Str
@@ -175,7 +207,12 @@ control_row = |buttons, row| Panel(
 	{ ..Ui.default_panel, gap: 8.0 },
 	row.map(
 		|control| Panel(
-			buttons.panel({ id: control.id, look, focus: Focus.none, width: Fixed(94.0) }),
+			buttons.panel({
+				id: control.id,
+				look,
+				focus: Focus.none,
+				width: Fixed(94.0),
+			}),
 			[title_line(control.title)],
 		),
 	),

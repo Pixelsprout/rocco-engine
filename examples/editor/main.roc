@@ -70,17 +70,44 @@ Destination : [Village, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
 
 open_prefab : Manifest, Destination -> Model
 open_prefab = |manifest, destination| {
-	name = match destination {
-		Source(child, _) => child
-		_ => village
+	{ prefab, document } = match destination {
+		Village => {
+			prefab: authored_prefab(manifest, village),
+			document: Village,
+		}
+		Source(name, parent) => {
+			prefab: authored_prefab(manifest, name),
+			document: House({ node_count: Prefab.nodes(manifest, name).len(), parent }),
+		}
+		Back(parent) => { prefab: parent, document: Village }
 	}
-	nodes = Prefab.nodes(manifest, name)
-	document : Panes.Document
-	document = match destination {
-		Source(_, parent) => House({ node_count: nodes.len(), parent })
-		_ => Village
+	shell = Shell.init(prefab)
+	nodes = Prefab.nodes(manifest, prefab.name)
+	sources = nodes.keep_oks(
+		|node| match node.kind {
+			Prefab(child) if node.path.len() > 1 and Mesh.resolve(manifest, child) != 0 =>
+				Ok({ path: node.path.drop_last(1), name: child })
+			_ => Err(Other)
+		},
+	)
+	{
+		shell,
+		preview: match Mesh.resolve(manifest, prefab.name) {
+			0 => Missing
+			id => Ready(id)
+		},
+		manifest,
+		buttons: Button.idle,
+		changes: Preview.changes(manifest, shell.view().preview),
+		sources,
+		camera: camera(document, nodes),
+		document,
 	}
-	groups = nodes.keep_oks(
+}
+
+authored_prefab : Manifest, Str -> Editor.Prefab
+authored_prefab = |manifest, name| {
+	groups = Prefab.nodes(manifest, name).keep_oks(
 		|node| match node.kind {
 			Group => Ok({
 				path: node.path,
@@ -92,33 +119,7 @@ open_prefab = |manifest, destination| {
 			_ => Err(Other)
 		},
 	)
-	sources = nodes.keep_oks(
-		|node| match node.kind {
-			Prefab(child) if node.path.len() > 1 and Mesh.resolve(manifest, child) != 0 =>
-				Ok({ path: node.path.drop_last(1), name: child })
-			_ => Err(Other)
-		},
-	)
-	shell = match destination {
-		Back(parent) => Shell.init(parent)
-		_ => Shell.init({ name, groups })
-	}
-	{
-		shell,
-		preview: match Mesh.resolve(manifest, name) {
-			0 => Missing
-			id => Ready(id)
-		},
-		manifest,
-		buttons: Button.idle,
-		changes: match destination {
-			Back(_) => Preview.changes(manifest, shell.view().preview)
-			_ => []
-		},
-		sources,
-		camera: camera(document, nodes),
-		document,
-	}
+	{ name, groups }
 }
 
 # The house files keep the village coordinates. Their Group origins are
@@ -179,7 +180,8 @@ route = |model, events| {
 		_ => {}
 	}
 	match (panes.preview.selection, source_for(model, panes.preview.selection)) {
-		(Selected(path), Source(name)) if events.contains(Clicked(Panes.open_id(path))) => Open(Source(name, panes.preview.prefab))
+		(Selected(path), Source(name)) if events.contains(Clicked(Panes.open_id(path))) =>
+			Open(Source(name, panes.preview.prefab))
 		_ => Edit({
 			properties: Panes.edits(panes.properties, events),
 			tree: panes.tree.rows.keep_oks(
@@ -192,16 +194,26 @@ route = |model, events| {
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, _dt| {
 	pointer = model.buttons.update({ input, results })
-	updated = match route(model, pointer.events) {
+	action = route(model, pointer.events)
+	routed = match action {
+		Open(_) => { tree: [], properties: [] }
+		Edit(edits) => edits
+	}
+	next = model.shell.step(routed)
+	updated = match action {
 		Open(destination) => open_prefab(model.manifest, destination)
-		Edit(routed) => {
-			next = model.shell.step(routed)
+		Edit(_) => {
 			changes = if next.commands.is_empty() {
 				model.changes
 			} else {
 				Preview.changes(model.manifest, next.model.view().preview)
 			}
-			{ ..model, shell: next.model, buttons: pointer.buttons, changes }
+			{
+				..model,
+				shell: next.model,
+				buttons: pointer.buttons,
+				changes,
+			}
 		}
 	}
 	{ model: updated, commands: [] }
@@ -427,6 +439,9 @@ click = |model, text| {
 	Ok(step(model, input, results, 0.01).model)
 }
 
+opened : Model
+opened = loaded(init(Config.empty).model, "editor", assets)
+
 village_changes : Vocabulary.Scene -> List(Preview.Change)
 village_changes = |scene| scene.nodes.join_map(
 	|node| match node {
@@ -437,7 +452,6 @@ village_changes = |scene| scene.nodes.join_map(
 
 ## Selecting HouseA keeps the village open and highlights only its nested wall and sibling window.
 expect {
-	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	scene = view(selected)
 	lines = labels(scene.ui, 0).map(|item| item.text)
@@ -481,7 +495,6 @@ expect {
 
 ## Opening the source changes the document and camera, clears selection and offers a return.
 expect {
-	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	source = click(selected, "Open source Prefab")?
 	scene = view(source)
@@ -530,7 +543,6 @@ expect {
 
 ## Moving HouseA changes its local value, wall, window and box in the very next Scene.
 expect {
-	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	moved = click(selected, "X +")?
 	scene = view(moved)
@@ -544,8 +556,22 @@ expect {
 	{ position: labels(scene.ui, 0).any(|line| line.text == "4.5   2   1"), xs } == {
 		position: True,
 		xs: [
-			{ path: [11, 22, 33], x: 5.5 },
-			{ path: [11, 22, 66], x: 8.5 },
+			{
+				path: [
+					11,
+					22,
+					33,
+				],
+				x: 5.5,
+			},
+			{
+				path: [
+					11,
+					22,
+					66,
+				],
+				x: 8.5,
+			},
 			{ path: [11, 55], x: 5.5 },
 		],
 	}
@@ -553,29 +579,47 @@ expect {
 
 ## Six yaw steps turn local +X toward -Z. The wall, window and box turn together.
 expect {
-	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	var $current = selected
 	for _ in (0.U64).until(6) {
 		$current = click($current, "Yaw +")?
 	}
 	scene = view($current)
+	# Read the transformed coordinates to a thousandth of a unit.
+	thousandths = |value| (value * 1000.0 + 0.5).div_floor_by(1.0).to_i32_wrap()
+	pose = |node| {
+		x: thousandths(node.pos.x),
+		z: thousandths(node.pos.z),
+		yaw_component: thousandths(node.rot.y),
+	}
 	turned = village_changes(scene).keep_oks(
 		|change| match change {
-			Replace(_, Draw(d)) => Ok(d.pos.z.abs() < 0.0001 and (d.rot.y - 0.707107).abs() < 0.0001)
-			Replace(_, Collider(c)) => Ok((c.pos.x - 5.0).abs() < 0.0001 and (c.pos.z + 3.0).abs() < 0.0001 and (c.rot.y - 0.707107).abs() < 0.0001)
+			Replace(_, Draw(d)) => Ok(Leaf(pose(d)))
+			Replace(_, Collider(c)) => Ok(Bounds(pose(c)))
 			_ => Err(Other)
 		},
 	)
+	draw = Leaf({
+		x: 4000,
+		z: 0,
+		yaw_component: 707,
+	})
 	{ displayed: labels(scene.ui, 0).any(|line| line.text == "0   0.707   0   0.707"), turned } == {
 		displayed: True,
-		turned: [True, True, True],
+		turned: [
+			draw,
+			Bounds({
+				x: 5000,
+				z: -3000,
+				yaw_component: 707,
+			}),
+			draw,
+		],
 	}
 }
 
 ## Scaling survives a selection change. HouseA loses its glow but keeps its placement.
 expect {
-	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	scaled = click(selected, "Scale +")?
 	switched = click(scaled, "HouseB")?
@@ -588,18 +632,55 @@ expect {
 	)
 	{ displayed: labels(view(scaled).ui, 0).any(|line| line.text == "1.125   1.125   1.125"), sizes } == {
 		displayed: True,
-		sizes: [1.125, 1.125, 1.125],
+		sizes: [
+			1.125,
+			1.125,
+			1.125,
+		],
 	}
 }
 
 ## Inspecting the shared house shows the original and keeps unsaved village edits on return.
 expect {
-	opened = loaded(init(Config.empty).model, "editor", assets)
 	selected = click(opened, "HouseA")?
 	moved = click(selected, "Z -")?
 	source = click(moved, "Open source Prefab")?
 	original = click(selected, "Open source Prefab")?
 	back = click(source, "Back to village")?
 	reselected = click(back, "HouseA")?
-	view(source) == view(original) and view(reselected).nodes == view(moved).nodes
+	{ source: view(source), village: view(reselected).nodes } == {
+		source: view(original),
+		village: view(moved).nodes,
+	}
+}
+
+## Opposite position steps restore the original placement on every axis.
+expect {
+	selected = click(opened, "HouseA")?
+	var $current = selected
+	for title in [
+		"X -",
+		"Y +",
+		"Z -",
+	] {
+		$current = click($current, title)?
+	}
+	offset = labels(view($current).ui, 0).any(|line| line.text == "3.5   2.5   0.5")
+	for title in [
+		"X +",
+		"Y -",
+		"Z +",
+	] {
+		$current = click($current, title)?
+	}
+	{ offset, restored: view($current).nodes == view(selected).nodes } == { offset: True, restored: True }
+}
+
+## Shrinking a Group stops before a box could collapse.
+expect {
+	var $current = click(opened, "HouseA")?
+	for _ in (0.U64).until(8) {
+		$current = click($current, "Scale -")?
+	}
+	labels(view($current).ui, 0).any(|line| line.text == "0.125   0.125   0.125")
 }

@@ -5,6 +5,8 @@ import pf.Draw
 import pf.Prefab
 import pf.Vocabulary exposing [Manifest, Node]
 
+# Keep the translation from authored Groups to host Changes here so
+# navigation and input routing never have to handle individual leaves.
 Preview := [].{
 	Change : [Replace(Editor.Path, Node), Hide(Editor.Path)]
 
@@ -17,13 +19,21 @@ Preview := [].{
 		var $nodes = []
 		for node in Prefab.nodes(manifest, prefab.name) {
 			local = match Editor.resolve(prefab, node.path) {
-				Ok({ group, index: _ }) => { ..node, pos: group.pos, rot: group.rot, scale: group.scale }
+				Ok({ group, index: _ }) => {
+					..node,
+					pos: group.pos,
+					rot: group.rot,
+					scale: group.scale,
+				}
 				Err(NotFound) => node
 			}
 			if local != node {
 				$edited = $edited.append(node.path)
 			}
 			$nodes = $nodes.append(local)
+		}
+		if $edited.is_empty() and context.selection == NoSelection {
+			return []
 		}
 		edited = $edited
 		nodes = $nodes
@@ -55,7 +65,11 @@ Preview := [].{
 					)
 					Collider(Box(half)) if changed => {
 						# The village bakes composed scale into each box's half extents.
-						size = { x: half.x * placed.scale.x, y: half.y * placed.scale.y, z: half.z * placed.scale.z }
+						size = {
+							x: half.x * placed.scale.x,
+							y: half.y * placed.scale.y,
+							z: half.z * placed.scale.z,
+						}
 						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
 					}
 					_ => Err(Other)
@@ -66,4 +80,8 @@ Preview := [].{
 }
 
 highlight : Vocabulary.Rgb
-highlight = { r: 0.0, g: 0.55, b: 0.65 }
+highlight = {
+	r: 0.0,
+	g: 0.55,
+	b: 0.65,
+}
