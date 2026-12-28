@@ -29,6 +29,14 @@ Vec3 := [].{
 	scale : Vec3.Vec3, F32 -> Vec3.Vec3
 	scale = |v, s| { x: v.x * s, y: v.y * s, z: v.z * s }
 
+	## Multiply corresponding components, for example to apply a non-uniform scale.
+	mul : Vec3.Vec3, Vec3.Vec3 -> Vec3.Vec3
+	mul = |a, b| {
+		x: a.x * b.x,
+		y: a.y * b.y,
+		z: a.z * b.z,
+	}
+
 	## The dot product.
 	dot : Vec3.Vec3, Vec3.Vec3 -> F32
 	dot = |a, b| a.x * b.x + a.y * b.y + a.z * b.z
@@ -87,3 +95,24 @@ expect Vec3.normalize({ x: 0.0, y: 0.0, z: -4.0 }) == { x: 0.0, y: 0.0, z: -1.0 
 expect Vec3.normalize(Vec3.zero) == Vec3.zero
 
 expect Vec3.lerp({ x: 0.0, y: 2.0, z: -4.0 }, { x: 4.0, y: 2.0, z: 4.0 }, 0.25) == { x: 1.0, y: 2.0, z: -2.0 }
+
+## Component-wise multiplication applies a different scale along each axis.
+expect {
+	point : Vec3.Vec3
+	point = {
+		x: 2.0,
+		y: -3.0,
+		z: 4.0,
+	}
+	factors : Vec3.Vec3
+	factors = {
+		x: 0.5,
+		y: 2.0,
+		z: 0.0,
+	}
+	Vec3.mul(point, factors) == {
+		x: 1.0,
+		y: -6.0,
+		z: 0.0,
+	}
+}

@@ -108,7 +108,7 @@ read_village = |manifest| {
 	)
 	boxes = world.keep_oks(
 		|node| match node.node.kind {
-			Collider(Box(half)) => Ok({ pos: node.pos, rot: node.rot, half: { x: half.x * node.scale.x, y: half.y * node.scale.y, z: half.z * node.scale.z } })
+			Collider(Box(half)) => Ok({ pos: node.pos, rot: node.rot, half: V.mul(half, node.scale) })
 			_ => Err(NotABox)
 		},
 	)

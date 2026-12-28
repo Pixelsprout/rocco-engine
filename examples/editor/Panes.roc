@@ -188,16 +188,7 @@ fields = |group| {
 
 # Keep the authored quaternion unit length across repeated 15 degree steps.
 turn : Quat.Quat, F32 -> Quat.Quat
-turn = |rot, step| {
-	q = Quat.mul(rot, Quat.from_yaw(step * 3.1415927 / 12.0))
-	length = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
-	{
-		x: q.x / length,
-		y: q.y / length,
-		z: q.z / length,
-		w: q.w / length,
-	}
-}
+turn = |rot, step| Quat.normalize(Quat.mul(rot, Quat.from_yaw(step * 3.1415927 / 12.0)))
 
 decimal : F32 -> Str
 decimal = |value| ((value * 1000.0 + 0.5).div_floor_by(1.0) / 1000.0).to_str()

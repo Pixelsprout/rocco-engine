@@ -1,4 +1,5 @@
 import editor.Editor
+import linalg.Vec3
 import mesh.Mesh
 import pf.Collider
 import pf.Draw
@@ -65,11 +66,7 @@ Preview := [].{
 					)
 					Collider(Box(half)) if changed => {
 						# The village bakes composed scale into each box's half extents.
-						size = {
-							x: half.x * placed.scale.x,
-							y: half.y * placed.scale.y,
-							z: half.z * placed.scale.z,
-						}
+						size = Vec3.mul(half, placed.scale)
 						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
 					}
 					_ => Err(Other)
