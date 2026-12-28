@@ -32,32 +32,52 @@ Model : {
 	buttons : Button,
 	camera : Vocabulary.Camera,
 	sources : List({ path : Editor.Path, name : Str }),
-	node_count : U64,
+	document : Panes.Document,
 	highlights : List({ path : Editor.Path, draw : Vocabulary.Draw }),
 }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
-launch = |_| {
+launch = |_config| {
 	..Launch.default,
-	window: { ..Launch.default.window, width: 1280, height: 720, title: "Rocco Editor" },
-	capacity: { ..Launch.default.capacity, meshes: 128, draws: 32768 },
+	window: {
+		..Launch.default.window,
+		width: 1280,
+		height: 720,
+		title: "Rocco Editor",
+	},
+	capacity: {
+		..Launch.default.capacity,
+		meshes: 128,
+		draws: 32768,
+	},
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_| {
-	model: { ..open_prefab([], village), preview: Loading },
+init = |_config| {
+	model: {
+		..open_prefab([], village),
+		preview: Loading,
+	},
 	commands: [Load({ pack: "editor", assets: [village] })],
 }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |_, _, manifest| open_prefab(manifest, village)
+loaded = |_model, _pack, manifest| open_prefab(manifest, village)
 
 open_prefab : Manifest, Str -> Model
 open_prefab = |manifest, name| {
 	nodes = Prefab.nodes(manifest, name)
+	document : Panes.Document
+	document = if (name == village) Village else House(nodes.len())
 	groups = nodes.keep_oks(
 		|node| match node.kind {
-			Group => Ok({ path: node.path, name: node.name, pos: node.pos, rot: node.rot, scale: node.scale })
+			Group => Ok({
+				path: node.path,
+				name: node.name,
+				pos: node.pos,
+				rot: node.rot,
+				scale: node.scale,
+			})
 			_ => Err(Other)
 		},
 	)
@@ -75,7 +95,11 @@ open_prefab = |manifest, name| {
 					scale: placed.scale,
 					tint: d.tint,
 					casts_shadow: d.casts_shadow,
-					glow: { r: 0.0, g: 0.55, b: 0.65 },
+					glow: {
+						r: 0.0,
+						g: 0.55,
+						b: 0.65,
+					},
 				},
 			})
 			_ => Err(Other)
@@ -98,20 +122,28 @@ open_prefab = |manifest, name| {
 		buttons: Button.idle,
 		highlights,
 		sources,
-		camera: camera(name, nodes),
-		node_count: nodes.len(),
+		camera: camera(document, nodes),
+		document,
 	}
 }
 
 # The house files keep the village coordinates. Their Group origins are
 # all zero, so aim at the authored box in each source instead.
-camera : Str, List(Vocabulary.PrefabNode) -> Vocabulary.Camera
-camera = |name, nodes| {
-	if name == village {
+camera : Panes.Document, List(Vocabulary.PrefabNode) -> Vocabulary.Camera
+camera = |document, nodes| {
+	if document == Village {
 		return {
 			..Scene.empty.camera,
-			eye: { x: 6.0, y: 24.0, z: 26.0 },
-			target: { x: 0.0, y: 1.0, z: -5.0 },
+			eye: {
+				x: 6.0,
+				y: 24.0,
+				z: 26.0,
+			},
+			target: {
+				x: 0.0,
+				y: 1.0,
+				z: -5.0,
+			},
 		}
 	}
 	target = nodes.find_first(
@@ -123,7 +155,11 @@ camera = |name, nodes| {
 	{
 		..Scene.empty.camera,
 		target: { ..target, y: target.y + 1.0 },
-		eye: { x: target.x + 10.0, y: target.y + 7.0, z: target.z + 13.0 },
+		eye: {
+			x: target.x + 10.0,
+			y: target.y + 7.0,
+			z: target.z + 13.0,
+		},
 	}
 }
 
@@ -144,7 +180,7 @@ route = |model, events| {
 		return Tree([])
 	}
 	panes = model.shell.view()
-	if panes.preview.prefab.name != village and events.contains(Clicked(Panes.back_id)) {
+	if model.document != Village and events.contains(Clicked(Panes.back_id)) {
 		return Open(village)
 	}
 	match (panes.preview.selection, source_for(model, panes.preview.selection)) {
@@ -168,7 +204,11 @@ step = |model, input, results, _dt| {
 	next = model.shell.step({ tree, properties: [] })
 	updated = match action {
 		Open(name) => open_prefab(model.manifest, name)
-		Tree(_) => { ..model, shell: next.model, buttons: pointer.buttons }
+		Tree(_) => {
+			..model,
+			shell: next.model,
+			buttons: pointer.buttons,
+		}
 	}
 	{ model: updated, commands: [] }
 }
@@ -176,50 +216,96 @@ step = |model, input, results, _dt| {
 notice : Str -> Vocabulary.Scene
 notice = |message| {
 	panel = Ui.panel(CenterCenter, { x: 0.0, y: 0.0 })
-	{ ..Scene.empty, ui: [Panel(panel, [Text(Ui.label(message))])] }
+	{
+		..Scene.empty,
+		ui: [Panel(panel, [Text(Ui.label(message))])],
+	}
 }
 
 view : Model -> Vocabulary.Scene
 view = |model| {
 	id = match model.preview {
-		Loading => return notice("Loading prefab/village ...")
-		Missing => return notice("Cannot open prefab/village. Set ROCCO_ASSETS to examples/village/assets.")
+		Loading => return notice("Loading ${village} ...")
+		Missing => return notice("Cannot open ${village}. Set ROCCO_ASSETS to examples/village/assets.")
 		Ready(found) => found
 	}
 	panes = model.shell.view()
 	changes = match panes.preview.selection {
 		NoSelection => []
 		Selected(path) => model.highlights.keep_oks(
-			|item| {
-				if (item.path.starts_with(path)) Ok(Replace(item.path, Draw(item.draw))) else Err(Other)
-			},
+			|item| if (item.path.starts_with(path)) Ok(Replace(item.path, Draw(item.draw))) else Err(Other),
 		)
 	}
 	placement = Prefab.identity
 	{
 		..Scene.empty,
 		camera: model.camera,
-		environment: { ..Scene.empty.environment, clear: { r: 0.16, g: 0.23, b: 0.32 } },
+		environment: {
+			..Scene.empty.environment,
+			clear: {
+				r: 0.16,
+				g: 0.23,
+				b: 0.32,
+			},
+		},
 		ui: Panes.view(
 			panes,
 			{
 				buttons: model.buttons,
 				source: source_for(model, panes.preview.selection),
-				document: if (panes.preview.prefab.name == village) Village else House(model.node_count),
+				document: model.document,
 			},
 		),
 		nodes: [
-			Light(Light.ambient({ r: 0.55, g: 0.60, b: 0.72 })),
-			Light(Light.sun({ x: -0.45, y: -0.85, z: -0.35 }, { r: 3.0, g: 2.8, b: 2.5 })),
+			Light(
+				Light.ambient({
+					r: 0.55,
+					g: 0.60,
+					b: 0.72,
+				}),
+			),
+			Light(
+				Light.sun(
+					{
+						x: -0.45,
+						y: -0.85,
+						z: -0.35,
+					},
+					{
+						r: 3.0,
+						g: 2.8,
+						b: 2.5,
+					},
+				),
+			),
 			Draw({
 				..Draw.default,
 				id: 1,
 				mesh: Mesh.primitive(Plane),
-				pos: { x: 0.0, y: -0.02, z: 0.0 },
-				scale: { x: 100.0, y: 1.0, z: 100.0 },
-				tint: { r: 0.18, g: 0.26, b: 0.17 },
+				pos: {
+					x: 0.0,
+					y: -0.02,
+					z: 0.0,
+				},
+				scale: {
+					x: 100.0,
+					y: 1.0,
+					z: 100.0,
+				},
+				tint: {
+					r: 0.18,
+					g: 0.26,
+					b: 0.17,
+				},
 			}),
-			Prefab({ id: 2, prefab: id, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes }),
+			Prefab({
+				id: 2,
+				prefab: id,
+				pos: placement.pos,
+				rot: placement.rot,
+				scale: placement.scale,
+				changes,
+			}),
 		],
 	}
 }
@@ -248,7 +334,11 @@ group_a = {
 	tags: [],
 	properties: [],
 	kind: Group,
-	pos: { x: 4.0, y: 2.0, z: 1.0 },
+	pos: {
+		x: 4.0,
+		y: 2.0,
+		z: 1.0,
+	},
 	rot: Prefab.identity.rot,
 	scale: Prefab.identity.scale,
 }
@@ -258,13 +348,28 @@ wall = {
 	..group_a,
 	path: [33],
 	name: "Wall",
-	pos: { x: 1.0, y: 0.0, z: 0.0 },
-	kind: Draw({ mesh: "primitive/cube", tint: Draw.default.tint, glow: Draw.default.glow, casts_shadow: True }),
+	pos: {
+		x: 1.0,
+		y: 0.0,
+		z: 0.0,
+	},
+	kind: Draw({
+		mesh: "primitive/cube",
+		tint: Draw.default.tint,
+		glow: Draw.default.glow,
+		casts_shadow: True,
+	}),
 }
 
 assets : Manifest
 assets = {
-	source = { ..group_a, name: "House", path: [11, 22], kind: Prefab("prefab/house_a"), pos: Prefab.identity.pos }
+	source = {
+		..group_a,
+		name: "House",
+		path: [11, 22],
+		kind: Prefab("prefab/house_a"),
+		pos: Prefab.identity.pos,
+	}
 	entry = {
 		name: "prefab/house_a",
 		id: 23,
@@ -272,7 +377,15 @@ assets = {
 		scatters: [],
 		size: { w: 0, h: 0 },
 		duration: 0.0,
-		content: Prefab([wall]),
+		content: Prefab([
+			wall,
+			{
+				..group_a,
+				path: [66],
+				name: "Bounds",
+				kind: Collider(Box(Prefab.identity.scale)),
+			},
+		]),
 	}
 	[
 		{
@@ -280,11 +393,22 @@ assets = {
 			name: "prefab/village",
 			id: 19,
 			content: Prefab([
-				{ ..group_a, name: "HouseB", path: [44] },
-				{ ..source, path: [44, 22] },
+				{
+					..group_a,
+					name: "HouseB",
+					path: [44],
+				},
+				{
+					..source,
+					path: [44, 22],
+				},
 				group_a,
 				source,
-				{ ..wall, path: [11, 55], name: "Window" },
+				{
+					..wall,
+					path: [11, 55],
+					name: "Window",
+				},
 			]),
 		},
 		entry,
@@ -303,7 +427,14 @@ labels = |elements, parent| elements.join_map(
 click : Model, Str -> Try(Model, [NotFound])
 click = |model, text| {
 	button = labels(view(model).ui, 0).find_first(|item| item.id != 0 and item.text == text)?
-	input = { ..Input.empty, pointer: { ..Input.empty.pointer, pressed: [0], released: [0] } }
+	input = {
+		..Input.empty,
+		pointer: {
+			..Input.empty.pointer,
+			pressed: [0],
+			released: [0],
+		},
+	}
 	results = { ..QueryResults.empty, ui: { over: [button.id], scroll: [] } }
 	Ok(step(model, input, results, 0.01).model)
 }
@@ -325,11 +456,36 @@ expect {
 			_ => []
 		},
 	)
-	{ row: lines.contains("> HouseA"), group: lines.contains("Group / HouseA"), highlighted } == {
-		row: True,
-		group: True,
-		highlighted: [{ path: [11, 22, 33], x: 5.0 }, { path: [11, 55], x: 5.0 }],
-	}
+	expected_draws : List({ path : Editor.Path, x : F32 })
+	expected_draws = [
+		{
+			path: [
+				11,
+				22,
+				33,
+			],
+			x: 5.0,
+		},
+		{
+			path: [11, 55],
+			x: 5.0,
+		},
+	]
+	actual =
+		\\Row: ${Str.inspect(lines.contains("> HouseA"))}
+		\\Group: ${Str.inspect(lines.contains("Group / HouseA"))}
+		\\Position: ${Str.inspect(lines.contains("4   2   1"))}
+		\\Rotation: ${Str.inspect(lines.contains("0   0   0   1"))}
+		\\Scale: ${Str.inspect(lines.contains("1   1   1"))}
+		\\Draws: ${Str.inspect(highlighted)}
+	expected =
+		\\Row: True
+		\\Group: True
+		\\Position: True
+		\\Rotation: True
+		\\Scale: True
+		\\Draws: ${Str.inspect(expected_draws)}
+	actual == expected
 }
 
 ## Opening the source changes the document and camera, clears selection and offers a return.
@@ -340,24 +496,39 @@ expect {
 	scene = view(source)
 	lines = labels(scene.ui, 0).map(|item| item.text)
 	back = click(source, "Back to village")?
-	{
-		title: lines.contains("prefab/house_a"),
-		stale: lines.contains("Group / HouseA"),
-		source: scene.nodes.any(
-			|node| match node {
-				Prefab(p) => p.prefab == 23 and p.changes.is_empty()
-				_ => False
-			},
-		),
-		reframed: scene.camera != view(opened).camera,
-		returned: view(back) == view(opened),
-	} == {
-		title: True,
-		stale: False,
-		source: True,
-		reframed: True,
-		returned: True,
+	placed = scene.nodes.keep_oks(
+		|node| match node {
+			Prefab(p) if p.changes.is_empty() => Ok(p.prefab)
+			_ => Err(Other)
+		},
+	)
+	actual =
+		\\Source: ${Str.inspect(lines.contains("prefab/house_a"))}
+		\\Old selection: ${Str.inspect(lines.contains("Group / HouseA"))}
+		\\Unmodified Prefabs: ${Str.inspect(placed)}
+		\\Camera: ${Str.inspect(scene.camera)}
+		\\Back to village: ${Str.inspect(view(back) == view(opened))}
+	framed : Vocabulary.Camera
+	framed = {
+		..Scene.empty.camera,
+		target: {
+			x: 4.0,
+			y: 3.0,
+			z: 1.0,
+		},
+		eye: {
+			x: 14.0,
+			y: 9.0,
+			z: 14.0,
+		},
 	}
+	expected =
+		\\Source: True
+		\\Old selection: False
+		\\Unmodified Prefabs: [23]
+		\\Camera: ${Str.inspect(framed)}
+		\\Back to village: True
+	actual == expected
 }
 
 ## A missing village shows where to find its assets instead of leaving a blank window.
