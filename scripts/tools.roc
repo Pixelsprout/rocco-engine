@@ -281,7 +281,7 @@ expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ 
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
 
 ## bridge-check passes its screenshot path on.
-expect parse(["bridge-check", "build/bridge-check/bridge-check.png"]) == Ok(BridgeCheck({ out: OutFile("build/bridge-check/bridge-check.png") }))
+expect parse(["bridge-check", "build/bridge-check/bridge-check.png"]) == Ok(BridgeCheck({ games: Native, out: OutFile("build/bridge-check/bridge-check.png") }))
 
 ## web-pixel-check passes its two images on, and one image gives its usage.
 expect {
