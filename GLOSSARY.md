@@ -373,6 +373,11 @@ _Avoid_: widget, Node (the 3D tree), Ui.Node (the package tree), control, view (
 An Element that is a rectangle and holds child Elements.
 _Avoid_: Box (a collider shape), div, container, frame
 
+**Small Scene**:
+A Camera, Nodes and an Environment that a Panel shows as a picture. The host
+draws it to a texture, and again only when it changes. See ADR 0078.
+_Avoid_: viewport, preview (the Editor's use of one), render texture, portal, sub-scene
+
 **Hit id**:
 The `id` of a Panel. A Panel with a non-zero id is tagged, and the host hit
 tests it.
