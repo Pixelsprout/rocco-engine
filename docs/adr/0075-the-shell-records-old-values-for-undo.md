@@ -1,0 +1,53 @@
+# 0075: The Shell records the old value of each edit, and undo writes it back
+
+Status: accepted, 2026-12-30. For tvo3tuhb. Builds on
+[ADR 0066](0066-mods-preserve-unique-ownership-of-shared-application-state.md)
+and [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md).
+
+## Context
+
+A person must be able to take back an edit from any Mod, also from a Mod of a
+project that does not know about undo. ADR 0066 makes the Shell's `apply` the
+only setter, and asks that history does not keep whole Prefabs.
+
+## Decision
+
+- The Shell reads the old value of a field just before `apply` changes it. An
+  edit in the history is a list of Paths with their old values.
+- An undo turns the old values into the same setting Commands and applies them.
+  It records what they replace, and that is the redo. So a redo gives back what
+  was there, also when a reload changed the value meanwhile.
+- `SetName`, `SetPosition`, `SetRotation` and `SetScale` have an undo, because
+  they change the Prefab. `Select` and `SetTheme` do not.
+- A Command that changes nothing makes no edit and keeps the redo. A gesture
+  that ends at its first values makes none either.
+- The app tells the Shell if a step goes on with the gesture of the step before.
+  All the edits of a gesture are one undo. The first old value of each field
+  stays, so a long drag costs no more than a short one.
+- Undo and redo are calls on the Shell and not Commands. They are not setters,
+  and a recorded undo would have an undo of its own.
+- A save does not touch the history. The unsaved mark compares with the file, so
+  it follows an undo without a rule of its own.
+- A reload drops the old values of a Group that is gone and gives its name to
+  the app, which shows it.
+- The parent of an open source is its whole Shell, so its history waits with it.
+
+## Considered options
+
+- Keep each Prefab. Rejected: each kept list of Groups makes the next edit copy
+  the list, as the measurement in ADR 0066 shows.
+- Record the Command with the old value and the new one. Rejected: the new value
+  is in the Prefab at the time of the undo.
+- Let each Mod undo its own edits. Rejected: each Mod would need the same code,
+  and the order of the edits of two Mods would be lost.
+- Group the edits by time. Rejected: two quick clicks would be one undo.
+
+## Consequences
+
+- A new Command that changes the Prefab must add its old value to
+  `editor/History.roc`. A Command that adds or removes a Group also needs an
+  order in the list, because its old values are not independent.
+- The history has no limit. It ends with the session.
+- With 100,000 Groups, a step with one selection and one move made 12 Roc allocations
+  instead of 10 and took 6 microseconds instead of 5 (`--opt=speed`, Headless,
+  on a Mac). The list of Groups is still updated in place.

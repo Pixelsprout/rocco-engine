@@ -21,7 +21,8 @@ Shortcut :: { held : List(U16) }.{
 	## command key was down. A modifier counts as down if it was down at any
 	## time in the step, so a quick Cmd+S works when Cmd goes up first. Nothing
 	## fires while Alt is down, because AltGr is Ctrl and Alt on Windows.
-	update : Shortcut, { input : { held : List(U16), pressed : List(U16), ..input }, keys : List(U16), command : Command } -> { shortcut : Shortcut, fired : List(U16) }
+	## `is_shifted` says if Shift was down too, by the same rule.
+	update : Shortcut, { input : { held : List(U16), pressed : List(U16), ..input }, keys : List(U16), command : Command } -> { shortcut : Shortcut, fired : List(U16), is_shifted : Bool }
 	update = |{ held }, { input, keys, command }| {
 		# A key that went up in this step was still held at the end of the last one.
 		is_down = |modifiers| Seam.is_down(input, modifiers) or modifiers.any(|key| held.contains(Seam.key_code(key)))
@@ -31,8 +32,8 @@ Shortcut :: { held : List(U16) }.{
 			CmdOrCtrl => is_down(cmd) or is_down(ctrl)
 		}
 		fired = if (is_command and !is_down(alt)) input.pressed.keep_if(|code| keys.contains(code)) else []
-		modifiers = List.join([cmd, ctrl, alt]).map(Seam.key_code)
-		{ shortcut: { held: input.held.keep_if(|code| modifiers.contains(code)) }, fired }
+		modifiers = List.join([cmd, ctrl, alt, shift]).map(Seam.key_code)
+		{ shortcut: { held: input.held.keep_if(|code| modifiers.contains(code)) }, fired, is_shifted: is_down(shift) }
 	}
 
 	## Two Shortcuts are equal when their states are equal.
@@ -47,6 +48,9 @@ ctrl = [LeftControl, RightControl]
 
 alt : List(Seam.Key)
 alt = [LeftAlt, RightAlt]
+
+shift : List(Seam.Key)
+shift = [LeftShift, RightShift]
 
 # The step that presses S after a step that held `before`.
 press_s : Shortcut.Command, { before : List(Seam.Key), held : List(Seam.Key), pressed : List(Seam.Key) } -> List(U16)
@@ -67,4 +71,17 @@ expect {
 	fired = |system| [LeftSuper, LeftControl].map(|key| !press_s(OfSystem(system), down(key)).is_empty())
 	altgr = [LeftControl, RightAlt]
 	([MacOS, Windows, Other].map(fired), press_s(CmdOrCtrl, { before: altgr, held: [], pressed: [] }), press_s(CmdOrCtrl, { before: [], held: altgr, pressed: [] })) == ([[True, False], [False, True], [False, True]], [], [])
+}
+
+## Shift follows the same rule, so a quick Shift+Cmd+Z is not a Cmd+Z when Shift goes up first.
+expect {
+	quiet = { ..Seam.input, held: [], pressed: [] }
+	press = |{ before, held, pressed }| {
+		codes = |keys| keys.map(Seam.key_code)
+		first = Shortcut.idle.update({ input: { ..quiet, held: codes(before) }, keys: [90], command: CmdOrCtrl }).shortcut
+		{ fired, is_shifted, .. } = first.update({ input: { ..quiet, held: codes(held), pressed: codes(pressed).append(90) }, keys: [90], command: CmdOrCtrl })
+		(fired, is_shifted)
+	}
+	cases = [{ before: [LeftSuper, RightShift], held: [LeftSuper], pressed: [] }, { before: [], held: [LeftSuper, LeftShift], pressed: [] }, { before: [], held: [LeftSuper], pressed: [LeftShift] }, { before: [], held: [LeftSuper], pressed: [] }]
+	cases.map(press) == [([90], True), ([90], True), ([90], True), ([90], False)]
 }

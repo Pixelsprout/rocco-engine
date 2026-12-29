@@ -29,8 +29,8 @@ import ui.Widget
 Panes := [].{
 
 	## `Root` is the Prefab that the Editor started with. `Source` is one that it
-	## places. The parent keeps the edits of the Root meanwhile.
-	Document : [Root, Source({ node_count : U64, parent : Editor.Prefab })]
+	## places. The parent keeps the edits of the Root and their undo meanwhile.
+	Document : [Root, Source({ node_count : U64, parent : Shell })]
 
 	Framing : [Whole, OneGroup(Editor.Path, Vec3.Vec3)]
 
@@ -54,7 +54,11 @@ Panes := [].{
 		roots : List(Groups.Leaf),
 		placement : Placement.View,
 		saves : Saves.View,
+		history : History,
 	}
+
+	## The names of the edits that Undo and Redo would change.
+	History : { undo : [Nothing, Edit(Str)], redo : [Nothing, Edit(Str)] }
 
 	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetFraming(Framing), OpenSource(Str), ReturnToRoot]
 
@@ -134,6 +138,10 @@ Panes := [].{
 	## Save is apart from the actions, because it changes no control.
 	is_save_click : Context, List(Widget.Event) -> Bool
 	is_save_click = |context, events| context.saves.is_unsaved and events.contains(Clicked(PanelId.save))
+
+	## Undo and Redo are apart from the actions, because they are for the Shell.
+	history_click : List(Widget.Event) -> [Stay, Undo, Redo]
+	history_click = |events| if (events.contains(Clicked(PanelId.undo))) Undo else if (events.contains(Clicked(PanelId.redo))) Redo else Stay
 
 	## The View menu's item turns the light UI theme on and off.
 	theme_commands : Context, List(Widget.Event) -> List(Editor.Command)
@@ -256,12 +264,23 @@ sources = |context| context.facts.keep_oks(
 menus : Panes.Context -> List(MenuBar.Menu)
 menus = |context| {
 	root = root_name(context)
+	history_item = |{ id, title, edit }| match edit {
+		Nothing => []
+		Edit(name) => {
+			ui = theme_of(context).ui
+			# A menu is as wide as its longest item, and a Group name has no limit.
+			label = Ui.fit_text(Ui.text_in(ui.fonts.text, { str: "${title} ${name}", size: Body, color: ui.text }), 320.0).str
+			[{ id, label, mark: NoMark }]
+		}
+	}
 	[
 		{
 			id: PanelId.menus.prefab,
 			label: "Prefab",
 			items: List.join([
 				if (context.saves.is_unsaved) [{ id: PanelId.save, label: "Save ${root}", mark: NoMark }] else [],
+				history_item({ id: PanelId.undo, title: "Undo", edit: context.history.undo }),
+				history_item({ id: PanelId.redo, title: "Redo", edit: context.history.redo }),
 				match context.document {
 					Source(_) => [{ id: PanelId.menu_back, label: "Back to ${root}", mark: NoMark }]
 					Root => sources(context).map(
@@ -339,7 +358,7 @@ menu_bar = |context, { widgets, icons, width }| {
 }
 
 save_status : Saves.View, { ui : Ui.Theme, room : F32 } -> Ui.Node
-save_status = |{ is_unsaved, result, lost }, { ui, room }| {
+save_status = |{ is_unsaved, result, lost, no_undo }, { ui, room }| {
 	mark = |title, color| {
 		label = Ui.text_in(ui.fonts.text, { str: title, size: Small, color: ui.text })
 		{
@@ -361,6 +380,7 @@ save_status = |{ is_unsaved, result, lost }, { ui, room }| {
 			[name] => ["The edit of ${name} had no Group to go to."]
 			_ => ["The edits of ${Str.join_with(lost, ", ")} had no Group to go to."]
 		},
+		if (no_undo.is_empty()) [] else ["Undo can no longer change ${Str.join_with(no_undo, ", ")}."],
 		match result {
 			NotSaved(reason) => ["Not saved. ${reason}"]
 			_ => []

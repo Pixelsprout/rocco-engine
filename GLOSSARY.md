@@ -966,6 +966,11 @@ Which edits the Editor offers for the selected Group: `Select`, `Move`,
 `Rotate` or `Scale`. `Select` offers none.
 _Avoid_: tool (a Roc package), gizmo, edit tool
 
+**Gesture**:
+One drag or one held key, from the press until it goes up. One undo takes
+back all the edits of a gesture.
+_Avoid_: transaction, batch, undo group
+
 **Scene pane**:
 A Pane in which the Editor draws the game's Scene with its own camera,
 selection and gizmos.

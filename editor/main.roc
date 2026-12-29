@@ -223,7 +223,7 @@ expect {
 	typed = [{ x: 90.0, y: 30.0, z: 20.0 }, { x: 120.0, y: 30.0, z: 0.0 }, { x: 0.0, y: 270.0, z: -180.0 }]
 	selected = start.step(select_a).model
 	turned = typed.map(|degrees| turn_to(selected, degrees))
-	{ now: turned.map(shown_degrees), reloaded: turned.map(|shell| shown_degrees(shell.reload(shell.view().preview.prefab))) } == { now: typed, reloaded: typed }
+	{ now: turned.map(shown_degrees), reloaded: turned.map(|shell| shown_degrees(shell.reload(shell.view().preview.prefab).model)) } == { now: typed, reloaded: typed }
 }
 
 ## Typed degrees belong to one Group and one rotation. A step button or another Group shows the degrees of its own quaternion.
@@ -252,7 +252,7 @@ expect {
 expect {
 	selected = start.step(select_a).model
 	newer = { ..village, groups: [house_b, { ..house_a, pos: moved }] }
-	{ kept: selected.reload(newer).view().preview, gone: selected.reload({ ..village, groups: [house_b] }).view().properties } == {
+	{ kept: selected.reload(newer).model.view().preview, gone: selected.reload({ ..village, groups: [house_b] }).model.view().properties } == {
 		kept: { prefab: newer, selection: Selected(house_a.path), theme: Editor.dark },
 		gone: NoSelection,
 	}
@@ -286,10 +286,10 @@ expect {
 }
 
 ## A new copy of the Prefab keeps the UI theme.
-expect write(start, [SetTheme(paper)]).reload({ ..village, groups: [house_b] }).view().preview.theme == paper
+expect write(start, [SetTheme(paper)]).reload({ ..village, groups: [house_b] }).model.view().preview.theme == paper
 
 write : Shell, List(Editor.Command) -> Shell
-write = |shell, commands| shell.step_with({ input: idle, extra: commands }).model
+write = |shell, commands| shell.step_with({ input: idle, extra: commands, gesture: New }).model
 
 # HouseA is selected and nothing has its stock value, so a write that spills
 # into another field shows.
@@ -401,4 +401,192 @@ expect {
 			letters.all(|letter| Ui.contrast(letter, ui.field) >= 4.5) and marks.all(|mark| Ui.contrast(mark, ui.surface) >= 3.0)
 		},
 	)
+}
+
+context_of : Shell -> Editor.Context
+context_of = |shell| shell.view().preview
+
+## An undo puts the old position back and a redo the new one. With nothing left, each changes nothing.
+expect {
+	before = start.step(select_a).model
+	after = write(before, [SetPosition(house_a.path, moved)])
+	undone = after.undo()
+	{ undone: [undone, undone.undo()].map(context_of), redone: [undone.redo(), undone.redo().redo()].map(context_of) } == {
+		undone: List.repeat(context_of(before), 2),
+		redone: List.repeat(context_of(after), 2),
+	}
+}
+
+# Every setting Command for both Houses, one for a Group that is not there and
+# two that change no Prefab. The values repeat, so some of them change nothing.
+any_command : List(Editor.Command)
+any_command = List.join([
+	[house_a.path, house_b.path].join_map(
+		|path| [
+			SetName(path, "Inn"),
+			SetName(path, "HouseB"),
+			SetPosition(path, moved),
+			SetPosition(path, Vec3.zero),
+			SetRotation(path, Quat.identity),
+			SetRotation(path, Quat.from_yaw(1.0)),
+			SetScale(path, Vec3.one),
+			SetScale(path, moved),
+		],
+	),
+	[SetPosition([42], moved), Select(house_b.path), SetTheme(paper)],
+])
+
+# Lists of steps with up to 3 Commands each, from a small random generator.
+random_steps : U64 -> List(List(Editor.Command))
+random_steps = |seed| {
+	next = |state| (state * 48271).rem_by(2147483647)
+	var $state = next(seed + 1)
+	var $steps = []
+	for _ in (0.U64).until(12) {
+		var $commands = []
+		$state = next($state)
+		for _ in (0.U64).until($state.rem_by(4)) {
+			$state = next($state)
+			$commands = $commands.append(any_command.get($state.rem_by(any_command.len())) ?? crash "random_steps: no such Command")
+		}
+		$steps = $steps.append($commands)
+	}
+	$steps
+}
+
+times : Shell, U64, (Shell -> Shell) -> Shell
+times = |shell, count, act| List.repeat({}, count).fold(shell, |each, _| act(each))
+
+## Any edits, then as many undos, give the first Prefab. As many redos give the last one. Each undo stops at the Prefab before its edit.
+expect {
+	broken = List.from_iter((0.U64).until(200)).keep_if(
+		|seed| {
+			shells = random_steps(seed).fold([start], |found, commands| found.append(write(found.last() ?? start, commands)))
+			prefabs = shells.map(|shell| context_of(shell).prefab)
+			# A step that changes nothing has no undo of its own.
+			distinct = prefabs.fold([], |found, prefab| if (found.last() == Ok(prefab)) found else found.append(prefab))
+			edits = distinct.len() - 1
+			last = shells.last() ?? start
+			undone = times(last, edits, Shell.undo)
+			walk = |from, count, act| context_of(times(from, count, act)).prefab
+			back = List.from_iter((0.U64).to(edits)).map(|count| walk(last, count, Shell.undo))
+			forth = List.from_iter((0.U64).to(edits)).map(|count| walk(undone, count, Shell.redo))
+			back != List.from_iter(distinct.iter()).rev() or forth != distinct
+		},
+	)
+	broken == []
+}
+
+# One step for each x. The first one starts a drag and the others go on with it.
+drag_to : Shell, List(F32) -> Shell
+drag_to = |shell, xs| xs.fold_with_index(
+	shell,
+	|dragged, x, index| dragged.step_with({ input: idle, extra: [SetPosition(house_a.path, { ..moved, x })], gesture: if (index == 0) New else Same }).model,
+)
+
+## One undo takes back a whole drag. The next drag of the same Group has its own, and so has an edit after a press without one.
+expect {
+	pressed = |shell| shell.step_with({ input: idle, extra: [], gesture: New }).model
+	released = |shell, x| shell.step_with({ input: idle, extra: [SetPosition(house_a.path, { ..moved, x })], gesture: Same }).model
+	first = drag_to(start, [1.0, 2.0, 3.0])
+	second = drag_to(first, [4.0, 5.0])
+	third = released(pressed(second), 6.0)
+	walk = [1, 2, 3].map(|count| context_of(times(third, count, Shell.undo)))
+	{ back: walk, forth: context_of(times(times(third, 3, Shell.undo), 3, Shell.redo)) } == { back: [second, first, start].map(context_of), forth: context_of(third) }
+}
+
+## A drag that ends where it started leaves nothing to undo.
+expect {
+	named = write(start, [SetName(house_a.path, "Inn")])
+	home = drag_to(write(named, [SetPosition(house_a.path, moved)]), [1.0, moved.x])
+	context_of(times(home, 2, Shell.undo)) == context_of(start)
+}
+
+## A drag that goes on after an undo gets an undo of its own.
+expect {
+	dragged = drag_to(write(start, [SetName(house_a.path, "Inn")]), [1.0, 2.0])
+	undone = dragged.undo()
+	after = undone.step_with({ input: idle, extra: [SetPosition(house_a.path, moved)], gesture: Same }).model
+	{ once: context_of(after.undo()), twice: context_of(after.undo().undo()) } == { once: context_of(undone), twice: context_of(start) }
+}
+
+## An edit is named after its fields and its Groups, for the undo and then for the redo.
+expect {
+	(a, b) = (house_a.path, house_b.path)
+	cases = [
+		[SetName(b, "Inn")],
+		[SetPosition(a, moved)],
+		[SetRotation(a, Quat.identity)],
+		[SetScale(a, Vec3.one)],
+		[SetScale(a, Vec3.one), SetPosition(a, moved)],
+		[SetPosition(a, moved), SetPosition(b, moved)],
+		[SetPosition(a, moved), SetName(b, "Inn")],
+		[Select(a), SetTheme(paper)],
+	]
+	names = cases.map(
+		|commands| {
+			after = write(start, commands)
+			(after.history(), after.undo().history())
+		},
+	)
+	expected = ["Rename Inn", "Move HouseA", "Rotate HouseA", "Scale HouseA", "Edit HouseA", "Move 2 Groups", "Edit 2 Groups"].map(
+		|name| ({ undo: Edit(name), redo: Nothing }, { undo: Nothing, redo: Edit(if (name == "Rename Inn") "Rename HouseB" else name) }),
+	)
+	names == expected.append(({ undo: Nothing, redo: Nothing }, { undo: Nothing, redo: Nothing }))
+}
+
+## A project's own Mod gets its undo from the Shell. A new edit leaves nothing to redo, and a selection keeps it.
+expect {
+	moved_a = write(start, [SetPosition(house_a.path, moved)])
+	undone = moved_a.undo()
+	histories = [undone, write(undone, [Select(house_b.path)]), write(undone, [SetScale(house_a.path, Vec3.one)])].map(Shell.history)
+	histories == [{ undo: Nothing, redo: Edit("Move HouseA") }, { undo: Nothing, redo: Edit("Move HouseA") }, { undo: Edit("Scale HouseA"), redo: Nothing }]
+}
+
+## An undo and a redo keep the selection and the UI theme.
+expect {
+	after = write(start, [SetPosition(house_a.path, moved), Select(house_b.path), SetTheme(paper)])
+	[after.undo(), after.undo().redo()].map(|shell| (context_of(shell).selection, context_of(shell).theme)) == List.repeat((Selected(house_b.path), paper), 2)
+}
+
+## A redo of a typed rotation shows the typed degrees again.
+expect {
+	typed = { x: 120.0, y: 30.0, z: 0.0 }
+	turned = turn_to(start.step(select_a).model, typed)
+	[turned.undo(), turned.undo().redo()].map(shown_degrees) == [half_turn, typed]
+}
+
+## A new copy of the Prefab ends the undo of a Group that is gone and says which one. The rest of the history still works.
+expect {
+	edited = [
+		[SetPosition(house_a.path, moved)],
+		[SetScale(house_b.path, moved)],
+		[SetName(house_a.path, "Inn"), SetPosition(house_b.path, moved)],
+	].fold(start, write).undo()
+	open = context_of(edited).prefab
+	kept = edited.reload(open)
+	gone = edited.reload({ ..open, groups: open.groups.drop_if(|group| group.path == house_a.path) })
+	groups = |shell| context_of(shell).prefab.groups
+	actual = {
+		kept: kept.dropped,
+		dropped: gone.dropped,
+		history: gone.model.history(),
+		undone: groups(times(gone.model, 2, Shell.undo)),
+		redone: groups(gone.model.redo()),
+	}
+	actual == {
+		kept: [],
+		dropped: ["HouseA"],
+		history: { undo: Edit("Scale HouseB"), redo: Edit("Move HouseB") },
+		undone: [house_b],
+		redone: [{ ..house_b, pos: moved, scale: moved }],
+	}
+}
+
+## A redo after a reload gives the value that the file had, not the one from before it.
+expect {
+	named = write(start, [SetPosition(house_a.path, moved)])
+	theirs = { ..village, groups: [{ ..house_a, pos: Vec3.one }, house_b] }
+	loaded = named.reload(theirs).model
+	[loaded.undo(), loaded.undo().redo()].map(|shell| context_of(shell).prefab) == [village, theirs]
 }
