@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "system"
 
 Fake_Value_Result :: struct {
 	key:    string,
@@ -74,6 +75,13 @@ test_a_store_gives_back_each_value_in_key_order :: proc(t: ^testing.T) {
 	problem, _ = store_remove(&other, "theme")
 	testing.expect_value(t, problem, Store_Problem.None)
 	store_expect(t, &s, {"empty", ""}, {"theme", "light"})
+}
+
+// Takes each name that a write of path has for its temporary file.
+replace_test_block :: proc(t: ^testing.T, path: string) {
+	for i in 1 ..= system.REPLACE_NAMES {
+		testing.expect_value(t, os.make_directory(fmt.tprintf("%v.%v.tmp", path, i)), nil)
+	}
 }
 
 @(test)
@@ -172,8 +180,7 @@ test_a_failed_write_keeps_the_old_value_and_gives_the_reason :: proc(t: ^testing
 	defer os.remove_all(dir)
 	s := store_test_open(dir)
 	store_save(&s, "a", "old")
-	// The write needs this path for its temporary file.
-	testing.expect_value(t, os.make_directory(fmt.tprintf("%v/value-a.tmp", s.dir)), nil)
+	replace_test_block(t, fmt.tprintf("%v/value-a", s.dir))
 
 	problem, why := store_save(&s, "a", "new")
 	testing.expect_value(t, problem, Store_Problem.Write_Failed)
@@ -191,6 +198,30 @@ test_a_failed_write_keeps_the_old_value_and_gives_the_reason :: proc(t: ^testing
 	problem, why = store_save(&homeless, "a", "1")
 	testing.expect_value(t, problem, Store_Problem.Write_Failed)
 	testing.expect_value(t, why, "HOME is not set")
+}
+
+@(test)
+test_a_write_keeps_the_temporary_file_of_another_program :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := store_test_dir(t)
+	defer os.remove_all(dir)
+	s := store_test_open(dir)
+	store_save(&s, "a", "old")
+	for name in ([]string{"value-a.tmp", "value-a.1.tmp"}) {
+		testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/%v", s.dir, name), transmute([]byte)string("theirs")), nil)
+	}
+	// No rename can replace this folder with a file.
+	testing.expect_value(t, os.make_directory(fmt.tprintf("%v/value-b", s.dir)), nil)
+
+	store_expect_problem(t, store_save(&s, "a", "new"), .None)
+	store_expect_problem(t, store_save(&s, "b", "1"), .Write_Failed)
+	store_expect(t, &s, {"a", "new"})
+	files, _ := os.read_all_directory_by_path(s.dir, context.temp_allocator)
+	testing.expect_value(t, len(files), 4)
+	for name in ([]string{"value-a.tmp", "value-a.1.tmp"}) {
+		bytes, _ := os.read_entire_file(fmt.tprintf("%v/%v", s.dir, name), context.temp_allocator)
+		testing.expect_value(t, string(bytes), "theirs")
+	}
 }
 
 // A run that keeps nothing gives the results of one that does, so its game

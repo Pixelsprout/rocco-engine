@@ -41,8 +41,9 @@ on each machine.
   hex digits.
 - Thus a key cannot leave the folder. Two keys never share a file, also on a
   disk that ignores case. No name is a Windows device, such as `con`.
-- A write goes to a temporary file, and a rename then replaces the old file. A
-  crash leaves the old value or the new one.
+- A write goes to a temporary file of its own, and a rename then replaces the old
+  file. A crash leaves the old value or the new one, and so do two programs that
+  write one key at the same moment.
 - The host leaves out a file that is not UTF-8 or is too large, and logs it. The
   other values stay.
 - On the web, each value is one `localStorage` item with the name
