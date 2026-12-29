@@ -26,7 +26,8 @@ BridgeCheck := [].{
 		\\  primitives            each cylinder shows its tint on its axis
 		\\  animation             Grounding keeps the shoes level in a fade
 		\\  pong                  the scoreboard is a Panel tree; South pauses
-		\\  widgets               drag, wheel, focus, accordion, dropdown, icon,
+		\\  widgets               drag, wheel, focus, accordion, dropdown, menus,
+		\\                        icon tools, tree, tabs, value fields, icon,
 		\\                        and a held arrow key that repeats
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
@@ -301,7 +302,36 @@ thumb_point : Point
 thumb_point = { x: 432, y: 177 }
 
 empty_point : Point
-empty_point = { x: 700, y: 300 }
+empty_point = { x: 480, y: 300 }
+
+# The menu bar, at y 16 to 60. A menu opens at y 64.
+edit_point : Point
+edit_point = { x: 550, y: 38 }
+
+view_point : Point
+view_point = { x: 593, y: 38 }
+
+# The View menu's item, at y 70 to 102, covers the last pixels of the icon
+# Button, at y 24 to 72.
+pictures_point : Point
+pictures_point = { x: 744, y: 71 }
+
+heart_point : Point
+heart_point = { x: 705, y: 185 }
+
+values_point : Point
+values_point = { x: 612, y: 185 }
+
+# The tree shows its rows from y 213, one every 36 pixels. The Bulb is the
+# fourth.
+bulb_point : Point
+bulb_point = { x: 700, y: 338 }
+
+tree_thumb_point : Point
+tree_thumb_point = { x: 924, y: 230 }
+
+widgets_tree_id : I64
+widgets_tree_id = 40
 
 # The icon Button is 48 pixels square, first in the Images row at the top right.
 icon_point : Point
@@ -1166,6 +1196,9 @@ drive_widgets! = |bridge, out| {
 	shows_frame = Checks.field(show, ["fit"])? == JsonValue.String("Fit") and Checks.field(show, ["image", "region"])?.same_as(frame) and Checks.number_at(show, ["image", "id"])? != 0
 	check!(shows_frame, "the icon Button shows the first frame of the loaded sheet: ${show.to_compact_str()}")?
 
+	drive_menus!(bridge, out)?
+	drive_tree!(bridge)?
+
 	_ = send!(bridge, Step({ held: ["Right"] }))?
 	check_level!(bridge, { level: 1, what: "a press of Right raises the level once" })?
 	_ = send!(bridge, Step({ count: 45, held: ["Right"] }))?
@@ -1182,6 +1215,62 @@ drive_widgets! = |bridge, out| {
 	_ = send!(bridge, Quit)?
 	Ok({})
 }
+
+drive_menus! = |bridge, out| {
+	edited = tells(tap_at!(bridge, edit_point)?)
+	check!(edited == ["clicked 20"] and ui_strings(widgets_ui!(bridge)?).contains("Clear the log"), "a click on Edit opens its menu: ${Str.inspect(edited)}")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-menus")))?
+	viewed = tells(tap_at!(bridge, view_point)?)
+	strings_now = ui_strings(widgets_ui!(bridge)?)
+	check!(viewed == ["clicked 21"] and strings_now.contains("Pictures") and !strings_now.contains("Clear the log"), "a click on View switches the menu: ${Str.inspect(viewed)}")?
+	hidden = tells(tap_at!(bridge, pictures_point)?)
+	check!(hidden == ["clicked 24"], "a click on Pictures, over the icon Button, reaches the menu item only: ${Str.inspect(hidden)}")?
+	ui = widgets_ui!(bridge)?
+	check!(find_panel(ui, widgets_icon_id).is_err() and !ui_strings(ui).contains("Pictures"), "the item turns the pictures off and closes the menu")?
+
+	_ = tap_at!(bridge, edit_point)?
+	_ = send!(bridge, Step({ tap: ["Escape"] }))?
+	check!(!ui_strings(widgets_ui!(bridge)?).contains("Clear the log"), "Escape closes the menu")?
+	_ = tap_at!(bridge, edit_point)?
+	for key in ["Down", "Right"] {
+		_ = send!(bridge, Step({ tap: [key] }))?
+	}
+	entered = tells(send!(bridge, Step({ tap: ["Enter"] }))?)
+	check!(entered == ["clicked 24"], "Down, Right and Enter click the item of the menu beside it: ${Str.inspect(entered)}")?
+	check!(find_panel(widgets_ui!(bridge)?, widgets_icon_id).is_ok(), "the pictures show again")
+}
+
+drive_tree! = |bridge| {
+	tooled = tells(tap_at!(bridge, heart_point)?)
+	check!(tooled == ["clicked 36"], "a click on an icon tool Tells it: ${Str.inspect(tooled)}")?
+
+	selected = tells(tap_at!(bridge, bulb_point)?)
+	check!(selected == ["clicked 103"] and ui_strings(widgets_ui!(bridge)?).contains("id 103"), "a click on the Bulb selects its row: ${Str.inspect(selected)}")?
+	_ = send!(bridge, Step({ tap: ["Down"] }))?
+	check!(ui_strings(widgets_ui!(bridge)?).contains("id 105"), "Down goes past the Light, which takes no click, to Lamp 2")?
+
+	_ = send!(bridge, hover(bulb_point))?
+	_ = send!(bridge, point_step(bulb_point, [member("wheel", ints([0, -2]))]))?
+	wheeled = tree_y(widgets_ui!(bridge)?)?
+	check!(wheeled == -72, "the wheel down by 2 steps scrolls the tree by two rows of 36: ${wheeled.to_str()}")?
+
+	_ = send!(bridge, hover(tree_thumb_point))?
+	_ = send!(bridge, point_step(tree_thumb_point, held_left))?
+	_ = send!(bridge, point_step({ x: tree_thumb_point.x, y: 520 }, held_left))?
+	_ = send!(bridge, hover(tree_thumb_point))?
+	ui = widgets_ui!(bridge)?
+	labels = ui_strings(ui)
+	rows = labels.keep_if(|label| label == "Group" or label == "Draw" or label == "Light").len()
+	check!(labels.contains("Lamp 8") and !labels.contains("Lamp 1"), "a drag of the thumb scrolls the tree to its last rows")?
+	check!(rows >= 8 and rows <= 12, "the tree draws only the rows that show, not all 40: ${rows.to_str()}")?
+
+	valued = tells(tap_at!(bridge, values_point)?)
+	page = ui_strings(widgets_ui!(bridge)?)
+	check!(valued == ["clicked 31"] and page.contains("mesh/lamp") and !page.contains("Lamp 8"), "a click on the Values tab shows the value fields: ${Str.inspect(valued)}")
+}
+
+tree_y = |ui| Checks.number_at(find_panel(ui, widgets_tree_id)?, ["overflow", "Scroll", "y"])
 
 check_level! = |bridge, { level, what }| {
 	shown = ui_strings(widgets_ui!(bridge)?).keep_if(|text| text.starts_with("Level "))

@@ -1,17 +1,21 @@
 app [init, launch, loaded, step, view] { pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc" }
 
-# A game for the Bridge check: a button, a dropdown, an accordion, focus, a
-# scrolling log and a level that a held arrow key moves, all from the modules
-# of packages/ui, and Image Panels from a sprite sheet. It Tells each click on
+# A game for the Bridge check: every widget of packages/ui, a level that a held
+# arrow key moves and Image Panels from a sprite sheet. It Tells each click on
 # the port widgets. draw_sheet.py draws assets/images/sheet.png.
 
 import ui.Ui
 import ui.Accordion
 import ui.Button
+import ui.Card
 import ui.Dropdown
 import ui.Focus
 import ui.KeyRepeat
+import ui.MenuBar
 import ui.Scroll
+import ui.Tabs
+import ui.TreeView
+import ui.ValueField
 import ui.Widget
 import pf.Vocabulary exposing [Command, Element, Manifest]
 import pf.Config
@@ -24,7 +28,23 @@ import pf.Port
 import pf.QueryResults
 import pf.Scene
 
-Model : { buttons : Button, focus : Focus, filter : Dropdown, details : Accordion, log : Scroll, lines : List(Str), repeat : KeyRepeat, level : I64, sheet : U32 }
+Model : {
+	buttons : Button,
+	focus : Focus,
+	filter : Dropdown,
+	details : Accordion,
+	log : Scroll,
+	lines : List(Str),
+	repeat : KeyRepeat,
+	level : I64,
+	sheet : U32,
+	menu : MenuBar,
+	pictures : [Shown, Hidden],
+	tabs : Tabs,
+	tree : TreeView,
+	selected : [NoSelection, Selected(U64)],
+	tool : U64,
+}
 
 # The Bridge check points at these ids, at the 960 by 540 window of
 # Launch.default.
@@ -48,6 +68,51 @@ thumb_id = 6
 
 icon_id : U64
 icon_id = 7
+
+edit_menu_id : U64
+edit_menu_id = 20
+
+view_menu_id : U64
+view_menu_id = 21
+
+add_item_id : U64
+add_item_id = 22
+
+clear_item_id : U64
+clear_item_id = 23
+
+pictures_item_id : U64
+pictures_item_id = 24
+
+tree_tab_id : U64
+tree_tab_id = 30
+
+values_tab_id : U64
+values_tab_id = 31
+
+# The id and the frame of each tool. One of them is always on.
+tools : List({ id : U64, image : U32 })
+tools = [{ id: 35, image: 0 }, { id: 36, image: 1 }, { id: 37, image: 2 }]
+
+tree_id : U64
+tree_id = 40
+
+# Eight lamps of five rows each. The ids start at 100, and a Light takes no
+# click.
+lamps : List(TreeView.Row)
+lamps = List.repeat({}, 8).map_with_index(
+	|_, index| {
+		id = 100 + index * 5
+		part = |offset, label| { id: id + offset, label, depth: 1, mark: Ui.srgb(0x4da3ff), detail: "Draw" }
+		[
+			{ id, label: "Lamp ${(index + 1).to_str()}", depth: 0, mark: theme.accent, detail: "Group" },
+			part(1, "Pole"),
+			part(2, "Shade"),
+			part(3, "Bulb"),
+			{ id: 0, label: "Glow", depth: 1, mark: theme.success, detail: "Light" },
+		]
+	},
+).join()
 
 # The sheet is four 16 by 16 frames in a row: a plus, a heart, a star and a gem.
 frame : U32 -> [Whole, Px({ x : U32, y : U32, w : U32, h : U32 })]
@@ -93,6 +158,12 @@ init = |_config| {
 		repeat: KeyRepeat.idle,
 		level: 0,
 		sheet: 0,
+		menu: MenuBar.closed,
+		pictures: Shown,
+		tabs: Tabs.new({ tabs: [{ id: tree_tab_id, label: "Tree" }, { id: values_tab_id, label: "Values" }], selected: tree_tab_id }),
+		tree: TreeView.new({ id: tree_id, thumb: tree_id + 1 }),
+		selected: NoSelection,
+		tool: 35,
 	}
 	{ model, commands: [Load({ pack: "widgets", assets: ["image/sheet"] })] }
 }
@@ -101,7 +172,15 @@ loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, sheet: Image.resolve(manifest, "image/sheet") }
 
 focus_order : Model -> List(U64)
-focus_order = |model| List.join([[add_id], model.filter.focus_order(), [details_id, log_id, icon_id]])
+focus_order = |model| List.join([
+	[add_id],
+	model.filter.focus_order(),
+	[details_id, log_id, icon_id],
+	model.menu.focus_order(menus(model)),
+	tools.map(|tool| tool.id),
+	model.tabs.focus_order(),
+	[tree_id],
+])
 
 # region: widgets-step
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
@@ -109,18 +188,37 @@ step = |model, input, results, dt| {
 	pointer = model.buttons.update({ input, results })
 	keys = model.focus.update({ input, order: focus_order(model) })
 	events = List.join([pointer.events, keys.events])
+	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
-	arrows = model.repeat.update({ input, keys: [Key.code(Left), Key.code(Right)], dt })
+	menu = model.menu.update({ input, events, focus: keys.focus, menus: menus(model) })
+	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
+	# An open menu uses the arrows.
+	arrows = model.repeat.update({ input, keys: if (model.menu.is_open()) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
-		..model,
 		buttons: pointer.buttons,
-		focus: keys.focus,
+		focus: tree.focus,
 		filter: picked.dropdown,
 		details: model.details.update(events),
-		log: model.log.update({ input, results, focus: keys.focus }),
-		lines: if (events.contains(Clicked(add_id))) model.lines.append("Line ${(model.lines.len() + 1).to_str()}") else model.lines,
+		log: model.log.update({ input, results, focus: tree.focus }),
+		lines: if is_clicked(clear_item_id) {
+			[]
+		} else if is_clicked(add_id) or is_clicked(add_item_id) {
+			model.lines.append("Line ${(model.lines.len() + 1).to_str()}")
+		} else {
+			model.lines
+		},
 		repeat: arrows.repeat,
 		level: arrows.fired.fold(model.level, |level, code| if (code == Key.code(Right)) level + 1 else level - 1),
+		sheet: model.sheet,
+		menu: menu.bar,
+		pictures: if (is_clicked(pictures_item_id)) (if (model.pictures == Shown) Hidden else Shown) else model.pictures,
+		tabs: model.tabs.update(events),
+		tree: tree.tree,
+		selected: match tree.selection {
+			Selected(id) => Selected(id)
+			Unchanged => model.selected
+		},
+		tool: tools.find_first(|tool| is_clicked(tool.id)).map_ok(|tool| tool.id) ?? model.tool,
 	}
 	{ model: next, commands: tells(events, picked.selection) }
 }
@@ -159,8 +257,79 @@ view = |model| {
 	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), theme })
 	level = Widget.label(theme, "Level ${model.level.to_str()}")
 	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
-	ui = if (model.sheet == 0) [element(panel)] else [element(panel), images(model)]
-	{ ..Scene.empty, ui }
+	pictures = if (model.sheet == 0 or model.pictures == Hidden) [] else [images(model)]
+	# The menu bar is last, so its open menu is on top.
+	{ ..Scene.empty, ui: List.join([[element(panel)], pictures, [element(lamp_card(model)), element(menu_bar(model))]]) }
+}
+
+# endregion
+
+# region: widgets-menu
+# The menus follow the Model: there is nothing to clear in an empty log.
+menus : Model -> List(MenuBar.Menu)
+menus = |model| {
+	add = { id: add_item_id, label: "Add line", mark: NoMark }
+	clear = { id: clear_item_id, label: "Clear the log", mark: NoMark }
+	pictures = { id: pictures_item_id, label: "Pictures", mark: if (model.pictures == Shown) Marked else NoMark }
+	[
+		{ id: edit_menu_id, label: "Edit", items: if (model.lines.is_empty()) [add] else [add, clear] },
+		{ id: view_menu_id, label: "View", items: [pictures] },
+	]
+}
+
+menu_bar : Model -> Ui.Node
+menu_bar = |model| {
+	titles = model.menu.view({ menus: menus(model), buttons: model.buttons, focus: model.focus, theme })
+	Panel({ ..Ui.float_at(LeftTop, { x: 524.0, y: 16.0 }), pad: Ui.pad_all(6.0), background: theme.surface, radius: theme.radius.card }, [titles])
+}
+
+# endregion
+
+# region: widgets-card
+# A Card with a heading, three icon tools, and a tab for the tree and one for
+# the values of the selected row.
+lamp_card : Model -> Ui.Node
+lamp_card = |model| {
+	{ buttons, focus, .. } = model
+	row = match model.selected {
+		Selected(id) => lamps.find_first(|lamp| lamp.id == id)
+		NoSelection => Err(NotFound)
+	}
+	heading = match row {
+		Ok({ id, label, detail, .. }) => { title: label, details: [detail, "id ${id.to_str()}"] }
+		Err(NotFound) => { title: "Lamps", details: ["${lamps.len().to_str()} rows"] }
+	}
+	icons = tools.map(
+		|{ id, image }| buttons.icon({
+			id,
+			image: { ..Image.default, id: model.sheet, region: frame(image), filter: Nearest },
+			look: if (id == model.tool) Active else Flat,
+			theme,
+			focus,
+		}),
+	)
+	page = if model.tabs.selected() == tree_tab_id {
+		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
+		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
+	} else {
+		axis = |str, color, value| ValueField.view(theme, { label: Label({ str, color }), value })
+		position = [axis("x", theme.error, "4.0"), axis("y", theme.success, "0.5"), axis("z", theme.accent, "-2.0")]
+		Widget.column(
+			12.0,
+			[
+				Card.section({ theme, title: "Position", gap: 6.0 }, [Widget.row(6.0, position)]),
+				Card.divided(theme, Card.section({ theme, title: "Mesh", gap: 6.0 }, [ValueField.view(theme, { label: NoLabel, value: "mesh/lamp" })])),
+			],
+		)
+	}
+	Panel(
+		{ ..Card.panel(theme), width: Fixed(420.0), height: Fixed(428.0), floating: Ui.float_at(RightTop, { x: -16.0, y: 96.0 }).floating },
+		[
+			Card.heading(theme, heading),
+			Widget.row(16.0, [model.tabs.view({ buttons, focus, theme }), Panel({ ..Ui.default_panel, gap: theme.gap.items }, icons)]),
+			page,
+		],
+	)
 }
 
 # endregion
@@ -209,8 +378,12 @@ expect {
 	step(opened, click, over([11, menu_id]), 0.0).commands == [Port.tell("widgets", "clicked 11"), Port.tell("widgets", "selected 1")]
 }
 
+# The two menu titles, the tools, the tabs and the tree.
+card_order : List(U64)
+card_order = [20, 21, 35, 36, 37, 30, 31, 40]
+
 ## The focus order holds the items only while the menu is open.
-expect (focus_order(start), focus_order(step(start, click, over([filter_id]), 0.0).model)) == ([1, 2, 4, 5, 7], [1, 2, 10, 11, 12, 13, 4, 5, 7])
+expect (focus_order(start), focus_order(step(start, click, over([filter_id]), 0.0).model)) == ([1, 2, 4, 5, 7].concat(card_order), [1, 2, 10, 11, 12, 13, 4, 5, 7].concat(card_order))
 
 ## A click on the icon Button Tells it.
 expect step(start, click, over([icon_id]), 0.0).commands == [Port.tell("widgets", "clicked 7")]
@@ -219,18 +392,18 @@ expect step(start, click, over([icon_id]), 0.0).commands == [Port.tell("widgets"
 expect {
 	sheet = Image.resolve([{ name: "image/sheet", id: 65537, duration: 0.0, size: { w: 64, h: 16 }, clips: [], scatters: [], content: Plain }], "image/sheet")
 	match view(loaded(start, "widgets", [{ name: "image/sheet", id: sheet, duration: 0.0, size: { w: 64, h: 16 }, clips: [], scatters: [], content: Plain }])).ui {
-		[_, Panel(_, [Panel(icon, []), _, _, _])] => icon.id == icon_id and icon.image == Show({ ..Image.default, id: 65537, region: Px({ x: 0, y: 0, w: 16, h: 16 }), filter: Nearest }, Fit)
+		[_, Panel(_, [Panel(icon, []), _, _, _]), _, _] => icon.id == icon_id and icon.image == Show({ ..Image.default, id: 65537, region: Px({ x: 0, y: 0, w: 16, h: 16 }), filter: Nearest }, Fit)
 		_ => Bool.False
 	}
 }
 
-## No Image shows before the sheet loads.
-expect view(start).ui.len() == 1
+## No Image row shows before the sheet loads.
+expect view(start).ui.len() == 3
 
 ## The view tags the two buttons of the first row.
 expect
 	match view(start).ui {
-		[Panel(_, [Panel(_, [Panel(add, _), Panel(filter, _)]), _, _, _])] => (add.id, filter.id) == (add_id, filter_id)
+		[Panel(_, [Panel(_, [Panel(add, _), Panel(filter, _)]), _, _, _]), ..] => (add.id, filter.id) == (add_id, filter_id)
 		_ => Bool.False
 	}
 
@@ -245,3 +418,33 @@ expect {
 
 ## The Left arrow lowers the level.
 expect step(start, { ..Input.empty, held: [Key.code(Left)], pressed: [Key.code(Left)] }, QueryResults.empty, 0.0).model.level == -1
+
+press_keys : Model, List(Key) -> Model
+press_keys = |model, keys| keys.fold(model, |before, key| step(before, { ..Input.empty, pressed: [Key.code(key)] }, QueryResults.empty, 0.0).model)
+
+## The Edit menu adds a line, clears the log and then offers only what still works.
+expect {
+	open = step(start, click, over([edit_menu_id]), 0.0).model
+	added = step(open, click, over([add_item_id]), 0.0).model
+	cleared = step(step(added, click, over([edit_menu_id]), 0.0).model, click, over([clear_item_id]), 0.0).model
+	items = |model| menus(model).map(|menu| menu.items.len())
+	(added.lines.len(), added.menu.is_open(), cleared.lines, items(added), items(cleared)) == (13, False, [], [2, 1], [1, 1])
+}
+
+## The keys open the View menu and turn the pictures off. Right does not raise the level in an open menu.
+expect {
+	hidden = press_keys({ ..start, focus: Focus.on(edit_menu_id) }, [Down, Right, Enter])
+	(hidden.pictures, hidden.level, hidden.focus) == (Hidden, 0, Focus.on(view_menu_id))
+}
+
+## A click on a row selects it, and Down then goes past the Light, which takes no click.
+expect {
+	bulb = step(start, click, over([103, tree_id]), 0.0).model
+	(bulb.selected, press_keys(bulb, [Down]).selected) == (Selected(103), Selected(105))
+}
+
+## A click on a tool turns it on, and a click on a tab shows its page.
+expect {
+	after = step(step(start, click, over([36]), 0.0).model, click, over([values_tab_id]), 0.0).model
+	(after.tool, after.tabs.selected()) == (36, values_tab_id)
+}

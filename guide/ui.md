@@ -164,6 +164,8 @@ starting values and a few small helpers:
   floats over the window at one of its points.
 - [`Ui.panel(attach, offset)`][Ui.panel] is a `float_at` Panel for a HUD,
   with padding, a see-through black background and round corners.
+- [`Ui.grow`][Ui.grow] is a `Grow` size with no limits, and
+  [`Ui.text_in`][Ui.text_in] gives a line of text in a font of a UI theme.
 - [`Ui.pad_all(n)`][Ui.pad_all] gives the same padding on all four sides.
 - [`Ui.measure`][Ui.measure], [`Ui.fit`][Ui.fit] and [`Ui.wrap`][Ui.wrap]
   measure, cut and wrap text with the host's numbers, and each has a
@@ -174,12 +176,29 @@ starting values and a few small helpers:
 
 ## Widgets
 
-The ui package also gives five widget modules: [`Button`][Button],
-[`Focus`][Focus], [`Dropdown`][Dropdown], [`Accordion`][Accordion] and
-[`Scroll`][Scroll]. [`Widget`][Widget] holds the types they share. Import
-them as `import ui.Button` and so on. Each widget is a state that you keep
-in your Model, an `update` that you call in `step`, and a `view` that
-builds its part of the UI. The engine has no widget and no focus: the
+The ui package also gives widgets, one module each. Import them as
+`import ui.Button` and so on.
+
+| Module | What it draws |
+|---|---|
+| [`Button`][Button] | A button with a label, a tool of a bar, or an icon. |
+| [`Dropdown`][Dropdown] | A button that opens a list to choose one item from. |
+| [`Accordion`][Accordion] | A header that shows or hides a body. |
+| [`Scroll`][Scroll] | A Panel that scrolls its rows, with a scrollbar. |
+| [`MenuBar`][MenuBar] | A row of titles that each open a menu. |
+| [`Tabs`][Tabs] | A row of tabs with one chosen. |
+| [`TreeView`][TreeView] | A scrolling list of indented rows with one selected. |
+| [`Card`][Card] | A bordered Panel, with headings and sections to put in it. |
+| [`ValueField`][ValueField] | A box that shows one value. |
+
+Two more modules draw nothing. [`Focus`][Focus] moves the keys from widget
+to widget, and [`KeyRepeat`][KeyRepeat] repeats a held key.
+[`Widget`][Widget] holds the types that the widgets share, and small Nodes
+such as a `label`, a `row` and a `column`.
+
+Most widgets are a state that you keep in your Model, an `update` that you
+call in `step`, and a `view` that builds a part of the UI. `Card` and
+`ValueField` have only the view. The engine has no widget and no focus: the
 modules are plain Roc, and you give every id.
 
 `Button` keeps the hover and the press of the left button for every button
@@ -193,6 +212,12 @@ clicks when the left button goes up over the Panel it went down on.
 take the focus, in Tab order. Tab and Shift-Tab move it, and Enter or
 Space gives a `Clicked` event for the focused id, the same event as a
 click.
+
+A button has a [`Look`][Button]. `Button.themed(theme, Raised)` gives the UI
+theme that draws it, and `tool` and `icon` take the Look directly. `Flat` has no fill until
+the pointer is on it, `Raised` stands out on a card, and `Active` has the
+accent colour of the one that is on. `buttons.tool` draws a button of a bar,
+and `buttons.icon` a square button whose icon takes the colour of a label.
 
 `Dropdown` is a button that opens a menu of items. The menu floats under
 the button. A click on an item selects it and closes the menu, and a press
@@ -218,18 +243,37 @@ step = |model, input, results, dt| {
 	pointer = model.buttons.update({ input, results })
 	keys = model.focus.update({ input, order: focus_order(model) })
 	events = List.join([pointer.events, keys.events])
+	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
-	arrows = model.repeat.update({ input, keys: [Key.code(Left), Key.code(Right)], dt })
+	menu = model.menu.update({ input, events, focus: keys.focus, menus: menus(model) })
+	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
+	# An open menu uses the arrows.
+	arrows = model.repeat.update({ input, keys: if (model.menu.is_open()) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
-		..model,
 		buttons: pointer.buttons,
-		focus: keys.focus,
+		focus: tree.focus,
 		filter: picked.dropdown,
 		details: model.details.update(events),
-		log: model.log.update({ input, results, focus: keys.focus }),
-		lines: if (events.contains(Clicked(add_id))) model.lines.append("Line ${(model.lines.len() + 1).to_str()}") else model.lines,
+		log: model.log.update({ input, results, focus: tree.focus }),
+		lines: if is_clicked(clear_item_id) {
+			[]
+		} else if is_clicked(add_id) or is_clicked(add_item_id) {
+			model.lines.append("Line ${(model.lines.len() + 1).to_str()}")
+		} else {
+			model.lines
+		},
 		repeat: arrows.repeat,
 		level: arrows.fired.fold(model.level, |level, code| if (code == Key.code(Right)) level + 1 else level - 1),
+		sheet: model.sheet,
+		menu: menu.bar,
+		pictures: if (is_clicked(pictures_item_id)) (if (model.pictures == Shown) Hidden else Shown) else model.pictures,
+		tabs: model.tabs.update(events),
+		tree: tree.tree,
+		selected: match tree.selection {
+			Selected(id) => Selected(id)
+			Unchanged => model.selected
+		},
+		tool: tools.find_first(|tool| is_clicked(tool.id)).map_ok(|tool| tool.id) ?? model.tool,
 	}
 	{ model: next, commands: tells(events, picked.selection) }
 }
@@ -262,8 +306,9 @@ view = |model| {
 	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), theme })
 	level = Widget.label(theme, "Level ${model.level.to_str()}")
 	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
-	ui = if (model.sheet == 0) [element(panel)] else [element(panel), images(model)]
-	{ ..Scene.empty, ui }
+	pictures = if (model.sheet == 0 or model.pictures == Hidden) [] else [images(model)]
+	# The menu bar is last, so its open menu is on top.
+	{ ..Scene.empty, ui: List.join([[element(panel)], pictures, [element(lamp_card(model)), element(menu_bar(model))]]) }
 }
 ```
 <!-- endregion -->
@@ -278,11 +323,125 @@ for text of size 18. A Text's line height is its size, in every font. The log st
 their size arrives. When the person scrolls up, it keeps its place, and it
 sticks again when they scroll back to the bottom.
 
-[`KeyRepeat`][KeyRepeat] is not a widget and draws nothing. It repeats a key
+### Menus
+
+A `MenuBar` keeps which menu is open. You build the menus from your Model in
+each step and give the same list to `update`, `focus_order` and `view`, so an
+item that cannot work now can stay out of its menu. A click on an item is a
+`Clicked` event with the item's id, like a click on any button.
+
+<!-- region: examples/widgets/main.roc#widgets-menu -->
+```roc
+# The menus follow the Model: there is nothing to clear in an empty log.
+menus : Model -> List(MenuBar.Menu)
+menus = |model| {
+	add = { id: add_item_id, label: "Add line", mark: NoMark }
+	clear = { id: clear_item_id, label: "Clear the log", mark: NoMark }
+	pictures = { id: pictures_item_id, label: "Pictures", mark: if (model.pictures == Shown) Marked else NoMark }
+	[
+		{ id: edit_menu_id, label: "Edit", items: if (model.lines.is_empty()) [add] else [add, clear] },
+		{ id: view_menu_id, label: "View", items: [pictures] },
+	]
+}
+
+menu_bar : Model -> Ui.Node
+menu_bar = |model| {
+	titles = model.menu.view({ menus: menus(model), buttons: model.buttons, focus: model.focus, theme })
+	Panel({ ..Ui.float_at(LeftTop, { x: 524.0, y: 16.0 }), pad: Ui.pad_all(6.0), background: theme.surface, radius: theme.radius.card }, [titles])
+}
+```
+<!-- endregion -->
+
+The host draws floating Panels in the order of the tree, with the last one on
+top, and the top one takes the pointer. An open menu floats. So the rule is:
+**write the Panel that holds the menu bar after every other floating Panel**.
+The example puts it last in `Scene.ui`. A bar over a column of content works
+in the same way: leave a gap of its height at the top of the column, and
+float the bar over the gap as the column's last child. The rule holds for a
+`Dropdown` too.
+
+With the focus on a title, Left and Right move along the titles and Down
+opens the menu. In an open menu, Up and Down move along the items, Left and
+Right open the menu beside it, Enter clicks and Escape closes. `update` gives
+back the focus, because these keys move it.
+
+### Trees, cards and value fields
+
+A `TreeView` knows nothing about what it shows. You give it rows with an id, a
+label, a depth, the colour of a mark and a detail, and you keep the selected
+id. `update` says which row the person picked, with a click or with Up and
+Down. A row with the id 0 takes no click. The tree draws only the rows that
+show, so a tree of thousands of rows is as fast to draw as a short one. Build the
+rows once and keep them in your Model if they rarely change.
+
+The list fills the Panel that you put it in. Put `scrollbar` beside it if you
+want one. The example's card holds a tree, icon tools, tabs and value fields:
+
+<!-- region: examples/widgets/main.roc#widgets-card -->
+```roc
+# A Card with a heading, three icon tools, and a tab for the tree and one for
+# the values of the selected row.
+lamp_card : Model -> Ui.Node
+lamp_card = |model| {
+	{ buttons, focus, .. } = model
+	row = match model.selected {
+		Selected(id) => lamps.find_first(|lamp| lamp.id == id)
+		NoSelection => Err(NotFound)
+	}
+	heading = match row {
+		Ok({ id, label, detail, .. }) => { title: label, details: [detail, "id ${id.to_str()}"] }
+		Err(NotFound) => { title: "Lamps", details: ["${lamps.len().to_str()} rows"] }
+	}
+	icons = tools.map(
+		|{ id, image }| buttons.icon({
+			id,
+			image: { ..Image.default, id: model.sheet, region: frame(image), filter: Nearest },
+			look: if (id == model.tool) Active else Flat,
+			theme,
+			focus,
+		}),
+	)
+	page = if model.tabs.selected() == tree_tab_id {
+		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
+		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
+	} else {
+		axis = |str, color, value| ValueField.view(theme, { label: Label({ str, color }), value })
+		position = [axis("x", theme.error, "4.0"), axis("y", theme.success, "0.5"), axis("z", theme.accent, "-2.0")]
+		Widget.column(
+			12.0,
+			[
+				Card.section({ theme, title: "Position", gap: 6.0 }, [Widget.row(6.0, position)]),
+				Card.divided(theme, Card.section({ theme, title: "Mesh", gap: 6.0 }, [ValueField.view(theme, { label: NoLabel, value: "mesh/lamp" })])),
+			],
+		)
+	}
+	Panel(
+		{ ..Card.panel(theme), width: Fixed(420.0), height: Fixed(428.0), floating: Ui.float_at(RightTop, { x: -16.0, y: 96.0 }).floating },
+		[
+			Card.heading(theme, heading),
+			Widget.row(16.0, [model.tabs.view({ buttons, focus, theme }), Panel({ ..Ui.default_panel, gap: theme.gap.items }, icons)]),
+			page,
+		],
+	)
+}
+```
+<!-- endregion -->
+
+`Card.panel` is a PanelConfig, so you change its size and place as for any
+Panel. `Card.section` puts a caption over its children, and `Card.divided`
+draws a line above a section. A `ValueField` only shows its value. An axis or
+another mark has its own colour, which no role of the UI theme names, so you
+pass that colour in the label.
+
+### Held keys
+
+`KeyRepeat` is not a widget and draws nothing. It repeats a key
 while a person holds it, and the example's level follows the Left and Right
 arrows with it. See [Repeat a held key](input.md#repeat-a-held-key).
 
-The widgets have no text input and no kinetic scrolling.
+Up and Down also repeat in a tree. The arrows do not move along tabs or
+through a `Dropdown`: use Tab there. Nothing draws the focus of a tree or a
+`Scroll`. The widgets have no text input and no kinetic scrolling.
 
 ## UI themes
 
@@ -575,6 +734,8 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Ui.label]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.label
 [Ui.float_at]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.float_at
 [Ui.panel]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.panel
+[Ui.grow]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.grow
+[Ui.text_in]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.text_in
 [Ui.pad_all]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.pad_all
 [Ui.Theme]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.Theme
 [Ui.dark]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.dark
@@ -593,5 +754,10 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
 [Focus]: https://pixelsprout.dev/projects/rocco/api/ui/Focus/
 [Dropdown]: https://pixelsprout.dev/projects/rocco/api/ui/Dropdown/
+[MenuBar]: https://pixelsprout.dev/projects/rocco/api/ui/MenuBar/
+[Tabs]: https://pixelsprout.dev/projects/rocco/api/ui/Tabs/
+[TreeView]: https://pixelsprout.dev/projects/rocco/api/ui/TreeView/
+[Card]: https://pixelsprout.dev/projects/rocco/api/ui/Card/
+[ValueField]: https://pixelsprout.dev/projects/rocco/api/ui/ValueField/
 [Accordion]: https://pixelsprout.dev/projects/rocco/api/ui/Accordion/
 [Scroll]: https://pixelsprout.dev/projects/rocco/api/ui/Scroll/

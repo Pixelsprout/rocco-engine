@@ -53,7 +53,8 @@ Scene.
    on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
    **Whole village** moves it back.
 4. Select another Group to see HouseA without its outline. Its edits stay in
-   the preview.
+   the preview. After a click in the Tree, Up and Down select the Group above
+   or below. Tab moves the keys to the menus.
 5. Select HouseA and click **Open source Prefab** to inspect the original
    `prefab/house_a` by itself. The **Prefab** menu opens any of the four
    houses with no selection. The windows belong to the village.

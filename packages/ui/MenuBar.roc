@@ -160,7 +160,7 @@ menu_panel = |items, { buttons, focus, theme }| {
 			width: Fit({ min: 220.0, max: 0.0 }),
 			pad: Ui.pad_all(6.0),
 			gap: theme.gap.items,
-			background: theme.surface,
+			background: { ..theme.surface, a: 1.0 },
 			floating: Float({ to: Parent, attach: LeftTop, on: LeftBottom, offset: { x: 0.0, y: 10.0 } }),
 		},
 		items.map(row),

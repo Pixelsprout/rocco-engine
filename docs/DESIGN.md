@@ -399,8 +399,8 @@ the seam as it is, with no flattening. An Element has no id. Its place in
 the tree is its identity. Games write the tags directly, for example
 `Panel(config, [Text(text)])`. The UI package in `packages/ui/` gives the
 defaults, `default_panel` and `default_text`, and small helpers, such as
-`float_at`, `panel` and `label`. Its widget modules, `Button`, `Focus`,
-`Dropdown`, `Accordion` and `Scroll`, keep widget state in the Model, read
+`float_at`, `panel` and `label`. Its widget modules, such as
+`Button`, `Focus`, `MenuBar` and `TreeView`, keep widget state in the Model, read
 the pointer and `QueryResults.ui` through open records, and return a
 `Ui.Node`. A package cannot name the nominal Element, so the game turns a
 Node into an Element with `Node.build`. The widgets are not Vocabulary, and
