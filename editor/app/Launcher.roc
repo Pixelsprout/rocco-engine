@@ -1,8 +1,10 @@
+import Bar
 import Gallery
 import Opened
 import PanelId
 import ProjectPath
 import Recents
+import StoredTheme
 import editor.Editor
 import pf.Key
 import pf.Input
@@ -47,12 +49,14 @@ Launcher :: {
 
 	## - `Check`: look at the folder at a whole path and answer with `Folder`.
 	## - `Open`: start the Editor again with this project.
-	## - `Save`: keep a value in the settings store.
+	## - `Save`: keep a value in the Store.
+	## - `Remove`: remove the value of a key from the Store.
 	## - `Copy`: put a text on the clipboard.
-	Request : [Check(Str), Open({ folder : Str, last : [NoPrefab, Prefab(Str)] }), Save({ key : Str, value : Str }), Copy(Str)]
+	Request : [Check(Str), Open({ folder : Str, last : [NoPrefab, Prefab(Str)] }), Save(Recents.Saved), Remove(Str), Copy(Str)]
 
-	## `path` is the one of the `Check`. The Str of the others says why.
-	Answer : [Folder({ path : Str, found : Found }), NotSaved(Str), NotOpened(Str)]
+	## `path` is the one of the `Check`, and the Str of `Removed` is the key. The
+	## Str of the others says why.
+	Answer : [Folder({ path : Str, found : Found }), Removed(Str), NotSaved(Str), NotOpened(Str)]
 
 	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, search : TextField, path : TextField, repeat : KeyRepeat, shortcut : Shortcut }
 
@@ -84,20 +88,15 @@ Launcher :: {
 		refusal : Refusal,
 	}
 
-	## The keys of the values in the settings store.
-	keys : { projects : Str, theme : Str }
-	keys = { projects: "projects", theme: "theme" }
-
-	## `projects` and `theme` are the saved values, or "" for one that is not
-	## there. A theme that this Editor does not know is dark.
-	init : { system : Widget.System, clock : Opened.Clock, projects : Str, theme : Str, window : Gallery.Window } -> Launcher
-	init = |{ system, clock, projects, theme, window }| {
-		recents = Recents.read(projects)
+	## `saved` holds the values of the Store.
+	init : { system : Widget.System, clock : Opened.Clock, saved : List(Recents.Saved), window : Gallery.Window } -> Launcher
+	init = |{ system, clock, saved, window }| {
+		recents = Recents.read(saved)
 		first = recents.projects().first().map_ok(|project| project.path) ?? ""
 		launcher = {
 			system,
 			clock,
-			theme: if (theme == "light") Editor.light else Editor.dark,
+			theme: StoredTheme.read(saved),
 			recents,
 			folders: [],
 			window,
@@ -123,9 +122,10 @@ Launcher :: {
 		settle(launcher)
 	}
 
-	## Takes the answers of the app. Call it before `update` in each step.
+	## Takes the answers of the app. Call it before `update` in each step. Put the
+	## answers of the Store first, because a failed write stops an `Open`.
 	receive : Launcher, List(Answer) -> { launcher : Launcher, requests : List(Request) }
-	receive = |launcher, answers| flush(answers.fold(launcher, take))
+	receive = |launcher, answers| flush(settle(answers.fold(launcher, take)))
 
 	## One step of the input. The results are the ones of the last view.
 	update : Launcher, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> { launcher : Launcher, requests : List(Request) }
@@ -249,10 +249,10 @@ act = |launcher, action| {
 				},
 			},
 		)
-		Remove => remove(calm)
+		Remove => if (matching(calm).any(|project| project.path == calm.selected)) calm.recents.keys(calm.selected).fold(calm, |all, key| send(all, Remove(key))) else calm
 		SwitchTheme => {
-			{ theme, value } = if (calm.theme == Editor.light) { theme: Editor.dark, value: "dark" } else { theme: Editor.light, value: "light" }
-			send({ ..calm, theme }, Save({ key: Launcher.keys.theme, value }))
+			theme = Bar.other_theme(calm.theme)
+			send({ ..calm, theme }, Save(StoredTheme.write(theme)))
 		}
 	}
 }
@@ -324,7 +324,14 @@ ask = |launcher, asked| send({ ..launcher, opening: Asking(asked) }, Check(asked
 
 take : Launcher, Launcher.Answer -> Launcher
 take = |launcher, answer| match answer {
-	NotSaved(reason) => { ..launcher, failure: NotSaved(reason) }
+	NotSaved(reason) => {
+		opening = match launcher.opening {
+			Asking(_) => Idle
+			_ => launcher.opening
+		}
+		{ ..launcher, opening, failure: NotSaved(reason) }
+	}
+	Removed(key) => removed(launcher, key)
 	NotOpened(reason) => { ..launcher, opening: Idle, failure: NotOpened(reason) }
 	Folder({ path, found }) => {
 		folders = launcher.folders.drop_if(|folder| folder.path == path).append({ path, state: Found(found) })
@@ -347,23 +354,21 @@ take = |launcher, answer| match answer {
 	}
 }
 
-remove : Launcher -> Launcher
-remove = |launcher| {
+# The card stays until the Store removed its key, so a failure loses nothing.
+# The next match takes the place of the chosen one.
+removed : Launcher, Str -> Launcher
+removed = |launcher, key| {
+	recents = launcher.recents.without(key)
+	is_there = |path| recents.projects().any(|project| project.path == path)
 	found = matching(launcher)
-	match found.find_first_index(|project| project.path == launcher.selected) {
-		Err(_) => launcher
-		Ok(index) => {
-			rest = found.drop_if(|project| project.path == launcher.selected)
-			next = rest.get(index.min(if (rest.is_empty()) 0 else rest.len() - 1)).map_ok(|project| project.path) ?? ""
-			recents = launcher.recents.remove(launcher.selected)
-			kept = if (launcher.kept == launcher.selected) next else launcher.kept
-			gone = { ..launcher, recents, selected: next, kept }
-			match recents.write() {
-				Ok(value) => send(gone, Save({ key: Launcher.keys.projects, value }))
-				Err(Newer) => gone
-			}
-		}
+	rest = found.keep_if(|project| is_there(project.path))
+	index = found.find_first_index(|project| project.path == launcher.selected) ?? 0
+	selected = if is_there(launcher.selected) {
+		launcher.selected
+	} else {
+		(rest.get(index) ?? (rest.last() ?? { path: "", last: NoPrefab, opened: 0 })).path
 	}
+	{ ..launcher, recents, selected, kept: if (is_there(launcher.kept)) launcher.kept else selected }
 }
 
 # Only the cards that show need an answer, so a long list asks for one page.
@@ -620,7 +625,7 @@ focus_order = |view| {
 }
 
 menus_of : Editor.Theme -> List(MenuBar.Menu)
-menus_of = |theme| [{ id: PanelId.menus.view, label: "View", items: [{ id: PanelId.theme, label: "Light theme", mark: if (theme == Editor.light) Marked else NoMark }] }]
+menus_of = |theme| [{ id: PanelId.menus.view, label: "View", items: [Bar.theme_item(theme)] }]
 
 problems_of : Launcher -> List(Str)
 problems_of = |{ recents, failure, .. }| List.join([
@@ -629,13 +634,18 @@ problems_of = |{ recents, failure, .. }| List.join([
 		NotSaved(reason) => ["Not saved. ${reason}"]
 		NotOpened(reason) => ["The project did not open. ${reason}"]
 	},
-	match recents.problem() {
-		NoProblem => []
-		Newer => ["A newer Editor saved your list of projects. This one leaves the list as it is."]
-		Unread(1) => ["One line of your list of projects does not read. It stays in the list."]
-		Unread(count) => ["${count.to_str()} lines of your list of projects do not read. They stay in the list."]
-	},
+	counted(
+		recents.problems().newer,
+		{ one: "A newer Editor saved one of your projects. This one leaves it as it is.", more: |count| "A newer Editor saved ${count} of your projects. This one leaves them as they are." },
+	),
+	counted(
+		recents.problems().unread,
+		{ one: "One saved project does not read. The Editor leaves it as it is.", more: |count| "${count} saved projects do not read. The Editor leaves them as they are." },
+	),
 ])
+
+counted : U64, { one : Str, more : Str -> Str } -> List(Str)
+counted = |count, { one, more }| if (count == 0) [] else if (count == 1) [one] else [more(count.to_str())]
 
 card_of : Launcher, Recents.Project -> Launcher.Card
 card_of = |launcher, { path, last, opened }| {
@@ -678,14 +688,17 @@ path_fields = |{ form, window, theme, .. }| match form {
 village : Str
 village = "/home/pip/games/village"
 
-saved : List(Str) -> Str
-saved = |paths| paths.fold_rev(Recents.none, |path, all| all.open({ path, last: Prefab("prefab/${ProjectPath.name(path)}"), opened: 0 })).write() ?? ""
+# The first path is the newest.
+saved : List(Str) -> List(Recents.Saved)
+saved = |paths| paths.map_with_index(
+	|path, index| Recents.none.open({ path, last: Prefab("prefab/${ProjectPath.name(path)}"), opened: 1000 - index.to_i64_wrap() }).saved,
+)
 
 numbered : U64 -> List(Str)
 numbered = |count| List.from_iter((1.U64).to(count)).map(|number| "/home/pip/games/project-${number.to_str()}")
 
 begin : List(Str) -> Launcher
-begin = |paths| Launcher.init({ system: MacOS, clock: { unix_seconds: 1200, utc_offset_minutes: 0 }, projects: saved(paths), theme: "", window: { width: 1440.0, height: 900.0 } })
+begin = |paths| Launcher.init({ system: MacOS, clock: { unix_seconds: 1200, utc_offset_minutes: 0 }, saved: saved(paths), window: { width: 1440.0, height: 900.0 } })
 
 still : Vocabulary.Input
 still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }
@@ -707,7 +720,14 @@ play = |start, turns| turns.fold(
 			Wait(seconds) => { input: still, results: QueryResults.empty, dt: seconds }
 		}
 		next = launcher.update({ input, results, dt })
-		{ launcher: next.launcher, requests: requests.concat(next.requests) }
+		# The Store of a test removes each value at once.
+		gone = next.requests.keep_oks(
+			|request| match request {
+				Remove(key) => Ok(Removed(key))
+				_ => Err(NotRemoved)
+			},
+		)
+		{ launcher: next.launcher.receive(gone).launcher, requests: requests.concat(next.requests) }
 	},
 )
 
@@ -904,19 +924,19 @@ expect {
 	seen(after(launcher, [Paste(village)])) == { chosen: "village", page: 1, count: 2 }
 }
 
-## Remove takes the chosen project out, saves the list and chooses the next one in the same place.
+## Remove takes the chosen project out of the Store and the list, and chooses the next one in the same place.
 expect {
 	three = begin(["/a/one", "/a/two", "/b/three"])
 	middle = play(three, [Keys([Right]), Keys([Delete])])
 	last = play(three, [Keys([End]), Click(ids.remove)])
 	found = play(three, [Keys([Slash]), Type("/a/"), Keys([Down]), Keys([Backspace])])
-	saves = |{ requests, .. }| requests.keep_if(
+	removes = middle.requests.drop_if(
 		|request| match request {
-			Save(_) => True
+			Check(_) => True
 			_ => False
 		},
 	)
-	(seen(middle.launcher).chosen, saves(middle), seen(last.launcher).chosen, seen(found.launcher), seen(after(found.launcher, [Keys([Escape])])).chosen) == ("three", [Save({ key: "projects", value: saved(["/a/one", "/b/three"]) })], "two", { chosen: "two", page: 1, count: 1 }, "two")
+	(seen(middle.launcher).chosen, removes, seen(last.launcher).chosen, seen(found.launcher), seen(after(found.launcher, [Keys([Escape])])).chosen) == ("three", three.recents.keys("/a/two").map(|key| Remove(key)), "two", { chosen: "two", page: 1, count: 1 }, "two")
 }
 
 ## A search whose last match goes leaves a way to clear it, and the clear shows the other projects.
@@ -938,7 +958,7 @@ expect {
 expect {
 	order = focus_order(two.shown())
 	tabbed = after(two, [With(LeftShift, Tab), With(LeftShift, Tab)])
-	narrow = Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, projects: saved([village]), theme: "", window: { width: 800.0, height: 900.0 } })
+	narrow = Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]), window: { width: 800.0, height: 900.0 } })
 	form = focus_order({ ..narrow.shown(), form: Form({ id: ids.path, text: "", placeholder: "", width: 100.0 }) })
 	(order, seen(after(tabbed, [Type("tide")])).chosen, form) == ([PanelId.menus.view, ids.search, ids.open_form, ids.cards, ids.open, ids.remove], "tidepool", [PanelId.menus.view, ids.path, ids.submit, ids.back])
 }
@@ -947,7 +967,7 @@ expect {
 expect {
 	switched = play(two, [Click(PanelId.menus.view), Click(PanelId.theme)])
 	back = play(switched.launcher, [Click(PanelId.menus.view), Click(PanelId.theme)])
-	loaded = ["light", "dark", "", "solarized"].map(|theme| Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, projects: "", theme, window: { width: 1440.0, height: 900.0 } }).shown().theme == Editor.light)
+	loaded = ["light", "dark", "", "solarized"].map(|theme| Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [{ key: "theme", value: theme }], window: { width: 1440.0, height: 900.0 } }).shown().theme == Editor.light)
 	(switched.launcher.shown().theme == Editor.light, switched.requests, back.requests, loaded) == (True, [Save({ key: "theme", value: "light" })], [Save({ key: "theme", value: "dark" })], [True, False, False, False])
 }
 
@@ -958,11 +978,26 @@ expect {
 	(item.requests, item.launcher.shown().opening, seen(item.launcher).chosen) == ([Save({ key: "theme", value: "light" })], Idle, "village")
 }
 
-## A list from a newer Editor shows no project and says why. A change of it is never saved.
+## The bar says how many saved projects a newer Editor wrote or do not read. The other ones show.
 expect {
-	newer = Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, projects: "rocco-projects 2\nx", theme: "", window: { width: 1440.0, height: 900.0 } })
-	broken = Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, projects: "${saved([village])}\nx", theme: "", window: { width: 1440.0, height: 900.0 } })
-	(newer.shown().total, newer.shown().problems.len(), broken.shown().total, broken.shown().problems) == (0, 1, 1, ["One line of your list of projects does not read. It stays in the list."])
+	holding = |values| Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]).concat(values.map(|value| { key: "project-${value}", value })), window: { width: 1440.0, height: 900.0 } }).shown()
+	newer = holding(["rocco-project 2\nx"])
+	broken = holding(["x", "y"])
+	(newer.total, newer.problems, broken.total, broken.problems) == (
+		1,
+		["A newer Editor saved one of your projects. This one leaves it as it is."],
+		1,
+		["2 saved projects do not read. The Editor leaves them as they are."],
+	)
+}
+
+## A failed remove keeps the card and says why. A failed write stops the project that waits for its folder.
+expect {
+	delete = two.update({ input: { ..still, pressed: [Key.code(Delete)] }, results: QueryResults.empty, dt: 0.01 })
+	failed = delete.launcher.receive([NotSaved("Disk full.")]).launcher
+	entered = play(two, [Keys([Enter])]).launcher
+	stopped = entered.receive([NotSaved("Disk full."), Folder({ path: village, found: Project })])
+	(seen(failed), failed.shown().problems, stopped.requests, stopped.launcher.shown().problems) == ({ chosen: "village", page: 1, count: 2 }, ["Not saved. Disk full."], [], ["Not saved. Disk full."])
 }
 
 ## A resize keeps the chosen project on the page that shows.

@@ -1,6 +1,7 @@
 import Bar
 import Gallery
 import Launcher
+import Lines
 import PanelId
 import ProjectPath
 import pf.Vocabulary exposing [Element]
@@ -62,7 +63,7 @@ content = |shown| {
 	ui = shown.theme.ui
 	match shown.opening {
 		Opening(path) => {
-			words = [Text(body(ui, { str: "Opening ${ProjectPath.name(path)}", color: ui.text }))].concat(lines(code(ui, path), shown.layout.width))
+			words = [Text(body(ui, { str: "Opening ${ProjectPath.name(path)}", color: ui.text }))].concat(Lines.of(code(ui, path), shown.layout.width))
 			[Panel({ ..column, height: Ui.grow, gap: 6.0, child_align: { x: Center, y: Center } }, words)]
 		}
 		_ => match (shown.layout.side, shown.form) {
@@ -255,9 +256,9 @@ side = |shown| {
 		NoCard => [Text(small(ui, "No project is selected."))]
 		Chosen({ path, last, opened: time, found, .. }) => {
 			room = Gallery.side_width - ui.pad.card.left - ui.pad.card.right
-			top = Widget.column(ui.gap.parts, lines(title(ui, ProjectPath.name(path)), room).concat(lines(code(ui, path), room)))
+			top = Widget.column(ui.gap.parts, Lines.of(title(ui, ProjectPath.name(path)), room).concat(Lines.of(code(ui, path), room)))
 			remove = |look| wide_button(shown, { id: ids.remove, label: "Remove from the list", look })
-			part = |name, str| Card.section({ theme: ui, title: name, gap: ui.gap.parts }, lines(code(ui, str), room))
+			part = |name, str| Card.section({ theme: ui, title: name, gap: ui.gap.parts }, Lines.of(code(ui, str), room))
 			match fault(found) {
 				Ok(words) => List.join([[top], [wrapped(body(ui, { str: words, color: ui.error })), remove(Raised)]])
 				Err(NoFault) => [
@@ -345,7 +346,7 @@ refusal = |shown, room| {
 		Windows => "C:\\games\\village"
 		Other => "/home/pip/games/village"
 	}
-	says = |words| [Panel({ ..Ui.default_panel, direction: Col }, lines(body(ui, { str: words, color: ui.error }), room))]
+	says = |words| [Panel({ ..Ui.default_panel, direction: Col }, Lines.of(body(ui, { str: words, color: ui.error }), room))]
 	match refused {
 		NoRefusal => []
 		NoPath => says("Type or paste the path of a project folder.")
@@ -360,37 +361,6 @@ refusal = |shown, room| {
 		At(path, Unreadable(reason)) => says("The Editor cannot look at ${path}. ${reason}")
 		At(_, Project) => []
 	}
-}
-
-# The engine wraps a Text only at a space, and a path can have none. So this
-# also breaks after a separator, with one Text for each line.
-lines : Ui.Text, F32 -> List(Ui.Node)
-lines = |text, room| {
-	is_wide = |str| Ui.measure_text({ ..text, str }).width > room
-	bytes = text.str.to_utf8()
-	ends = bytes.map_with_index(|byte, index| { byte, end: index + 1 }).keep_if(|{ byte, end }| end == bytes.len() or [' ', '/', '\\', '-', '_'].contains(byte)).map(|{ end, .. }| end)
-	part = |from, end| Str.from_utf8_lossy(bytes.sublist({ start: from, len: end - from }))
-	{ start, end: last, found } = ends.fold(
-		{ start: 0, end: 0, found: [] },
-		|{ start: from, end: to, found: before }, next| if to > from and is_wide(part(from, next).trim_end()) {
-			{ start: to, end: next, found: before.append(part(from, to)) }
-		} else {
-			{ start: from, end: next, found: before }
-		},
-	)
-	found.append(part(start, last)).map(|str| Text(Ui.fit_text({ ..text, str: str.trim_end() }, room)))
-}
-
-strings : List(Ui.Node) -> List(Str)
-strings = |nodes| nodes.join_map(|node| node.build({ panel: |_, children| children.join(), text: |text| [text.str] }))
-
-## A long path breaks after a separator and loses no character. A part with no separator is cut.
-expect {
-	path = "/home/pip/games/the-lighthouse-keeper-and-the-very-long-winter-night"
-	broken = strings(lines(code(Ui.dark, path), 200.0))
-	fits = broken.all(|str| Ui.measure_text(code(Ui.dark, str)).width <= 200.0)
-	cut = strings(lines(code(Ui.dark, "/abcdefghijklmnopqrstuvwxyz"), 80.0))
-	(Str.join_with(broken, ""), broken.len() > 1, fits, strings(lines(code(Ui.dark, "one two"), 60.0)), cut.last().map_ok(|str| str.ends_with("..."))) == (path, True, True, ["one two"], Ok(True))
 }
 
 ## The colour of a project follows its whole path.

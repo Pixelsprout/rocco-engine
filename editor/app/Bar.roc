@@ -1,6 +1,8 @@
+import PanelId
 import editor.Editor
 import pf.Image
 import ui.Card
+import ui.MenuBar
 import ui.Ui
 
 ## The bar at the top of the window, with the logo at the left. It floats, so an
@@ -10,6 +12,23 @@ Bar := [].{
 
 	height : F32
 	height = 44.0
+
+	## The menu of an open project.
+	project_menu : MenuBar.Menu
+	project_menu = { id: PanelId.menus.project, label: "Project", items: [{ id: PanelId.leave.item, label: "Back to the launcher", mark: NoMark }] }
+
+	## The item of the View menu that turns the light UI theme on and off.
+	theme_item : Editor.Theme -> MenuBar.Item
+	theme_item = |theme| { id: PanelId.theme, label: "Light theme", mark: if (theme == Editor.light) Marked else NoMark }
+
+	## The other one of the two UI themes.
+	other_theme : Editor.Theme -> Editor.Theme
+	other_theme = |theme| if (theme == Editor.light) Editor.dark else Editor.light
+
+	## The end of a project's path, for the middle of the bar. It tells two
+	## projects apart, and a full path has no room.
+	project_label : Ui.Theme, Str -> Ui.Text
+	project_label = |ui, folder| Ui.text_in(ui.fonts.code, { str: end_of(folder), size: Small, color: ui.detail_text })
 
 	view : { theme : Editor.Theme, icons : U32 }, { center : List(Ui.Node), children : List(Ui.Node) } -> Ui.Node
 	view = |{ theme, icons }, { center, children }| {
@@ -43,6 +62,12 @@ Bar := [].{
 	}
 }
 
+end_of : Str -> Str
+end_of = |folder| {
+	parts = Str.join_with(folder.split_on("\\"), "/").split_on("/").keep_if(|part| part != "")
+	Str.join_with(parts.take_last(2), "/")
+}
+
 wordmark : U32, Ui.Rgba -> Ui.Node
 wordmark = |icons, tint| Panel(
 	{ ..Ui.default_panel, width: Fixed(82.0) },
@@ -58,3 +83,6 @@ wordmark = |icons, tint| Panel(
 		),
 	],
 )
+
+## A project shows the last two parts of its path, with either separator.
+expect ["examples/village", "/home/pip/games/village/", "C:\\games\\village", "village"].map(end_of) == ["examples/village", "games/village", "games/village", "village"]

@@ -59,6 +59,13 @@ Saves :: {
 		if (edits.is_empty()) { saves, commands: [] } else request({ ..saves, lost: [], no_undo: [] }, { prefab: prefab.name, edits })
 	}
 
+	## True while a save waits for its result.
+	is_waiting : Saves -> Bool
+	is_waiting = |saves| match saves.last {
+		Sent(_) => True
+		_ => False
+	}
+
 	## The file changed. Take each value from it that the person has not
 	## edited since the last known file. An edit never moves to another Group.
 	reload : Saves, { file : List(Editor.Group), open : List(Editor.Group) } -> { saves : Saves, groups : List(Editor.Group) }

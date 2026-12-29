@@ -4,7 +4,9 @@ import pf.Vocabulary
 ## What the start arguments ask for: a project folder, then a Prefab in it. With
 ## none, the launcher asks the person.
 Start := [].{
-	Result : [Launcher, Open({ folder : Str, root : Str }), Refused(Str)]
+
+	## `Pick` is a project with no Prefab to open. The message says why.
+	Result : [Launcher, Open({ folder : Str, root : Str }), Pick({ folder : Str, message : Str }), Refused(Str)]
 
 	## The folder for `Launch.assets`, or "" with no project.
 	assets : Vocabulary.Config -> Str
@@ -13,32 +15,26 @@ Start := [].{
 		[] => ""
 	}
 
-	## Check the arguments against the names that the host found. The Editor's
-	## own assets hold no Prefab, so each Prefab is one of the project's.
+	## The Prefabs of the project. The Editor's own assets hold none.
+	prefabs : Vocabulary.Config -> List(Str)
+	prefabs = |config| config.assets.keep_if(|name| name.starts_with("prefab/"))
+
+	## Check the arguments against the names that the host found.
 	read : Vocabulary.Config -> Result
 	read = |config| {
-		prefabs = config.assets.keep_if(|name| name.starts_with("prefab/"))
+		names = prefabs(config)
 		match config.args {
 			[] => Launcher
-			[folder, ..] if prefabs.is_empty() => Refused("There is no Prefab in ${folder}/assets/prefabs. Check the project folder. A relative path starts at the folder that you run the Editor from.")
-			[_folder] => Refused("Name the Prefab to open after the project folder. ${choices(prefabs)}")
-			[folder, root] if prefabs.contains(root) => Open({ folder, root })
-			[folder, root] => Refused("${folder} has no Prefab named ${root}. ${choices(prefabs)}")
-			_ => Refused("The Editor takes two arguments, a project folder and a Prefab, such as: ${example}")
+			[_, _, _, ..] => Refused("The Editor takes two arguments, a project folder and a Prefab, such as: ${example}")
+			[folder, ..] if names.is_empty() => Pick({ folder, message: "There is no Prefab in ${folder}/assets/prefabs. Check the project folder. A relative path starts at the folder that you run the Editor from." })
+			[folder] => Pick({ folder, message: "Choose a Prefab to open." })
+			[folder, root] if names.contains(root) => Open({ folder, root })
+			[folder, root] => Pick({ folder, message: "${folder} has no Prefab named ${root}. Choose one to open." })
 		}
 	}
 }
 
 example = "examples/village prefab/village"
-
-# A project can hold more Prefabs than the window has lines.
-choices : List(Str) -> Str
-choices = |prefabs| {
-	shown = prefabs.take_first(12)
-	rest = prefabs.len() - shown.len()
-	more = if (rest == 0) "" else " and ${rest.to_str()} more"
-	"The project has ${Str.join_with(shown, ", ")}${more}."
-}
 
 village : List(Str) -> Vocabulary.Config
 village = |args| { ..Config.empty, args, assets: ["image/editor_icons", "prefab/house_a", "prefab/village"] }
@@ -52,22 +48,18 @@ expect {
 ## No arguments start the launcher, which loads no project.
 expect (Start.assets(village([])), Start.read(village([]))) == ("", Launcher)
 
-## Each mistake gets a message that says what to change.
+## A folder alone, a Prefab that is not there and a folder without one open the project with no Prefab. A third argument opens nothing.
 expect {
-	refusal = |config| match Start.read(config) {
-		Refused(text) => text
-		_ => "opened"
-	}
-	says = |config, words| words.all(|word| refusal(config).contains(word))
 	missing = { ..Config.empty, args: ["examples/nowhere", "prefab/village"], assets: ["image/editor_icons"] }
-	actual =
-		\\No Prefab argument: ${Str.inspect(says(village(["examples/village"]), ["prefab/house_a, prefab/village"]))}
-		\\Three arguments: ${Str.inspect(says(village(["a", "b", "c"]), ["two arguments"]))}
-		\\Missing folder: ${Str.inspect(says(missing, ["examples/nowhere/assets/prefabs"]))}
-		\\Unknown Prefab: ${Str.inspect(says(village(["examples/village", "prefab/inn"]), ["no Prefab named prefab/inn", "prefab/house_a, prefab/village"]))}
-	actual ==
-		\\No Prefab argument: True
-		\\Three arguments: True
-		\\Missing folder: True
-		\\Unknown Prefab: True
+	says = |config, words| match Start.read(config) {
+		Pick({ folder, message }) => folder == config.args.first() ?? "" and message.contains(words)
+		_ => False
+	}
+	(
+		says(village(["examples/village"]), "Choose a Prefab"),
+		says(village(["examples/village", "prefab/inn"]), "no Prefab named prefab/inn"),
+		says(missing, "examples/nowhere/assets/prefabs"),
+		Start.prefabs(village([])),
+		Start.read(village(["a", "b", "c"])),
+	) == (True, True, True, ["prefab/house_a", "prefab/village"], Refused("The Editor takes two arguments, a project folder and a Prefab, such as: ${example}"))
 }

@@ -22,6 +22,10 @@ BridgeCheck := [].{
 		\\                        A second run saves values in a folder of the check
 		\\                        and restarts with new Args, which reads both back.
 		\\                        It also asks about folders
+		\\  editor                the launcher in a folder of the check: the first run,
+		\\                        a folder with no assets, a project by its path,
+		\\                        an edit that the way back saves, the recent
+		\\                        project, a missing folder and a remove
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -141,6 +145,7 @@ drive_games! = |{ shot, tmp }| {
 	io = BridgeIo.checks
 	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
 	check_restart!({ io, suffix, log_dir })?
+	check_launcher!({ io, suffix, log_dir }, shot)?
 	Checks.run_game!(io, { game: "tutorial/03-moving", suffix, log_dir, drive!: |bridge| drive_moving!(bridge, shot) })?
 	Checks.run_game!(io, { game: "tutorial/08-sound", suffix, log_dir, drive!: drive_sound! })?
 	Checks.run_game!(io, { game: "tutorial/09-gamepad", suffix, log_dir, drive!: drive_gamepad! })?
@@ -645,6 +650,130 @@ check_restart! = |{ io, suffix, log_dir }| {
 	)?
 	names = Path.list!(path_of("${store}/rocco-bridge-echo"))?.map(|path| path.display().split_on("/").last() ?? "")
 	check!(names.len() == 2 and names.all(|name| name.contains("value-")), "restart: the Store holds one file for each value: ${Str.inspect(names)}")?
+	wait_for_free_port!(io, port)
+}
+
+# Opens a copied project from the launcher, renames a Group, goes back and opens
+# it again. Each Restart is a new run on the same port. The keys alone do it, so
+# no step names a point of the layout.
+check_launcher! = |{ io, suffix, log_dir }, shot| {
+	port = (io.free_port!)()?
+	project = "${log_dir}/yard-project"
+	bare = "${log_dir}/no-project"
+	store = "${log_dir}/editor-store"
+	first_run = "Paste the path of a folder that you have."
+	yard = path_of("${project}/assets/prefabs/yard.json")
+	Path.create_all!(path_of(project))?
+	Path.create_all!(path_of("${bare}/src"))?
+	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${project}/assets"))?
+
+	tap! = |bridge, key| send!(bridge, Step({ tap: [key] }))
+	texts! = |bridge| Ok(Str.join_with(ui_strings(widgets_ui!(bridge)?), " | "))
+	shows! = |bridge, { words, what }| {
+		texts = texts!(bridge)?
+		check!(texts.contains(words), "launcher: ${what}: ${texts}")
+	}
+	# Reads the reply of the last step, steps on until the Restart, and gives the
+	# Bridge of the run after it.
+	next_run! = |bridge, { reply, args, what }| {
+		want = JsonValue.Object([member("Restart", strings(args))])
+		var $found = commands_of(reply)?.any(|command| command.same_as(want))
+		var $steps = 0.U64
+		while !$found and $steps < 10 {
+			commands = commands_of(send!(bridge, Step({}))?)?
+			$found = commands.any(|command| command.same_as(want))
+			$steps = $steps + 1
+		}
+		check!($found, "launcher: ${what} restarts with ${Str.inspect(args)}")?
+		again = reconnect!(io, port)?
+		_ = send!(again, Step({ count: 3 }))?
+		Ok(again)
+	}
+	# Clicks the first or the last item of the menu whose title has the focus.
+	pick! = |bridge, way| {
+		_ = tap!(bridge, "Enter")?
+		_ = tap!(bridge, way)?
+		tap!(bridge, "Enter")
+	}
+
+	drive! = |first| {
+		_ = send!(first, Hello({}))?
+		_ = send!(first, Step({ count: 3 }))?
+		shows!(first, { words: first_run, what: "with nothing saved, the first run offers a path" })?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({ text: bare }))?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({}))?
+		shows!(first, { words: "has no assets folder", what: "a folder with no assets says so and does not open" })?
+		_ = tap!(first, "Escape")?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({ text: project }))?
+		opened = tap!(first, "Enter")?
+
+		folder = next_run!(first, { reply: opened, args: [project], what: "the path of a project" })?
+		shows!(folder, { words: "prefab/yard", what: "a folder alone lists its Prefabs" })?
+		_ = tap!(folder, "Down")?
+		_ = tap!(folder, "Enter")?
+		_ = send!(folder, Step({ count: 3 }))?
+		shows!(folder, { words: "Trees", what: "the picked Prefab opens" })?
+		for key in ["Tab", "Tab", "Tab", "Tab", "Down", "Tab"] {
+			_ = tap!(folder, key)?
+		}
+		_ = send!(folder, Step({ text: "Grove" }))?
+		_ = tap!(folder, "Enter")?
+		shows!(folder, { words: "Unsaved", what: "a new name of a Group is unsaved" })?
+		for _tab in [1, 2, 3, 4] {
+			_ = send!(folder, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+		}
+		_ = pick!(folder, "Down")?
+		shows!(folder, { words: "Save yard?", what: "the way back asks before it drops the edit" })?
+		_ = send!(folder, Screenshot(beside(shot, "-launcher-question")))?
+		saved = tap!(folder, "Enter")?
+
+		list = next_run!(folder, { reply: saved, args: no_args, what: "Save and leave" })?
+		check!(Path.read_utf8!(yard)?.contains("\"Grove\""), "launcher: the Prefab file has the new name")?
+		shows!(list, { words: "yard-project", what: "the project is in the list" })?
+		_ = send!(list, Screenshot(beside(shot, "-launcher-list")))?
+		recent = tap!(list, "Enter")?
+
+		again = next_run!(list, { reply: recent, args: [project, "prefab/yard"], what: "Enter on the recent project" })?
+		shows!(again, { words: "Grove", what: "the last Prefab opens with the saved name" })?
+		for key in ["Tab", "Tab", "Tab"] {
+			_ = tap!(again, key)?
+		}
+		light = commands_of(pick!(again, "Up")?)?
+		check!(list_text(light).contains("SaveValue"), "launcher: the light UI theme goes to the Store: ${list_text(light)}")?
+		for _tab in [1, 2] {
+			_ = send!(again, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+		}
+		left = pick!(again, "Down")?
+
+		last = next_run!(again, { reply: left, args: no_args, what: "the way back with nothing unsaved" })?
+		Path.delete_all!(path_of(project))?
+		_ = tap!(last, "Enter")?
+		_ = send!(last, Step({}))?
+		shows!(last, { words: "Missing", what: "a project whose folder is gone says so" })?
+		_ = send!(last, Screenshot(beside(shot, "-launcher-missing")))?
+		_ = tap!(last, "Delete")?
+		_ = send!(last, Step({}))?
+		shows!(last, { words: first_run, what: "a remove empties the list" })?
+		_ = send!(last, Quit)?
+		Ok({})
+	}
+	Checks.run!(
+		{ ..io, free_port!: || Ok(port) },
+		{
+			label: "the Editor's launcher with a Store",
+			binary: "editor/app/editor${suffix}",
+			dir: "editor/app",
+			args: no_args,
+			env: [{ name: "ROCCO_STORE", value: store }, { name: "ROCCO_START_TIME", value: "1798617600,-300" }],
+			log: "${log_dir}/launcher.log",
+			drive!,
+		},
+	)?
+	names = Path.list!(path_of("${store}/rocco-editor"))?.map(|path| path.display().split_on("/").last() ?? "")
+	check!(names == ["value-theme"], "launcher: the Store keeps the UI theme and no removed project: ${Str.inspect(names)}")?
 	wait_for_free_port!(io, port)
 }
 

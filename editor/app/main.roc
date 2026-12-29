@@ -7,22 +7,28 @@ app [init, launch, loaded, step, view] {
 	ui: "../../packages/ui/main.roc",
 }
 
+import Bar
 import EditorOutline
 import Groups
+import Host
 import Launcher
 import LauncherPane
+import Leaving
 import Placement
 import PanelId
 import Panes
+import PickPane
 import Preview
+import Recents
 import Saves
 import ScenePane
+import Session
 import Start
+import StoredTheme
 import editor.Editor
 import editor.Shell
 import linalg.Vec3
 import mesh.Mesh
-import ui.Card
 import ui.Shortcut
 import ui.Ui
 import ui.Widget
@@ -46,7 +52,8 @@ Model : {
 	shell : Shell,
 	placement : Placement,
 	saves : Saves,
-	preview : [Choosing(Launcher), Loading, Missing, Ready(U32), Refused(Str)],
+	preview : [Choosing(Launcher), Picking(Str), Loading, Missing, Ready(U32), Refused(Str)],
+	around : Around,
 	manifest : Manifest,
 	controls : Panes.Controls,
 	widgets : Panes.Widgets,
@@ -59,6 +66,9 @@ Model : {
 	document : Panes.Document,
 	changes : List(Preview.Change),
 }
+
+# What stays when another document opens. `prefabs` are the ones of the project.
+Around : { session : Session, leaving : Leaving, pick : PickPane, prefabs : List(Str) }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| {
@@ -75,34 +85,56 @@ launch = |config| {
 		draws: 32768,
 	},
 	assets: Start.assets(config),
+	store: "editor",
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |config| match Start.read(config) {
-	Launcher => {
-		launcher = Launcher.init({ system: config.system, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, projects: "", theme: "", window: { width: 1440.0, height: 900.0 } })
+init = |config| {
+	begin = |{ folder, root }, preview| {
+		prefabs = Start.prefabs(config)
+		{ session, commands } = Session.start(config, { folder, prefabs })
+		around = { session, leaving: Leaving.staying, pick: PickPane.start, prefabs }
 		{
-			model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project: { folder: "", root: "" } }, Root), preview: Choosing(launcher) },
-			commands: [Load({ pack: "editor", assets: [icons] })],
+			model: { ..open_prefab({ system: config.system, manifest: [], theme: StoredTheme.read(config.saved), project: { folder, root }, around }, Root), preview },
+			commands,
 		}
 	}
-	Open(project) => {
-		model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project }, Root), preview: Loading },
-		commands: [Load({ pack: "editor", assets: [project.root, icons, "shader/EditorOutline"] })],
-	}
-	Refused(message) => {
-		model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project: { folder: "", root: "" } }, Root), preview: Refused(message) },
-		commands: [],
+	match Start.read(config) {
+		Launcher => {
+			launcher = Launcher.init({ system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } })
+			{ model, commands } = begin({ folder: "", root: "" }, Choosing(launcher))
+			{ model, commands: commands.append(load_icons) }
+		}
+		Open(project) => {
+			{ model, commands } = begin(project, Loading)
+			{ model, commands: [load_prefab(project.root)].concat(commands) }
+		}
+		Pick({ folder, message }) => {
+			{ model, commands } = begin({ folder, root: "" }, Picking(message))
+			{ model, commands: [load_icons].concat(commands) }
+		}
+		Refused(message) => begin({ folder: "", root: "" }, Refused(message))
 	}
 }
+
+# The Pack of the icons loads before the person picks a Prefab. A second Load of
+# one Pack would wait for the first.
+load_icons : Command
+load_icons = Load({ pack: "icons", assets: [icons] })
+
+load_prefab : Str -> Command
+load_prefab = |root| Load({ pack: "editor", assets: [root, icons, "shader/EditorOutline"] })
 
 icons = "image/editor_icons"
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, _pack, manifest| match model.preview {
-	Choosing(_) => { ..model, manifest }
-	Ready(_) => reload(model, manifest)
-	_ => open_prefab({ system: model.system, manifest, project: model.project, theme: theme_of(model) }, Root)
+loaded = |model, pack, manifest| match model.preview {
+	Ready(_) => if (pack == "icons") model else reload(model, manifest)
+	Loading | Missing if pack == "editor" => {
+		..open_prefab({ system: model.system, manifest, project: model.project, theme: theme_of(model), around: model.around }, Root),
+		window: model.window,
+	}
+	_ => { ..model, manifest }
 }
 
 # `loaded` runs again after each save. The new tree can also hold a
@@ -148,8 +180,8 @@ root_prefab = |model| match model.document {
 
 Destination : [Root, Source(Str, Shell), Back(Shell)]
 
-open_prefab : { system : Widget.System, manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
-open_prefab = |{ system, manifest, project, theme }, destination| {
+open_prefab : { system : Widget.System, manifest : Manifest, project : Panes.Project, theme : Editor.Theme, around : Around }, Destination -> Model
+open_prefab = |{ system, manifest, project, theme, around }, destination| {
 	open = |name| Shell.init({ prefab: authored_prefab(manifest, name), theme })
 	{ shell, document } = match destination {
 		Root => { shell: open(project.root), document: Root }
@@ -170,6 +202,7 @@ open_prefab = |{ system, manifest, project, theme }, destination| {
 			0 => Missing
 			id => Ready(id)
 		},
+		around,
 		manifest,
 		controls: Panes.start,
 		widgets: Panes.new(system),
@@ -217,6 +250,7 @@ pane_context = |model| {
 		placement: model.placement.view(shell.preview),
 		saves: model.saves.view(root_prefab(model).groups),
 		history: model.shell.history(),
+		problems: model.around.session.problems(),
 	}
 }
 
@@ -229,7 +263,7 @@ apply = |model, action| {
 	# The next document starts with its own camera and Tree position, in Panes
 	# of the same size.
 	open = |destination| {
-		..open_prefab({ system: model.system, manifest: model.manifest, project: model.project, theme: theme_of(model) }, destination),
+		..open_prefab({ system: model.system, manifest: model.manifest, project: model.project, theme: theme_of(model), around: model.around }, destination),
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
@@ -253,39 +287,106 @@ apply = |model, action| {
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| match model.preview {
 	Choosing(launcher) => {
-		asked = launcher.update({ input, results, dt })
-		answered = asked.launcher.receive(asked.requests.join_map(answers_to))
+		answered = launcher.receive(Host.answers(input))
+		asked = answered.launcher.update({ input, results, dt })
 		{
-			model: { ..model, preview: Choosing(answered.launcher) },
-			commands: asked.requests.concat(answered.requests).join_map(launcher_commands),
+			model: { ..model, preview: Choosing(asked.launcher) },
+			commands: answered.requests.concat(asked.requests).map(Host.command),
 		}
 	}
-	_ => edit(model, { input, results, dt })
+	_ => in_project(model, { input, results, dt })
 }
 
-# The host has no settings store, no folder check and no restart yet, so each
-# request that needs one fails with that reason.
-answers_to : Launcher.Request -> List(Launcher.Answer)
-answers_to = |request| match request {
-	Check(path) => [Folder({ path, found: Unreadable("This Editor has no folder check yet.") })]
-	Open(_) => [NotOpened("This Editor cannot start again yet.")]
-	Save(_) => [NotSaved("This Editor has no settings store yet.")]
-	Copy(_) => []
+# A step with a project. A question or a restart keeps the input from the Panes,
+# but not the results of the host.
+in_project : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> { model : Model, commands : List(Command) }
+in_project = |model, { input, results, dt }| {
+	{ around, .. } = model
+	root = match model.preview {
+		Picking(_) | Refused(_) => NoPrefab
+		_ => Prefab(model.project.root)
+	}
+	remembered = around.session.update({ input, root })
+	asked = around.leaving.update({ input, results })
+	begun = { ..model, around: { ..around, session: remembered.session, leaving: asked.leaving } }
+	seen = if around.leaving.is_busy() {
+		{ input: { ..Input.empty, window: input.window, saves: input.saves }, results: QueryResults.empty, dt }
+	} else {
+		{ input, results, dt }
+	}
+	acted = match model.preview {
+		Ready(_) => edit(begun, { input: seen.input, results: seen.results, dt, is_asked_to_save: asked.choice == Save })
+		_ => pick(begun, seen)
+	}
+	theme = theme_of(acted.model)
+	writes = remembered.commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
+	is_unsaved = acted.model.saves.view(root_prefab(acted.model).groups).is_unsaved
+	has_failed = !Host.value_failures(input).is_empty() or !Host.restart_failures(input).is_empty() or (model.saves.is_waiting() and is_failed(acted.model.saves))
+	is_leaving = acted.is_leaving and !around.leaving.is_busy()
+	{ leaving, commands } = (if (is_leaving) Leaving.ask(if (is_unsaved) Unsaved else NothingUnsaved) else asked.leaving).finish({
+		is_writing: !writes.is_empty() or acted.model.saves.is_waiting(),
+		has_failed,
+		is_unsaved,
+	})
+	session = if (is_leaving and !has_failed) remembered.session.calm() else remembered.session
+	{
+		model: { ..acted.model, around: { ..acted.model.around, session, leaving } },
+		commands: List.join([acted.commands, writes, commands]),
+	}
 }
 
-launcher_commands : Launcher.Request -> List(Command)
-launcher_commands = |request| match request {
-	Copy(text) => [Copy(text)]
-	_ => []
+is_failed : Saves -> Bool
+is_failed = |saves| match saves.view([]).result {
+	NotSaved(_) => True
+	_ => False
+}
+
+Acted : { model : Model, commands : List(Command), is_leaving : Bool }
+
+# A step with no open Prefab.
+pick : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> Acted
+pick = |model, { input, results, dt }| {
+	{ pane, actions } = model.around.pick.update({ context: pick_context(model), input, results, dt })
+	actions.fold(
+		{ model: { ..model, window: input.window, around: { ..model.around, pick: pane } }, commands: [], is_leaving: False },
+		|acted, action| match action {
+			Open(root) => {
+				# The Pack of a Prefab that did not open keeps its name, and its
+				# icons go with it.
+				{ manifest, unload } = if (model.preview == Missing) { manifest: [], unload: [Unload("editor")] } else { manifest: model.manifest, unload: [] }
+				{
+					..acted,
+					model: { ..acted.model, manifest, preview: Loading, project: { ..model.project, root } },
+					commands: List.join([acted.commands, unload, [load_prefab(root)]]),
+				}
+			}
+			SwitchTheme => {
+				input_of_theme = { input: { tree: [], properties: [] }, extra: [SetTheme(Bar.other_theme(theme_of(acted.model)))], gesture: New }
+				{ ..acted, model: { ..acted.model, shell: acted.model.shell.step_with(input_of_theme).model } }
+			}
+			Leave => { ..acted, is_leaving: True }
+		},
+	)
+}
+
+pick_context : Model -> PickPane.Context
+pick_context = |{ preview, project, around, window, .. } as model| {
+	{ message, prefabs } = match preview {
+		Picking(why) => { message: why, prefabs: around.prefabs }
+		Missing => { message: "Cannot open ${project.root} in ${project.folder}. The Editor's output says why.", prefabs: around.prefabs.drop_if(|name| name == project.root) }
+		Refused(why) => { message: why, prefabs: [] }
+		_ => { message: "Loading ${project.root} ...", prefabs: [] }
+	}
+	{ theme: theme_of(model), folder: project.folder, message, prefabs, problems: around.session.problems(), window }
 }
 
 # Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
-edit : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> { model : Model, commands : List(Command) }
-edit = |model, { input, results, dt }| {
+edit : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32, is_asked_to_save : Bool } -> Acted
+edit = |model, { input, results, dt, is_asked_to_save }| {
 	# Both keys save on each system (ADR 0072).
 	saving = model.save_shortcut.update({ input, keys: [Key.code(S)], command: CmdOrCtrl })
-	is_saving = !saving.fired.is_empty()
+	is_saving = is_asked_to_save or !saving.fired.is_empty()
 	undoing = model.undo_shortcut.update({ input, keys: [Key.code(Z), Key.code(Y)], command: OfSystem(model.system) })
 	before = pane_context(model)
 	asked = undo_of_keys({ fired: undoing.fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
@@ -332,11 +433,12 @@ edit = |model, { input, results, dt }| {
 		changes: if (next.commands.is_empty() and typed.is_empty() and way == Stay) model.changes else Preview.changes(model.manifest, shell.view().preview),
 	}
 	acted = Panes.actions(context, events).fold(updated, apply)
+	is_leaving = Panes.is_leave_click(events)
 	if Panes.is_save_click(context, events) or is_saving {
 		{ saves, commands } = acted.saves.send(root_prefab(acted))
-		{ model: { ..acted, saves }, commands: List.join([received.commands, commands, copies]) }
+		{ model: { ..acted, saves }, commands: List.join([received.commands, commands, copies]), is_leaving }
 	} else {
-		{ model: acted, commands: received.commands.concat(copies) }
+		{ model: acted, commands: received.commands.concat(copies), is_leaving }
 	}
 }
 
@@ -372,20 +474,6 @@ gesture_of = |{ held, pressed, pointer, .. }| {
 	if (is_new) New else Same
 }
 
-notice : Ui.Theme, Str -> Vocabulary.Scene
-notice = |ui, message| {
-	card = {
-		..Card.panel(ui),
-		width: Fit({ min: 0.0, max: 1200.0 }),
-		floating: Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }).floating,
-	}
-	{
-		..Scene.empty,
-		environment: { ..Scene.empty.environment, clear: ScenePane.rgb(ui.window) },
-		ui: [Panel(card, [Text(Ui.text_in(ui.fonts.text, { str: message, size: Body, color: ui.text }))])],
-	}
-}
-
 choose : Launcher, { icons : U32 } -> Vocabulary.Scene
 choose = |launcher, shown| { ..Scene.empty, ui: LauncherPane.view(launcher.shown(), shown) }
 
@@ -401,9 +489,7 @@ view = |model| {
 	theme = theme_of(model)
 	id = match model.preview {
 		Choosing(launcher) => return choose(launcher, { icons: Image.resolve(model.manifest, icons) })
-		Loading => return notice(theme.ui, "Loading ${model.project.root} ...")
-		Missing => return notice(theme.ui, "Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
-		Refused(message) => return notice(theme.ui, message)
+		Loading | Missing | Picking(_) | Refused(_) => return { ..Scene.empty, ui: model.around.pick.view({ context: pick_context(model), icons: Image.resolve(model.manifest, icons) }) }
 		Ready(found) => found
 	}
 	context = pane_context(model)
@@ -436,6 +522,7 @@ view = |model| {
 				widgets: model.widgets,
 				icons: Image.resolve(model.manifest, icons),
 				width: model.window.width,
+				over: model.around.leaving.view({ theme, prefab: root_prefab(model).name.drop_prefix("prefab/") }),
 			},
 		),
 		nodes: List.join([
@@ -724,30 +811,62 @@ expect {
 	has_text(missing, "Cannot open prefab/village in examples/village")
 }
 
+## After a Prefab that did not open, the person can open another one of the project.
+expect {
+	missing = loaded(init(config).model, "editor", [])
+	picked = tap_with(missing, { input: press, over: [PanelId.prefabs.open] })
+	picked.commands == [Unload("editor"), Load({ pack: "editor", assets: ["prefab/house_a", icons, "shader/EditorOutline"] })]
+}
+
 ## A refused start shows its reason, loads nothing and ignores the save keys.
 expect {
-	start = init({ ..config, args: ["examples/village", "prefab/inn"] })
+	start = init({ ..config, args: ["examples/village", village, "more"] })
 	next = send(start.model, save_keys)
-	{ loads: start.commands, sends: next.commands, shown: has_text(next.model, "no Prefab named prefab/inn") } == { loads: [], sends: [], shown: True }
+	{ loads: start.commands, sends: next.commands, shown: has_text(next.model, "takes two arguments") } == { loads: [], sends: [], shown: True }
+}
+
+## A folder alone, or with a Prefab that it does not have, shows the Prefabs of the project. The one that the person picks loads and opens.
+expect {
+	folder = init({ ..config, args: ["examples/village"] })
+	unknown = init({ ..config, args: ["examples/village", "prefab/inn"] })
+	shown = loaded(folder.model, "icons", [])
+	row = click(shown, "prefab/village")?
+	picked = tap_with(row, { input: press, over: [PanelId.prefabs.open] })
+	late = loaded(picked.model, "icons", [])
+	open = loaded(late, "editor", assets)
+	(folder.commands, has_text(unknown.model, "no Prefab named prefab/inn"), send(shown, save_keys).commands, picked.commands, has_text(late, "Loading prefab/village"), view(open) == view(opened)) == (
+		[Load({ pack: "icons", assets: [icons] })],
+		True,
+		[],
+		[Load({ pack: "editor", assets: [village, icons, "shader/EditorOutline"] })],
+		True,
+		True,
+	)
 }
 
 ## With no arguments, the Editor loads only its icons and shows the launcher. A click and a typed path reach it.
 expect {
 	start = init({ ..config, args: [] })
-	shown = loaded(start.model, "editor", [])
+	shown = loaded(start.model, "icons", [])
 	open_form = click(shown, "Open project")?
 	typed = send(open_form, { ..still, text: "/games/orchard" }).model
-	refused = send(typed, { ..still, pressed: [Key.code(Enter)] })
+	entered = send(typed, { ..still, pressed: [Key.code(Enter)] })
+	refused = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: Empty }] })
+	opens = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: HasAssets }] })
 	light = click(click(shown, "View")?, "Light theme")?
 	actual =
 		\\Loads: ${Str.inspect(start.commands)}
 		\\First run: ${Str.inspect(has_text(shown, "Paste the path of a folder that you have."))}
-		\\Asks: ${Str.inspect(has_text(refused.model, "The Editor cannot look at /games/orchard. This Editor has no folder check yet."))}
+		\\Asks: ${Str.inspect(entered.commands)}
+		\\Refuses: ${Str.inspect((refused.commands, has_text(refused.model, "has no assets folder")))}
+		\\Opens: ${Str.inspect(opens.commands)}
 		\\Light: ${Str.inspect(view(light) != view(shown))}
 	actual ==
-		\\Loads: [Load({ assets: ["image/editor_icons"], pack: "editor" })]
+		\\Loads: [Load({ assets: ["image/editor_icons"], pack: "icons" })]
 		\\First run: True
-		\\Asks: True
+		\\Asks: [CheckFolder("/games/orchard")]
+		\\Refuses: ([], True)
+		\\Opens: [Restart(["/games/orchard"])]
 		\\Light: True
 }
 
@@ -1394,6 +1513,74 @@ expect {
 		\\HouseB: True
 		\\Lost after an edit: True
 		\\Lost after the next save: False
+}
+
+# The village as a project with a whole path, after the host knew the folder.
+at_home : Model
+at_home = {
+	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, started: { unix_seconds: 900, utc_offset_minutes: 0 } })
+	send(loaded(start.model, "editor", assets), { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] }).model
+}
+
+leave : Model -> Try({ model : Model, commands : List(Command) }, [NotFound])
+leave = |model| Ok(tap_with(click(model, "Project")?, { input: press, over: [PanelId.leave.item] }))
+
+## The Editor remembers a project from the start arguments with its Prefab, and starts with the saved UI theme. A new UI theme is saved.
+expect {
+	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, saved: [{ key: "theme", value: "light" }], started: { unix_seconds: 900, utc_offset_minutes: 0 } })
+	known = send(loaded(start.model, "editor", assets), { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] })
+	dark = tap_with(click(known.model, "View")?, { input: press, over: [PanelId.theme] })
+	project = Recents.none.open({ path: "/home/pip/village", last: Prefab(village), opened: 900 }).saved
+	(start.commands.last(), theme_of(known.model) == Editor.light, known.commands, dark.commands) == (Ok(CheckFolder("/home/pip/village")), True, [SaveValue(project)], [SaveValue({ key: "theme", value: "dark" })])
+}
+
+## With nothing unsaved, the menu item goes back to the launcher at once. A write in the same step delays that until its result.
+expect {
+	left = leave(at_home)?
+	theme = tap(click(at_home, "View")?, [PanelId.theme])
+	new = loaded(init({ ..config, args: ["/home/pip/village", village], system: MacOS }).model, "editor", assets)
+	menu = click(new, "Project")?
+	writes = step(menu, { ..press, folders: [{ path: "/home/pip/village", result: HasAssets }] }, { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over: [PanelId.leave.item] } }, 0.01)
+	is_restart = |commands| commands.contains(Restart([]))
+	failed = send(writes.model, { ..still, values: [{ key: "k", result: Failed(WriteFailed("Disk full.")) }] })
+	(left.commands, is_restart(leave(theme)?.commands), is_restart(writes.commands), send(writes.model, still).commands, failed.commands, has_text(failed.model, "Not remembered. Disk full.")) == ([Restart([])], True, False, [Restart([])], [], True)
+}
+
+## Unsaved edits ask first, and the Panes take no input until the answer. Save waits for the result of the write.
+expect {
+	edited = click(tap(click(at_home, "HouseA")?, [move_mode]), "+0.5")?
+	asked = leave(edited)?
+	behind = tap(asked.model, [PanelId.save])
+	dropped = tap_with(asked.model, { input: press, over: [PanelId.leave.drop] })
+	stayed = tap(asked.model, [PanelId.leave.stay])
+	saving = tap_with(asked.model, { input: press, over: [PanelId.leave.save] })
+	waiting = send(saving.model, still)
+	saved = send(waiting.model, answered(still, Saved))
+	failed = send(waiting.model, answered(still, Failed(WriteFailed("disk full"))))
+	actual =
+		\\Asks: ${Str.inspect((asked.commands, has_text(asked.model, "Save village?"), has_text(behind, "Save village?")))}
+		\\Drops: ${Str.inspect(dropped.commands)}
+		\\Stays: ${Str.inspect((has_text(stayed, "Save village?"), has_text(stayed, "Unsaved")))}
+		\\Saves: ${Str.inspect(saving.commands == saves_of([{ id: 11, pos: moved_a }]))}
+		\\Waits: ${Str.inspect(waiting.commands)}
+		\\Leaves: ${Str.inspect(saved.commands)}
+		\\Fails: ${Str.inspect((failed.commands, has_text(failed.model, "Not saved. disk full"), has_text(failed.model, "Unsaved")))}
+	actual ==
+		\\Asks: ([], True, True)
+		\\Drops: [Restart([])]
+		\\Stays: (False, True)
+		\\Saves: True
+		\\Waits: []
+		\\Leaves: [Restart([])]
+		\\Fails: ([], True, True)
+}
+
+## A restart that fails gives the project back with its edits and the reason.
+expect {
+	edited = click(tap(click(at_home, "HouseA")?, [move_mode]), "+0.5")?
+	dropped = tap(leave(edited)?.model, [PanelId.leave.drop])
+	failed = send(dropped, { ..still, restarts: [StartFailed("The file is gone.")] })
+	(failed.commands, has_text(failed.model, "The launcher did not open. The file is gone."), send(failed.model, save_keys).commands) == ([], True, saves_of([{ id: 11, pos: moved_a }]))
 }
 
 ## If the lost Group had the only edit, the Editor reads the file again and does not say Saved.

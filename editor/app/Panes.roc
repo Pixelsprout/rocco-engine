@@ -56,6 +56,7 @@ Panes := [].{
 		placement : Placement.View,
 		saves : Saves.View,
 		history : History,
+		problems : List(Str),
 	}
 
 	## The names of the edits that Undo and Redo would change.
@@ -140,6 +141,9 @@ Panes := [].{
 	is_save_click : Context, List(Widget.Event) -> Bool
 	is_save_click = |context, events| context.saves.is_unsaved and events.contains(Clicked(PanelId.save))
 
+	is_leave_click : List(Widget.Event) -> Bool
+	is_leave_click = |events| events.contains(Clicked(PanelId.leave.item))
+
 	## Undo and Redo are apart from the actions, because they are for the Shell.
 	history_click : List(Widget.Event) -> [Stay, Undo, Redo]
 	history_click = |events| if (events.contains(Clicked(PanelId.undo))) Undo else if (events.contains(Clicked(PanelId.redo))) Redo else Stay
@@ -147,7 +151,7 @@ Panes := [].{
 	## The View menu's item turns the light UI theme on and off.
 	theme_commands : Context, List(Widget.Event) -> List(Editor.Command)
 	theme_commands = |context, events| if events.contains(Clicked(PanelId.theme)) {
-		[SetTheme(if (is_light(context)) Editor.dark else Editor.light)]
+		[SetTheme(Bar.other_theme(theme_of(context)))]
 	} else {
 		[]
 	}
@@ -158,8 +162,9 @@ Panes := [].{
 		Group({ group, .. }) => PropertiesCard.edits(group, { mode: context.controls.mode, axes: context.controls.axes, events })
 	}
 
-	view : Context, { widgets : Widgets, icons : U32, width : F32 } -> List(Element)
-	view = |context, { widgets, icons, width }| {
+	## `over` floats over the bar, such as a question.
+	view : Context, { widgets : Widgets, icons : U32, width : F32, over : List(Ui.Node) } -> List(Element)
+	view = |context, { widgets, icons, width, over }| {
 		root : Ui.Node
 		root = Panel(
 			{
@@ -184,7 +189,7 @@ Panes := [].{
 				),
 				# The last floating Panel is on top, so an open menu covers the Panes.
 				menu_bar(context, { widgets, icons, width }),
-			],
+			].concat(over),
 		)
 		[root.build({ panel: |config, children| Panel(config, children), text: |text| Text(text) })]
 	}
@@ -201,9 +206,6 @@ inner_margin = (ScenePane.margin - Split.handle_size) / 2.0
 
 theme_of : Panes.Context -> Editor.Theme
 theme_of = |context| context.shell.preview.theme
-
-is_light : Panes.Context -> Bool
-is_light = |context| theme_of(context) == Editor.light
 
 # `icon` is the left edge of the drawing in editor_icons.png.
 modes : List({ id : U64, mode : PropertiesCard.Mode, icon : U32 })
@@ -275,6 +277,7 @@ menus = |context| {
 		}
 	}
 	[
+		Bar.project_menu,
 		{
 			id: PanelId.menus.prefab,
 			label: "Prefab",
@@ -298,7 +301,7 @@ menus = |context| {
 					Source(_) => []
 					Root => context.placement.grids.map(|{ id, title, state }| { id, label: title, mark: if (state == Highlighted) Marked else NoMark })
 				},
-				[{ id: PanelId.theme, label: "Light theme", mark: if (is_light(context)) Marked else NoMark }],
+				[Bar.theme_item(theme_of(context))],
 			]),
 		},
 	]
@@ -306,13 +309,6 @@ menus = |context| {
 
 root_name : Panes.Context -> Str
 root_name = |context| context.project.root.drop_prefix("prefab/")
-
-# The end of the path tells two projects apart, and a full path has no room.
-project_label : Str -> Str
-project_label = |folder| {
-	parts = Str.join_with(folder.split_on("\\"), "/").split_on("/").keep_if(|part| part != "")
-	Str.join_with(parts.take_last(2), "/")
-}
 
 horizontal : F32 -> Ui.Padding
 horizontal = |pad| {
@@ -326,16 +322,17 @@ menu_bar : Panes.Context, { widgets : Panes.Widgets, icons : U32, width : F32 } 
 menu_bar = |context, { widgets, icons, width }| {
 	theme = theme_of(context)
 	ui = theme.ui
-	project = Ui.text_in(ui.fonts.code, { str: project_label(context.project.folder), size: Small, color: ui.detail_text })
+	project = Bar.project_label(ui, context.project.folder)
 	titles = widgets.menu.view({ menus: menus(context), buttons: widgets.buttons, focus: widgets.focus, theme: ui })
 	space = Panel({ ..Ui.default_panel, width: Ui.grow }, [])
 	# The centred path takes half its width from the right side.
-	status = save_status(context.saves, { ui, room: (width - Ui.measure_text(project).width) / 2.0 - 32.0 })
+	status = save_status(context, { ui, room: (width - Ui.measure_text(project).width) / 2.0 - 32.0 })
 	Bar.view({ theme, icons }, { center: [Text(project)], children: [titles, space, status] })
 }
 
-save_status : Saves.View, { ui : Ui.Theme, room : F32 } -> Ui.Node
-save_status = |{ is_unsaved, result, lost, no_undo }, { ui, room }| {
+save_status : Panes.Context, { ui : Ui.Theme, room : F32 } -> Ui.Node
+save_status = |context, { ui, room }| {
+	{ is_unsaved, result, lost, no_undo } = context.saves
 	mark = |title, color| {
 		label = Ui.text_in(ui.fonts.text, { str: title, size: Small, color: ui.text })
 		{
@@ -362,6 +359,7 @@ save_status = |{ is_unsaved, result, lost, no_undo }, { ui, room }| {
 			NotSaved(reason) => ["Not saved. ${reason}"]
 			_ => []
 		},
+		context.problems,
 	])
 	error = if (problems.is_empty()) [] else [Text(Ui.fit_text(Ui.text_in(ui.fonts.text, { str: Str.join_with(problems, " "), size: Small, color: ui.error }), room - badge.width))]
 	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, error.concat(badge.parts))
@@ -552,6 +550,3 @@ source_card = |context, { node_count, buttons }| {
 		],
 	)
 }
-
-## A project shows the last two parts of its path, with either separator.
-expect ["examples/village", "/home/pip/games/village/", "C:\\games\\village", "village"].map(project_label) == ["examples/village", "games/village", "games/village", "village"]

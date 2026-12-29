@@ -22,7 +22,8 @@ With no arguments, the Editor opens on [the launcher](#the-launcher).
 On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
 `editor\app\editor.exe`. The same program opens any other project, such as
 `examples/prefabs prefab/yard`. If you leave out the Prefab or name one that
-does not exist, the window lists the Prefabs of the project.
+does not exist, the window lists the Prefabs of the project, and Enter or
+**Open** opens the chosen one.
 
 A project is a folder with an `assets` folder in it. A relative path starts at
 the folder that you run the Editor from. The Editor reads the project's files
@@ -73,7 +74,8 @@ camera moves to keep the same view in the middle of the Scene pane.
    selection and keeps your edits.
 
 **Light theme** in the **View** menu changes the whole Editor to light
-colours, and a second click changes it back. Each start is dark. Every Pane
+colours, and a second click changes it back. The next start has the
+same one. Every Pane
 reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-passes-it-to-every-mod.md)
 from the Shell's Context. The two stock ones are `dark` and `light` in
 [Editor.roc](../Editor.roc).
@@ -85,9 +87,9 @@ first. The card at the right has the last Prefab of the chosen project, the time
 that you opened it and the buttons. In a narrow window, a strip at the bottom
 takes its place. The size of the window sets how many cards a page has.
 
-This part is not finished. The launcher does not keep a list between two runs,
-it cannot look at a folder and it cannot open a project yet. Start the Editor
-with a project folder and a Prefab until then.
+A project opens with its last Prefab, or with the list of its Prefabs if it has
+none yet. **Back to the launcher** in the **Project** menu closes the project. If
+the Prefab has unsaved edits, the Editor first asks if it should save them.
 
 Type in the search field to filter the cards by name and folder. Each word must
 match. If you paste the full path of a folder that is not in the list, the
@@ -110,9 +112,21 @@ Quotes around a path, `file://` before it and a slash after it do not matter.
 A double click on a card opens its project. Removing a project takes it out of
 the list only. Its files stay.
 
-The list is a text with one line for each project, after a first line with its
-version. [Recents.roc](Recents.roc) describes it. The Editor keeps a line that
-it cannot read, and it never writes over the list of a newer Editor.
+The Editor also remembers a project that you open from the command line, if you
+give its full path, such as `"$PWD/examples/village"`. It does not remember a
+relative path, because that names another folder when you start the Editor from
+another place.
+
+The list and the UI theme are in the [Store](../../guide/saving.md) with the name
+`editor`. Each project has a value of its own, so two open Editors keep each
+other's projects. The last Editor to change the UI theme wins.
+[Recents.roc](Recents.roc) describes the value. The Editor never writes over a
+value that it cannot read or that a newer Editor wrote, and the menu bar says how
+many there are. A window shows the list as it was when that window opened.
+
+Set `ROCCO_STORE` to an empty folder to try the launcher without your own list.
+`roc scripts/tools.roc bridge-check` does that and drives the launcher from a
+first run to a removed project.
 
 ## Type a rotation
 
@@ -286,8 +300,8 @@ Start the Editor on a new copy, as for the save check.
 1. Click **HouseA**, the Move mode and **X +0.5** twice. Click Position x at
    `1162,193` and type `7.5`. Press Cmd+Z or Ctrl+Z: the field shows 1.0 again.
    Press it once more: Position x is 0.5.
-2. Open the **Prefab** menu at `129,21`. It has **Undo Move HouseA** and
-   **Redo Move HouseA**. Click the undo at `160,103`. Position x is 0 and the
+2. Open the **Prefab** menu at `201,21`. It has **Undo Move HouseA** and
+   **Redo Move HouseA**. Click the undo at `232,103`. Position x is 0 and the
    **Unsaved** mark is gone.
 3. Redo twice and save. The copied `village.json` has `"pos": [1, 0, 0]` for
    HouseA. Undo once: the mark says **Unsaved**. Save again: the file has

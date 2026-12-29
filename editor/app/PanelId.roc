@@ -25,11 +25,15 @@ PanelId := [].{
 	redo : U64
 	redo = 9
 
+	## The item that goes back to the launcher, and the answers to its question.
+	leave : { item : U64, save : U64, drop : U64, stay : U64 }
+	leave = { item: 14, save: 15, drop: 16, stay: 17 }
+
 	modes : { select : U64, move : U64, rotate : U64, scale : U64 }
 	modes = { select: 10, move: 11, rotate: 12, scale: 13 }
 
-	menus : { prefab : U64, view : U64 }
-	menus = { prefab: 20, view: 21 }
+	menus : { prefab : U64, view : U64, project : U64 }
+	menus = { prefab: 20, view: 21, project: 22 }
 
 	axes : U64
 	axes = 30
@@ -52,13 +56,22 @@ PanelId := [].{
 	split : U64
 	split = 63
 
+	## The list of a project with no open Prefab.
+	prefabs : { list : U64, thumb : U64, open : U64 }
+	prefabs = { list: 64, thumb: 65, open: 66 }
+
 	## The launcher shows no project, so its cards need no Path.
 	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64 }
 	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93 }
 
-	## The id for the card of one project, by its place in the list.
+	## The id for the card of one project, by its place in the list. No screen
+	## shows it beside a `prefab`.
 	card : U64 -> U64
 	card = |place| 1000 + place
+
+	## The id for a row of the list of Prefabs, by its place.
+	prefab : U64 -> U64
+	prefab = |place| 1000 + place
 
 	Axis : [X, Y, Z]
 
@@ -111,12 +124,17 @@ expect {
 		PanelId.save,
 		PanelId.undo,
 		PanelId.redo,
+		PanelId.leave.item,
+		PanelId.leave.save,
+		PanelId.leave.drop,
+		PanelId.leave.stay,
 		PanelId.modes.select,
 		PanelId.modes.move,
 		PanelId.modes.rotate,
 		PanelId.modes.scale,
 		PanelId.menus.prefab,
 		PanelId.menus.view,
+		PanelId.menus.project,
 		PanelId.axes,
 		PanelId.frame,
 		PanelId.theme,
@@ -124,6 +142,9 @@ expect {
 		PanelId.tree_thumb,
 		PanelId.tree_tab,
 		PanelId.split,
+		PanelId.prefabs.list,
+		PanelId.prefabs.thumb,
+		PanelId.prefabs.open,
 		PanelId.launcher.search,
 		PanelId.launcher.clear,
 		PanelId.launcher.open_form,
