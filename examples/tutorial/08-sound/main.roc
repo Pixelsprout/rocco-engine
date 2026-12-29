@@ -11,6 +11,7 @@ import ui.Ui
 import pf.Vocabulary exposing [Command, Contact, Element, Manifest, Vec3]
 import pf.Collider
 import pf.Draw
+import pf.Id
 import pf.Key
 import pf.Launch
 import pf.Light
@@ -29,44 +30,44 @@ Phase : [Playing, Won]
 # A Sound id of 0 plays nothing.
 Sounds : { blip : U32, creak : U32, hum : U32, music : U32 }
 
+# ids makes the ids of Pip, the door and the pickups. Pip takes the first one, so
+# Pip is always `a` in a Contact.
 # pip is 0, the fallback mesh, and each Sound id is 0 until loaded gives the ids.
 # yaw turns Pip about +y. At 0, Pip faces +z.
 # door_lift goes from 0, shut, to door_height, open.
-Model : { cube : U32, sphere : U32, pip : U32, sounds : Sounds, pos : Vec3, yaw : F32, pickups : List(Pickup), door_lift : F32, phase : Phase }
+Model : { ids : Id.Ids, pip_id : U64, door_id : U64, cube : U32, sphere : U32, pip : U32, sounds : Sounds, pos : Vec3, yaw : F32, pickups : List(Pickup), door_lift : F32, phase : Phase }
 
 # endregion
-
-ground_id : U64
-ground_id = 1
-
-# Pip's id is lower than the id of every other Collider, so Pip is always `a`
-# in a Contact.
-pip_id : U64
-pip_id = 2
-
-door_id : U64
-door_id = 3
-
-# Group ids are apart from draw ids.
-door_group_id : U64
-door_group_id = 1
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Pip" } }
 
-start_pickups : List(Pickup)
-start_pickups = [
-	{ id: 10, pos: { x: -2.0, y: 0.45, z: -1.6 } },
-	{ id: 11, pos: { x: 2.1, y: 0.45, z: -1.9 } },
-	{ id: 12, pos: { x: 0.5, y: 0.45, z: -1.0 } },
-	{ id: 13, pos: { x: -1.7, y: 0.45, z: 1.6 } },
-	{ id: 14, pos: { x: 1.8, y: 0.45, z: 1.9 } },
+pickup_spots : List(Vec3)
+pickup_spots = [
+	{ x: -2.0, y: 0.45, z: -1.6 },
+	{ x: 2.1, y: 0.45, z: -1.9 },
+	{ x: 0.5, y: 0.45, z: -1.0 },
+	{ x: -1.7, y: 0.45, z: 1.6 },
+	{ x: 1.8, y: 0.45, z: 1.9 },
 ]
+
+# Gives each pickup the next id from ids.
+spawn_pickups : Id.Ids -> { ids : Id.Ids, pickups : List(Pickup) }
+spawn_pickups = |ids| pickup_spots.fold(
+	{ ids, pickups: [] },
+	|so_far, pos| {
+		(next, id) = so_far.ids.fresh()
+		{ ids: next, pickups: so_far.pickups.append({ id, pos }) }
+	},
+)
 
 # region: load
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, pos: V.zero, yaw: 0.0, pickups: start_pickups, door_lift: 0.0, phase: Playing }
+	(after_pip, pip_id) = Id.empty.fresh()
+	(after_door, door_id) = after_pip.fresh()
+	spawned = spawn_pickups(after_door)
+	model = { ids: spawned.ids, pip_id, door_id, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, pos: V.zero, yaw: 0.0, pickups: spawned.pickups, door_lift: 0.0, phase: Playing }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
 }
 
@@ -104,12 +105,12 @@ quit_on_escape : Vocabulary.Input -> List(Command)
 quit_on_escape = |input| if (Key.pressed(input, Escape)) [Quit] else []
 
 # The ids of the Colliders that Pip touched in the previous step.
-touched : List(Contact) -> List(U64)
-touched = |contacts| List.keep_if(contacts, |c| c.a == pip_id).map(|c| c.b)
+touched : Model, List(Contact) -> List(U64)
+touched = |model, contacts| List.keep_if(contacts, |c| c.a == model.pip_id).map(|c| c.b)
 
 collect : Model, List(Contact) -> Model
 collect = |model, contacts| {
-	ids = touched(contacts)
+	ids = touched(model, contacts)
 	{ ..model, pickups: List.drop_if(model.pickups, |p| List.contains(ids, p.id)) }
 }
 
@@ -135,7 +136,7 @@ is_open = |model| model.door_lift >= door_height
 # points from Pip to the door.
 push_out : Model, List(Contact) -> Model
 push_out = |model, contacts|
-	match List.find_first(contacts, |c| c.a == pip_id and c.b == door_id) {
+	match List.find_first(contacts, |c| c.a == model.pip_id and c.b == model.door_id) {
 		Ok(c) if !is_open(model) => {
 			back = V.sub(model.pos, V.scale(c.normal, c.depth))
 			{ ..model, pos: { ..back, y: 0.0 } }
@@ -145,7 +146,7 @@ push_out = |model, contacts|
 
 win : Model, List(Contact) -> Model
 win = |model, contacts|
-	if is_open(model) and List.contains(touched(contacts), door_id) {
+	if is_open(model) and List.contains(touched(model, contacts), model.door_id) {
 		{ ..model, phase: Won }
 	} else {
 		model
@@ -245,19 +246,19 @@ camera_offset = { x: 0.0, y: 3.6, z: 4.5 }
 
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: ground_id, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
-	door = { ..Draw.default, id: door_id, mesh: model.cube, scale: V.scale(door_half, 2.0), tint: { r: 0.45, g: 0.12, b: 0.05 } }
-	door_group = Group({ id: door_group_id, pos: { ..door_pos, y: door_pos.y + model.door_lift }, rot: Quat.identity, selected: Bool.False }, [Draw(door)].concat(door_speakers(model)))
+	ground = { ..Draw.default, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
+	door = { ..Draw.default, id: model.door_id, mesh: model.cube, scale: V.scale(door_half, 2.0), tint: { r: 0.45, g: 0.12, b: 0.05 } }
+	door_group = Group({ id: model.door_id, pos: { ..door_pos, y: door_pos.y + model.door_lift }, rot: Quat.identity, selected: Bool.False }, [Draw(door)].concat(door_speakers(model)))
 	pickups = model.pickups.map(|p| Draw(pickup(model.sphere, p)))
 	# The camera is the Listener, so it follows Pip to let you hear the door come closer.
 	camera = Cam.follow({ ..model.pos, z: model.pos.z + 0.3 }, camera_offset)
 	# The box's centre is half its height up, so it stands on Pip's feet.
-	pip_box = Collider.box(pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
+	pip_box = Collider.box(model.pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
 	# The doorway keeps its Collider while the door rises.
-	door_box = Collider.box(door_id, door_pos, Quat.identity, door_half)
+	door_box = Collider.box(model.door_id, door_pos, Quat.identity, door_half)
 	colliders = [Collider(pip_box), Collider(door_box)].concat(model.pickups.map(|p| Collider(Collider.sphere(p.id, p.pos, pickup_radius))))
-	queries = [Query.contacts_of(pip_id)]
+	queries = [Query.contacts_of(model.pip_id)]
 	nodes = [Light(sky_light), Light(sunlight), Speaker(music(model)), Draw(ground), Draw(pip), door_group].concat(pickups).concat(colliders)
 	{ ..Scene.empty, camera, nodes, queries, ui: hud(model) }
 }
@@ -270,7 +271,7 @@ label = |str| { ..Ui.label(str), wrap: None }
 
 count_text : Model -> Str
 count_text = |model| {
-	total = List.len(start_pickups)
+	total = List.len(pickup_spots)
 	collected = total - List.len(model.pickups)
 	"Pickups: ${collected.to_str()} / ${total.to_str()}"
 }

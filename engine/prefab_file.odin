@@ -318,6 +318,7 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 	case "prefab":
 		name, is_string := value.(json.String)
 		if !is_string { return fmt.tprintf("%s: prefab must be an asset name", at) }
+		if err := prefab_file_asset_kind(at, "prefab", name, {.Prefab, .Unknown}, "a Prefab"); err != "" { return err }
 		node.kind = Prefab_File_Instance{prefab = strings.clone(name, r.allocator)}
  case "scatter":
   o,object:=value.(json.Object)
@@ -337,6 +338,7 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		if err := prefab_file_unknown_key(o, {"mesh", "tint", "glow", "casts_shadow"}, at); err != "" { return err }
 		mesh, has_mesh := o["mesh"].(json.String)
 		if !has_mesh { return fmt.tprintf("%s: draw.mesh must be an asset name", at) }
+		if err := prefab_file_asset_kind(at, "draw.mesh", mesh, {.Mesh, .Lod, .Unknown}, "a mesh"); err != "" { return err }
 		draw := Prefab_File_Draw{tint = {1, 1, 1}, casts_shadow = true}
 		if tint, has := o["tint"]; has && !prefab_file_numbers(tint, draw.tint[:]) { return fmt.tprintf("%s: draw.tint must be 3 numbers", at) }
 		if glow, has := o["glow"]; has && !prefab_file_numbers(glow, draw.glow[:]) { return fmt.tprintf("%s: draw.glow must be 3 numbers", at) }
@@ -361,6 +363,7 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		if err := prefab_file_unknown_key(o, {"sound", "gain", "pitch", "range", "repeat"}, at); err != "" { return err }
 		sound, has_sound := o["sound"].(json.String)
 		if !has_sound { return fmt.tprintf("%s: speaker.sound must be an asset name", at) }
+		if err := prefab_file_asset_kind(at, "speaker.sound", sound, {.Sound, .Unknown}, "a Sound"); err != "" { return err }
 		speaker: Prefab_File_Speaker
 		gain_ok, pitch_ok, range_ok: bool
 		speaker.gain, gain_ok = prefab_file_number(o["gain"])
@@ -376,6 +379,13 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		node.kind = speaker
 	}
 	return ""
+}
+
+// An id of one table is a different asset in another, so a name of another
+// kind fails the file. A name with no known prefix gets id 0 at the Load.
+prefab_file_asset_kind :: proc(at, field, name: string, allowed: bit_set[Asset_Kind], wanted: string) -> string {
+	if pack_kind(name) in allowed { return "" }
+	return fmt.tprintf("%s: %s names %q, which is not %s", at, field, name, wanted)
 }
 
 prefab_file_light :: proc(value: json.Value, at: string) -> (light: Prefab_File_Light, err: string) {
