@@ -50,9 +50,12 @@ same file, so a save must not reformat it or drop their work.
 - On the web the result is `NotSupported`. It is also `NotSupported` for a
   World, because its squares come from node positions and other Packs hold
   its Chunks.
-- `write_prefabs` in the village's `prepare.py` keeps the `pos`, `rot` and
-  `scale` of each Group in the files. The manifest digest of a Prefab
-  leaves those fields out, so a save does not make `validate.py` fail.
+- `write_prefabs` in the village's `prepare.py` keeps the id, `name`, `pos`,
+  `rot` and `scale` of each Group in the files. It finds a Group by its
+  `group` property, which a rename does not change. It stops and writes
+  nothing if a file holds a Group that the source scene does not have.
+- The manifest digest of a Prefab leaves the names and placements of Groups
+  out, so a save or a rename does not make `validate.py` fail.
 
 ## Considered options
 
