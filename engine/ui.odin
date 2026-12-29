@@ -552,6 +552,12 @@ ui_push_image :: proc(ui: ^Ui, rect: [4]f32, radius: f32, tint: clay.Color, show
 	ui_push(ui, quad)
 }
 
+// sokol raises an empty scissor rect to 1 pixel, and drops part pixels first.
+@(private = "file")
+ui_clip_is_empty :: proc(clip: [4]f32) -> bool {
+	return clip.z < 1 || clip.w < 1
+}
+
 // Corners go clockwise from the top left. UI_QUAD_INDICES draws them as two triangles.
 ui_quad_vertices :: proc(q: Ui_Quad) -> [4]Ui_Vertex {
 	x0, y0 := q.rect.x, q.rect.y
@@ -607,6 +613,9 @@ ui_measure_cb :: proc "c" (text: clay.StringSlice, config: ^clay.TextElementConf
 }
 
 ui_push :: proc(ui: ^Ui, quad: Ui_Quad) {
+	if len(ui.clips) > 0 && ui_clip_is_empty(ui.clips[len(ui.clips) - 1]) {
+		return
+	}
 	if ui.quad_count == len(ui.quads) {
 		ui_repair(ui, .Quad_Cap)
 		return

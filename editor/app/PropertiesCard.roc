@@ -89,25 +89,9 @@ PropertiesCard := [].{
 		{ ui, .. } = theme
 		{ group, .. } = shown
 		values = axis_fields(shown, theme)
-		# The host draws a line of a field that is wholly outside a Scroll Panel, so
-		# the card leaves out each field that does not show.
-		seen = |part, node| {
-			{ top, height } = place(part, { mode, ui })
-			above = card.offset()
-			below = above + SideCard.list_height(ui, room)
-			field_top = match part {
-				Name => top
-				_ => top + ui.fonts.text.small + ui.gap.parts
-			}
-			field_bottom = if (part == Source) top + height else field_top + field_height(ui)
-			if (field_bottom - 1.0 > above and field_top + 1.0 < below) node else Panel({ ..Ui.default_panel, height: Fixed(field_height(ui)) }, [])
-		}
-		row = |kind| seen(
-			Section(kind),
-			Widget.row(
-				ui.gap.parts,
-				values.keep_if(|value| value.kind == kind).map(|{ field, .. }| number.view({ field, buttons, focus, theme: ui })),
-			),
+		row = |kind| Widget.row(
+			ui.gap.parts,
+			values.keep_if(|value| value.kind == kind).map(|{ field, .. }| number.view({ field, buttons, focus, theme: ui })),
 		)
 		step_row = |step_mode| if (mode == step_mode) step_rows(steps(group, { mode, axes }), { ui, buttons }) else []
 		pose = Groups.world(prefab, group.path)
@@ -122,7 +106,7 @@ PropertiesCard := [].{
 						divided(
 							{ title: "Prefab", gap: 6.0 },
 							[
-								seen(Source, ValueField.view(ui, { label: NoLabel, value: source_name })),
+								ValueField.view(ui, { label: NoLabel, value: source_name }),
 								SideCard.button(buttons, { ui, id: PanelId.of(group.path, OpenSource), title: Ui.text_in(ui.fonts.text, { str: "Open source Prefab", size: Body, color: ui.text }) }),
 							],
 						),
@@ -145,7 +129,7 @@ PropertiesCard := [].{
 					Widget.column(
 						ui.gap.parts,
 						[
-							seen(Name, name.view({ field: name_field(group, ui), buttons, focus, theme: ui })),
+							name.view({ field: name_field(group, ui), buttons, focus, theme: ui }),
 							Card.details(ui, ["Group", "[${Str.join_with(group.path.map(hex), ", ")}]"]),
 						],
 					),
@@ -226,30 +210,3 @@ hex = |id| {
 
 ## An id shows all its 16 digits.
 expect hex(0x9057650765bacd2f) == "0x9057650765bacd2f"
-
-# The strings of the card of a Group with a source, in a room of `room` pixels.
-strings : { room : F32, scrolled : F32 } -> List(Str)
-strings = |{ room, scrolled }| {
-	group = { path: [7], name: "Inn", pos: { x: 1.5, y: 2.5, z: 3.5 }, rot: Quat.identity, scale: { x: 4.5, y: 5.5, z: 6.5 } }
-	results = { ui: { over: [], scroll: [{ id: PanelId.side_card, view: { width: 268.0, height: SideCard.list_height(Editor.dark.ui, room) }, content: { width: 268.0, height: 600.0 } }] } }
-	card = SideCard.new({}).update({ input: Input.empty, results, focus: Focus.none }).reveal({ top: scrolled, height: SideCard.list_height(Editor.dark.ui, room) })
-	node = PropertiesCard.view(
-		{ group, degrees: Vec3.zero },
-		{
-			prefab: { name: "", groups: [group] },
-			facts: Ok({ path: [7], leaves: [], draws: 1, box: NoBox, center: Vec3.zero, source: Source("prefab/inn") }),
-			mode: Move,
-			axes: Local,
-			theme: Editor.dark,
-			room,
-			widgets: { name: TextField.new(Other), number: NumberField.new(Other), buttons: Button.idle, focus: Focus.none, card },
-		},
-	)
-	node.build({ panel: |_, children| children.join(), text: |text| [text.str] })
-}
-
-## A low card draws only the fields that show, and it draws the others after a scroll.
-expect {
-	shows = |found| ["Inn", "1.5", "4.5", "prefab/inn"].map(|str| found.contains(str))
-	(shows(strings({ room: 700.0, scrolled: 0.0 })), shows(strings({ room: 200.0, scrolled: 0.0 })), shows(strings({ room: 200.0, scrolled: 340.0 }))) == ([True, True, True, True], [True, True, False, False], [False, False, False, True])
-}

@@ -740,6 +740,26 @@ test_ui_nested_clips_intersect :: proc(t: ^testing.T) {
 	testing.expect_value(t, quads[2].clip, [4]f32{0, 0, 100, 40})
 }
 
+// sokol raises an empty scissor rect to 1 pixel, so a quad in one would leave
+// a thin line.
+@(test)
+test_ui_quad_outside_its_clip_is_not_drawn :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	for offset in ([]f32{-50, -49.5}) {
+		row := ui_panel_of(ui_clip(ui_rect(100, 50)), ui_panel_of(ui_rect(100, 40)))
+		roots := []Element{ui_panel_of(ui_scroll(ui_tagged(9, 100, 100), {0, offset}), row)}
+
+		// Only the outer Panel. The clip of the row cuts its own background too.
+		quads := ui_frame(f.ui, roots, f.window)
+
+		testing.expect_value(t, len(quads), 1)
+	}
+}
+
 @(test)
 test_ui_run_end_splits_on_a_clip_change :: proc(t: ^testing.T) {
 	small := Ui_Quad{clipped = true, clip = {0, 0, 10, 10}}
