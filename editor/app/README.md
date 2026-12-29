@@ -22,8 +22,8 @@ With no arguments, the Editor opens on [the launcher](#the-launcher).
 On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
 `editor\app\editor.exe`. The same program opens any other project, such as
 `examples/prefabs prefab/yard`. If you leave out the Prefab or name one that
-does not exist, the window lists the Prefabs of the project, and Enter or
-**Open** opens the chosen one.
+does not exist, the Editor opens with an empty Tree and an empty Scene pane.
+Choose a Prefab from [the Assets Pane](#the-assets-pane).
 
 A project is a folder with an `assets` folder in it. A relative path starts at
 the folder that you run the Editor from. The Editor reads the project's files
@@ -36,10 +36,11 @@ The Editor loads the Prefab and its dependencies in one Pack. The first load
 of the village can take a minute. The host expands the Prefab in the Editor's
 own Scene. No game process is needed. The rest of this page uses the village.
 
-The Tree is the Pane on the left. The rest of the window is the Scene pane,
-where the Edit modes, the Properties card and the snap capsule float over the
-Scene. Drag the handle between them to make the Tree wider or narrower. The
-camera moves to keep the same view in the middle of the Scene pane.
+The Tree is the Pane on the left. At its right is the Scene pane, where the Edit
+modes, the Properties card and the snap capsule float over the Scene. The Assets
+Pane is below the Scene pane. Drag the handle between two Panes to change their
+sizes. The camera moves to keep the same view in the middle of the Scene pane. If
+the Properties card is longer than the Scene pane, it scrolls.
 
 1. Click **HouseA** in the Tree. The row opens to show the nested house and
    the ten windows authored alongside it. The Scene outlines the Group and
@@ -80,6 +81,44 @@ reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-pa
 from the Shell's Context. The two stock ones are `dark` and `light` in
 [Editor.roc](../Editor.roc).
 
+## The Assets Pane
+
+The Assets Pane lists what the project has in its `assets` folder: Prefabs,
+meshes, images, sounds and then the rest. The Editor's own icons and shader are
+not in the list. A Prefab that the open one uses says so, such as **In village**,
+and the open one says **Open**. A name that the open Prefab uses but the project
+does not have comes first, under **Missing**. The Editor reads which names a
+Prefab uses when it loads that Prefab, so the list knows this only for the open
+Prefab and the Prefabs in it.
+
+Double click a Prefab to open it, or choose it and press Enter or click **Open**.
+Type in the filter to shorten the list. Each word must match.
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Move along the list |
+| Home, End | Go to the first and the last asset |
+| Page Up, Page Down | Move by the height of the Pane |
+| Enter | Open the chosen Prefab |
+| Cmd+F or Ctrl+F | Go to the filter from anywhere |
+| `/`, in the list | Go to the filter |
+| Down, in the filter | Go to the list |
+| Enter, in the filter | Open the chosen Prefab |
+| Escape, in the filter | Clear the filter, then go back to the list |
+
+If the open Prefab has unsaved edits, the Editor asks if it should save them
+before it opens another one. If the save fails, the Prefab and its edits stay
+open. The new Prefab starts with no selection and no undo history, and the camera
+shows all of it. The Edit mode, the axes, the grid, the filter and the sizes of
+the Panes stay as they are. The project opens with this Prefab the next time.
+
+This differs from **Open source Prefab**, which is a look at a Prefab inside the
+village. That one cannot be edited, asks nothing, and **Back to village** brings
+back the edits and their undo. To edit a house, open it from the Assets Pane.
+
+The Editor reads the list of files when it starts. Start it again to see a new
+file, or to open a Prefab whose file could not load.
+
 ## The launcher
 
 The launcher shows the projects that you opened before as cards, the newest
@@ -87,8 +126,8 @@ first. The card at the right has the last Prefab of the chosen project, the time
 that you opened it and the buttons. In a narrow window, a strip at the bottom
 takes its place. The size of the window sets how many cards a page has.
 
-A project opens with its last Prefab, or with the list of its Prefabs if it has
-none yet. **Back to the launcher** in the **Project** menu closes the project. If
+A project opens with its last Prefab, or with only the Assets Pane filled if it
+has none yet. **Back to the launcher** in the **Project** menu closes the project. If
 the Prefab has unsaved edits, the Editor first asks if it should save them.
 
 Type in the search field to filter the cards by name and folder. Each word must
@@ -283,7 +322,7 @@ from the **View** menu. The orange marker at the center of the grid predicts
 **(0, 0, 1)**. Snap rounds local X and Z to the nearest grid intersection,
 breaking ties toward positive coordinates and keeping Y.
 
-Click **Snap 1** in the capsule at `416,844` twice. The first click should move
+Click **Snap 1** in the capsule at `416,588` twice. The first click should move
 the house and windows together and update Properties immediately. The second
 should leave them still. Check that rotation and scale stayed the same,
 HouseB stayed put and **Open source Prefab** still shows the original house.

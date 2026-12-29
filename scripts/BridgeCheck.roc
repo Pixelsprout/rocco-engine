@@ -660,9 +660,9 @@ check_restart! = |{ io, suffix, log_dir }| {
 	wait_for_free_port!(io, port)
 }
 
-# Opens a copied project from the launcher, renames a Group, goes back and opens
-# it again. Each Restart is a new run on the same port. The keys alone do it, so
-# no step names a point of the layout.
+# Opens a copied project from the launcher, renames a Group, asks for another
+# Prefab, goes back and opens the project again. Each Restart is a new run on the
+# same port. The keys alone do it, so no step names a point of the layout.
 check_launcher! = |{ io, suffix, log_dir }, shot| {
 	port = (io.free_port!)()?
 	project = "${log_dir}/yard-project"
@@ -719,20 +719,24 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 		opened = tap!(first, "Enter")?
 
 		folder = next_run!(first, { reply: opened, args: [project], what: "the path of a project" })?
-		shows!(folder, { words: "prefab/yard", what: "a folder alone lists its Prefabs" })?
-		_ = tap!(folder, "Down")?
+		shows!(folder, { words: "PREFABS | tree | yard", what: "a folder alone lists its Prefabs" })?
+		_ = tap!(folder, "Right")?
 		_ = tap!(folder, "Enter")?
 		_ = send!(folder, Step({ count: 3 }))?
 		shows!(folder, { words: "Trees", what: "the picked Prefab opens" })?
+		shows!(folder, { words: "MISSING | mesh/lantern", what: "the Assets Pane shows a name that the project lacks" })?
 		for key in ["Tab", "Tab", "Tab", "Tab", "Down", "Tab"] {
 			_ = tap!(folder, key)?
 		}
 		_ = send!(folder, Step({ text: "Grove" }))?
 		_ = tap!(folder, "Enter")?
 		shows!(folder, { words: "Unsaved", what: "a new name of a Group is unsaved" })?
-		for _tab in [1, 2, 3, 4] {
-			_ = send!(folder, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
-		}
+		_ = send!(folder, Step({ held: ["LeftControl"], tap: ["F"] }))?
+		_ = send!(folder, Step({ text: "tree" }))?
+		_ = tap!(folder, "Enter")?
+		shows!(folder, { words: "tree opens in its place.", what: "another Prefab asks before it drops the edit" })?
+		_ = tap!(folder, "Escape")?
+		_ = tap!(folder, "Tab")?
 		_ = pick!(folder, "Down")?
 		shows!(folder, { words: "Save yard?", what: "the way back asks before it drops the edit" })?
 		_ = send!(folder, Screenshot(beside(shot, "-launcher-question")))?

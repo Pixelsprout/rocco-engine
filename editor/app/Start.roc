@@ -27,9 +27,9 @@ Start := [].{
 			[] => Launcher
 			[_, _, _, ..] => Refused("The Editor takes two arguments, a project folder and a Prefab, such as: ${example}")
 			[folder, ..] if names.is_empty() => Pick({ folder, message: "There is no Prefab in ${folder}/assets/prefabs. Check the project folder. A relative path starts at the folder that you run the Editor from." })
-			[folder] => Pick({ folder, message: "Choose a Prefab to open." })
+			[folder] => Pick({ folder, message: "Open a Prefab from the Assets Pane." })
 			[folder, root] if names.contains(root) => Open({ folder, root })
-			[folder, root] => Pick({ folder, message: "${folder} has no Prefab named ${root}. Choose one to open." })
+			[folder, root] => Pick({ folder, message: "${folder} has no Prefab named ${root}. Open one from the Assets Pane." })
 		}
 	}
 }
@@ -56,7 +56,7 @@ expect {
 		_ => False
 	}
 	(
-		says(village(["examples/village"]), "Choose a Prefab"),
+		says(village(["examples/village"]), "Open a Prefab"),
 		says(village(["examples/village", "prefab/inn"]), "no Prefab named prefab/inn"),
 		says(missing, "examples/nowhere/assets/prefabs"),
 		Start.prefabs(village([])),
