@@ -154,11 +154,9 @@ starting values and a few small helpers:
 - [`Ui.default_panel`][Ui.default_panel] is the PanelConfig to start from. It
   holds Clay's defaults: it fits its children, with no padding, no gap, no
   background, no border and no Image, and lays them out in a `Row`.
-- [`Ui.default_text`][Ui.default_text] is the Text to start from: an
-  empty string in the default font, 24 pixels high, opaque white, that
-  wraps between words.
-- [`Ui.label(str)`][Ui.label] is a `default_text` that shows `str`. Change
-  the rest with a record update, such as
+- [`Ui.label(str)`][Ui.label] is the Text to start from. It shows `str` in
+  the default font, 24 pixels high, opaque white, and wraps between words.
+  Change the rest with a record update, such as
   `Text({ ..Ui.label("Paused"), size: 40.0 })`.
 - [`Ui.float_at(attach, offset)`][Ui.float_at] gives a PanelConfig that
   floats over the window at one of its points.
@@ -913,7 +911,6 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [PanelConfig]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.PanelConfig
 [Ui]: https://pixelsprout.dev/projects/rocco/api/ui/
 [Ui.default_panel]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.default_panel
-[Ui.default_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.default_text
 [Ui.label]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.label
 [Ui.float_at]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.float_at
 [Ui.panel]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.panel

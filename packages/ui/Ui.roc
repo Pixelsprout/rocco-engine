@@ -51,7 +51,7 @@ Ui := [].{
 	## `Vocabulary.PanelConfig`.
 	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : Padding, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : Border, overflow : [Visible, Clip, Scroll(Offset)], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : Offset })], image : [NoImage, Show(Image, [Stretch, Fit])] }
 
-	## One string at a size and a colour. Start from `default_text` or `label`.
+	## One string at a size and a colour. Start from `label` or `text_in`.
 	## `size` is the height of a line in every font. See `Vocabulary.Text`.
 	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None], font : TextFont }
 
@@ -253,14 +253,10 @@ Ui := [].{
 		image: NoImage,
 	}
 
-	## An empty string in Atkinson Hyperlegible, 24 pixels high, opaque white,
-	## that breaks lines between words.
-	default_text : Text
-	default_text = { str: "", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words, font: AtkinsonHyperlegible }
-
-	## A `default_text` that shows `str`.
+	## A Text that shows `str` in Atkinson Hyperlegible, 24 pixels high, opaque
+	## white, and breaks lines between words.
 	label : Str -> Text
-	label = |str| { ..default_text, str }
+	label = |str| { str, size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words, font: AtkinsonHyperlegible }
 
 	## A `default_panel` that floats to the window. It puts its own `attach` point
 	## on the window's, then moves by `offset`. It ignores its parent's layout.
@@ -283,7 +279,7 @@ Ui := [].{
 	## from the drawn text by a fraction of a pixel per character. Use
 	## whole-pixel sizes.
 	measure : Str, F32 -> { width : F32, height : F32 }
-	measure = |text, size| measure_text({ ..default_text, str: text, size })
+	measure = |text, size| measure_text({ ..label(text), size })
 
 	## `measure` for the `str`, the `size` and the `font` of a Text.
 	measure_text : Text -> { width : F32, height : F32 }
@@ -303,7 +299,7 @@ Ui := [].{
 	## For example, a HUD line in a 420 pixel Panel:
 	## `Text({ ..Ui.label(Ui.fit(line, { size: 18.0, width: 416.0 })), size: 18.0, wrap: None })`
 	fit : Str, { size : F32, width : F32 } -> Str
-	fit = |text, { size, width }| fit_text({ ..default_text, str: text, size }, width).str
+	fit = |text, { size, width }| fit_text({ ..label(text), size }, width).str
 
 	## `fit` for a Text of any font. It cuts the `str` and keeps the rest.
 	##
@@ -318,7 +314,7 @@ Ui := [].{
 	## own, and the other lines then wrap at that word's width. A line can end
 	## with a space, as Clay draws it. `wrap_text` takes any font.
 	wrap : Str, { size : F32, width : F32 } -> List(Str)
-	wrap = |text, { size, width }| wrap_text({ ..default_text, str: text, size }, width)
+	wrap = |text, { size, width }| wrap_text({ ..label(text), size }, width)
 
 	## `wrap` for a Text of any font. It reads the Text as `Words`.
 	wrap_text : Text, F32 -> List(Str)
@@ -468,8 +464,6 @@ line_text = |bytes, { start, len }, trim| {
 }
 
 expect Ui.label("Keys") == { str: "Keys", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words, font: AtkinsonHyperlegible }
-
-expect Ui.label("") == Ui.default_text
 
 expect Ui.default_panel.id == 0 and Ui.default_panel.overflow == Visible and Ui.default_panel.image == NoImage
 

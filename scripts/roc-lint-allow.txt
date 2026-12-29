@@ -58,7 +58,6 @@ packages/mesh/Mesh.roc: positional-arguments: synced_time
 packages/ui/Scroll.roc: positional-arguments: settle
 packages/ui/Scroll.roc: unused-member: is_stuck
 packages/ui/Ui.roc: positional-arguments: line_text
-packages/ui/Ui.roc: unused-member: default_text
 platform/Collider.roc: positional-arguments: box
 platform/Collider.roc: positional-arguments: capsule
 platform/Collider.roc: positional-arguments: sphere
