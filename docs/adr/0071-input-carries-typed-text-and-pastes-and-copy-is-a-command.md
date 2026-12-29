@@ -84,8 +84,9 @@ to the system clipboard.
 - A browser key event carries only half of a character outside the Basic
   Multilingual Plane, such as an emoji. The host drops the half. A paste keeps
   such characters.
-- X11 sends no composed character for a dead key, because sokol opens no
-  input method. On X11 the copied text goes away when the game exits.
+- X11 sends the accent and the letter apart for a dead key, because sokol
+  opens no input method. No test pressed a real dead key on macOS or Windows.
+  On X11 the copied text goes away when the game exits.
 - Input methods, such as those for Japanese, are out of scope.
 - A game that ignores the fields behaves as before. The Input type grew, so
   a test that writes a full Input record must add three fields. A test that

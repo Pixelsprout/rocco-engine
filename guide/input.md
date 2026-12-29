@@ -114,7 +114,7 @@ any character.
 
 The host has no support for an input method, the window that a system opens to
 write Japanese or Chinese. On Linux a dead key does not combine with the next
-letter.
+letter: an acute accent and then E give `´e`, not `é`.
 
 ## Paste
 
