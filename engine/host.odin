@@ -10,6 +10,7 @@ Host_Options :: struct {
 	seed:              u64,
 	args:              []string,
 	store:             Store_Place,
+	started:           Start_Time,
 	spans_csv:         string,
 	capture_csv:       string,
 	debug_camera:      bool,
@@ -137,5 +138,5 @@ asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Im
 // names the Store.
 @(private = "file")
 host_config :: proc(s: ^State, options: Host_Options, saved: []Saved_Value) -> Config {
-	return config_make(options.seed, s.packs.on_disk, options.args, person_system(), saved)
+	return config_make(options.seed, s.packs.on_disk, options.args, person_system(), saved, options.started)
 }

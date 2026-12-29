@@ -1,6 +1,6 @@
 ---
 title: Saving and restarting
-summary: Keep settings and scores between runs, start the game again with new Args, and ask what a folder is.
+summary: Keep settings and scores between runs, tell when the game started, start it again with new Args, and ask what a folder is.
 order: 11
 ---
 
@@ -79,6 +79,30 @@ set it. Each save still gives the result that it would give in a real run, so a
 test plays the same on every machine and never touches the player's values.
 
 Other programs of the player can read these files, so don't save a password.
+
+## The time
+
+`Config.started` tells when the game started, so you can save when the player
+last played:
+
+- `unix_seconds`: the seconds since the start of 1970, in UTC.
+- `utc_offset_minutes`: what to add for the player's local time, such as 780 for
+  UTC+13 or -300 for UTC-5.
+
+Save `unix_seconds`, because the player can change time zones. To show a date,
+add the offset first:
+
+```roc
+local_seconds = config.started.unix_seconds + config.started.utc_offset_minutes.to_i64() * 60
+```
+
+The offset is the one for the moment the game started, so a time from the other
+half of the year can show an hour off where the clocks change.
+
+The value stays the same while the game runs. For the time now, add the `dt` of
+your steps. Both numbers are 0 with the Bridge, in Lockstep and in Headless, so
+a test plays the same every day. Set `ROCCO_START_TIME=1700000000,-300` to pick
+the time and the offset yourself.
 
 ## Restart
 

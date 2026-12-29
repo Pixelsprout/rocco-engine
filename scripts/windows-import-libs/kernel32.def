@@ -42,6 +42,8 @@ GetProcAddress
 GetProcessHeap
 GetStdHandle
 GetSystemInfo
+GetSystemTimeAsFileTime
+GetTimeZoneInformation
 GlobalAlloc
 GlobalFree
 GlobalLock

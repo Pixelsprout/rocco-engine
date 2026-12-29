@@ -2281,6 +2281,18 @@
           ]
         },
         {
+          "name": "_localtime_r",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/ctime.3.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T20:19:23+00:00",
+              "response_sha256": "0d8ea43728e067a382c5be14476273e73608068073f5e2e5bf00ff79574e6b31"
+            }
+          ]
+        },
+        {
           "name": "_log",
           "sources": [
             {

@@ -6,10 +6,10 @@ app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", 
 # step Tells pick with the Collider it hit, or none, and Logs it.
 # It Tells typed text on typed and a paste on paste. Cmd+C or Ctrl+C copies the
 # HUD text, and the next step Tells copy with the result.
-# A message on start Tells the Args and the saved values that init got. save
-# takes a key, a line end and a value, remove takes a key, and restart takes one
-# Arg on each line. folder takes a path. The next step Tells each result on
-# value, restart or folder.
+# A message on start Tells the Args, the saved values and the start time that
+# init got. save takes a key, a line end and a value, remove takes a key, and
+# restart takes one Arg on each line. folder takes a path. The next step Tells
+# each result on value, restart or folder.
 
 import cam.Camera as Cam
 import mesh.Mesh as Mesh
@@ -33,7 +33,7 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Echo" }, store: "bridge-echo" }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |config| { model: { heard: [], aim: Idle, start: Str.inspect({ args: config.args, saved: config.saved }) }, commands: [] }
+init = |config| { model: { heard: [], aim: Idle, start: Str.inspect({ args: config.args, saved: config.saved, started: config.started }) }, commands: [] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, _manifest| model

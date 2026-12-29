@@ -108,10 +108,12 @@ Set a variable before the command, for example
 | `ROCCO_ALLOC_REPORT=1` | Prints one line for each fixed step: the Roc allocations, frees and reallocations, the live blocks, and the time of `step` and `view` in microseconds. |
 | `ROCCO_ASSETS=path` | Gives the path of the `assets` folder. See [Assets and Packs](assets.md). |
 | `ROCCO_STORE=path` | Keeps saved values in this folder and not in the player's own. In Lockstep, Headless and Bridge runs, nothing is saved without it. See [Saving and restarting](saving.md#where-the-values-are). |
+| `ROCCO_START_TIME=SECONDS,MINUTES` | Sets `started` in the Config: Unix seconds, then the offset from UTC in minutes, which you can leave out. Without it, a real clock run gets the time of the system, and the other runs get 0. |
 | `ROCCO_LOAD_WORKERS=N` | Sets the number of threads that read and decode assets for Loads, from 0 to 64. `0` does that work on the main thread. The default is the core count minus 2, from 1 to 6. A web build always uses 0. |
 
 The host checks the values of `ROCCO_SEED`, `ROCCO_EXIT_AFTER_FRAMES`,
-`ROCCO_LOCKSTEP`, `ROCCO_HEADLESS`, `ROCCO_BRIDGE` and `ROCCO_LOAD_WORKERS`.
+`ROCCO_LOCKSTEP`, `ROCCO_HEADLESS`, `ROCCO_BRIDGE`, `ROCCO_START_TIME` and
+`ROCCO_LOAD_WORKERS`.
 If one of them is not valid, the game prints the rule and exits with code 1. `ROCCO_DEBUG_CAMERA`,
 `ROCCO_NO_GAMEPADS` and `ROCCO_ALLOC_REPORT` are on only for the value `1`.
 

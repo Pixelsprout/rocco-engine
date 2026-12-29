@@ -81,6 +81,7 @@ exports:
       - '_isatty'
       - '_ldexp'
       - '_listen'
+      - '_localtime_r'
       - '_log'
       - '_lseek'
       - '_mach_absolute_time'

@@ -177,24 +177,39 @@ roc_incref_box :: proc(box: rawptr) {
 
 Roc_Init_Arg0 :: struct {
 	seed: u64,
+	started: Roc_Init_Arg0_Started,
 	args: Roc_List(Roc_Str),
 	assets: Roc_List(Roc_Str),
 	saved: Roc_List(Roc_Init_Arg0_Saved),
 	system: Roc_Init_Arg0_System,
 }
 
-#assert(size_of(Roc_Init_Arg0) == (88 when ROC_POINTER_64 else 48))
+#assert(size_of(Roc_Init_Arg0) == (104 when ROC_POINTER_64 else 64))
 #assert(align_of(Roc_Init_Arg0) == 8)
 #assert(offset_of(Roc_Init_Arg0, seed) == 0)
 #assert(size_of(type_of(Roc_Init_Arg0{}.seed)) == 8)
-#assert(offset_of(Roc_Init_Arg0, args) == 8)
+#assert(offset_of(Roc_Init_Arg0, started) == 8)
+#assert(size_of(type_of(Roc_Init_Arg0{}.started)) == 16)
+#assert(offset_of(Roc_Init_Arg0, args) == 24)
 #assert(size_of(type_of(Roc_Init_Arg0{}.args)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Init_Arg0, assets) == (32 when ROC_POINTER_64 else 20))
+#assert(offset_of(Roc_Init_Arg0, assets) == (48 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Init_Arg0{}.assets)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Init_Arg0, saved) == (56 when ROC_POINTER_64 else 32))
+#assert(offset_of(Roc_Init_Arg0, saved) == (72 when ROC_POINTER_64 else 48))
 #assert(size_of(type_of(Roc_Init_Arg0{}.saved)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Init_Arg0, system) == (80 when ROC_POINTER_64 else 44))
+#assert(offset_of(Roc_Init_Arg0, system) == (96 when ROC_POINTER_64 else 60))
 #assert(size_of(type_of(Roc_Init_Arg0{}.system)) == 1)
+
+Roc_Init_Arg0_Started :: struct {
+	unix_seconds: i64,
+	utc_offset_minutes: i32,
+}
+
+#assert(size_of(Roc_Init_Arg0_Started) == 16)
+#assert(align_of(Roc_Init_Arg0_Started) == 8)
+#assert(offset_of(Roc_Init_Arg0_Started, unix_seconds) == 0)
+#assert(size_of(type_of(Roc_Init_Arg0_Started{}.unix_seconds)) == 8)
+#assert(offset_of(Roc_Init_Arg0_Started, utc_offset_minutes) == 8)
+#assert(size_of(type_of(Roc_Init_Arg0_Started{}.utc_offset_minutes)) == 4)
 
 Roc_Init_Arg0_Saved :: struct {
 	key: Roc_Str,
@@ -478,6 +493,7 @@ Roc_Init_Commands_Tell :: struct {
 #assert(size_of(type_of(Roc_Init_Commands_Tell{}.port)) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Launch_Arg0 :: Roc_Init_Arg0
+Roc_Launch_Arg0_Started :: Roc_Init_Arg0_Started
 Roc_Launch_Arg0_Saved :: Roc_Init_Arg0_Saved
 Roc_Launch_Arg0_System :: Roc_Init_Arg0_System
 Roc_Launch :: struct {

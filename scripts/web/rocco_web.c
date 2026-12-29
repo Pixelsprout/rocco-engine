@@ -101,6 +101,15 @@ EM_JS(uint8_t, rocco_web_system, (void), {
 	return /^(mac|ip)/i.test(name) ? 0 : /^win/i.test(name) ? 2 : 1;
 });
 
+EM_JS(double, rocco_web_unix_seconds, (void), {
+	return Math.floor(Date.now() / 1000);
+});
+
+// getTimezoneOffset gives the minutes from local time to UTC.
+EM_JS(int, rocco_web_utc_offset, (void), {
+	return -new Date().getTimezoneOffset();
+});
+
 // Finds each localStorage item whose name starts with the prefix, and returns
 // the bytes that rocco_web_store_take writes: the rest of the name and then the
 // value of each item, each as its size in 4 bytes, low byte first, and its

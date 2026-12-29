@@ -75,6 +75,19 @@ on each machine.
 - The answer depends on the disk. A replay takes it from the logged Input.
 - A web page gets `Failed(NotSupported)`.
 
+### The time of the start
+
+- A saved value can say when something happened, such as when the person last
+  opened a project. For this, `Config.started` holds the time of the start as
+  Unix seconds, and the offset of the person's zone from UTC in minutes.
+- `launch` and `init` get the same value, and it does not change in the run. Hot
+  reload does not call `init`, so the Model keeps the first value. A Restart
+  gives a new one.
+- A Lockstep, Headless or Bridge run gets 0 for both. `ROCCO_START_TIME` sets
+  them in every run, as `SECONDS` or `SECONDS,MINUTES`. The host stops on a bad
+  value.
+- On the web, both come from the browser.
+
 ## Considered options
 
 - One file for all values. Rejected: one bad byte loses every value, and two
@@ -89,6 +102,11 @@ on each machine.
   the person. The launcher needs only four answers.
 - A look at the folders on the Load workers. Rejected: one dead drive would hold
   up the Loads, and `ROCCO_LOAD_WORKERS=0` has no worker.
+
+- The time in Input, in each step. Rejected: a step that reads the clock differs
+  in each run. A game adds its steps to the start.
+- The name of the zone. Rejected: a game would need the zone tables to use it.
+  The offset is that of the start, so another date can be an hour off.
 
 ## Consequences
 

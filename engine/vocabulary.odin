@@ -14,6 +14,7 @@ package engine
 Config :: Roc_Init_Arg0
 Person_System :: Roc_Init_Arg0_System
 Config_Saved :: Roc_Init_Arg0_Saved
+Start_Time :: Roc_Init_Arg0_Started
 Launch :: Roc_Launch
 Window :: Roc_Launch_Window
 Msaa :: Roc_Launch_Window_Samples

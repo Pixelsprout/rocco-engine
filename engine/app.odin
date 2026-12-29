@@ -109,6 +109,7 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		seed = seed_from_env(),
 		args = args_from_env(),
 		store = store_place_from_env(mode),
+		started = start_time_from_env(mode),
 		spans_csv = spans_csv_from_env(exit_after_frames),
 		debug_camera = debug_camera,
 		alloc_report = alloc_report_from_env(),

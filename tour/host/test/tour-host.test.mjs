@@ -56,7 +56,7 @@ const STORE_GAME = [
   ['title: "Pip" } }', 'title: "Pip" }, store: "tour-test" }'],
   ["Model : {}", "Model : { steps : U64 }"],
   ["init = |_config| { model: {}, commands: [] }",
-    'init = |config| {\n\tdbg ("init", config.saved)\n\t{ model: { steps: 0 }, commands: [] }\n}'],
+    'init = |config| {\n\tdbg ("init", config.saved)\n\tdbg ("started", config.started)\n\t{ model: { steps: 0 }, commands: [] }\n}'],
   [STEP, `step = |model, input, _results, _dt| {
 \tif model.steps == 1 {
 \t\tdbg ("step", input.values, input.restarts)
@@ -339,7 +339,7 @@ test("dbg and failed expect lines arrive as tour:dbg and tour:expect", async () 
   assert.equal(typeof all.find((m) => m.type === "tour:expect").text, "string");
 });
 
-test("localStorage keeps the saved values for the next run of the page", async () => {
+test("localStorage keeps the saved values, and the browser gives the start time", async () => {
   const dbg = async (word) => {
     const found = await until(`received.find((m) => m.type === "tour:dbg" && m.text.includes('"${word}"'))`, 60000);
     assert.ok(found, `no dbg of ${word}; got ${JSON.stringify(await received())}; exceptions: ${exceptions()}`);
@@ -351,6 +351,10 @@ test("localStorage keeps the saved values for the next run of the page", async (
 
   await open("parent.html?image=/store.rocs");
   assert.match(await dbg("init"), /\("init", \[\]\)/);
+  const [, seconds, offset] = (await dbg("started")).match(/unix_seconds: (\d+), utc_offset_minutes: (-?\d+)/) ?? [];
+  const now = await cdp.evaluate("({ seconds: Date.now() / 1000, offset: -new Date().getTimezoneOffset() })");
+  assert.ok(Math.abs(now.seconds - Number(seconds)) < 60, `the game started at ${seconds}, now is ${now.seconds}`);
+  assert.equal(Number(offset), now.offset);
   const step = await dbg("step");
   assert.match(step, /Saved.*Saved.*Removed.*Failed\(BadKey\)/s);
   assert.match(step, /\[NotSupported\]/);

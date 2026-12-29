@@ -36,7 +36,12 @@ Vocabulary := [].{
 	##   key. The host logs a value that it cannot read, and leaves it out. The
 	##   list is empty with no Store, and in a Headless, Lockstep or Bridge run
 	##   that sets no `ROCCO_STORE`.
-	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other], saved : List({ key : Str, value : Str }) }
+	## - `started`: when the game started. `unix_seconds` counts the seconds
+	##   since 1970 in UTC. `utc_offset_minutes` is what to add for the
+	##   person's local time, such as -300 for New York in winter. The value
+	##   does not change during the run. Both are 0 in a Headless, Lockstep or
+	##   Bridge run that sets no `ROCCO_START_TIME`.
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other], saved : List({ key : Str, value : Str }), started : { unix_seconds : I64, utc_offset_minutes : I32 } }
 
 	## What your game decides before the window opens. The host reads a Launch
 	## once, before `init`, and never again. Start from `Launch.default`.

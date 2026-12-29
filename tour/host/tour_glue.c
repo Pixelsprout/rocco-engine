@@ -13,7 +13,7 @@
 #include <string.h>
 
 #define ROC_TYPE(name, size) typedef struct { uint8_t b[size]; } name
-ROC_TYPE(Roc_Init_Arg0, 48);
+ROC_TYPE(Roc_Init_Arg0, 64);
 ROC_TYPE(Roc_Init, 16);
 ROC_TYPE(Roc_Launch, 92);
 ROC_TYPE(Roc_Str, 12);

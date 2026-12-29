@@ -534,6 +534,8 @@ drive_echo! = |bridge| {
 	hello = send!(bridge, Hello({}))?
 	check!(Checks.field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)), "hello: ${hello.to_compact_str()}")?
 
+	check!(start_text!(bridge)? == Str.inspect({ args: no_args, saved: no_values, started: { unix_seconds: 0.I64, utc_offset_minutes: 0.I32 } }), "a Bridge run gets no saved values and a start time of 0")?
+
 	tricky = "a \"q\"\n\tü"
 	_ = send!(bridge, Tell({ port: "echo", message: "" }))?
 	_ = send!(bridge, Tell({ port: "echo", message: tricky }))?
@@ -603,9 +605,10 @@ check_folders! = |bridge, folder| {
 check_restart! = |{ io, suffix, log_dir }| {
 	port = (io.free_port!)()?
 	store = "${log_dir}/store"
+	started = { unix_seconds: 1_798_617_600.I64, utc_offset_minutes: -300.I32 }
 	drive! = |bridge| {
 		_ = send!(bridge, Hello({}))?
-		check!(start_text!(bridge)? == Str.inspect({ args: ["first"], saved: no_values }), "restart: the first run gets its Args and no saved values")?
+		check!(start_text!(bridge)? == Str.inspect({ args: ["first"], saved: no_values, started }), "restart: the first run gets its Args, no saved values and the start time of ROCCO_START_TIME")?
 		check_folders!(bridge, "${log_dir}/folders")?
 		for text in ["recent\n/a b\n\"é\"", "../out\nold", "../out\nnew", "gone\n1"] {
 			_ = send!(bridge, Tell({ port: "save", message: text }))?
@@ -628,14 +631,14 @@ check_restart! = |{ io, suffix, log_dir }| {
 			binary: "examples/bridge-echo/bridge-echo${suffix}",
 			dir: "examples/bridge-echo",
 			args: ["first"],
-			env: [{ name: "ROCCO_STORE", value: store }],
+			env: [{ name: "ROCCO_STORE", value: store }, { name: "ROCCO_START_TIME", value: "1798617600,-300" }],
 			log: "${log_dir}/bridge-echo-restart.log",
 			drive!: |bridge| {
 				drive!(bridge)?
 				again = reconnect!(io, port)?
 				start = start_text!(again)
 				_ = send!(again, Quit)?
-				want = Str.inspect({ args: restart_args, saved: [{ key: "../out", value: "new" }, { key: "recent", value: "/a b\n\"é\"" }] })
+				want = Str.inspect({ args: restart_args, saved: [{ key: "../out", value: "new" }, { key: "recent", value: "/a b\n\"é\"" }], started })
 				check!(start? == want, "restart: the second run gets the new Args and the saved values: ${start?}")
 			},
 		},
@@ -647,6 +650,9 @@ check_restart! = |{ io, suffix, log_dir }| {
 
 no_values : List({ key : Str, value : Str })
 no_values = []
+
+no_args : List(Str)
+no_args = []
 
 start_text! = |bridge| {
 	_ = send!(bridge, Tell({ port: "start", message: "" }))?
