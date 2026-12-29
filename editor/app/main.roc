@@ -919,19 +919,20 @@ expect {
 		\\Same Tree and Scene: (True, True, Ready(19))
 }
 
-## With no arguments, the Editor loads only its own assets and shows the launcher. A click and a typed path reach it.
+## With no arguments, the Editor loads only its own assets and shows the launcher. A click and a chosen folder reach it.
 expect {
 	start = init({ ..config, args: [] })
 	shown = loaded(start.model, "editor", [])
 	open_form = click(shown, "Open project")?
-	typed = send(open_form, { ..still, text: "/games/orchard" }).model
-	entered = send(typed, { ..still, pressed: [Key.code(Enter)] })
+	asked = send(open_form, { ..still, pressed: [Key.code(Enter)] })
+	entered = send(asked.model, { ..still, choices: [Chosen("/games/orchard")] })
 	refused = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: Found({ real: "/games/orchard", holds: Nothing }) }] })
 	opens = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: Found({ real: "/games/orchard", holds: Assets }) }] })
 	light = click(click(shown, "View")?, "Light theme")?
 	actual =
 		\\Loads: ${Str.inspect(start.commands)}
-		\\First run: ${Str.inspect(has_text(shown, "Paste the path of a folder that you have."))}
+		\\First run: ${Str.inspect(has_text(shown, "Choose a folder that you have."))}
+		\\Dialog: ${Str.inspect(asked.commands)}
 		\\Asks: ${Str.inspect(entered.commands)}
 		\\Refuses: ${Str.inspect((refused.commands, has_text(refused.model, "has no assets folder")))}
 		\\Opens: ${Str.inspect(opens.commands)}
@@ -939,6 +940,7 @@ expect {
 	actual ==
 		\\Loads: [Load({ assets: ["image/editor_icons", "shader/EditorOutline"], pack: "editor" })]
 		\\First run: True
+		\\Dialog: [ChooseFolder({ start: "", title: "Choose a project" })]
 		\\Asks: [CheckFolder("/games/orchard")]
 		\\Refuses: ([], True)
 		\\Opens: [Restart(["/games/orchard"])]

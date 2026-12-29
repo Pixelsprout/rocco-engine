@@ -25,6 +25,7 @@ Host := [].{
 				Failed(error) => NotMade({ folder: ProjectPath.trusted(folder), failure: failure_of(error) })
 			},
 		),
+		input.choices.keep_oks(choice_of),
 		input.folders.map(|{ path, result }| Folder({ path: ProjectPath.trusted(path), real: ProjectPath.trusted(real_path(result) ?? path), found: found(result) })),
 	])
 
@@ -39,6 +40,13 @@ Host := [].{
 			engine: match engine {
 				Released => Released
 				Local(path) => Local(path.to_str())
+			},
+		})
+		Choose({ title, start }) => ChooseFolder({
+			title,
+			start: match start {
+				Folder(path) => path.to_str()
+				NoFolder => ""
 			},
 		})
 		Save(saved) => SaveValue(saved)
@@ -88,6 +96,16 @@ real_path = |check| match check {
 	_ => Err(NoFolder)
 }
 
+choice_of : Vocabulary.FolderChoice -> Try(Launcher.Answer, [StillOpen])
+choice_of = |choice| match choice {
+	Chosen(path) => Ok(Chosen(ProjectPath.trusted(path)))
+	Cancelled => Ok(NotChosen(Cancelled))
+	Failed(AlreadyOpen) => Err(StillOpen)
+	Failed(NotUtf8) => Ok(NotChosen(Failed("The Editor cannot read the name of this folder. Choose another one.")))
+	Failed(NotAvailable(why)) => Ok(NotChosen(Failed("There is no folder dialog: ${why.drop_suffix(".")}. Type or paste the path.")))
+	Failed(BadStart) | Failed(BadTitle) => Ok(NotChosen(Failed("The folder dialog did not open. Type or paste the path.")))
+}
+
 failure_of : Vocabulary.ProjectError -> NewProject.Failure
 failure_of = |error| match error {
 	NoParent => NoParent
@@ -113,6 +131,21 @@ value_reason = |error| match error {
 
 ## A project opens with its last Prefab, or with its folder alone.
 expect [Prefab("prefab/yard"), NoPrefab].map(|last| Host.command(Open({ folder: "/a b", last }))) == [Restart(["/a b", "prefab/yard"]), Restart(["/a b"])]
+
+## The dialog gives a folder, a cancel or words for the person. A second request gets no answer, because the first dialog is still open.
+expect {
+	choices = [Chosen("/g/a"), Cancelled, Failed(AlreadyOpen), Failed(NotAvailable("no portal answers.")), Failed(NotUtf8)]
+	commands = [Folder(ProjectPath.trusted("/g")), NoFolder].map(|start| Host.command(Choose({ title: "Choose a project", start })))
+	(Host.answers({ ..Input.empty, choices }), commands) == (
+		[
+			Chosen("/g/a"),
+			NotChosen(Cancelled),
+			NotChosen(Failed("There is no folder dialog: no portal answers. Type or paste the path.")),
+			NotChosen(Failed("The Editor cannot read the name of this folder. Choose another one.")),
+		],
+		["/g", ""].map(|start| ChooseFolder({ title: "Choose a project", start })),
+	)
+}
 
 ## A failed write comes before the folder that a project waits for.
 expect {

@@ -221,6 +221,9 @@ open_label = |{ opening, .. }, label| match opening {
 	_ => label
 }
 
+choose_label : Launcher.View -> Str
+choose_label = |{ is_choosing, .. }| if (is_choosing) "Choosing ..." else "Choose folder..."
+
 # The two cards of the first run.
 first_run : Launcher.View -> Ui.Node
 first_run = |shown| {
@@ -228,7 +231,7 @@ first_run = |shown| {
 	width = if (is_tight) shown.layout.width else ((shown.layout.width - Gallery.gap) / 2.0).min(420.0)
 	cards_of = [
 		first_card(shown, { id: ids.new_form, width, name: "New project", says: "Make a folder with a game that runs and one starting Prefab." }),
-		first_card(shown, { id: ids.open_form, width, name: "Open project", says: "Paste the path of a folder that you have." }),
+		first_card(shown, { id: ids.open_form, width, name: "Open project", says: "Choose a folder that you have." }),
 	]
 	Panel({ ..Ui.default_panel, direction: if (is_tight) Col else Row, gap: Gallery.gap }, cards_of)
 }
@@ -327,14 +330,15 @@ form = |shown| match shown.form {
 		List.join([
 			[
 				Text(title(ui, "Open project")),
-				Card.section({ theme: ui, title: "Project folder", gap: ui.gap.parts }, [path.view({ field, buttons, focus, theme: ui })]),
+				wide_button(shown, { id: ids.choose, label: choose_label(shown), look: Active }),
+				Card.section({ theme: ui, title: "Or the path of its folder", gap: ui.gap.parts }, [path.view({ field, buttons, focus, theme: ui })]),
 			],
 			if (refused.is_empty()) [Text({ ..small(ui, "A project is a game's folder with an assets folder in it."), wrap: Words })] else refused,
 			[
 				Widget.row(
 					8.0,
 					[
-						button(shown, { id: ids.submit, label: open_label(shown, "Open project"), look: Active }),
+						button(shown, { id: ids.submit, label: open_label(shown, "Open this path"), look: Raised }),
 						button(shown, { id: ids.back, label: "Back", look: Flat }),
 					],
 				),
@@ -348,18 +352,19 @@ new_form = |shown, { name, parent, engine, folder }| {
 	{ theme: { ui, .. }, widgets: { path, buttons, focus, .. }, .. } = shown
 	input = |field| path.view({ field, buttons, focus, theme: ui })
 	part = |str, nodes| Card.section({ theme: ui, title: str, gap: ui.gap.parts }, nodes)
+	folder_input = |field, id| [input(field), Panel(Ui.default_panel, [button(shown, { id, label: choose_label(shown), look: Raised })])]
 	{ selected, below } = match engine {
-		Released => { selected: ids.released, below: Text({ ..small(ui, "The last release, by URL. Roc loads it at the first build."), wrap: Words }) }
-		Local(field) => { selected: ids.local, below: input(field) }
+		Released => { selected: ids.released, below: [Text({ ..small(ui, "The last release, by URL. Roc loads it at the first build."), wrap: Words })] }
+		Local(field) => { selected: ids.local, below: folder_input(field, ids.choose_copy) }
 	}
 	tabs = Tabs.new({ tabs: [{ id: ids.released, label: "Released" }, { id: ids.local, label: "Local copy" }], selected })
 	List.join([
 		[
 			Text(title(ui, "New project")),
 			part("Name", [input(name)]),
-			part("Parent folder", [input(parent)]),
+			part("Parent folder", folder_input(parent, ids.choose_parent)),
 			part("New folder", Lines.of(code(ui, folder), name.width)),
-			part("Engine packages", [tabs.view({ buttons, focus, theme: ui }), below]),
+			part("Engine packages", [tabs.view({ buttons, focus, theme: ui })].concat(below)),
 		],
 		refusal(shown, name.width),
 		[
@@ -380,7 +385,7 @@ refusal = |shown, room| {
 	says = |words| [Panel({ ..Ui.default_panel, direction: Col }, Lines.of(body(ui, { str: words, color: ui.error }), room))]
 	match refused {
 		NoRefusal => []
-		NoPath => says("Type or paste the path of a project folder.")
+		NoPath => says("Choose a folder, or type its path.")
 		NoHome => says(ProjectPath.advice(NoHome, system))
 		NotFull => says(ProjectPath.advice(NotFull, system))
 		At(path, Missing) => says("There is no folder at ${path.to_str()}.")

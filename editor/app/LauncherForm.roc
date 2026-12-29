@@ -11,6 +11,9 @@ LauncherForm := [NoForm, Form(Str), New(NewProject.Form)].{
 	## The fields to show. `folder` is the path of the new project.
 	Shown : [NoForm, Form(TextField.Field), New({ name : TextField.Field, parent : TextField.Field, engine : [Released, Local(TextField.Field)], folder : Str })]
 
+	## The field that a chosen folder goes to.
+	Target : [Project, Parent, Copy]
+
 	## A form for a path. With no text, an open one keeps what the person typed.
 	for_path : LauncherForm, Str -> LauncherForm
 	for_path = |form, text| match form {
@@ -58,6 +61,30 @@ LauncherForm := [NoForm, Form(Str), New(NewProject.Form)].{
 		NoForm => NoForm
 		Form(old) => Form(text_of({ id: ids.path, old }))
 		New(new) => New({ ..new, name: text_of({ id: ids.name, old: new.name }), parent: text_of({ id: ids.parent, old: new.parent }), copy: text_of({ id: ids.copy, old: new.copy }) })
+	}
+
+	## The text of the field of a target. `Gone` when another form shows.
+	text_at : LauncherForm, Target -> Try(Str, [Gone])
+	text_at = |form, target| match (form, target) {
+		(Form(text), Project) => Ok(text)
+		(New(new), Parent) => Ok(new.parent)
+		(New(new), Copy) => Ok(new.copy)
+		_ => Err(Gone)
+	}
+
+	with_text : LauncherForm, { target : Target, text : Str } -> Try(LauncherForm, [Gone])
+	with_text = |form, { target, text }| match (form, target) {
+		(Form(_), Project) => Ok(Form(text))
+		(New(new), Parent) => Ok(New({ ..new, parent: text }))
+		(New(new), Copy) => Ok(New({ ..new, copy: text }))
+		_ => Err(Gone)
+	}
+
+	target_id : Target -> U64
+	target_id = |target| match target {
+		Project => ids.path
+		Parent => ids.parent
+		Copy => ids.copy
 	}
 
 	## The id of the field to change.

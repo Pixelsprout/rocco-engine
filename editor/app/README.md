@@ -136,10 +136,19 @@ A project opens with its last Prefab, or with only the Assets Pane filled if it
 has none yet. **Back to the launcher** in the **Project** menu closes the project. If
 the Prefab has unsaved edits, the Editor first asks if it should save them.
 
+**Open project** has a form with **Choose folder...**, which opens the folder
+dialog of the system. The project that you choose there opens at once. If the
+folder is not a project, the form says so. If you cancel the dialog, the form
+stays as it was. You can also paste or type the path in the form. On Linux, the
+dialog comes from the desktop portal. If a system has no dialog, the form says
+why and waits for the path.
+[ADR 0079](../../docs/adr/0079-the-host-opens-the-folder-dialog-of-the-system.md)
+explains how the host opens the dialog.
+
 Type in the search field to filter the cards by name and folder. Each word must
 match. If you paste the full path of a folder that is not in the list, the
-launcher offers to open that folder. **Open project** has a form for a path too.
-Quotes around a path, `file://` before it and a slash after it do not matter.
+launcher offers to open that folder. Quotes around a path, `file://` before it
+and a slash after it do not matter.
 
 | Key | What it does |
 | --- | --- |
@@ -150,7 +159,7 @@ Quotes around a path, `file://` before it and a slash after it do not matter.
 | Down, in the search | Go to the cards |
 | Enter | Open the chosen project |
 | N | Show the form for a new project |
-| O | Show the form for a path |
+| O | Show the form to open a project. Enter then opens the folder dialog |
 | Delete or Backspace | Remove the chosen project from the list |
 | Escape | Close the form, or clear the search |
 | Tab, Shift+Tab | Go to the next or the last control |
@@ -161,17 +170,18 @@ the list only. Its files stay.
 ### Make a new project
 
 **New project** asks for a name and a parent folder. The first parent folder is
-the one that you run the Editor from. The form shows the new folder: the name in
-lower case with `-` between the words. **Make project** copies the Template to
-that folder and opens its Prefab. If the folder has files, the form says so and
-nothing changes. If those files are a project, the form offers to open it.
+the one that you run the Editor from. **Choose folder...** below the field changes
+it with the dialog. The form shows the new folder: the name in lower case with
+`-` between the words. **Make project** copies the Template to that folder and
+opens its Prefab. If the folder has files, the form says so and nothing changes.
+If those files are a project, the form offers to open it.
 
 With **Released**, the game names the platform and the packages of a release by
-URL. With **Local copy**, it uses the engine at the path that you type. Build
-that engine first with `roc scripts/build.roc host` and `inputs`, or with
-`worktree setup` in a new worktree. A new project with a release can lag behind
-this Editor. The game does not load a Prefab with a part that its release does
-not know, such as the scale of a Group in v0.18.0.
+URL. With **Local copy**, it uses the engine in the folder that you choose or
+type. Build that engine first with `roc scripts/build.roc host` and `inputs`, or
+with `worktree setup` in a new worktree. A new project with a release can lag
+behind this Editor. The game does not load a Prefab with a part that its release
+does not know, such as the scale of a Group in v0.18.0.
 
 Run `roc main.roc` in the new folder to play the game. This command makes the
 same project without the Editor:
@@ -203,7 +213,8 @@ many there are. A window shows the list as it was when that window opened.
 
 Set `ROCCO_STORE` to an empty folder to try the launcher without your own list.
 `roc scripts/tools.roc bridge-check` does that and drives the launcher from a
-first run to a removed project. It also makes a new project.
+first run to a removed project. It also makes a new project. A Bridge run opens no
+dialog, so the check gives the choice itself.
 
 ## Type a rotation
 

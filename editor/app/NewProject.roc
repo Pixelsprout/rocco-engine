@@ -25,12 +25,18 @@ NewProject := [].{
 	## The first parent folder is the one that the Editor started in. An app that
 	## starts from the desktop has the top folder of the disk there, so the folder
 	## of the newest project comes next.
+	first_parent : { folder : [NoFolder, Folder(ProjectPath)], newest : [NoProject, Project(ProjectPath)] } -> [NoFolder, Folder(ProjectPath)]
+	first_parent = |{ folder, newest }| match (folder, newest) {
+		(Folder(path), _) if path.parent() != path => folder
+		(_, Project(path)) => Folder(path.parent())
+		(_, NoProject) => NoFolder
+	}
+
 	start : { folder : [NoFolder, Folder(ProjectPath)], newest : [NoProject, Project(ProjectPath)] } -> Form
-	start = |{ folder, newest }| {
-		parent = match (folder, newest) {
-			(Folder(path), _) if path.parent() != path => path.to_str()
-			(_, Project(path)) => path.parent().to_str()
-			(_, NoProject) => ""
+	start = |from| {
+		parent = match NewProject.first_parent(from) {
+			Folder(path) => path.to_str()
+			NoFolder => ""
 		}
 		{ name: "", parent, engine: Released, copy: "" }
 	}

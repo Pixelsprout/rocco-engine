@@ -40,6 +40,8 @@ Launcher :: {
 	folder : [NoFolder, Folder(ProjectPath)],
 	refusal : Refusal,
 	opening : [Idle, Asking({ path : ProjectPath, from : Asker }), Making(NewProject.Order), Opening(ProjectPath)],
+	# The folder dialog of the system stays open when the person goes on.
+	dialog : [NoDialog, Choosing(LauncherForm.Target)],
 	failure : [NoFailure, NotSaved(Str), NotOpened(Str)],
 	widgets : Widgets,
 	clicks : DoubleClick,
@@ -53,22 +55,24 @@ Launcher :: {
 	## - `Check`: look at the folder at a whole path and answer with `Folder`.
 	## - `Open`: start the Editor again with this project.
 	## - `Make`: make a new project and answer with `Made` or `NotMade`.
+	## - `Choose`: open the folder dialog of the system and answer with `Chosen`
+	##   or `NotChosen`. There is one at a time.
 	## - `Save`: keep a value in the Store.
 	## - `Remove`: remove the value of a key from the Store.
 	## - `Copy`: put a text on the clipboard.
-	Request : [Check(ProjectPath), Open({ folder : ProjectPath, last : [NoPrefab, Prefab(Str)] }), Make(NewProject.Order), Save(Recents.Saved), Remove(Str), Copy(Str)]
+	Request : [Check(ProjectPath), Open({ folder : ProjectPath, last : [NoPrefab, Prefab(Str)] }), Make(NewProject.Order), Choose({ title : Str, start : [NoFolder, Folder(ProjectPath)] }), Save(Recents.Saved), Remove(Str), Copy(Str)]
 
 	## `path` is the one of the `Check`, and `real` is the real path of its
 	## folder, or `path` again when there is none. `folder` is the one of the
 	## `Make`. The Str of `Removed` is the key. The Str of the others says why.
-	Answer : [Folder({ path : ProjectPath, real : ProjectPath, found : Found }), Made(ProjectPath), NotMade({ folder : ProjectPath, failure : NewProject.Failure }), Removed(Str), NotSaved(Str), NotOpened(Str)]
+	Answer : [Folder({ path : ProjectPath, real : ProjectPath, found : Found }), Made(ProjectPath), NotMade({ folder : ProjectPath, failure : NewProject.Failure }), Chosen(ProjectPath), NotChosen([Cancelled, Failed(Str)]), Removed(Str), NotSaved(Str), NotOpened(Str)]
 
 	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, search : TextField, path : TextField, repeat : KeyRepeat, shortcut : Shortcut }
 
 	Asker : [Cards, Query, PathForm]
 
-	## Why a typed path does not open, or why a form makes no project. `Wrong`
-	## has the path of the project that is there already.
+	## Why a path does not open, or why a form makes no project or got no folder
+	## from the dialog. `Wrong` has the path of the project that is there already.
 	Refusal : [NoRefusal, NoPath, NoHome, NotFull, At(ProjectPath, Found), Wrong({ says : Str, taken : [NoFolder, Files(ProjectPath), Project(ProjectPath)] })]
 
 	Card : { id : U64, path : ProjectPath, last : [NoPrefab, Prefab(Str)], opened : { short : Str, long : Str }, found : Found }
@@ -83,6 +87,7 @@ Launcher :: {
 		widgets : Widgets,
 		problems : List(Str),
 		opening : [Idle, Asking, Making, Opening(ProjectPath)],
+		is_choosing : Bool,
 		query : Str,
 		search : TextField.Field,
 		total : U64,
@@ -109,6 +114,7 @@ Launcher :: {
 			folder,
 			refusal: NoRefusal,
 			opening: Idle,
+			dialog: NoDialog,
 			failure: NoFailure,
 			widgets: {
 				buttons: Button.idle,
@@ -160,6 +166,7 @@ Launcher :: {
 				Making(_) => Making
 				Opening(path) => Opening(path)
 			},
+			is_choosing: launcher.dialog != NoDialog,
 			query: list.query(),
 			search: search_field(launcher),
 			total: list.projects().len(),
@@ -193,7 +200,8 @@ Action : [
 	OpenQuery,
 	OpenForm(Str),
 	OpenNew,
-	Choose([Released, Local]),
+	Use([Released, Local]),
+	ChooseFolder(LauncherForm.Target),
 	CloseForm,
 	Submit,
 	OpenFolder(ProjectPath),
@@ -233,9 +241,23 @@ act = |launcher, action| {
 			Err(NoProject) => calm
 		}
 		OpenQuery => open_text(calm, { text: calm.list.query(), from: Query })
-		OpenForm(text) => on(end_edits({ ..calm, form: calm.form.for_path(text) }), PanelId.launcher.path)
+		OpenForm(text) => {
+			form = calm.form.for_path(text)
+			on(end_edits({ ..calm, form }), if (form == Form("")) PanelId.launcher.choose else PanelId.launcher.path)
+		}
 		OpenNew => on(end_edits({ ..calm, form: calm.form.for_new({ folder: calm.folder, newest: calm.list.newest() }) }), PanelId.launcher.name)
-		Choose(engine) => { ..calm, form: calm.form.with_engine(engine) }
+		Use(engine) => { ..calm, form: calm.form.with_engine(engine) }
+		ChooseFolder(target) => match (launcher.dialog, launcher.form.text_at(target)) {
+			# The refusal stays, because a cancel changes nothing in the form.
+			(NoDialog, Ok(text)) => {
+				start = match ProjectPath.read(text, launcher.system) {
+					Ok(path) => Folder(path)
+					Err(_) => NewProject.first_parent({ folder: launcher.folder, newest: launcher.list.newest() })
+				}
+				send({ ..launcher, opening: Idle, failure: NoFailure, dialog: Choosing(target) }, Choose({ title: dialog_title(target), start }))
+			}
+			_ => launcher
+		}
 		CloseForm => {
 			home = match calm.form {
 				Form(_) if calm.list.projects().is_empty() => PanelId.launcher.open_form
@@ -267,6 +289,13 @@ act = |launcher, action| {
 			send({ ..calm, theme }, Save(StoredTheme.write(theme)))
 		}
 	}
+}
+
+dialog_title : LauncherForm.Target -> Str
+dialog_title = |target| match target {
+	Project => "Choose a project"
+	Parent => "Choose the parent folder"
+	Copy => "Choose a copy of the engine"
 }
 
 send : Launcher, Launcher.Request -> Launcher
@@ -318,6 +347,30 @@ refuse = |launcher, { wrong: { at, says }, taken }| {
 	on(end_edits({ ..launcher, opening: Idle, refusal: Wrong({ says, taken }) }), LauncherForm.field_id(at))
 }
 
+# The person can leave the form or start to make the project while the dialog is
+# open. The choice then changes nothing.
+end_dialog : Launcher, [Chosen(ProjectPath), NotChosen([Cancelled, Failed(Str)])] -> Launcher
+end_dialog = |launcher, choice| {
+	closed = { ..launcher, dialog: NoDialog }
+	is_busy = match launcher.opening {
+		Making(_) | Opening(_) => True
+		_ => False
+	}
+	match (launcher.dialog, choice) {
+		(Choosing(target), Chosen(path)) if !is_busy => match launcher.form.with_text({ target, text: path.to_str() }) {
+			Ok(form) => {
+				filled = end_edits({ ..closed, form, refusal: NoRefusal, opening: Idle })
+				if (target == Project) ask(filled, { path, from: PathForm }) else filled
+			}
+			Err(Gone) => closed
+		}
+		(Choosing(target), NotChosen(Failed(says))) if !is_busy and launcher.form.text_at(target).is_ok() => {
+			on(end_edits({ ..closed, opening: Idle, refusal: Wrong({ says, taken: NoFolder }) }), LauncherForm.target_id(target))
+		}
+		_ => closed
+	}
+}
+
 take : Launcher, Launcher.Answer -> Launcher
 take = |launcher, answer| match answer {
 	NotSaved(reason) => {
@@ -329,6 +382,8 @@ take = |launcher, answer| match answer {
 	}
 	# The card stays until the Store removed its key, so a failure loses nothing.
 	Removed(key) => { ..launcher, list: launcher.list.without(key) }
+	Chosen(path) => end_dialog(launcher, Chosen(path))
+	NotChosen(why) => end_dialog(launcher, NotChosen(why))
 	NotOpened(reason) => { ..launcher, opening: Idle, failure: NotOpened(reason) }
 	Made(folder) => match launcher.opening {
 		Making(order) if order.folder == folder => send({ ..launcher, opening: Opening(folder) }, Open({ folder, last: Prefab(first_prefab) }))
@@ -442,8 +497,11 @@ button_actions = |event, view| {
 		(ids.clear_query, Search("")),
 		(ids.open_form, OpenForm("")),
 		(ids.new_form, OpenNew),
-		(ids.released, Choose(Released)),
-		(ids.local, Choose(Local)),
+		(ids.released, Use(Released)),
+		(ids.local, Use(Local)),
+		(ids.choose, ChooseFolder(Project)),
+		(ids.choose_parent, ChooseFolder(Parent)),
+		(ids.choose_copy, ChooseFolder(Copy)),
 		(ids.previous, Go(PageBack)),
 		(ids.next, Go(PageForward)),
 		(ids.open, OpenChosen),
@@ -586,8 +644,8 @@ focus_order = |view| {
 	}
 	form = match view.form {
 		NoForm => []
-		Form(_) => List.join([[ids.path], holder, [ids.submit, ids.back]])
-		New({ engine, .. }) => List.join([[ids.name, ids.parent, ids.released, ids.local], when(engine != Released, ids.copy), holder, [ids.submit, ids.back]])
+		Form(_) => List.join([[ids.choose, ids.path], holder, [ids.submit, ids.back]])
+		New({ engine, .. }) => List.join([[ids.name, ids.parent, ids.choose_parent, ids.released, ids.local], if (engine == Released) [] else [ids.copy, ids.choose_copy], holder, [ids.submit, ids.back]])
 	}
 	side = if view.form != NoForm {
 		form
@@ -862,7 +920,7 @@ expect {
 	start = begin([link, "/a/reef", village])
 	is_link = Folder({ path: link, real: village, found: Project })
 	merged = play(start, [Wait(0.01)]).launcher.receive([is_link])
-	typed = play(two, [Keys([O]), Type(link.to_str()), Keys([Enter])]).launcher.receive([is_link])
+	typed = play(two, [Keys([O]), Click(ids.path), Type(link.to_str()), Keys([Enter])]).launcher.receive([is_link])
 	actual =
 		\\Before: ${Str.inspect(start.shown().cards.map(|card| card.path.to_str()))}
 		\\After: ${Str.inspect(merged.launcher.shown().cards.map(|card| card.path.to_str()))}
@@ -889,7 +947,7 @@ expect {
 expect {
 	assets = village.inside({ name: "assets", system: MacOS })
 	places = [(village, Project), ("/home/pip/new", Project), ("/home/pip/empty", NoAssets), (assets, NoAssets), ("/home/pip/locked", Unreadable("Access denied."))]
-	submit = |text| answered(two, { turns: [Keys([O]), Type(text), Keys([Enter])], places })
+	submit = |text| answered(two, { turns: [Keys([O]), Click(ids.path), Type(text), Keys([Enter])], places })
 	refusal = |text| submit(text).launcher.shown().refusal
 	refusals = ["", "~/games", "games", "/home/pip/none", "/home/pip/empty", "/home/pip/locked"].map(refusal)
 	inside = submit(assets.to_str()).launcher
@@ -911,7 +969,7 @@ expect {
 
 ## The form keeps its text when the person asks for it again. Escape, Back and a click on a card close it.
 expect {
-	typed = after(two, [Click(ids.open_form), Type("/ho")])
+	typed = after(two, [Click(ids.open_form), Click(ids.path), Type("/ho")])
 	text = |launcher| match launcher.shown().form {
 		Form(field) => field.text
 		_ => "closed"
@@ -960,8 +1018,9 @@ expect {
 	first = begin([])
 	typed = after(first, [Keys([Slash]), With(LeftControl, F), Paste("/home/pip/new")])
 	form = after(first, [Keys([Tab]), Keys([Enter])])
+	pasted = after(form, [Paste("/home/pip/new")])
 	left = after(begin([village]), [Keys([Delete])])
-	(is_focused(first, ids.new_form), typed.shown().query, typed.shown().form != NoForm, form.shown().form != NoForm, is_focused(form, ids.path), left.shown().total, is_focused(left, ids.new_form)) == (True, "", True, True, True, 0, True)
+	(is_focused(first, ids.new_form), typed.shown().query, typed.shown().form != NoForm, form.shown().form != NoForm, is_focused(form, ids.choose), is_focused(pasted, ids.path), left.shown().total, is_focused(left, ids.new_form)) == (True, "", True, True, True, True, 0, True)
 }
 
 ## With no projects, a form that closes gives the focus back to its button.
@@ -976,7 +1035,7 @@ expect {
 	tabbed = after(two, List.repeat(With(LeftShift, Tab), 3))
 	narrow = Launcher.init({ folder: NoFolder, system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]), window: { width: 800.0, height: 900.0 } })
 	form = focus_order({ ..narrow.shown(), form: Form({ id: ids.path, text: "", placeholder: "", width: 100.0 }) })
-	(order, seen(after(tabbed, [Type("tide")])).chosen, form) == ([PanelId.menus.view, ids.search, ids.new_form, ids.open_form, ids.cards, ids.open, ids.remove], "tidepool", [PanelId.menus.view, ids.path, ids.submit, ids.back])
+	(order, seen(after(tabbed, [Type("tide")])).chosen, form) == ([PanelId.menus.view, ids.search, ids.new_form, ids.open_form, ids.cards, ids.open, ids.remove], "tidepool", [PanelId.menus.view, ids.choose, ids.path, ids.submit, ids.back])
 }
 
 ## The View menu changes the UI theme and saves it. An unknown saved theme is dark, and stays saved.
@@ -1065,7 +1124,7 @@ expect {
 	made = play(local, [Click(ids.submit)])
 	switched = after(local, [Click(ids.released)])
 	(focus_order(local.shown()).drop_first(5), new_form(local), made.requests, new_form(switched).map_ok(|form| form.copy), new_form(after(switched, [Click(ids.local)])).map_ok(|form| form.copy)) == (
-		[ids.name, ids.parent, ids.released, ids.local, ids.copy, ids.submit, ids.back],
+		[ids.name, ids.parent, ids.choose_parent, ids.released, ids.local, ids.copy, ids.choose_copy, ids.submit, ids.back],
 		Ok({ name: "Orchard Run", parent: "/work", copy: "/home/pip/rocco", folder: "/work/orchard-run" }),
 		[Make({ folder: "/work/orchard-run", name: "Orchard Run", engine: Local("/home/pip/rocco") })],
 		Ok("released"),
@@ -1108,4 +1167,103 @@ expect {
 expect {
 	started = Launcher.init({ folder: Folder("/work"), system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [], window: { width: 1440.0, height: 900.0 } })
 	new_form(after(started, [Keys([Enter])])).map_ok(|form| form.parent) == Ok("/work")
+}
+
+# The turns that open a form and its dialog.
+dialogs : { project : List(Turn), parent : List(Turn), copy : List(Turn) }
+dialogs = {
+	project: [Keys([O]), Click(ids.choose)],
+	parent: [Keys([N]), Type("Orchard Run"), Click(ids.choose_parent)],
+	copy: [Keys([N]), Type("Orchard Run"), Click(ids.local), Click(ids.choose_copy)],
+}
+
+## The Open project form starts on its dialog button with no error. A chosen project opens at once by its real path, and a second click while the dialog is open does nothing.
+expect {
+	form = after(two, [Keys([O])])
+	asked = play(form, [Keys([Enter])])
+	again = play(asked.launcher, [Click(ids.choose), Keys([Enter])])
+	link = ProjectPath.trusted("/home/pip/link")
+	chosen = again.launcher.receive([Chosen(link)])
+	opened = chosen.launcher.receive([Folder({ path: link, real: village, found: Project })])
+	actual =
+		\\Focus: ${Str.inspect((is_focused(form, ids.choose), form.shown().refusal))}
+		\\Asks: ${Str.inspect(asked.requests == [Choose({ title: "Choose a project", start: Folder("/home/pip/games") })])}
+		\\Shows: ${Str.inspect((asked.launcher.shown().is_choosing, again.launcher.shown().is_choosing, chosen.launcher.shown().is_choosing))}
+		\\Again: ${Str.inspect(again.requests == [])}
+		\\Looks: ${Str.inspect(chosen.requests == [Check(link)])}
+		\\Opens: ${Str.inspect(opened.requests == [Open({ folder: village, last: Prefab("prefab/village") })])}
+	actual ==
+		\\Focus: (True, NoRefusal)
+		\\Asks: True
+		\\Shows: (True, True, False)
+		\\Again: True
+		\\Looks: True
+		\\Opens: True
+}
+
+## A chosen folder that is no project shows in the field with the same reason as a typed one. The next dialog starts there.
+expect {
+	chosen = after(two, dialogs.project).receive([Chosen("/home/pip/empty")])
+	refused = chosen.launcher.receive(disk(chosen.requests, [("/home/pip/empty", NoAssets)])).launcher
+	again = play(refused, [Click(ids.choose)])
+	text = match refused.shown().form {
+		Form(field) => field.text
+		_ => "closed"
+	}
+	(refused.shown().refusal, text, again.requests) == (At("/home/pip/empty", NoAssets), "/home/pip/empty", [Choose({ title: "Choose a project", start: Folder("/home/pip/empty") })])
+}
+
+## A cancelled dialog changes nothing in a form.
+expect [dialogs.project.concat([Click(ids.path), Type("games"), Click(ids.submit)]), dialogs.parent, dialogs.copy].all(
+	|turns| {
+		button = match turns.last() {
+			Ok(Click(id)) if id == ids.submit => ids.choose
+			Ok(Click(id)) => id
+			_ => 0
+		}
+		before = after(two, turns).receive([NotChosen(Cancelled)]).launcher
+		asked = play(before, [Click(button)])
+		left = asked.launcher.receive([NotChosen(Cancelled)])
+		{ form, refusal, .. } = left.launcher.shown()
+		asked.requests.len() == 1 and left.requests == [] and (form, refusal) == (before.shown().form, before.shown().refusal)
+	},
+)
+
+## The dialog of a new project fills its own field, and the name stays.
+expect {
+	parent = after(two, dialogs.parent).receive([Chosen("/work")])
+	copy = after(parent.launcher, [Click(ids.local), Click(ids.choose_copy)]).receive([Chosen("/rocco")])
+	made = play(copy.launcher, [Click(ids.submit)])
+	starts = [dialogs.parent, dialogs.copy].map(|turns| play(two, turns).requests)
+	(parent.requests, new_form(parent.launcher), made.requests, starts) == (
+		[],
+		Ok({ name: "Orchard Run", parent: "/work", copy: "released", folder: "/work/orchard-run" }),
+		[Make({ folder: "/work/orchard-run", name: "Orchard Run", engine: Local("/rocco") })],
+		["Choose the parent folder", "Choose a copy of the engine"].map(|title| [Choose({ title, start: Folder("/home/pip/games") })]),
+	)
+}
+
+## With no dialog, the form says so and its field takes the text that the person types next.
+expect [(dialogs.project, ids.path), (dialogs.parent, ids.parent), (dialogs.copy, ids.copy)].all(
+	|(turns, field)| {
+		failed = after(two, turns).receive([NotChosen(Failed("No dialog."))]).launcher
+		# The field starts its edit in the step after the answer.
+		typed = after(failed, [Wait(0.01), Type("/g")])
+		text = match (typed.shown().form, field == ids.parent) {
+			(Form({ text: path, .. }), _) => path
+			(New({ parent, .. }), True) => parent.text
+			(New({ engine: Local(copy), .. }), _) => copy.text
+			_ => "closed"
+		}
+		(failed.shown().refusal, is_focused(failed, field), text, typed.shown().refusal) == (Wrong({ says: "No dialog.", taken: NoFolder }), True, "/g", NoRefusal)
+	},
+)
+
+## A choice for a form that the person left changes nothing, and the next dialog can open.
+expect {
+	left = after(two, dialogs.project.concat([Keys([Escape]), Keys([N])]))
+	busy = play(left, [Click(ids.choose_parent)])
+	late = busy.launcher.receive([Chosen("/work")])
+	next = play(late.launcher, [Click(ids.choose_parent)])
+	(busy.requests, late.requests, new_form(late.launcher) == new_form(left), next.requests.len()) == ([], [], True, 1)
 }
