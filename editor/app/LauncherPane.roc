@@ -111,20 +111,7 @@ head = |shown| {
 	{ left, right, .. } = narrow.pad.field
 	field = if (widgets.search.is_editing()) search else { ..search, text: Ui.fit_text(body(ui, { str: query, color: ui.text }), search.width - left - right - 2.0).str }
 	input = widgets.search.view({ field, buttons: widgets.buttons, focus: widgets.focus, theme: narrow })
-	clear = {
-		colors = Button.themed(ui, Raised)
-		config = widgets.buttons.panel({ id: ids.clear, width: Ui.default_panel.width, theme: colors, focus: widgets.focus })
-		Panel(
-			{
-				..config,
-				height: Fixed(23.0),
-				radius: 5.0,
-				pad: { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 },
-				floating: Float({ to: Parent, attach: RightCenter, on: RightCenter, offset: { x: -3.0, y: 0.0 } }),
-			},
-			[Widget.label(colors, "Clear")],
-		)
-	}
+	clear = widgets.buttons.in_field({ id: ids.clear, label: "Clear", theme: ui, focus: widgets.focus })
 	box = Panel(Ui.default_panel, if (query == "") [input] else [input, clear])
 	name = Panel({ ..Ui.default_panel, pad: { left: 0.0, right: 12.0, top: 0.0, bottom: 0.0 } }, [Text(title(ui, "Projects"))])
 	amount = Text(code(ui, counted))
@@ -179,12 +166,9 @@ picture : Ui.Theme, { path : ProjectPath, found : Launcher.Found } -> Ui.Node
 picture = |ui, { path, found }| {
 	fill = { ..column, height: Ui.grow, radius: 8.0, gap: 4.0, child_align: { x: Center, y: Center } }
 	letters = |color| Text({ ..title(ui, path.letters()), size: 48.0, color })
-	wrong = |words| Panel({ ..fill, background: ui.field, border: ui.border }, [letters(ui.detail_text), Text(body(ui, { str: words, color: ui.error }))])
-	match found {
-		Project => Panel({ ..fill, background: color_of(path) }, [letters(Ui.srgb(0xeceef2))])
-		Missing => wrong("Folder missing")
-		NoAssets => wrong("No assets folder")
-		Unreadable(_) => wrong("Folder not read")
+	match fault(found) {
+		Ok({ short, .. }) => Panel({ ..fill, background: ui.field, border: ui.border }, [letters(ui.detail_text), Text(body(ui, { str: short, color: ui.error }))])
+		Err(NoFault) => Panel({ ..fill, background: color_of(path) }, [letters(Ui.srgb(0xeceef2))])
 	}
 }
 
@@ -280,7 +264,7 @@ side = |shown| {
 			remove = |look| wide_button(shown, { id: ids.remove, label: "Remove from the list", look })
 			part = |name, str| Card.section({ theme: ui, title: name, gap: ui.gap.parts }, Lines.of(code(ui, str), room))
 			match fault(found) {
-				Ok(words) => List.join([[top], [wrapped(body(ui, { str: words, color: ui.error })), remove(Raised)]])
+				Ok({ long, .. }) => List.join([[top], [wrapped(body(ui, { str: long, color: ui.error })), remove(Raised)]])
 				Err(NoFault) => [
 					top,
 					Card.rule(ui),
@@ -300,12 +284,14 @@ prefab_name = |last| match last {
 	NoPrefab => "No Prefab yet"
 }
 
-fault : Launcher.Found -> Try(Str, [NoFault])
+# What is wrong with the folder of a card: `short` for its picture, `line` for the
+# strip and `long` for the side card.
+fault : Launcher.Found -> Try({ short : Str, line : Str, long : Str }, [NoFault])
 fault = |found| match found {
 	Project => Err(NoFault)
-	Missing => Ok("There is no folder at this path now. Put it back, or remove the project from the list.")
-	NoAssets => Ok("This folder has no assets folder in it now. Put it back, or remove the project from the list.")
-	Unreadable(reason) => Ok("The Editor cannot look at this folder. ${reason}")
+	Missing => Ok({ short: "Folder missing", line: "Folder missing", long: "There is no folder at this path now. Put it back, or remove the project from the list." })
+	NoAssets => Ok({ short: "No assets folder", line: "No assets folder", long: "This folder has no assets folder in it now. Put it back, or remove the project from the list." })
+	Unreadable(reason) => Ok({ short: "Folder not read", line: "Folder not read. ${reason}", long: "The Editor cannot look at this folder. ${reason}" })
 }
 
 # The chosen project of a window with no room for the side card.
@@ -316,11 +302,9 @@ strip = |shown| {
 		NoCard => [Text(small(ui, "No project is selected."))]
 		Chosen({ path, last, found, .. }) => {
 			room = layout.width - (if (found == Project) 220.0 else 130.0)
-			{ str, color } = match found {
-				Project => { str: prefab_name(last), color: ui.detail_text }
-				Missing => { str: "Folder missing", color: ui.error }
-				NoAssets => { str: "No assets folder", color: ui.error }
-				Unreadable(reason) => { str: "Folder not read. ${reason}", color: ui.error }
+			{ str, color } = match fault(found) {
+				Ok(wrong) => { str: wrong.line, color: ui.error }
+				Err(NoFault) => { str: prefab_name(last), color: ui.detail_text }
 			}
 			words = Widget.column(4.0, [Text(Ui.fit_text(body(ui, { str: path.name(), color: ui.text }), room)), Text(Ui.fit_text({ ..code(ui, str), color }, room))])
 			remove = button(shown, { id: ids.remove, label: "Remove", look: Flat })

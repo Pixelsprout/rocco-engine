@@ -116,6 +116,24 @@ Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 		Panel({ ..config, height: Fixed(32.0), pad: { ..config.pad, top: 0.0, bottom: 0.0 } }, [Widget.label(colors, label)])
 	}
 
+	## A small button on the right end of a field, such as `Clear`. Put it after
+	## the field in one Panel, and give the field a `theme.pad.field.right` that
+	## keeps its text away from the button.
+	in_field : Button, { id : U64, label : Str, theme : Ui.Theme, focus : Focus } -> Ui.Node
+	in_field = |buttons, { id, label, theme, focus }| {
+		colors = themed(theme, Raised)
+		Panel(
+			{
+				..buttons.panel({ id, width: Ui.default_panel.width, theme: colors, focus }),
+				height: Fixed(22.0),
+				radius: 5.0,
+				pad: { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 },
+				floating: Float({ to: Parent, attach: RightCenter, on: RightCenter, offset: { x: -4.0, y: 0.0 } }),
+			},
+			[Widget.label(colors, label)],
+		)
+	}
+
 	## A square button of 32 pixels with an icon of 18. The icon takes the
 	## colour of a label, so draw it in white. While its `id` is 0, before the
 	## Pack has loaded, the button shows no icon.

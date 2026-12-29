@@ -51,8 +51,7 @@ Panes := [].{
 	## none.
 	Stage : [Shows, Says(Str)]
 
-	## The project folder and the Root. With no open Prefab, the Root is "".
-	Project : { folder : Str, root : Str }
+	Project : { folder : Str, root : [NoPrefab, Prefab(Str)] }
 
 	Context : {
 		project : Project,
@@ -394,7 +393,10 @@ menus = |context| {
 }
 
 root_name : Panes.Context -> Str
-root_name = |context| context.project.root.drop_prefix("prefab/")
+root_name = |context| match context.project.root {
+	Prefab(name) => name.drop_prefix("prefab/")
+	NoPrefab => ""
+}
 
 horizontal : F32 -> Ui.Padding
 horizontal = |pad| {

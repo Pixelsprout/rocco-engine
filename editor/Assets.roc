@@ -589,17 +589,7 @@ filter_box = |model, { width, style: { theme: { ui, .. }, buttons, focus } }| {
 	{ left, right, .. } = ui.pad.field
 	shown = if (model.filter.is_editing()) field else { ..field, text: Ui.fit_text(Ui.text_in(ui.fonts.text, { str: field.text, size: Body, color: ui.text }), field.width - clear_width - left - right).str }
 	input = model.filter.view({ field: shown, buttons, focus, theme: ui })
-	colors = Button.themed(ui, Raised)
-	clear = Panel(
-		{
-			..buttons.panel({ id: model.ids.clear, width: Ui.default_panel.width, theme: colors, focus }),
-			height: Fixed(22.0),
-			radius: 5.0,
-			pad: { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 },
-			floating: Float({ to: Parent, attach: RightCenter, on: RightCenter, offset: { x: -4.0, y: 0.0 } }),
-		},
-		[Widget.label(colors, "Clear")],
-	)
+	clear = buttons.in_field({ id: model.ids.clear, label: "Clear", theme: ui, focus })
 	Panel(Ui.default_panel, if (model.query == "") [input] else [input, clear])
 }
 

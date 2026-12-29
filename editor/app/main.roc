@@ -100,7 +100,7 @@ init = |config| {
 		{ session, commands } = Session.start(config, { folder, prefabs: Start.prefabs(config) })
 		around = { session, leaving: Leaving.staying, packs: Packs.none, pictures: Pictures.none, names: ProjectAssets.names(config) }
 		{
-			model: { ..open_prefab({ system: config.system, manifest: [], theme: StoredTheme.read(config.saved), project: { folder, root: "" }, around }, Root), preview },
+			model: { ..open_prefab({ system: config.system, manifest: [], theme: StoredTheme.read(config.saved), project: { folder, root: NoPrefab }, around }, Root), preview },
 			commands,
 		}
 	}
@@ -112,7 +112,7 @@ init = |config| {
 	match Start.read(config) {
 		Launcher => choosing([])
 		Open({ folder, root }) => {
-			{ model, commands } = begin(folder, Closed(""))
+			{ model, commands } = begin(folder, Loading)
 			opened = open_root(model, root)
 			{ model: opened.model, commands: List.join([[load_own], opened.commands, commands]) }
 		}
@@ -137,7 +137,7 @@ icons = "image/editor_icons"
 open_root : Model, Str -> { model : Model, commands : List(Command) }
 open_root = |model, root| {
 	{ packs, commands } = model.around.packs.open(root)
-	next = reopen({ ..model, manifest: [], project: { ..model.project, root }, around: { ..model.around, packs } }, Root)
+	next = reopen({ ..model, manifest: [], project: { ..model.project, root: Prefab(root) }, around: { ..model.around, packs } }, Root)
 	{ model: { ..next, preview: Loading }, commands }
 }
 
@@ -161,7 +161,7 @@ loaded = |model, pack, manifest| if pack == own_pack {
 # placement that an agent wrote.
 reload : Model, Manifest -> Model
 reload = |model, manifest| {
-	file = authored_prefab(manifest, model.project.root)
+	file = authored_prefab(manifest, root_prefab(model).name)
 	merged = model.saves.reload({ file: file.groups, open: root_prefab(model).groups })
 	edited = { ..file, groups: merged.groups }
 	name = model.shell.view().preview.prefab.name
@@ -207,7 +207,7 @@ project_assets = |names, { manifest, project, document }| ProjectAssets.list(
 		manifest,
 		open: match document {
 			Root => project.root
-			Source(_) => ""
+			Source(_) => NoPrefab
 		},
 	},
 )
@@ -235,7 +235,13 @@ open_prefab : { system : Widget.System, manifest : Manifest, project : Panes.Pro
 open_prefab = |{ system, manifest, project, theme, around }, destination| {
 	open = |name| Shell.init({ prefab: authored_prefab(manifest, name), theme })
 	{ shell, document } = match destination {
-		Root => { shell: open(project.root), document: Root }
+		Root => {
+			shell: match project.root {
+				Prefab(name) => open(name)
+				NoPrefab => Shell.init({ prefab: { name: "", groups: [] }, theme })
+			},
+			document: Root,
+		}
 		Source(name, parent) => { shell: open(name), document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent }) }
 		Back(parent) => {
 			shell: parent.deselect().step_with({ input: { tree: [], properties: [] }, extra: [SetTheme(theme)], gesture: New }).model,
@@ -297,8 +303,8 @@ pane_context = |model| {
 		project: model.project,
 		stage: match model.preview {
 			Ready(_) => Shows
-			Loading => Says("Loading ${model.project.root} ...")
-			Missing => Says("Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
+			Loading => Says("Loading ${root_prefab(model).name} ...")
+			Missing => Says("Cannot open ${root_prefab(model).name} in ${model.project.folder}. The Editor's output says why.")
 			Closed(message) => Says(message)
 			Choosing(_) => Says("")
 		},
@@ -367,7 +373,7 @@ in_project : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResult
 in_project = |model, { input, results, dt }| {
 	{ around, .. } = model
 	root = match model.preview {
-		Ready(_) => Prefab(model.project.root)
+		Ready(_) => model.project.root
 		_ => NoPrefab
 	}
 	remembered = around.session.update({ input, root })
@@ -454,7 +460,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	is_edited = shell.view().preview.prefab.groups != before.shell.preview.prefab.groups
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
-	received = earlier.receive({ prefab: model.project.root, results: input.saves })
+	received = earlier.receive({ prefab: root_prefab(model).name, results: input.saves })
 	updated = {
 		..model,
 		saves: received.saves,
@@ -475,7 +481,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	).last()
 	wanted = match opened {
 		# The Root is open behind its source.
-		Ok(name) if name == model.project.root and model.preview != Missing => Return
+		Ok(name) if model.project.root == Prefab(name) and model.preview != Missing => Return
 		Ok(name) => Go(Prefab(name))
 		Err(_) => NoWish
 	}

@@ -21,7 +21,7 @@ ProjectAssets := [].{
 	## The assets of the project, then each name that a loaded Prefab uses and
 	## the project does not have. `manifest` is the one of the open Prefab. It
 	## also holds the Prefabs under that one.
-	list : List(Str), { manifest : Manifest, open : Str } -> List(Editor.Asset)
+	list : List(Str), { manifest : Manifest, open : [NoPrefab, Prefab(Str)] } -> List(Editor.Asset)
 	list = |found, { manifest, open }| {
 		uses = manifest.join_map(
 			|entry| match entry.content {
@@ -33,7 +33,7 @@ ProjectAssets := [].{
 		is_known = |name| found.contains(name) or own.contains(name) or name.starts_with("primitive/") or manifest.any(|entry| entry.name == name and entry.id != 0)
 		missing = distinct(uses.map(|use| use.name)).drop_if(is_known)
 		List.join([
-			found.map(|name| { name, state: if (name == open) Open else Present, users: users_of(name) }),
+			found.map(|name| { name, state: if (open == Prefab(name)) Open else Present, users: users_of(name) }),
 			missing.map(|name| { name, state: Missing, users: users_of(name) }),
 		])
 	}
@@ -105,7 +105,7 @@ expect {
 		{ ..entry("mesh/lantern", Plain), id: 0 },
 		entry("mesh/Bark", Plain),
 	]
-	ProjectAssets.list(["mesh/Bark", "prefab/tree", "prefab/yard"], { manifest, open: "prefab/yard" }) == [
+	ProjectAssets.list(["mesh/Bark", "prefab/tree", "prefab/yard"], { manifest, open: Prefab("prefab/yard") }) == [
 		{ name: "mesh/Bark", state: Present, users: ["prefab/yard", "prefab/tree"] },
 		{ name: "prefab/tree", state: Present, users: ["prefab/yard"] },
 		{ name: "prefab/yard", state: Open, users: [] },
