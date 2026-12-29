@@ -179,6 +179,32 @@ test_prefab_file_rejects_a_bad_id :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_prefab_file_rejects_an_asset_of_another_kind :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	rejects :: proc(t: ^testing.T, kind, field, name: string, loc := #caller_location) {
+		text := strings.concatenate({`{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Odd", `, kind, ` } ] }`}, context.temp_allocator)
+		for mention in ([]string{`node "Odd"`, field, name}) {
+			expect_prefab_file_error(t, text, mention, loc)
+		}
+	}
+	rejects(t, `"draw": { "mesh": "sound/hum" }`, "draw.mesh", "sound/hum")
+	rejects(t, `"draw": { "mesh": "scatter/grass" }`, "draw.mesh", "scatter/grass")
+	rejects(t, `"speaker": { "sound": "mesh/rock", "gain": 1, "pitch": 1, "range": 8, "repeat": "loop" }`, "speaker.sound", "mesh/rock")
+	rejects(t, `"prefab": "mesh/tree"`, "prefab", "mesh/tree")
+}
+
+@(test)
+test_prefab_file_draws_each_kind_of_mesh :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	for name in ([]string{"mesh/rock", "primitive/cube", "lod/tree"}) {
+		text := strings.concatenate({`{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Rock", "draw": { "mesh": "`, name, `" } } ] }`}, context.temp_allocator)
+		asset, err := prefab_file_parse(text)
+		defer prefab_asset_destroy(asset)
+		testing.expect_value(t, err, "")
+	}
+}
+
+@(test)
 test_prefab_file_rejects_other_errors :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	expect_prefab_file_error(t, `{ "rocco_prefab": 2, "nodes": [] }`, "rocco_prefab")

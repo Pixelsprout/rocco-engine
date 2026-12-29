@@ -259,6 +259,42 @@ expect {
 	Prefab.world(cycle, { name: "prefab/a", at: placement }).map(|each| each.path) == [[1], [1, 2]] and Prefab.world(cycle, { name: "prefab/self", at: placement }).map(|each| each.path) == [[3]]
 }
 
+## `world` composes three levels, and each Path runs through all of them.
+## prefab/top scales by 2 and prefab/middle turns a quarter about +y, which
+## puts the leaf's +x on -z.
+expect {
+	levels = [
+		fake_entry("prefab/top", [fake_node({ path: [1], kind: Prefab("prefab/middle"), pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: { x: 2.0, y: 2.0, z: 2.0 } })]),
+		fake_entry("prefab/middle", [fake_node({ path: [2], kind: Prefab("prefab/leaf"), pos: { x: 0.0, y: 3.0, z: 0.0 }, rot: quarter_y, scale: unit })]),
+		fake_entry("prefab/leaf", [fake_node({ path: [3], kind: Marker, pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: unit })]),
+	]
+	placed = Prefab.world(levels, { name: "prefab/top", at: Prefab.identity })
+	double = { x: 2.0, y: 2.0, z: 2.0 }
+	expected = [
+		{ pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: double },
+		{ pos: { x: 1.0, y: 6.0, z: 0.0 }, rot: quarter_y, scale: double },
+		{ pos: { x: 1.0, y: 6.0, z: -2.0 }, rot: quarter_y, scale: double },
+	]
+	placed.map(|each| each.path) == [[1], [1, 2], [1, 2, 3]] and placed.map2(expected, is_near) == [True, True, True]
+}
+
+## A walk that enters a cycle from outside it stops at the first repeat, and
+## the nodes after the cycle still come.
+expect {
+	entered = [
+		fake_entry(
+			"prefab/entry",
+			[
+				fake_node({ path: [1], kind: Prefab("prefab/a"), pos: origin, rot: no_turn, scale: unit }),
+				fake_node({ path: [2], kind: Marker, pos: origin, rot: no_turn, scale: unit }),
+			],
+		),
+		fake_entry("prefab/a", [fake_node({ path: [3], kind: Prefab("prefab/b"), pos: origin, rot: no_turn, scale: unit })]),
+		fake_entry("prefab/b", [fake_node({ path: [4], kind: Prefab("prefab/a"), pos: origin, rot: no_turn, scale: unit })]),
+	]
+	Prefab.world(entered, { name: "prefab/entry", at: placement }).map(|each| each.path) == [[1], [1, 3], [1, 3, 4], [2]]
+}
+
 ## The same Prefab placed twice side by side is not a cycle.
 expect {
 	twice = [

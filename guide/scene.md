@@ -265,6 +265,14 @@ the file move the children and size each part:
   height takes the y factor.
 - A Point Light's `range` and a Speaker's `range` do not scale.
 
+Keep these scales positive. A negative scale mirrors the positions of the
+nodes directly under it, but not the parts themselves, and not the
+positions inside a Group or a nested Prefab under it.
+
+Each placed Prefab is one Group in the Scene, so it takes one of the
+`Launch.capacity.groups` that the host pairs, 1024 by default. The Groups
+inside the Prefab take none.
+
 If the `prefab` id is not a loaded Prefab, the host draws nothing for the
 Node and logs once for that id. The `scene` reply of the
 [Bridge](bridge.md) shows the Prefab Node as your game sent it, not the
@@ -289,7 +297,9 @@ A Change inside a subtree that an earlier Change hid or replaced does
 nothing. So if two Changes name one path, the first one applies.
 Send a Change only for a node that must change. With no Changes, the host
 uses the same expansion from the step before, so a Prefab costs least
-when most of it stays as authored.
+when most of it stays as authored. The placed `pos` and `rot` can change
+each step at no extra cost. A placed `scale` that changes each step makes
+the host build the whole expansion again in each step.
 
 ### Read a Prefab in loaded
 

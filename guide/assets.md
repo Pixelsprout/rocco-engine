@@ -723,10 +723,10 @@ Each node also has exactly one kind field:
 | Kind | Value |
 |---|---|
 | `group` | `{}`. Its `children` hold its child nodes. |
-| `draw` | `mesh`, an asset name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
+| `draw` | `mesh`, a `mesh/`, `lod/` or `primitive/` name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
 | `light` | one of `{"ambient": color}`, `{"directional": {"dir", "color", "shadow"}}` or `{"point": {"color", "range"}}`. A directional Light needs all of `dir`, `color` and `shadow`. A Point Light is at the node's `pos`. |
 | `collider` | one of `{"box": half sizes}`, `{"sphere": radius}` or `{"capsule": {"radius", "half_height"}}`. |
-| `speaker` | `sound`, an asset name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
+| `speaker` | `sound`, a `sound/` name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
 | `prefab` | the name of another Prefab, such as `"prefab/tree"`. |
 | `marker` | `{}`. A Marker draws nothing. Your game reads its Pose, tags and properties in `loaded`. |
 
@@ -739,6 +739,7 @@ These fail the file:
 
 - an unknown field,
 - a value of the wrong type,
+- an asset name of the wrong kind, such as a `sound/` name in `mesh`,
 - two nodes with the same id,
 - a node with no kind field, or with two,
 - a missing required field. The required fields are `rocco_prefab` and
