@@ -190,6 +190,7 @@ The ui package also gives widgets, one module each. Import them as
 | [`TreeView`][TreeView] | A scrolling list of indented rows with one selected. |
 | [`Card`][Card] | A bordered Panel, with headings and sections to put in it. |
 | [`ValueField`][ValueField] | A box that shows one value. |
+| [`NumberField`][NumberField] | A box that shows a number and lets the person type another. |
 
 Two more modules draw nothing. [`Focus`][Focus] moves the keys from widget
 to widget, and [`KeyRepeat`][KeyRepeat] repeats a held key.
@@ -245,10 +246,11 @@ step = |model, input, results, dt| {
 	events = List.join([pointer.events, keys.events])
 	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
-	menu = model.menu.update({ input, events, focus: keys.focus, menus: menus(model) })
+	number = model.number.update({ input, events, focus: keys.focus, fields: model.position, is_finished: False, dt })
+	menu = model.menu.update({ input, events, focus: number.focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
-	# An open menu uses the arrows.
-	arrows = model.repeat.update({ input, keys: if (model.menu.is_open()) [] else [Key.code(Left), Key.code(Right)], dt })
+	# An open menu and the edit of a number use the arrows.
+	arrows = model.repeat.update({ input, keys: if (model.menu.is_open() or model.number.is_editing()) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		buttons: pointer.buttons,
 		focus: tree.focus,
@@ -269,6 +271,11 @@ step = |model, input, results, dt| {
 		pictures: if (is_clicked(pictures_item_id)) (if (model.pictures == Shown) Hidden else Shown) else model.pictures,
 		tabs: model.tabs.update(events),
 		tree: tree.tree,
+		number: number.number,
+		position: match number.applied {
+			Applied({ id, value }) => model.position.map(|field| if (field.id == id) { ..field, value } else field)
+			Unchanged => model.position
+		},
 		selected: match tree.selection {
 			Selected(id) => Selected(id)
 			Unchanged => model.selected
@@ -405,8 +412,8 @@ lamp_card = |model| {
 		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
 		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
 	} else {
-		axis = |str, color, value| ValueField.view(theme, { label: Label({ str, color }), value })
-		position = [axis("x", theme.error, "4.0"), axis("y", theme.success, "0.5"), axis("z", theme.accent, "-2.0")]
+		axes = [{ str: "x", color: theme.error }, { str: "y", color: theme.success }, { str: "z", color: theme.accent }]
+		position = model.position.map2(axes, |field, label| model.number.view({ field, label, width: 124.0, buttons, focus, theme }))
 		Widget.column(
 			12.0,
 			[
@@ -433,6 +440,36 @@ draws a line above a section. A `ValueField` only shows its value. An axis or
 another mark has its own colour, which no role of the UI theme names, so you
 pass that colour in the label.
 
+### Number fields
+
+A `NumberField` lets the person type a number. Keep one in your Model for all
+the number fields of a UI, and keep the numbers themselves in your Model too.
+You give `update` a list of fields, each with an id and its number now, and it
+says when one of them has a new number. The Values tab of the example has
+three.
+
+A click on a field starts an edit with the caret at the end of the number.
+The characters come from [typed text](input.md#typed-text), so a minus and a
+period work on every keyboard layout. The field takes digits, a minus and a
+period, and ignores the rest. Left and Right move the caret, and Backspace and
+Delete remove a character. These four keys repeat while they are held.
+
+Enter applies the number and Escape goes back to the old one. A press elsewhere
+applies it. Tab applies it and starts an edit of the next field, if the ids of
+the fields are in the focus order. For a key of your own that should apply the
+number first, such as a save, set `is_finished` in the step of that key.
+
+While the text is not a finite number, the field has the error colour and
+nothing applies. Enter and Tab then keep the edit open, and a press elsewhere
+drops it. A field with the limit `AboveZero` refuses zero and less too.
+
+The box shows a number to a thousandth. If the person changes nothing, `update`
+gives no new number, so the digits that do not show are safe. The arrows, Space
+and Enter belong to the field during an edit: check `is_editing` before you
+read them for something else, as the example does for its level.
+
+The field has no selection, copy or paste.
+
 ### Held keys
 
 `KeyRepeat` is not a widget and draws nothing. It repeats a key
@@ -441,7 +478,8 @@ arrows with it. See [Repeat a held key](input.md#repeat-a-held-key).
 
 Up and Down also repeat in a tree. The arrows do not move along tabs or
 through a `Dropdown`: use Tab there. Nothing draws the focus of a tree or a
-`Scroll`. The widgets have no text input and no kinetic scrolling.
+`Scroll`. The widgets have no field for text other than a number,
+and no kinetic scrolling.
 
 ## UI themes
 
@@ -759,5 +797,6 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [TreeView]: https://pixelsprout.dev/projects/rocco/api/ui/TreeView/
 [Card]: https://pixelsprout.dev/projects/rocco/api/ui/Card/
 [ValueField]: https://pixelsprout.dev/projects/rocco/api/ui/ValueField/
+[NumberField]: https://pixelsprout.dev/projects/rocco/api/ui/NumberField/
 [Accordion]: https://pixelsprout.dev/projects/rocco/api/ui/Accordion/
 [Scroll]: https://pixelsprout.dev/projects/rocco/api/ui/Scroll/

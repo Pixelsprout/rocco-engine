@@ -27,8 +27,8 @@ BridgeCheck := [].{
 		\\  animation             Grounding keeps the shoes level in a fade
 		\\  pong                  the scoreboard is a Panel tree; South pauses
 		\\  widgets               drag, wheel, focus, accordion, dropdown, menus,
-		\\                        icon tools, tree, tabs, value fields, icon,
-		\\                        and a held arrow key that repeats
+		\\                        icon tools, tree, tabs, value fields, number
+		\\                        fields, icon, and a held arrow key that repeats
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -326,6 +326,10 @@ values_point = { x: 612, y: 185 }
 # fourth.
 bulb_point : Point
 bulb_point = { x: 700, y: 338 }
+
+# The x of the Values tab, with its y and z to the right.
+number_point : Point
+number_point = { x: 590, y: 248 }
 
 tree_thumb_point : Point
 tree_thumb_point = { x: 924, y: 230 }
@@ -1198,6 +1202,7 @@ drive_widgets! = |bridge, out| {
 
 	drive_menus!(bridge, out)?
 	drive_tree!(bridge)?
+	drive_number!(bridge, out)?
 
 	_ = send!(bridge, Step({ held: ["Right"] }))?
 	check_level!(bridge, { level: 1, what: "a press of Right raises the level once" })?
@@ -1269,6 +1274,29 @@ drive_tree! = |bridge| {
 	page = ui_strings(widgets_ui!(bridge)?)
 	check!(valued == ["clicked 31"] and page.contains("mesh/lamp") and !page.contains("Lamp 8"), "a click on the Values tab shows the value fields: ${Str.inspect(valued)}")
 }
+
+# The Values tab shows from drive_tree!.
+drive_number! = |bridge, out| {
+	clicked = tells(tap_at!(bridge, number_point)?)
+	check!(clicked == ["clicked 50"] and number_text!(bridge, 50)? == "x4.0", "a click on x starts an edit: ${Str.inspect(clicked)}")?
+	_ = send!(bridge, Step({ count: 60, held: ["Backspace"] }))?
+	_ = send!(bridge, Step({ text: "-1.2.5" }))?
+	_ = send!(bridge, Step({ tap: ["Enter"] }))?
+	check!(number_text!(bridge, 50)? == "x-1.2.5", "Backspace repeats, and Enter keeps the edit of a bad number")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-number")))?
+	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
+	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
+	_ = send!(bridge, Step({ text: "5" }))?
+	_ = send!(bridge, Step({ tap: ["Tab"] }))?
+	check!(number_text!(bridge, 50)? == "x-1.25", "Tab applies the number")?
+	_ = send!(bridge, Step({ text: "5" }))?
+	check!(number_text!(bridge, 51)? == "y0.55", "Tab starts an edit of y")?
+	_ = send!(bridge, Step({ tap: ["Escape"] }))?
+	check!(number_text!(bridge, 51)? == "y0.5", "Escape restores y")
+}
+
+number_text! = |bridge, id| Ok(Str.join_with(ui_strings([find_element(widgets_ui!(bridge)?, id)?]), ""))
 
 tree_y = |ui| Checks.number_at(find_panel(ui, widgets_tree_id)?, ["overflow", "Scroll", "y"])
 
