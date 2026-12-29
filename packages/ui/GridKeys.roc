@@ -2,6 +2,7 @@
 ## and Page Down. What a way means at an edge is up to the grid.
 GridKeys := [].{
 
+	## One move of the choice. `First` and `Last` are the ends of the grid.
 	Way : [Left, Right, Up, Down, First, Last, PageBack, PageForward]
 
 	## The key codes, for the `keys` of a KeyRepeat.
