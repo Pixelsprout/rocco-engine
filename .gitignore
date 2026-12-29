@@ -35,6 +35,10 @@ platform/targets/wasm32/
 examples/*/*.bin
 examples/*/*.exe
 examples/*/*.pdb
+editor/app/*.bin
+editor/app/*.exe
+editor/app/*.pdb
+editor/app/*.lib
 # lld-link writes an import library beside an exe that exports symbols.
 examples/*/*.lib
 examples/tutorial/*/*.bin
@@ -54,6 +58,7 @@ bench/out/
 
 # Shader packages and reflection are rebuilt from game declarations.
 examples/*/assets/shaders/
+editor/app/assets/shaders/
 
 # Forest assets come from the pinned release or deterministic generator.
 /examples/forest/assets/heightfields/forest.json

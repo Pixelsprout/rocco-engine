@@ -18,7 +18,8 @@ Vocabulary := [].{
 	## A UI colour with linear channels from 0 to 1. Alpha is not premultiplied.
 	Rgba : { r : F32, g : F32, b : F32, a : F32 }
 
-	## What the host gives `launch` and then `init`, the same value both times.
+	## What the host gives `launch` and then `init`. Both get the same value,
+	## except that `assets` in `init` also holds the names from `Launch.assets`.
 	## Tests start from `Config.empty`.
 	##
 	## - `seed`: the number that starts your game's randomness. The host reads it
@@ -45,12 +46,17 @@ Vocabulary := [].{
 	##   view up to Scene.shadow.distance (150 by default), so near shadows are sharp and far ones
 	##   are coarse. Each cascade is one more `shadow_map` by `shadow_map` map.
 	## - `capacity`: the table sizes. No Scene field replaces them.
+	## - `assets`: a second assets folder, such as the one of a project that an
+	##   Editor opens. A relative path starts at the working directory. `""` is
+	##   none. The game's own assets folder wins if both hold a name. A page on
+	##   the web holds no second folder.
 	Launch : {
 		window : Window,
 		step_hz : U32,
 		shadow_map : U32,
 		shadow_cascades : U32,
 		capacity : Capacity,
+		assets : Str,
 	}
 
 	## The window that a Launch opens. As in Launch, a field with no note about

@@ -43,6 +43,9 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 		packs_destroy(&s.packs)
 		return
 	}
+	if assets := roc_str_string(&s.launch.assets); assets != "" {
+		packs_add_folder(&s.packs, assets)
+	}
 	when EXPECTED_BACKEND == .WGPU {
 		s.launch.window.samples = msaa_webgpu(s.launch.window.samples)
 	}

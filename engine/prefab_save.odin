@@ -70,7 +70,7 @@ Node_Scan :: struct {
 // Writes the placements into the Prefab's file and puts the result in the
 // table under the same id. Each loaded Pack that holds the Prefab then loads
 // again. On an error nothing changes. name reaches the file system only as
-// the name of a loaded Prefab, which came from the scan of prefab_dir.
+// the name of a loaded Prefab, which came from the scan of an assets folder.
 prefab_save :: proc(p: ^Packs, name: string, placements: []Prefab_Placement) -> Prefab_Save_Error {
 	if !system.CAN_REPLACE_FILES {
 		return Prefab_Save_Not_Supported("a web page cannot save a Prefab")
@@ -80,7 +80,7 @@ prefab_save :: proc(p: ^Packs, name: string, placements: []Prefab_Placement) -> 
 		return Prefab_Save_Not_Loaded{}
 	}
 	old, _ := prefab_lookup(&p.prefabs, id)
-	path := asset_path(.Prefab, p.prefab_dir, name)
+	path := asset_path(.Prefab, pack_dir(p, .Prefab, name), name)
 	bytes, read_err := system.read_entire_file(path, context.temp_allocator)
 	if read_err != nil {
 		return Prefab_Save_Bad_Prefab(fmt.tprintf("%v: %v", path, system.error_string(read_err)))

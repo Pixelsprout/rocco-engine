@@ -156,7 +156,6 @@ scatter_placement_upload :: proc(placement: ^Scatter_Placement)->(bytes: int,don
  return bytes,false
 }
 
-scatter_dir :: proc(p: ^Packs)->string { return fmt.tprintf("%v/scatters",strings.trim_suffix(p.mesh_dir,"/meshes")) }
 
 scatter_visit :: proc(fr: ^Frame_Render,node: ^Scatter_Node,parent: ^Walk_Parent) {
  p := fr.packs

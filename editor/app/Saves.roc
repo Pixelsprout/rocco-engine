@@ -106,7 +106,7 @@ local_id = |path| path.last() ?? 0
 reason : Vocabulary.SaveError, List(Editor.Group) -> Str
 reason = |error, sent| {
 	name = |id| sent.find_first(|group| local_id(group.path) == id).map_ok(|group| group.name) ?? "Group ${id.to_str()}"
-	short = |text| text.split_first("prefabs/").map_ok(|{ after, .. }| after) ?? text
+	short = |text| text.split_first("assets/prefabs/").map_ok(|{ after, .. }| after) ?? text
 	match error {
 		BadPrefab(text) => short(text)
 		NotFinite(id) => "${name(id)} has a number that is not finite"
@@ -141,13 +141,13 @@ expect {
 		scale: { x: 1.0, y: 1.0, z: 1.0 },
 	}
 	[
-		BadPrefab("assets/prefabs/village.json: bad JSON"),
+		BadPrefab("examples/prefabs/assets/prefabs/yard.json: bad JSON"),
 		NotFinite(9),
 		NotSupported("prefab/village is a World"),
 		UnknownGroup(9),
 		WriteFailed("disk full"),
 	].map(|error| reason(error, [house])) == [
-		"village.json: bad JSON",
+		"yard.json: bad JSON",
 		"HouseA has a number that is not finite",
 		"prefab/village is a World",
 		"The file has no Group HouseA",

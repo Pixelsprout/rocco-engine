@@ -144,7 +144,8 @@ the host draws smoothly between two steps.
 
 1. The host makes the Config.
 2. The host calls `launch` once, before the window opens.
-3. The host calls `init` once, with the same Config.
+3. The host calls `init` once, with the same Config. If the Launch names a
+   second assets folder, `assets` also holds its names.
 4. The host runs the Commands from `init`, in list order.
 5. The host calls `view` once.
 6. The host opens the window.

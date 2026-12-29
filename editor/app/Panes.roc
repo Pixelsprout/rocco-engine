@@ -18,7 +18,10 @@ import ui.Widget
 ## Keep Clay layout and the hit ids it assigns together. The app routes
 ## those ids without depending on the position or order of the Panels.
 Panes := [].{
-	Document : [Village, House({ node_count : U64, parent : Editor.Prefab })]
+
+	## `Root` is the Prefab that the Editor started with. `Source` is one that it
+	## places. The parent keeps the edits of the Root meanwhile.
+	Document : [Root, Source({ node_count : U64, parent : Editor.Prefab })]
 
 	## `Select` shows the values alone. Each other Tool adds its steps to the
 	## Properties card.
@@ -26,12 +29,16 @@ Panes := [].{
 
 	Menu : [PrefabMenu, ViewMenu]
 
-	Framing : [WholeVillage, OneGroup(Editor.Path, Vec3.Vec3)]
+	Framing : [Whole, OneGroup(Editor.Path, Vec3.Vec3)]
 
 	## What the person has picked in the app's own controls.
 	Controls : { tool : Tool, menu : [Closed, Opened(Menu)], axes : Stage.Axes, framing : Framing }
 
+	## What the start arguments name: the project folder and the Root.
+	Project : { folder : Str, root : Str }
+
 	Context : {
+		project : Project,
 		shell : Shell.View,
 		document : Document,
 		controls : Controls,
@@ -41,14 +48,14 @@ Panes := [].{
 		saves : Saves.View,
 	}
 
-	Action : [PickTool(Tool), ToggleMenu(Menu), SetAxes(Stage.Axes), SetFraming(Framing), OpenSource(Str), ReturnToVillage, Save]
+	Action : [PickTool(Tool), ToggleMenu(Menu), SetAxes(Stage.Axes), SetFraming(Framing), OpenSource(Str), ReturnToRoot, Save]
 
 	start : Controls
 	start = {
 		tool: Select,
 		menu: Closed,
 		axes: Local,
-		framing: WholeVillage,
+		framing: Whole,
 	}
 
 	## The actions of the app's own controls. Tree, Properties and Placement
@@ -163,8 +170,8 @@ bindings = |context| {
 		[{ id: axes_id, action: SetAxes(other) }, { id: frame_id, action: SetFraming(next_framing(context)) }],
 		if (context.saves.is_unsaved) [{ id: save_id, action: Save }] else [],
 		match context.document {
-			House(_) => [{ id: back_id, action: ReturnToVillage }, { id: menu_back_id, action: ReturnToVillage }]
-			Village => sources(context).join_map(
+			Source(_) => [{ id: back_id, action: ReturnToRoot }, { id: menu_back_id, action: ReturnToRoot }]
+			Root => sources(context).join_map(
 				|{ path, name }| [
 					{ id: source_id(path), action: OpenSource(name) },
 					{ id: menu_source_id(path), action: OpenSource(name) },
@@ -176,14 +183,14 @@ bindings = |context| {
 
 next_framing : Panes.Context -> Panes.Framing
 next_framing = |context| match context.shell.properties {
-	NoSelection => WholeVillage
+	NoSelection => Whole
 	Group(group) => {
 		is_framed = match context.controls.framing {
 			OneGroup(path, _) => path == group.path
-			WholeVillage => False
+			Whole => False
 		}
 		if is_framed {
-			WholeVillage
+			Whole
 		} else {
 			pose = Groups.world(context.shell.preview.prefab, group.path)
 			center = facts_of(context, group.path).map_ok(|facts| facts.center) ?? Vec3.zero
@@ -207,31 +214,44 @@ MenuView : { id : U64, menu : Panes.Menu, title : Str, items : List(Placement.Co
 
 # A menu with no working item is left out.
 menus : Panes.Context -> List(MenuView)
-menus = |context| [
-	{
-		id: 20,
-		menu: PrefabMenu,
-		title: "Prefab",
-		items: List.join([
-			if (context.saves.is_unsaved) [{ id: save_id, title: "Save village", state: Normal }] else [],
-			match context.document {
-				House(_) => [{ id: menu_back_id, title: "Back to village", state: Normal }]
-				Village => sources(context).map(
-					|{ path, name }| { id: menu_source_id(path), title: "Open ${name}", state: Normal },
-				)
-			},
-		]),
-	},
-	{
-		id: 21,
-		menu: ViewMenu,
-		title: "View",
-		items: match context.document {
-			House(_) => []
-			Village => context.placement.grids
+menus = |context| {
+	root = root_name(context)
+	[
+		{
+			id: 20,
+			menu: PrefabMenu,
+			title: "Prefab",
+			items: List.join([
+				if (context.saves.is_unsaved) [{ id: save_id, title: "Save ${root}", state: Normal }] else [],
+				match context.document {
+					Source(_) => [{ id: menu_back_id, title: "Back to ${root}", state: Normal }]
+					Root => sources(context).map(
+						|{ path, name }| { id: menu_source_id(path), title: "Open ${name}", state: Normal },
+					)
+				},
+			]),
 		},
-	},
-].keep_if(|menu| !menu.items.is_empty())
+		{
+			id: 21,
+			menu: ViewMenu,
+			title: "View",
+			items: match context.document {
+				Source(_) => []
+				Root => context.placement.grids
+			},
+		},
+	].keep_if(|menu| !menu.items.is_empty())
+}
+
+root_name : Panes.Context -> Str
+root_name = |context| context.project.root.drop_prefix("prefab/")
+
+# The end of the path tells two projects apart, and a full path has no room.
+project_label : Str -> Str
+project_label = |folder| {
+	parts = Str.join_with(folder.split_on("\\"), "/").split_on("/").keep_if(|part| part != "")
+	Str.join_with(parts.take_last(2), "/")
+}
 
 horizontal : F32 -> Ui.Padding
 horizontal = |pad| {
@@ -258,7 +278,7 @@ menu_bar = |context, { buttons, icons, width }| {
 			Panel(Ui.default_panel, if (is_open) [title, menu_list(menu.items, buttons)] else [title])
 		},
 	)
-	project = Theme.mono("examples/village", { size: Small, color: Theme.dim })
+	project = Theme.mono(project_label(context.project.folder), { size: Small, color: Theme.dim })
 	path = Panel(in_parent(Ui.default_panel, { at: CenterCenter, offset: { x: 0.0, y: 0.0 } }), [Text(project)])
 	space = Panel({ ..Ui.default_panel, width: Theme.grow }, [])
 	# The centred path takes half its width from the right side.
@@ -395,8 +415,8 @@ tree_dock : Panes.Context, { buttons : Button, scroll : F32 } -> Element
 tree_dock = |context, { buttons, scroll }| {
 	tree = context.shell.tree
 	rows = match context.document {
-		House(_) => context.roots.map(|leaf| leaf_row(leaf, 10.0))
-		Village => tree.rows.join_map(
+		Source(_) => context.roots.map(|leaf| leaf_row(leaf, 10.0))
+		Root => tree.rows.join_map(
 			|row| {
 				is_selected = tree.selection == Selected(row.path)
 				indent = 10.0 + 18.0 * (row.path.len().to_f32() - 1.0)
@@ -546,8 +566,8 @@ stage = |context, { buttons, icons }| {
 	fill = { ..Ui.default_panel, width: Theme.grow, height: Theme.grow }
 	border = { width: Stage.margin, color: Theme.window }
 	floats = match context.document {
-		House({ node_count, .. }) => [source_card(context, { node_count, buttons })]
-		Village => [tool_rail(context.controls.tool, { buttons, icons })].concat(
+		Source({ node_count, .. }) => [source_card(context, { node_count, buttons })]
+		Root => [tool_rail(context.controls.tool, { buttons, icons })].concat(
 			match context.shell.properties {
 				NoSelection => []
 				Group(group) => [properties_card(context, { group, buttons }), capsule(context, buttons)]
@@ -628,7 +648,7 @@ capsule = |context, buttons| {
 		List.join([
 			[button(axes_id, if (context.controls.axes == Local) "Local" else "World")],
 			snap,
-			[button(frame_id, if (next_framing(context) == WholeVillage) "Whole village" else "Frame Group")],
+			[button(frame_id, if (next_framing(context) == Whole) "Whole ${root_name(context)}" else "Frame Group")],
 		]),
 	)
 }
@@ -683,7 +703,7 @@ source_card = |context, { node_count, buttons }| card([
 		kind: "Source Prefab",
 		detail: "${node_count.to_str()} nodes",
 	}),
-	wide_button(buttons, { id: back_id, title: Theme.plain("Back to village", { size: Body, color: Theme.text }) }),
+	wide_button(buttons, { id: back_id, title: Theme.plain("Back to ${root_name(context)}", { size: Body, color: Theme.text }) }),
 ])
 
 properties_card : Panes.Context, { group : Editor.Group, buttons : Button } -> Element
@@ -840,3 +860,5 @@ hex = |id| {
 expect hex(0x9057650765bacd2f) == "0x9057650765bacd2f"
 
 expect [4.0, -0.5, 1.125, 0.70710677].map(decimal) == ["4.0", "-0.5", "1.125", "0.707"]
+
+expect ["examples/village", "/home/pip/games/village/", "C:\\games\\village", "village"].map(project_label) == ["examples/village", "games/village", "games/village", "village"]

@@ -1,5 +1,5 @@
 app [init, launch, loaded, step, view] {
-	editor: "../../editor/main.roc",
+	editor: "../main.roc",
 	linalg: "../../packages/linalg/main.roc",
 	mesh: "../../packages/mesh/main.roc",
 	pf: platform "../../platform/main.roc",
@@ -14,6 +14,7 @@ import Panes
 import Preview
 import Saves
 import Stage
+import Start
 import Theme
 import editor.Editor
 import editor.Shell
@@ -37,13 +38,12 @@ import pf.QueryResults
 import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest]
 
-village = "prefab/village"
-
 Model : {
+	project : Panes.Project,
 	shell : Shell,
 	placement : Placement,
 	saves : Saves,
-	preview : [Loading, Missing, Ready(U32)],
+	preview : [Loading, Missing, Ready(U32), Refused(Str)],
 	manifest : Manifest,
 	buttons : Button,
 	controls : Panes.Controls,
@@ -57,7 +57,7 @@ Model : {
 }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
-launch = |_config| {
+launch = |config| {
 	..Launch.default,
 	window: {
 		..Launch.default.window,
@@ -70,15 +70,19 @@ launch = |_config| {
 		meshes: 128,
 		draws: 32768,
 	},
+	assets: Start.assets(config),
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| {
-	model: {
-		..open_prefab([], Village),
-		preview: Loading,
-	},
-	commands: [Load({ pack: "editor", assets: [village, icons, "shader/EditorOutline"] })],
+init = |config| match Start.read(config) {
+	Open(project) => {
+		model: { ..open_prefab({ manifest: [], project }, Root), preview: Loading },
+		commands: [Load({ pack: "editor", assets: [project.root, icons, "shader/EditorOutline"] })],
+	}
+	Refused(message) => {
+		model: { ..open_prefab({ manifest: [], project: { folder: "", root: "" } }, Root), preview: Refused(message) },
+		commands: [],
+	}
 }
 
 icons = "image/editor_icons"
@@ -86,22 +90,22 @@ icons = "image/editor_icons"
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| match model.preview {
 	Ready(_) => reload(model, manifest)
-	_ => open_prefab(manifest, Village)
+	_ => open_prefab({ manifest, project: model.project }, Root)
 }
 
 # `loaded` runs again after each save. The new tree can also hold a
 # placement that an agent wrote.
 reload : Model, Manifest -> Model
 reload = |model, manifest| {
-	file = authored_prefab(manifest, village)
-	merged = model.saves.reload({ file: file.groups, open: village_prefab(model).groups })
+	file = authored_prefab(manifest, model.project.root)
+	merged = model.saves.reload({ file: file.groups, open: root_prefab(model).groups })
 	edited = { ..file, groups: merged.groups }
 	name = model.shell.view().preview.prefab.name
 	{ prefab, document } = match model.document {
-		Village => { prefab: edited, document: Village }
-		House(_) => {
+		Root => { prefab: edited, document: Root }
+		Source(_) => {
 			prefab: authored_prefab(manifest, name),
-			document: House({ node_count: Prefab.nodes(manifest, name).len(), parent: edited }),
+			document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent: edited }),
 		}
 	}
 	shell = model.shell.reload(prefab)
@@ -117,31 +121,31 @@ reload = |model, manifest| {
 	}
 }
 
-# The village with its edits, also while a source is open.
-village_prefab : Model -> Editor.Prefab
-village_prefab = |model| match model.document {
-	Village => model.shell.view().preview.prefab
-	House({ parent, .. }) => parent
+# The Root with its edits, also while a source is open.
+root_prefab : Model -> Editor.Prefab
+root_prefab = |model| match model.document {
+	Root => model.shell.view().preview.prefab
+	Source({ parent, .. }) => parent
 }
 
-Destination : [Village, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
+Destination : [Root, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
 
-open_prefab : Manifest, Destination -> Model
-open_prefab = |manifest, destination| {
+open_prefab : { manifest : Manifest, project : Panes.Project }, Destination -> Model
+open_prefab = |{ manifest, project }, destination| {
 	{ prefab, document } = match destination {
-		Village => {
-			prefab: authored_prefab(manifest, village),
-			document: Village,
+		Root => {
+			prefab: authored_prefab(manifest, project.root),
+			document: Root,
 		}
 		Source(name, parent) => {
 			prefab: authored_prefab(manifest, name),
-			document: House({ node_count: Prefab.nodes(manifest, name).len(), parent }),
+			document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent }),
 		}
-		Back(parent) => { prefab: parent, document: Village }
+		Back(parent) => { prefab: parent, document: Root }
 	}
 	shell = Shell.init(prefab)
-	nodes = Prefab.nodes(manifest, prefab.name)
 	{
+		project,
 		shell,
 		placement: Placement.init({}).model,
 		saves: Saves.start(prefab.groups),
@@ -162,7 +166,10 @@ open_prefab = |manifest, destination| {
 		changes: Preview.changes(manifest, shell.view().preview),
 		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
 		roots: Groups.roots(manifest, prefab.name),
-		camera: camera(document, nodes),
+		camera: match document {
+			Root => overview(manifest, prefab.name)
+			Source(_) => source_view(Prefab.nodes(manifest, prefab.name))
+		},
 		document,
 	}
 }
@@ -184,32 +191,44 @@ authored_prefab = |manifest, name| {
 	{ name, groups }
 }
 
-# The house files keep the village coordinates. Their Group origins are
-# all zero, so aim at the authored box in each source instead.
-camera : Panes.Document, List(Vocabulary.PrefabNode) -> Vocabulary.Camera
-camera = |document, nodes| match document {
-	Village => {
-		..Scene.empty.camera,
-		eye: {
-			x: 6.0,
-			y: 24.0,
-			z: 26.0,
+# The Root from above. A Prefab that is smaller than the wide view gets a
+# nearer camera on the middle of its Draws.
+overview : Manifest, Str -> Vocabulary.Camera
+overview = |manifest, name| {
+	draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
+		|placed| match placed.node.kind {
+			Draw(_) => Ok(placed.pos)
+			_ => Err(Other)
 		},
-		target: {
-			x: 0.0,
-			y: 1.0,
-			z: -5.0,
-		},
-	}
-	House(_) => close_up(
-		nodes.find_first(
-			|node| match node.kind {
-				Collider(Box(_)) => True
-				_ => False
-			},
-		).map_ok(|node| node.pos) ?? Prefab.identity.pos,
 	)
+	wide = { target: { x: 0.0, y: 1.0, z: -5.0 }, arm: { x: 6.0, y: 23.0, z: 31.0 } }
+	{ target, arm } = match draws {
+		[] => wide
+		[first, ..] => {
+			low = draws.fold(first, |a, b| { x: F32.min(a.x, b.x), y: F32.min(a.y, b.y), z: F32.min(a.z, b.z) })
+			high = draws.fold(first, |a, b| { x: F32.max(a.x, b.x), y: F32.max(a.y, b.y), z: F32.max(a.z, b.z) })
+			reach = F32.max(high.x - low.x, high.z - low.z) / 2.0
+			if reach > 15.0 {
+				wide
+			} else {
+				{ target: Vec3.scale(Vec3.add(low, high), 0.5), arm: Vec3.scale(wide.arm, 0.5 + reach / 30.0) }
+			}
+		}
+	}
+	{ ..Scene.empty.camera, target, eye: Vec3.add(target, arm) }
 }
+
+# A source can keep the coordinates of the Prefab that places it, so aim at
+# its authored box and not at its origin.
+source_view : List(Vocabulary.PrefabNode) -> Vocabulary.Camera
+source_view = |nodes| close_up(
+	nodes.find_first(
+		|node| match node.kind {
+			Collider(Box(_)) => True
+			_ => False
+		},
+	).map_ok(|node| node.pos) ?? Prefab.identity.pos,
+)
 
 close_up : Vec3.Vec3 -> Vocabulary.Camera
 close_up = |center| {
@@ -232,13 +251,14 @@ pane_context : Model -> Panes.Context
 pane_context = |model| {
 	shell = model.shell.view()
 	{
+		project: model.project,
 		shell,
 		document: model.document,
 		controls: model.controls,
 		facts: model.facts,
 		roots: model.roots,
 		placement: model.placement.view(shell.preview),
-		saves: model.saves.view(village_prefab(model).groups),
+		saves: model.saves.view(root_prefab(model).groups),
 	}
 }
 
@@ -247,11 +267,11 @@ apply = |model, action| {
 	controls = model.controls
 	# The next document starts with its own camera and Tree position.
 	open = |destination| {
-		..open_prefab(model.manifest, destination),
+		..open_prefab({ manifest: model.manifest, project: model.project }, destination),
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
-		controls: { ..controls, menu: Closed, framing: WholeVillage },
+		controls: { ..controls, menu: Closed, framing: Whole },
 	}
 	match action {
 		PickTool(tool) => { ..model, controls: { ..controls, tool } }
@@ -259,9 +279,9 @@ apply = |model, action| {
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
 		SetFraming(framing) => { ..model, controls: { ..controls, framing } }
 		OpenSource(name) => open(Source(name, model.shell.view().preview.prefab))
-		ReturnToVillage => match model.document {
-			House({ parent, .. }) => open(Back(parent))
-			Village => model
+		ReturnToRoot => match model.document {
+			Source({ parent, .. }) => open(Back(parent))
+			Root => model
 		}
 		# `step` sends the Command after every other action.
 		Save => model
@@ -282,7 +302,7 @@ step = |model, input, results, _dt| {
 	context = pane_context(model)
 	placement = model.placement.step({
 		context: context.shell.preview,
-		input: if (model.document == Village) pointer.events else [],
+		input: if (model.document == Root) pointer.events else [],
 	})
 	next = model.shell.step_with({
 		input: {
@@ -303,7 +323,7 @@ step = |model, input, results, _dt| {
 	earlier = if (is_edited) model.saves.edited() else model.saves
 	updated = {
 		..model,
-		saves: earlier.receive({ prefab: village, results: input.saves }),
+		saves: earlier.receive({ prefab: model.project.root, results: input.saves }),
 		shell: next.model,
 		placement: placement.model,
 		buttons: pointer.buttons,
@@ -315,7 +335,7 @@ step = |model, input, results, _dt| {
 	actions = Panes.actions(context, pointer.events)
 	acted = actions.fold(updated, apply)
 	if actions.contains(Save) or is_save_shortcut(input) {
-		{ saves, commands } = acted.saves.send(village_prefab(acted))
+		{ saves, commands } = acted.saves.send(root_prefab(acted))
 		{ model: { ..acted, saves }, commands }
 	} else {
 		{ model: acted, commands: [] }
@@ -326,6 +346,7 @@ notice : Str -> Vocabulary.Scene
 notice = |message| {
 	card = {
 		..Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }),
+		width: Fit({ min: 0.0, max: 1200.0 }),
 		pad: Ui.pad_all(16.0),
 		background: Theme.surface.background,
 		border: Theme.surface.border,
@@ -341,22 +362,23 @@ notice = |message| {
 view : Model -> Vocabulary.Scene
 view = |model| {
 	id = match model.preview {
-		Loading => return notice("Loading ${village} ...")
-		Missing => return notice("Cannot open ${village}. Link or copy meshes and prefabs from examples/village/assets to examples/editor/assets.")
+		Loading => return notice("Loading ${model.project.root} ...")
+		Missing => return notice("Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
+		Refused(message) => return notice(message)
 		Ready(found) => found
 	}
 	context = pane_context(model)
 	placement = Prefab.identity
 	guide = match model.document {
-		Village => { nodes: context.placement.nodes, lines: context.placement.lines }
-		House(_) => { nodes: [], lines: [] }
+		Root => { nodes: context.placement.nodes, lines: context.placement.lines }
+		Source(_) => { nodes: [], lines: [] }
 	}
 	axis_lines = match context.shell.properties {
 		NoSelection => []
 		Group(group) => Stage.axis_lines(Groups.world(context.shell.preview.prefab, group.path), model.controls.axes)
 	}
 	base = match model.controls.framing {
-		WholeVillage => model.camera
+		Whole => model.camera
 		OneGroup(_, center) => close_up(center)
 	}
 	# The outline runs after the tone map, in display colours.
@@ -423,9 +445,9 @@ view = |model| {
 	}
 }
 
-## Opening the Editor requests the village with its icons and outline, and places it in the main Scene.
+## Opening a project requests its Prefab with its icons and outline, and places it in the main Scene.
 expect {
-	start = init(Config.empty)
+	start = init(config)
 	scene = view(loaded(start.model, "editor", assets))
 	actual = scene.nodes.keep_oks(
 		|node| match node {
@@ -438,6 +460,11 @@ expect {
 		placed: [{ id: 19, changes: 0 }],
 	}
 }
+
+config : Vocabulary.Config
+config = { ..Config.empty, args: ["examples/village", village], assets: [icons, "prefab/house_a", village] }
+
+village = "prefab/village"
 
 # Two houses instance the same wall. The window belongs to the Group directly.
 group_a : Vocabulary.PrefabNode
@@ -576,7 +603,7 @@ shows : Model, Str -> Bool
 shows = |model, text| Str.join_with(labels(view(model).ui, 0).map(|item| item.text), " ").contains(text)
 
 opened : Model
-opened = loaded(init(Config.empty).model, "editor", assets)
+opened = loaded(init(config).model, "editor", assets)
 
 village_changes : Vocabulary.Scene -> List(Preview.Change)
 village_changes = |scene| scene.nodes.join_map(
@@ -661,10 +688,54 @@ expect {
 	actual == expected
 }
 
-## A missing village shows where to find its assets instead of leaving a blank window.
+## A Prefab that does not load leaves a message instead of a blank window.
 expect {
-	missing = loaded(init(Config.empty).model, "editor", [])
-	labels(view(missing).ui, 0).any(|line| line.text.contains("examples/village/assets"))
+	missing = loaded(init(config).model, "editor", [])
+	shows(missing, "Cannot open prefab/village in examples/village")
+}
+
+## A refused start shows its reason, loads nothing and ignores the save keys.
+expect {
+	start = init({ ..config, args: ["examples/village", "prefab/inn"] })
+	next = send(start.model, save_keys)
+	{ loads: start.commands, sends: next.commands, shown: shows(next.model, "no Prefab named prefab/inn") } == { loads: [], sends: [], shown: True }
+}
+
+## Another project opens with its own names in the menus and in the save.
+expect {
+	yard_config = { ..config, args: ["/games/orchard", "prefab/yard"], assets: [icons, "prefab/house_a", "prefab/yard"] }
+	yard = assets.map(|entry| if (entry.name == village) { ..entry, name: "prefab/yard" } else entry)
+	open = loaded(init(yard_config).model, "editor", yard)
+	moved = click(tap(click(open, "HouseA")?, [move_tool]), "+0.5")?
+	menu = click(moved, "Prefab")?
+	saves = send(moved, save_keys).commands.keep_oks(
+		|command| match command {
+			SavePrefab({ prefab, .. }) => Ok(prefab)
+			_ => Err(Other)
+		},
+	)
+	actual =
+		\\Assets: ${launch(yard_config).assets}
+		\\Project: ${Str.inspect(shows(open, "games/orchard"))}
+		\\Menu: ${Str.inspect(shows(menu, "Save yard Open prefab/house_a"))}
+		\\Village: ${Str.inspect(shows(menu, "village"))}
+		\\Saves: ${Str.inspect(saves)}
+	actual ==
+		\\Assets: /games/orchard/assets
+		\\Project: True
+		\\Menu: True
+		\\Village: False
+		\\Saves: ["prefab/yard"]
+}
+
+## A small Prefab gets a nearer camera on its middle than one that fills the wide view.
+expect {
+	at = |x| { ..wall, path: [x.to_u64_wrap()], pos: { x, y: 0.0, z: 2.0 } }
+	seen = |xs| overview(assets.map(|entry| if (entry.name == village) { ..entry, content: Prefab(xs.map(at)) } else entry), village)
+	small = seen([4.0, 10.0])
+	large = seen([0.0, 90.0])
+	distance = |camera| Vec3.length(Vec3.sub(camera.eye, camera.target))
+	{ target: small.target, nearer: distance(small) < distance(large) } == { target: { x: 7.0, y: 0.0, z: 2.0 }, nearer: True }
 }
 
 ## Moving HouseA changes its local value, wall, window and box in the very next Scene.
@@ -1063,7 +1134,7 @@ expect {
 		\\Menu and tool: ${Str.inspect(shows(before, "Grid 2") and shows(before, "+0.5"))}
 		\\Placement: ${Str.inspect(shows(before, "POSITION x 4.5 y 2.0 z 1.0"))}
 		\\Saved: ${Str.inspect(shows(before, "Saved") and !shows(before, "Unsaved"))}
-		\\Reopened: ${Str.inspect(shows(click(loaded(init(Config.empty).model, "editor", file), "HouseA")?, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\Reopened: ${Str.inspect(shows(click(loaded(init(config).model, "editor", file), "HouseA")?, "POSITION x 4.5 y 2.0 z 1.0"))}
 	actual ==
 		\\Same view: True
 		\\Camera: True

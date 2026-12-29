@@ -64,7 +64,7 @@ Preview := [].{
 						Ok(Replace(placed.path, if (selected) outlined(draw) else draw))
 					}
 					Collider(Box(half)) if changed => {
-						# The village bakes composed scale into each box's half extents.
+						# The host bakes composed scale into each box's half extents.
 						size = Vec3.mul(half, placed.scale)
 						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
 					}

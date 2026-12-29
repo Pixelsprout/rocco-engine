@@ -496,6 +496,14 @@ The host looks for `assets/` in the folder of the program path:
 
 The variable `ROCCO_ASSETS` gives a different path for the `assets` folder.
 
+`Launch.assets` names a second folder of the same shape. A relative path
+starts at the working directory. The host lists it after `launch`, so only
+the `Config.assets` that `init` gets holds its names. If both folders hold a
+name, the host uses the file in the game's own folder and logs the other.
+A save of a Prefab from the second folder writes to that folder. The host
+watches only the game's own folder for shader changes, and a web page has no
+second folder.
+
 ### Commands that do nothing
 
 The host ignores these Commands, and logs each one once:

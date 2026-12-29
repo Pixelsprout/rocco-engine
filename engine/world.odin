@@ -402,9 +402,9 @@ world_heightfield :: proc(p: ^Packs, asset: ^Prefab_Asset) -> u32 {
 		}
 		return 0
 	}
-	reason := fmt.tprintf("which is not in %v", p.heightfield_dir)
+	reason := fmt.tprintf("which is not in %v", pack_dirs_text(p, .Heightfield))
 	if slice.contains(p.on_disk, name) {
-		id, load_reason, ok := heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
+		id, load_reason, ok := heightfield_load_file(&p.heightfields, pack_dir(p, .Heightfield, name), name)
 		if ok {
 			return id
 		}
