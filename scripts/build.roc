@@ -33,7 +33,7 @@ BenchMode : [Headless, Windowed]
 # Check writes no guide page. It fails if a guide page differs from its regions.
 DocsMode : [Write, Check]
 
-Step : [Inputs(Mode), Glue, Host(Mode, HostAlloc, HostSpans), Game(Str), WebHost(Mode), Web(Str), Shaders, Font, FontTable, Keys, Target, Docs(DocsMode), BenchGame(Str), BenchTwin(Str), BenchRun(Bench)]
+Step : [Inputs(Mode), Glue, Host(Mode, HostAlloc, HostSpans), Game(Str), Editor, WebHost(Mode), Web(Str), Shaders, Font, FontTable, Keys, Target, Docs(DocsMode), BenchGame(Str), BenchTwin(Str), BenchRun(Bench)]
 
 parse : List(Str) -> Try(List(Step), [Usage])
 parse = |args| match args {
@@ -46,6 +46,7 @@ parse = |args| match args {
 	["host", "--release", "--spans"] => Ok([Host(Release, default_host_alloc(Release), Spans)])
 	["host", "--release", "--track-alloc"] => Ok([Host(Release, Tracked, NoSpans)])
 	["game", name] => Ok([Game(name)])
+	["editor"] => Ok([Editor])
 	["web-host"] => Ok([WebHost(Debug)])
 	["web-host", "--release"] => Ok([WebHost(Release)])
 	["web", name] => Ok([Web(name)])
@@ -95,7 +96,7 @@ bench_steps = |bench| {
 }
 
 all_steps : Mode -> List(Step)
-all_steps = |mode| [Glue, FontTable, Host(mode, default_host_alloc(mode), NoSpans), Inputs(mode)].concat(example_games.map(|name| Game(name)))
+all_steps = |mode| [Glue, FontTable, Host(mode, default_host_alloc(mode), NoSpans), Inputs(mode)].concat(example_games.map(|name| Game(name))).append(Editor)
 
 example_games : List(Str)
 example_games = ["cards", "entity-game", "pong", "bridge-echo", "glow", "mask", "widgets", "clustered-lights", "particles", "environment-lighting", "village", "attach", "primitives", "debug-draw", "prefabs", "streaming", "animation", "third-person", "tutorial/00-start", "tutorial/01-window", "tutorial/02-character", "tutorial/03-moving", "tutorial/04-lights", "tutorial/05-pickups", "tutorial/06-door", "tutorial/07-hud", "tutorial/08-sound", "tutorial/09-gamepad", "tutorial/10-animation"]
@@ -474,6 +475,7 @@ usage =
 	\\  host            build the engine into platform/targets/<target>/
 	\\  game <name>     link examples/<name> against the platform, such as
 	\\                  cards or tutorial/01-window
+	\\  editor          link the Editor into editor/app/
 	\\  web-host        build the web host into platform/targets/wasm32/ with emcc
 	\\  web <name>      build examples/<name> for the web into build/web/<name>/:
 	\\                  index.html, index.js, index.wasm, index.data and a zip for
@@ -491,7 +493,8 @@ usage =
 	\\                  copy each region into the guide/ pages. --check writes no
 	\\                  guide page and fails if a page differs from its source
 	\\  all             glue, font-table, host, inputs, then game for cards,
-	\\                  entity-game, pong, bridge-echo, glow, mask, widgets and each tutorial chapter
+	\\                  entity-game, pong, bridge-echo, glow, mask, widgets and each tutorial chapter,
+	\\                  then editor
 	\\  bench <game>[,<game>...] [n...] [--windowed]
 	\\                  build a release host with Spans, the release inputs and
 	\\                  each bench/<game>, then run a sweep: N from 64 to 16384 in
@@ -559,6 +562,7 @@ run_step! = |step, target| match step {
 	Glue => exec!(glue_run)
 	Host(mode, alloc, spans) => host!(target, host_run(target, mode, alloc, spans))
 	Game(name) => link_game!(target, "examples/${name}", game_binary(name))
+	Editor => link_game!(target, "editor/app", "editor")
 	BenchGame(name) => link_game!(target, "bench/${name}", name)
 	WebHost(mode) => web_host!(mode)
 	Web(name) => web_game!(target, name)
@@ -893,9 +897,10 @@ expect parse(["host", "--release"]) == Ok([Host(Release, Untracked, NoSpans)])
 expect parse(["host", "--release", "--spans"]) == Ok([Host(Release, Untracked, Spans)])
 expect parse(["host", "--release", "--track-alloc"]) == Ok([Host(Release, Tracked, NoSpans)])
 expect parse(["game", "cards"]) == Ok([Game("cards")])
+expect parse(["editor"]) == Ok([Editor])
 expect parse(["shaders"]) == Ok([Shaders])
-expect parse(["all"]) == Ok([Glue, FontTable, Host(Debug, Tracked, NoSpans), Inputs(Debug), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation")])
-expect parse(["all", "--release"]) == Ok([Glue, FontTable, Host(Release, Untracked, NoSpans), Inputs(Release), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation")])
+expect parse(["all"]) == Ok([Glue, FontTable, Host(Debug, Tracked, NoSpans), Inputs(Debug), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation"), Editor])
+expect parse(["all", "--release"]) == Ok([Glue, FontTable, Host(Release, Untracked, NoSpans), Inputs(Release), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation"), Editor])
 expect game_binary("pong") == "pong"
 expect target_for(mac).map_ok(|target| web_package_run(target, "tutorial/08-sound").args) == Ok(["scripts/rocco_web.py", "examples/tutorial/08-sound", "--out", "build/web/08-sound"])
 expect game_binary("tutorial/01-window") == "01-window"

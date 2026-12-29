@@ -18,7 +18,8 @@ Vocabulary := [].{
 	## A UI colour with linear channels from 0 to 1. Alpha is not premultiplied.
 	Rgba : { r : F32, g : F32, b : F32, a : F32 }
 
-	## What the host gives `launch` and then `init`, the same value both times.
+	## What the host gives `launch` and then `init`. Both get the same value,
+	## except that `assets` in `init` also holds the names from `Launch.assets`.
 	## Tests start from `Config.empty`.
 	##
 	## - `seed`: the number that starts your game's randomness. The host reads it
@@ -45,12 +46,17 @@ Vocabulary := [].{
 	##   view up to Scene.shadow.distance (150 by default), so near shadows are sharp and far ones
 	##   are coarse. Each cascade is one more `shadow_map` by `shadow_map` map.
 	## - `capacity`: the table sizes. No Scene field replaces them.
+	## - `assets`: a second assets folder, such as the one of a project that an
+	##   Editor opens. A relative path starts at the working directory. `""` is
+	##   none. The game's own assets folder wins if both hold a name. A page on
+	##   the web holds no second folder.
 	Launch : {
 		window : Window,
 		step_hz : U32,
 		shadow_map : U32,
 		shadow_cascades : U32,
 		capacity : Capacity,
+		assets : Str,
 	}
 
 	## The window that a Launch opens. As in Launch, a field with no note about
@@ -755,12 +761,14 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
-	## - `SavePrefab`: write the Pose of each named Group into the file of a
-	##   loaded Prefab, such as `prefab/village`. `id` is the Group's local id,
-	##   the last id of its Path, and the Pose is local to its parent. The rest
-	##   of the file keeps its text. The next step gets the result in
-	##   `Input.saves`. After a save the host reads the Prefab again and calls
-	##   `loaded` again for each Pack that holds it. The Prefab keeps its id.
+	## - `SavePrefab`: write placements of Groups into the file of a loaded
+	##   Prefab, such as `prefab/village`. `id` is the Group's local id, the
+	##   last id of its Path. `Set` gives a field its value, local to the
+	##   parent, and `Keep` leaves what the file holds. The rest of the file
+	##   keeps its text. The next step gets the result in `Input.saves`. After
+	##   a save the host reads the Prefab again and calls `loaded` again for
+	##   each Pack that holds it, also if `groups` is empty. The Prefab keeps
+	##   its id.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -771,7 +779,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : Vec3, rot : Quat, scale : Vec3 }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

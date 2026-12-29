@@ -46,8 +46,9 @@ view : Model -> Scene
 ```
 
 `launch` returns the Launch: the window, the fixed step rate, the shadow map
-size, the shadow cascade count and the table capacities. The host calls it once, with the same Config
-that `init` gets. The host checks the Launch and sizes its tables from it.
+size, the shadow cascade count and the table capacities. It can also
+name a second assets folder. The host calls it once, with the same Config
+that `init` gets, but without the names in that folder. The host checks the Launch and sizes its tables from it.
 Then the host calls `init`. If a numeric field is zero, or a capacity is
 outside its bounds, the host prints the field's name and exits with code 1.
 Hot reload does not call `launch` again. ADR 0007 records the decision.
@@ -747,7 +748,8 @@ Assets are `.glb` files in `assets/meshes/`, in the directory of the
 program path (`argv[0]`). `roc run` sets `argv[0]` to the game's `main.roc`,
 and a built game has its binary in the game directory, so both find the
 game's assets from any working directory. `ROCCO_ASSETS` replaces the
-`assets` path. At startup the engine lists the files directly in
+`assets` path. `Launch.assets` can add a second folder, which the host lists
+after `launch` (ADR 0069). At startup the engine lists the files directly in
 `assets/meshes/` and loads none of them. `Config.assets` holds each name,
 such as `mesh/sprout`, in sorted order. Names are case-sensitive. A `Load` reads
 each named file that is not loaded yet. Ids follow the order of the Loads,

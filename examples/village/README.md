@@ -133,9 +133,11 @@ Read [the preparation instructions](source/README-FOLIAGE.md) before regeneratin
 The converter preserves original PNG payloads, decoded JPEG pixels, mesh units, material names, colours, and tangents.
 It keeps placement outside the mesh vertices.
 
-`assets/prefabs/village.json` owns the placement of HouseA to HouseD.
-Edit the `pos`, `rot` and `scale` of a house Group there, or save it from an editing tool.
-The converter keeps those three fields and writes every other placement from the source scene.
+`assets/prefabs/village.json` owns the names and placements of HouseA to HouseD.
+Edit the `name`, `pos`, `rot` and `scale` of a house Group there, or save a placement from an editing tool.
+The converter keeps those four fields and the id. It writes everything else from the source scene.
+It finds each house by its `group` property, so do not change that number.
+It stops and writes no Prefab if a file holds a Group that the source scene does not have.
 Run `python3 examples/village/source/validate.py` after an edit.
 Run `roc examples/village/checks/saved_edit.roc /tmp/saved-edit` to check that a saved edit moves HouseA, its windows and its walls in the game.
 The [saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md) records a run on macOS.

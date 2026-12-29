@@ -1,4 +1,4 @@
-import Stage
+import ScenePane
 import Theme
 import editor.Editor
 import linalg.Vec3
@@ -36,7 +36,7 @@ Placement :: { spacing : F32 }.{
 		match Editor.selected_group(context) {
 			NoSelection => { grids: options, snap: NoSnap, nodes: [], lines: [] }
 			Group(group) => {
-				# Keep the marker and the grid above the village paving. Only they use
+				# Keep the marker and the grid above paving at ground level. Only they use
 				# this height. SetPosition preserves the authored Y.
 				snapped = target(group.pos, spacing)
 				center = { ..snapped, y: F32.max(snapped.y, 0.25) }
@@ -69,14 +69,15 @@ target = |pos, spacing| {
 
 marker : Vec3.Vec3 -> Node
 marker = |pos| Draw({
-	..Stage.flat(Theme.accent),
+	..ScenePane.flat(Theme.accent),
 	id: 3,
 	pos,
 	mesh: Mesh.primitive(Sphere),
 	scale: Vec3.scale(Vec3.one, 0.42),
 })
 
-# Village Groups are at the root, so their local axes coincide with world axes.
+# The guide draws a Group's local position, which is its world position only
+# for a Group at the root.
 grid_lines : Vec3.Vec3, F32 -> List(DebugLine)
 grid_lines = |center, spacing| {
 	reach = spacing * 2.0

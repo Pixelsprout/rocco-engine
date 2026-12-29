@@ -195,16 +195,24 @@ node that has it.
 ### Save a Prefab
 
 An editing tool can write the Pose of a Group back into the Prefab file.
-Send `SavePrefab` with the name of a loaded Prefab and the Groups to change:
+Send `SavePrefab` with the name of a loaded Prefab and the Groups to change.
+This one moves a Group and leaves its rotation and scale alone:
 
 ```roc
-SavePrefab({ prefab: "prefab/village", groups: [{ id, pos, rot, scale }] })
+SavePrefab({
+	prefab: "prefab/village",
+	groups: [{ id, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep }],
+})
 ```
 
-`id` is the Group's local id, the last id of its Path. The Pose is local to
-the parent node. The host changes only those three fields in
+`id` is the Group's local id, the last id of its Path. A `Set` value is local
+to the parent node. The host changes only those fields in
 `assets/prefabs/village.json`. The other nodes, the ids and the line layout
 stay as they are, so a diff shows only the placement.
+
+Send `Set` only for the fields that the person changed. The host reads the
+file from disk when it saves, and `Keep` leaves what is there, so a scale
+that someone else wrote in the meantime is not lost.
 
 The next `step` gets the result in `Input.saves`, one entry for each
 `SavePrefab` in the order you sent them. Each entry has the `prefab` name and
@@ -220,7 +228,8 @@ a `result`, which is `Saved` or `Failed(reason)`. The reasons are:
 
 A failed save leaves the file as it was, so keep the edits in your Model
 until you see `Saved`. After a save, the host reads the Prefab again and calls
-`loaded` for each Pack that holds it. The Prefab and its assets keep their
+`loaded` for each Pack that holds it. It does this for an empty `groups` list
+too, so you can ask for the tree on disk. The Prefab and its assets keep their
 ids. `loaded` can come before or after the step that gets the result.
 
 ## Heightfields
@@ -495,6 +504,14 @@ The host looks for `assets/` in the folder of the program path:
   `assets/` in the working directory.
 
 The variable `ROCCO_ASSETS` gives a different path for the `assets` folder.
+
+`Launch.assets` names a second folder of the same shape. A relative path
+starts at the working directory. The host lists it after `launch`, so only
+the `Config.assets` that `init` gets holds its names. If both folders hold a
+name, the host uses the file in the game's own folder and logs the other.
+A save of a Prefab from the second folder writes to that folder. The host
+watches only the game's own folder for shader changes, and a web page has no
+second folder.
 
 ### Commands that do nothing
 

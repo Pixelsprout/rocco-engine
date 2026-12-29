@@ -7,9 +7,9 @@ import pf.Draw
 import pf.Material
 import pf.Vocabulary exposing [Camera, DebugLine, Node]
 
-## The part of the window between the docked Tree and the right edge. The
-## Scene fills the whole window, so the camera aims past the Tree's column.
-Stage := [].{
+## The Pane between the Tree and the right edge. The Scene fills the whole
+## window, so the camera aims past the Tree's column.
+ScenePane := [].{
 	Window : { width : F32, height : F32 }
 
 	Axes : [Local, World]
@@ -24,7 +24,7 @@ Stage := [].{
 	bar_height = 44.0
 
 	## Move a camera made for a whole 16:9 window so that its target sits at
-	## the centre of the Stage and the same view fits inside it.
+	## the centre of the Scene pane and the same view fits inside it.
 	frame : Camera, Window -> Camera
 	frame = |camera, window| {
 		width = F32.max(window.width - left - margin, 1.0)
@@ -106,7 +106,7 @@ ground_size : F32
 ground_size = 100.0
 
 # Where a world point lands, in pixels from the top left of the window.
-project : { camera : Camera, window : Stage.Window }, Vec3.Vec3 -> { x : F32, y : F32 }
+project : { camera : Camera, window : ScenePane.Window }, Vec3.Vec3 -> { x : F32, y : F32 }
 project = |{ camera, window }, point| {
 	forward = Vec3.normalize(Vec3.sub(camera.target, camera.eye))
 	right = Vec3.normalize(Vec3.cross(forward, camera.up))
@@ -116,8 +116,8 @@ project = |{ camera, window }, point| {
 	{ x: window.width / 2.0 + Vec3.dot(ray, right) * focal, y: window.height / 2.0 - Vec3.dot(ray, up) * focal }
 }
 
-## The target lands at the centre of the Stage of board D, (862, 472), and a
-## point at the old left edge of the window stays right of the Tree.
+## The target lands at the centre of the Scene pane, (862, 472), and a point at
+## the old left edge of the window stays right of the Tree.
 expect {
 	camera = {
 		eye: { x: 0.0, y: 0.0, z: 10.0 },
@@ -126,7 +126,7 @@ expect {
 		fov_y: 1.0,
 	}
 	window = { width: 1440.0, height: 900.0 }
-	framed = Stage.frame(camera, window)
+	framed = ScenePane.frame(camera, window)
 	center = project({ camera: framed, window }, Vec3.zero)
 	edge = project({ camera: framed, window }, { x: -9.7, y: 0.0, z: 0.0 })
 	(center.x - 862.0).abs() < 0.1 and (center.y - 472.0).abs() < 0.1 and edge.x > 304.0

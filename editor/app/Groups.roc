@@ -5,7 +5,7 @@ import pf.Prefab
 import pf.Vocabulary exposing [Manifest, PrefabNode]
 
 ## Facts about the authored Groups that no edit changes. The app reads them
-## once when it opens a Prefab, so a step never walks the whole village.
+## once when it opens a Prefab, so a step never walks the whole tree.
 Groups := [].{
 	Kind : [Group, Draw, Collider, Prefab, Other(Str)]
 

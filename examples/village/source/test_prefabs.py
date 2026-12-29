@@ -42,6 +42,33 @@ class WritePrefabs(unittest.TestCase):
         self.assertEqual(digests, self.manifest['prefab_sha256'])
         validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
 
+    def test_a_renamed_house_keeps_its_id_name_and_placement(self):
+        village = prepare.PREFAB_DIR / 'village.json'
+        text = village.read_text()
+        for field in ('pos', 'rot', 'scale'):
+            text = drop_field(text, 'HouseA', field)
+        group = '"name": "HouseA", "properties": [{"name": "group", "i64": 10}], "group": {}'
+        self.assertEqual(text.count(group), 1)
+        village.write_text(text.replace(group, '"name": "Inn", ' + SAVED))
+        before = self.files()
+        digests = self.write()
+        self.assertEqual(self.files(), before)
+        self.assertEqual(digests, self.manifest['prefab_sha256'])
+        validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
+
+    def test_a_group_that_the_source_scene_does_not_have_stops_the_write(self):
+        village = prepare.PREFAB_DIR / 'village.json'
+        text = village.read_text()
+        last = '\n]}\n'
+        self.assertTrue(text.endswith(last))
+        for properties in ('', '"properties": [{"name": "group", "i64": 50}], ', '"properties": [{"name": "group", "i64": 10}], '):
+            added = ',\n  {"id": "00000000000000aa", "name": "Barn", ' + properties + '"group": {}, "children": []}'
+            village.write_text(text[:-len(last)] + added + last)
+            before = self.files()
+            with self.assertRaisesRegex(SystemExit, 'Barn'):
+                self.write()
+            self.assertEqual(self.files(), before)
+
     def test_an_edited_draw_goes_back_to_its_source_placement(self):
         before = self.files()
         village = prepare.PREFAB_DIR / 'village.json'
