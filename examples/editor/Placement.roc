@@ -60,9 +60,12 @@ target = |pos, spacing| {
 
 # Village Groups are at the root, so their local axes coincide with world axes.
 guide : Vec3.Vec3, F32 -> List(Node)
-guide = |center, spacing| {
+guide = |intersection, spacing| {
+	# Keep the XZ guide above the village paving even at ground level.
+	# Only the Draws use this height. SetPosition preserves the authored Y.
+	center = if (intersection.y < 0.25) { ..intersection, y: 0.25 } else intersection
 	base = { ..Draw.default, mesh: Mesh.primitive(Cube), casts_shadow: False }
-	line = { ..base, glow: { r: 0.0, g: 0.5, b: 0.7 }, tint: { r: 0.0, g: 0.2, b: 0.3 } }
+	line = { ..base, glow: { r: 0.0, g: 1.1, b: 1.5 }, tint: { r: 0.0, g: 0.2, b: 0.3 } }
 	length = spacing * 4.0
 	var $nodes = [
 		Draw({
@@ -70,9 +73,14 @@ guide = |center, spacing| {
 			id: 3,
 			pos: center,
 			mesh: Mesh.primitive(Sphere),
-			scale: Vec3.scale(Vec3.one, 0.24),
+			tint: {
+				r: 1.0,
+				g: 0.25,
+				b: 0.0,
+			},
+			scale: Vec3.scale(Vec3.one, 0.42),
 			glow: {
-				r: 2.0,
+				r: 3.0,
 				g: 0.55,
 				b: 0.0,
 			},
@@ -93,7 +101,7 @@ guide = |center, spacing| {
 				id,
 				pos: { ..center, x: center.x + delta },
 				scale: {
-					x: 0.03,
+					x: 0.085,
 					y: 0.03,
 					z: length,
 				},
@@ -107,7 +115,7 @@ guide = |center, spacing| {
 				scale: {
 					x: length,
 					y: 0.03,
-					z: 0.03,
+					z: 0.085,
 				},
 			}),
 		)

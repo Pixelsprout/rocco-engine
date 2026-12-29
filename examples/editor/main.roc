@@ -740,3 +740,26 @@ expect {
 		\\Matches property edits: True
 		\\Repeat: True
 }
+
+## At ground level the guide clears the paving and Snap keeps the Group at Y zero.
+expect {
+	selected = click(opened, "HouseA")?
+	var $current = selected
+	for _ in (0.U64).until(4) {
+		$current = click($current, "Y -")?
+	}
+	offset = click($current, "X -")?
+	snapped = click(offset, "Snap")?
+	guide = view(offset).nodes.keep_oks(
+		|node| match node {
+			Draw(d) if d.id >= 3 => Ok(d.pos.y)
+			_ => Err(Other)
+		},
+	)
+	actual =
+		\\Above ground: ${Str.inspect(guide.keep_if(|y| y > 0.0).len())}
+		\\Local XYZ: ${Str.inspect(labels(view(snapped).ui, 0).any(|line| line.text == "4   0   1"))}
+	actual ==
+		\\Above ground: 11
+		\\Local XYZ: True
+}
