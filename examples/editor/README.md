@@ -45,7 +45,38 @@ the tools, the Properties card and the snap capsule float over the Scene.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 
-Edits last until you close the Editor. Neither Prefab file changes.
+## Save the village
+
+An edit changes only the Editor's preview until you save it. While an edit is
+unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
+menu has **Save village**. You can also press Cmd+S or Ctrl+S.
+
+A save writes the position, rotation and scale of each Group you changed into
+`examples/village/assets/prefabs/village.json`. That file owns the
+placement of its Groups. The house Prefabs stay as they are, and `git diff`
+shows one changed line for each Group:
+
+```diff
+-  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
++  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "pos": [0.5, 0, 0], "rot": [0, 0.13052621, 0, 0.9914449], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
+```
+
+The next start of the Editor opens the saved placement. `write_prefabs` in
+the village's `source/prepare.py` keeps it, together with the ids, when it
+writes the Prefab files again. To see the saved village in the game, build
+and run it again:
+
+```sh
+roc scripts/build.roc game village
+```
+
+If a save fails, the menu bar says why, such as
+**Not saved. village.json: permission denied**. The file stays as it was and
+your edits stay in the Editor. Correct the cause and save again.
+
+An agent can edit `village.json` while the Editor is open. The next save
+keeps those changes and the Editor then shows them. For a Group that you
+both changed, the save writes your position, rotation and scale.
 
 `source/icons.svg` draws the logo and the tool icons of
 `assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
@@ -91,3 +122,25 @@ the house and windows together and update Properties immediately. The second
 should leave them still. Check that rotation and scale stayed the same,
 HouseB stayed put and **Open source Prefab** still shows the original house.
 The grid only appears for an editable selection in the village.
+
+### Check Save
+
+Save writes to the village's own file, so work on a copy of the assets. The
+`-L` copies the folders that the links point to. Give `ROCCO_ASSETS` a full
+path:
+
+```sh
+cp -RL examples/editor/assets /tmp/editor-assets
+cd examples/editor && ROCCO_ASSETS=/tmp/editor-assets ./editor.bin
+```
+
+1. Move, turn and scale HouseA as in the first table, then press Cmd+S or
+   Ctrl+S. The mark changes from **Unsaved** to **Saved**. `diff -r` against
+   `examples/village/assets/prefabs` shows only the HouseA line.
+2. Close the Editor and start it again on the copy. HouseA has position
+   (0.5, 0, 0), rotation y 0.131 and scale 1.125.
+3. Run `chmod a-w /tmp/editor-assets/prefabs`, make another edit and save. The
+   menu bar names the reason and the edit stays. Run
+   `chmod u+w /tmp/editor-assets/prefabs` and save again.
+4. Remove the last line of the copied `village.json` and save an edit. The
+   menu bar says that the file is not JSON, and the file does not change.

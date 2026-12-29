@@ -1,5 +1,6 @@
 import Groups
 import Placement
+import Saves
 import Stage
 import Theme
 import editor.Editor
@@ -37,9 +38,10 @@ Panes := [].{
 		facts : List(Groups.Facts),
 		roots : List(Groups.Leaf),
 		placement : Placement.View,
+		saves : Saves.View,
 	}
 
-	Action : [PickTool(Tool), ToggleMenu(Menu), SetAxes(Stage.Axes), SetFraming(Framing), OpenSource(Str), ReturnToVillage]
+	Action : [PickTool(Tool), ToggleMenu(Menu), SetAxes(Stage.Axes), SetFraming(Framing), OpenSource(Str), ReturnToVillage, Save]
 
 	start : Controls
 	start = {
@@ -88,8 +90,8 @@ Panes := [].{
 		)
 	}
 
-	view : Context, { buttons : Button, icons : U32, scroll : F32 } -> List(Element)
-	view = |context, { buttons, icons, scroll }| [
+	view : Context, { buttons : Button, icons : U32, scroll : F32, width : F32 } -> List(Element)
+	view = |context, { buttons, icons, scroll, width }| [
 		Panel(
 			{
 				..Ui.default_panel,
@@ -98,7 +100,7 @@ Panes := [].{
 				height: Theme.grow,
 			},
 			[
-				menu_bar(context, { buttons, icons }),
+				menu_bar(context, { buttons, icons, width }),
 				Panel(
 					{ ..Ui.default_panel, width: Theme.grow, height: Theme.grow },
 					[tree_dock(context, { buttons, scroll }), stage(context, { buttons, icons })],
@@ -134,6 +136,9 @@ back_id = 1
 menu_back_id : U64
 menu_back_id = 6
 
+save_id : U64
+save_id = 7
+
 axes_id : U64
 axes_id = 30
 
@@ -156,6 +161,7 @@ bindings = |context| {
 		tools.map(|{ id, tool, .. }| { id, action: PickTool(tool) }),
 		menus(context).map(|{ id, menu, .. }| { id, action: ToggleMenu(menu) }),
 		[{ id: axes_id, action: SetAxes(other) }, { id: frame_id, action: SetFraming(next_framing(context)) }],
+		if (context.saves.is_unsaved) [{ id: save_id, action: Save }] else [],
 		match context.document {
 			House(_) => [{ id: back_id, action: ReturnToVillage }, { id: menu_back_id, action: ReturnToVillage }]
 			Village => sources(context).join_map(
@@ -206,12 +212,15 @@ menus = |context| [
 		id: 20,
 		menu: PrefabMenu,
 		title: "Prefab",
-		items: match context.document {
-			House(_) => [{ id: menu_back_id, title: "Back to village", state: Normal }]
-			Village => sources(context).map(
-				|{ path, name }| { id: menu_source_id(path), title: "Open ${name}", state: Normal },
-			)
-		},
+		items: List.join([
+			if (context.saves.is_unsaved) [{ id: save_id, title: "Save village", state: Normal }] else [],
+			match context.document {
+				House(_) => [{ id: menu_back_id, title: "Back to village", state: Normal }]
+				Village => sources(context).map(
+					|{ path, name }| { id: menu_source_id(path), title: "Open ${name}", state: Normal },
+				)
+			},
+		]),
 	},
 	{
 		id: 21,
@@ -232,8 +241,8 @@ horizontal = |pad| {
 	bottom: 0.0,
 }
 
-menu_bar : Panes.Context, { buttons : Button, icons : U32 } -> Element
-menu_bar = |context, { buttons, icons }| {
+menu_bar : Panes.Context, { buttons : Button, icons : U32, width : F32 } -> Element
+menu_bar = |context, { buttons, icons, width }| {
 	titles = menus(context).map(
 		|menu| {
 			is_open = context.controls.menu == Opened(menu.menu)
@@ -249,10 +258,11 @@ menu_bar = |context, { buttons, icons }| {
 			Panel(Ui.default_panel, if (is_open) [title, menu_list(menu.items, buttons)] else [title])
 		},
 	)
-	path = Panel(
-		in_parent(Ui.default_panel, { at: CenterCenter, offset: { x: 0.0, y: 0.0 } }),
-		[Text(Theme.mono("examples/village", { size: Small, color: Theme.dim }))],
-	)
+	project = Theme.mono("examples/village", { size: Small, color: Theme.dim })
+	path = Panel(in_parent(Ui.default_panel, { at: CenterCenter, offset: { x: 0.0, y: 0.0 } }), [Text(project)])
+	space = Panel({ ..Ui.default_panel, width: Theme.grow }, [])
+	# The centred path takes half its width from the right side.
+	status = save_status(context.saves, (width - Ui.measure_text(project).width) / 2.0 - 32.0)
 	Panel(
 		{
 			..Ui.default_panel,
@@ -271,12 +281,39 @@ menu_bar = |context, { buttons, icons }| {
 					pad: horizontal(12.0),
 					child_align: { x: Start, y: Center },
 				},
-				List.join([[wordmark(icons)], titles, [path]]),
+				List.join([[wordmark(icons)], titles, [space, status, path]]),
 			),
 			Theme.rule,
 		],
 	)
 }
+
+save_status : Saves.View, F32 -> Element
+save_status = |{ is_unsaved, result }, room| {
+	mark = |title, color| {
+		label = Theme.plain(title, { size: Small, color: Theme.text })
+		{
+			parts: [Theme.block({ size: 8.0, radius: 4.0, color }), Text(label)],
+			width: 8.0 + status_gap * 2.0 + Ui.measure_text(label).width,
+		}
+	}
+	badge =
+		if is_unsaved {
+			mark("Unsaved", Theme.accent)
+		} else if result == Saved {
+			mark("Saved", Theme.y)
+		} else {
+			{ parts: [], width: 0.0 }
+		}
+	error = match result {
+		NotSaved(reason) => [Text(Ui.fit_text(Theme.plain("Not saved. ${reason}", { size: Small, color: Theme.x }), room - badge.width))]
+		_ => []
+	}
+	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, error.concat(badge.parts))
+}
+
+status_gap : F32
+status_gap = 8.0
 
 wordmark : U32 -> Element
 wordmark = |icons| Panel(

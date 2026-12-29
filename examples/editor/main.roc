@@ -12,6 +12,7 @@ import Groups
 import Placement
 import Panes
 import Preview
+import Saves
 import Stage
 import Theme
 import editor.Editor
@@ -41,6 +42,7 @@ village = "prefab/village"
 Model : {
 	shell : Shell,
 	placement : Placement,
+	saves : Saves,
 	preview : [Loading, Missing, Ready(U32)],
 	manifest : Manifest,
 	buttons : Button,
@@ -82,7 +84,45 @@ init = |_config| {
 icons = "image/editor_icons"
 
 loaded : Model, Str, Manifest -> Model
-loaded = |_model, _pack, manifest| open_prefab(manifest, Village)
+loaded = |model, _pack, manifest| match model.preview {
+	Ready(_) => reload(model, manifest)
+	_ => open_prefab(manifest, Village)
+}
+
+# `loaded` runs again after each save. The new tree can also hold a
+# placement that an agent wrote.
+reload : Model, Manifest -> Model
+reload = |model, manifest| {
+	file = authored_prefab(manifest, village)
+	merged = model.saves.reload({ file: file.groups, open: village_prefab(model).groups })
+	edited = { ..file, groups: merged.groups }
+	name = model.shell.view().preview.prefab.name
+	{ prefab, document } = match model.document {
+		Village => { prefab: edited, document: Village }
+		House(_) => {
+			prefab: authored_prefab(manifest, name),
+			document: House({ node_count: Prefab.nodes(manifest, name).len(), parent: edited }),
+		}
+	}
+	shell = model.shell.reload(prefab)
+	{
+		..model,
+		manifest,
+		shell,
+		document,
+		saves: merged.saves,
+		changes: Preview.changes(manifest, shell.view().preview),
+		facts: Groups.read(manifest, authored_prefab(manifest, name)),
+		roots: Groups.roots(manifest, name),
+	}
+}
+
+# The village with its edits, also while a source is open.
+village_prefab : Model -> Editor.Prefab
+village_prefab = |model| match model.document {
+	Village => model.shell.view().preview.prefab
+	House({ parent, .. }) => parent
+}
 
 Destination : [Village, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
 
@@ -104,6 +144,7 @@ open_prefab = |manifest, destination| {
 	{
 		shell,
 		placement: Placement.init({}).model,
+		saves: Saves.start(prefab.groups),
 		preview: match Mesh.resolve(manifest, prefab.name) {
 			0 => Missing
 			id => Ready(id)
@@ -197,6 +238,7 @@ pane_context = |model| {
 		facts: model.facts,
 		roots: model.roots,
 		placement: model.placement.view(shell.preview),
+		saves: model.saves.view(village_prefab(model).groups),
 	}
 }
 
@@ -207,6 +249,7 @@ apply = |model, action| {
 	open = |destination| {
 		..open_prefab(model.manifest, destination),
 		placement: model.placement,
+		saves: model.saves,
 		window: model.window,
 		controls: { ..controls, menu: Closed, framing: WholeVillage },
 	}
@@ -220,7 +263,15 @@ apply = |model, action| {
 			House({ parent, .. }) => open(Back(parent))
 			Village => model
 		}
+		# `step` sends the Command after every other action.
+		Save => model
 	}
+}
+
+is_save_shortcut : Vocabulary.Input -> Bool
+is_save_shortcut = |input| {
+	modifiers = [Key.code(LeftControl), Key.code(RightControl), Key.code(LeftSuper), Key.code(RightSuper)]
+	input.pressed.contains(Key.code(S)) and modifiers.any(|key| input.held.contains(key))
 }
 
 # Resolve each click against the view that supplied the hit. Only the
@@ -247,8 +298,12 @@ step = |model, input, results, _dt| {
 			escape: if (input.pressed.contains(Key.code(Escape))) Pressed else Up,
 		},
 	)
+	is_edited = next.model.view().preview.prefab.groups != context.shell.preview.prefab.groups
+	# An edit clears the last result, but not one that comes in this step.
+	earlier = if (is_edited) model.saves.edited() else model.saves
 	updated = {
 		..model,
+		saves: earlier.receive({ prefab: village, results: input.saves }),
 		shell: next.model,
 		placement: placement.model,
 		buttons: pointer.buttons,
@@ -257,7 +312,14 @@ step = |model, input, results, _dt| {
 		window: input.window,
 		changes: if (next.commands.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
 	}
-	{ model: Panes.actions(context, pointer.events).fold(updated, apply), commands: [] }
+	actions = Panes.actions(context, pointer.events)
+	acted = actions.fold(updated, apply)
+	if actions.contains(Save) or is_save_shortcut(input) {
+		{ saves, commands } = acted.saves.send(village_prefab(acted))
+		{ model: { ..acted, saves }, commands }
+	} else {
+		{ model: acted, commands: [] }
+	}
 }
 
 notice : Str -> Vocabulary.Scene
@@ -320,6 +382,7 @@ view = |model| {
 				buttons: model.buttons,
 				icons: Image.resolve(model.manifest, icons),
 				scroll: Scroll.offset(model.tree),
+				width: model.window.width,
 			},
 		),
 		nodes: List.join([
@@ -708,8 +771,8 @@ expect {
 	original = click(selected, "Open source Prefab")?
 	back = click(source, "Back to village")?
 	reselected = click(back, "HouseA")?
-	{ source: view(source), village: view(reselected).nodes } == {
-		source: view(original),
+	{ source: view(source).nodes, village: view(reselected).nodes } == {
+		source: view(original).nodes,
 		village: view(moved).nodes,
 	}
 }
@@ -880,4 +943,156 @@ expect {
 		\\Marker: [0.25]
 		\\Grid lines: 10
 		\\Position: True
+}
+
+saved_file : List({ id : U64, pos : Vec3.Vec3 }) -> Manifest
+saved_file = |moves| assets.map(
+	|entry| match entry.content {
+		Prefab(nodes) if entry.name == village => {
+			..entry,
+			content: Prefab(
+				nodes.map(
+					|node| match moves.find_first(|move| node.path == [move.id]) {
+						Ok({ pos, .. }) => { ..node, pos }
+						Err(_) => node
+					},
+				),
+			),
+		}
+		_ => entry
+	},
+)
+
+still : Vocabulary.Input
+still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }
+
+# The app's Commands never come from `click`, so a save goes through the keys.
+save_keys : Vocabulary.Input
+save_keys = { ..still, held: [Key.code(LeftSuper), Key.code(S)], pressed: [Key.code(S)] }
+
+send : Model, Vocabulary.Input -> { model : Model, commands : List(Command) }
+send = |model, input| step(model, input, QueryResults.empty, 0.01)
+
+answered : Vocabulary.Input, [Saved, Failed(Vocabulary.SaveError)] -> Vocabulary.Input
+answered = |input, result| { ..input, saves: [{ prefab: village, result }] }
+
+moved_a : Vec3.Vec3
+moved_a = { x: 4.5, y: 2.0, z: 1.0 }
+
+moved_b : Vec3.Vec3
+moved_b = { x: 9.0, y: 0.0, z: 9.0 }
+
+## Save is in the menu only while an edit is unsaved. It sends the changed Group alone.
+expect {
+	selected = with_house_a(move_tool)?
+	moved = click(selected, "+0.5")?
+	menu = click(moved, "Prefab")?
+	item = labels(view(menu).ui, 0).find_first(|label| label.text == "Save village") ? |_| NotFound
+	press = { ..still, pointer: { ..Input.empty.pointer, pressed: [0], released: [0] } }
+	saved = step(menu, press, { ..QueryResults.empty, ui: { over: [item.id], scroll: [] } }, 0.01)
+	sent = [SavePrefab({ prefab: village, groups: [{ id: 11, pos: moved_a, rot: Prefab.identity.rot, scale: Prefab.identity.scale }] })]
+	actual =
+		\\Before an edit: ${Str.inspect(shows(click(selected, "Prefab")?, "Save village"))}
+		\\Mark: ${Str.inspect([selected, moved].map(|model| shows(model, "Unsaved")))}
+		\\Menu: ${Str.inspect(saved.commands == sent)}
+		\\Command S: ${Str.inspect(send(moved, save_keys).commands == sent)}
+		\\Control S: ${Str.inspect(send(moved, { ..save_keys, held: [Key.code(LeftControl), Key.code(S)] }).commands == sent)}
+		\\S alone: ${Str.inspect(send(moved, { ..save_keys, held: [Key.code(S)] }).commands.len())}
+		\\Nothing to save: ${Str.inspect(send(selected, save_keys).commands.len())}
+	actual ==
+		\\Before an edit: False
+		\\Mark: [False, True]
+		\\Menu: True
+		\\Command S: True
+		\\Control S: True
+		\\S alone: 0
+		\\Nothing to save: 0
+}
+
+## After a save the mark says Saved. An edit in the step that gets the result stays unsaved.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	pending = send(moved, save_keys).model
+	saved = send(pending, answered(still, Saved)).model
+	plus = labels(view(pending).ui, 0).find_first(|label| label.text == "+0.5") ? |_| NotFound
+	press = { ..still, pointer: { ..Input.empty.pointer, pressed: [0], released: [0] } }
+	edited = step(pending, answered(press, Saved), { ..QueryResults.empty, ui: { over: [plus.id], scroll: [] } }, 0.01).model
+	again = send(edited, save_keys).commands
+	actual =
+		\\Saved: ${Str.inspect(shows(saved, "Saved") and !shows(saved, "Unsaved"))}
+		\\Edited: ${Str.inspect(shows(edited, "Unsaved") and !shows(edited, "Saved"))}
+		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, groups: [{ id: 11, pos: { ..moved_a, x: 5.0 }, rot: Prefab.identity.rot, scale: Prefab.identity.scale }] })])}
+	actual ==
+		\\Saved: True
+		\\Edited: True
+		\\Next save: True
+}
+
+## A failed save names its reason and keeps the edit. The next edit clears the reason, and a selection does not.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	failed = send(send(moved, save_keys).model, answered(still, Failed(WriteFailed("/work/assets/prefabs/village.json: Permission denied")))).model
+	reason = "Not saved. village.json: Permission denied"
+	actual =
+		\\Reason: ${Str.inspect(shows(failed, reason) and shows(failed, "Unsaved"))}
+		\\Edit: ${Str.inspect(shows(failed, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\After a selection: ${Str.inspect(shows(click(failed, "HouseB")?, reason))}
+		\\After an edit: ${Str.inspect(shows(click(failed, "+0.5")?, reason))}
+		\\After the next save: ${Str.inspect(shows(send(failed, save_keys).model, reason))}
+		\\Same Command: ${Str.inspect(send(failed, save_keys).commands == send(moved, save_keys).commands)}
+	actual ==
+		\\Reason: True
+		\\Edit: True
+		\\After a selection: True
+		\\After an edit: False
+		\\After the next save: False
+		\\Same Command: True
+}
+
+## The new tree can come before or after the result. Both keep the selection, tool, framing and open menu.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	open = click(click(moved, "Frame Group")?, "View")?
+	pending = send(open, save_keys).model
+	file = saved_file([{ id: 11, pos: moved_a }])
+	before = send(loaded(pending, "editor", file), answered(still, Saved)).model
+	after = loaded(send(pending, answered(still, Saved)).model, "editor", file)
+	actual =
+		\\Same view: ${Str.inspect(view(before) == view(after))}
+		\\Camera: ${Str.inspect(view(before).camera == view(open).camera)}
+		\\Menu and tool: ${Str.inspect(shows(before, "Grid 2") and shows(before, "+0.5"))}
+		\\Placement: ${Str.inspect(shows(before, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\Saved: ${Str.inspect(shows(before, "Saved") and !shows(before, "Unsaved"))}
+		\\Reopened: ${Str.inspect(shows(click(loaded(init(Config.empty).model, "editor", file), "HouseA")?, "POSITION x 4.5 y 2.0 z 1.0"))}
+	actual ==
+		\\Same view: True
+		\\Camera: True
+		\\Menu and tool: True
+		\\Placement: True
+		\\Saved: True
+		\\Reopened: True
+}
+
+## A new tree brings an agent's placement of HouseB and keeps the unsaved edit of HouseA, also while a source is open.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	source = click(moved, "Open source Prefab")?
+	file = saved_file([{ id: 44, pos: moved_b }])
+	back = click(loaded(source, "editor", file), "Back to village")?
+	seen = [loaded(moved, "editor", file), back].map(
+		|model| {
+			house_b = click(model, "HouseB")
+			house_a = click(model, "HouseA")
+			lists = |found, text| found.map_ok(|each| shows(each, text)) ?? False
+			lists(house_b, "POSITION x 9.0 y 0.0 z 9.0") and lists(house_a, "POSITION x 4.5 y 2.0 z 1.0")
+		},
+	)
+	sent = send(back, save_keys).commands
+	only_a = sent.join_map(
+		|command| match command {
+			SavePrefab({ groups, .. }) => groups.map(|group| group.id)
+			_ => []
+		},
+	)
+	{ seen, source: shows(loaded(source, "editor", file), "house_a Source Prefab"), only_a } == { seen: [True, True], source: True, only_a: [11] }
 }
