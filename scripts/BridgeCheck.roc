@@ -695,7 +695,7 @@ check_restart! = |{ io, suffix, log_dir }| {
 			},
 		},
 	)?
-	names = Path.list!(path_of("${store}/rocco-bridge-echo"))?.map(|path| path.display().split_on("/").last() ?? "")
+	names = names_in!("${store}/rocco-bridge-echo")?
 	check!(names.len() == 2 and names.all(|name| name.contains("value-")), "restart: the Store holds one file for each value: ${Str.inspect(names)}")?
 	wait_for_free_port!(io, port)
 }
@@ -838,13 +838,15 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 			drive!,
 		},
 	)?
-	names = Path.list!(path_of("${store}/rocco-editor"))?.map(|path| path.display().split_on("/").last() ?? "")
+	names = names_in!("${store}/rocco-editor")?
 	check!(names == ["value-theme"], "launcher: the Store keeps the UI theme and no removed project: ${Str.inspect(names)}")?
 	wait_for_free_port!(io, port)?
 	check_relative_project!({ io, suffix, log_dir })?
 	check_project_starts!({ io, suffix, log_dir }, shot)?
 	check_new_project!({ io, suffix, log_dir }, shot)
 }
+
+names_in! = |folder| Ok(Path.list!(path_of(folder))?.map(|path| path.filename().map_ok(Path.display) ?? ""))
 
 # The values in a Store of the Editor whose key starts with a text.
 store_values! = |store, start| {
@@ -1001,7 +1003,7 @@ check_new_project! = |{ io, suffix, log_dir }, shot| {
 	check!(tool.is_ok(), "new project: tools.roc project new: ${Str.inspect(tool)}")?
 	same = Project.tree!(path_of(made))? == Project.tree!(path_of("${games}/by-tool"))?
 	check!(same, "new project: the Editor and tools.roc project new make the same files")?
-	left = Path.list!(path_of(games))?.map(|path| path.filename().map_ok(Path.display) ?? "").sort_with(Text.compare)
+	left = names_in!(games)?.sort_with(Text.compare)
 	check!(left == ["by-tool", "orchard", "orchard-run"], "new project: nothing else is left in the parent folder: ${Str.inspect(left)}")
 }
 
