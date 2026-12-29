@@ -448,7 +448,10 @@ seam_make_project :: proc(s: ^Seam, make_project: ^Make_Project_Command) -> Proj
 	case .Not_Supported:
 		failed.tag = .NotSupported
 	case .Write_Failed:
-		failed^ = {tag = .WriteFailed, payload = {write_failed = {why = roc_str_from_slice(answer.why), left = roc_str_from_slice(answer.left)}}}
+		failed^ = {tag = .WriteFailed, payload = {write_failed = {why = roc_str_from_slice(answer.why), left = {tag = .Nothing}}}}
+		if answer.left != "" {
+			failed.payload.write_failed.left = {tag = .Part, payload = {part = roc_str_from_slice(answer.left)}}
+		}
 	}
 	return entry
 }

@@ -90,8 +90,8 @@ failure_of = |error| match error {
 	BadName => Other("A project cannot have this name. Use another one.")
 	NoTemplate => Other("This Editor has no Template for a new project. Its assets folder is not whole.")
 	NotSupported => Other("This system cannot make a folder.")
-	WriteFailed({ why, left: "" }) => Other("The system did not make the project: ${why}. Nothing changed.")
-	WriteFailed({ why, left }) => Other("The system did not make the project: ${why}. Remove ${left}, which holds a part of it.")
+	WriteFailed({ why, left: Nothing }) => Other("The system did not make the project: ${why}. Nothing changed.")
+	WriteFailed({ why, left: Part(left) }) => Other("The system did not make the project: ${why}. Remove ${left}, which holds a part of it.")
 }
 
 value_reason : Vocabulary.ValueError -> Str
@@ -119,7 +119,7 @@ expect {
 
 ## A new project comes back made, or with what the person can change. A part that stays has its path in the reason.
 expect {
-	results = [Made, Failed(NotEmpty), Failed(WriteFailed({ why: "disk full", left: "" })), Failed(WriteFailed({ why: "disk full", left: "/g/.rocco-new-1" }))]
+	results = [Made, Failed(NotEmpty), Failed(WriteFailed({ why: "disk full", left: Nothing })), Failed(WriteFailed({ why: "disk full", left: Part("/g/.rocco-new-1") }))]
 	Host.answers({ ..Input.empty, projects: results.map(|result| { folder: "/g/a", result }) }) == [
 		Made("/g/a"),
 		NotMade({ folder: "/g/a", failure: NotEmpty }),

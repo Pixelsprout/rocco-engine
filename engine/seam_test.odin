@@ -400,7 +400,9 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 		fake.failed = failed.tag
 		if failed.tag == .WriteFailed {
 			fake.why = strings.clone(roc_str_string(&failed.payload.write_failed.why), context.temp_allocator)
-			fake.left = strings.clone(roc_str_string(&failed.payload.write_failed.left), context.temp_allocator)
+			if failed.payload.write_failed.left.tag == .Part {
+				fake.left = strings.clone(roc_str_string(&failed.payload.write_failed.left.payload.part), context.temp_allocator)
+			}
 		}
 	}
 	g_fake.saves = make([]Fake_Save, input.saves.length, context.temp_allocator)

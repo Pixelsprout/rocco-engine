@@ -354,8 +354,9 @@ Vocabulary := [].{
 	## - `NotEmpty`: the folder holds something, or its path is a file or a link.
 	## - `NotSupported`: a web page cannot make a folder.
 	## - `WriteFailed`: the system did not take a file. `why` is its reason.
-	##   `left` is the path of the part that the host could not remove, or `""`.
-	ProjectError : [BadFolder, BadName, NoEngine, NoParent, NoPath, NoTemplate, NotEmpty, NotSupported, WriteFailed({ why : Str, left : Str })]
+	##   `left` is `Nothing`, or the path of the `Part` that the host could not
+	##   remove.
+	ProjectError : [BadFolder, BadName, NoEngine, NoParent, NoPath, NoTemplate, NotEmpty, NotSupported, WriteFailed({ why : Str, left : [Nothing, Part(Str)] })]
 
 	## One connected gamepad at one step. Use `GamepadButton` to name the buttons.
 	##

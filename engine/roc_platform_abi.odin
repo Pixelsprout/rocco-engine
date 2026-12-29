@@ -1375,12 +1375,12 @@ Roc_Step_Arg1_Projects :: struct {
 	result: Roc_Step_Arg1_Projects_Result,
 }
 
-#assert(size_of(Roc_Step_Arg1_Projects) == (88 when ROC_POINTER_64 else 44))
+#assert(size_of(Roc_Step_Arg1_Projects) == (96 when ROC_POINTER_64 else 48))
 #assert(align_of(Roc_Step_Arg1_Projects) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg1_Projects, folder) == 0)
 #assert(size_of(type_of(Roc_Step_Arg1_Projects{}.folder)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Step_Arg1_Projects, result) == (24 when ROC_POINTER_64 else 12))
-#assert(size_of(type_of(Roc_Step_Arg1_Projects{}.result)) == (64 when ROC_POINTER_64 else 32))
+#assert(size_of(type_of(Roc_Step_Arg1_Projects{}.result)) == (72 when ROC_POINTER_64 else 36))
 
 Roc_Step_Arg1_Projects_Result_Tag :: enum u8 {
 	Failed = 0,
@@ -1396,9 +1396,9 @@ Roc_Step_Arg1_Projects_Result :: struct {
 	tag: Roc_Step_Arg1_Projects_Result_Tag,
 }
 
-#assert(size_of(Roc_Step_Arg1_Projects_Result) == (64 when ROC_POINTER_64 else 32))
+#assert(size_of(Roc_Step_Arg1_Projects_Result) == (72 when ROC_POINTER_64 else 36))
 #assert(align_of(Roc_Step_Arg1_Projects_Result) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Step_Arg1_Projects_Result, tag) == (56 when ROC_POINTER_64 else 28))
+#assert(offset_of(Roc_Step_Arg1_Projects_Result, tag) == (64 when ROC_POINTER_64 else 32))
 
 Roc_Step_Arg1_Projects_Result_Failed_Tag :: enum u8 {
 	BadFolder = 0,
@@ -1421,21 +1421,39 @@ Roc_Step_Arg1_Projects_Result_Failed :: struct {
 	tag: Roc_Step_Arg1_Projects_Result_Failed_Tag,
 }
 
-#assert(size_of(Roc_Step_Arg1_Projects_Result_Failed) == (56 when ROC_POINTER_64 else 28))
+#assert(size_of(Roc_Step_Arg1_Projects_Result_Failed) == (64 when ROC_POINTER_64 else 32))
 #assert(align_of(Roc_Step_Arg1_Projects_Result_Failed) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Step_Arg1_Projects_Result_Failed, tag) == (48 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Step_Arg1_Projects_Result_Failed, tag) == (56 when ROC_POINTER_64 else 28))
 
 Roc_Step_Arg1_Projects_Result_Failed_WriteFailed :: struct {
-	left: Roc_Str,
+	left: Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left,
 	why: Roc_Str,
 }
 
-#assert(size_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed) == (56 when ROC_POINTER_64 else 28))
 #assert(align_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed, left) == 0)
-#assert(size_of(type_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed{}.left)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed, why) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed{}.left)) == (32 when ROC_POINTER_64 else 16))
+#assert(offset_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed, why) == (32 when ROC_POINTER_64 else 16))
 #assert(size_of(type_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed{}.why)) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left_Tag :: enum u8 {
+	Nothing = 0,
+	Part = 1,
+}
+
+Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left_Payload :: struct #raw_union {
+	part: Roc_Str,
+}
+
+Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left :: struct {
+	payload: Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left_Payload,
+	tag: Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left_Tag,
+}
+
+#assert(size_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left, tag) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Step_Arg1_Restarts_Tag :: enum u8 {
 	BadArgs = 0,
@@ -3626,8 +3644,15 @@ roc_step_arg1_projects_result_failed_decref :: proc(value: Roc_Step_Arg1_Project
 }
 
 roc_step_arg1_projects_result_failed_writefailed_decref :: proc(value: Roc_Step_Arg1_Projects_Result_Failed_WriteFailed) {
-	roc_str_decref(value.left)
+	roc_step_arg1_projects_result_failed_writefailed_left_decref(value.left)
 	roc_str_decref(value.why)
+}
+
+roc_step_arg1_projects_result_failed_writefailed_left_decref :: proc(value: Roc_Step_Arg1_Projects_Result_Failed_WriteFailed_Left) {
+	#partial switch value.tag {
+	case .Part:
+		roc_str_decref(value.payload.part)
+	}
 }
 
 roc_step_arg1_restarts_decref :: proc(value: Roc_Step_Arg1_Restarts) {
@@ -4249,6 +4274,7 @@ roc_decref :: proc {
 	roc_step_arg1_projects_result_decref,
 	roc_step_arg1_projects_result_failed_decref,
 	roc_step_arg1_projects_result_failed_writefailed_decref,
+	roc_step_arg1_projects_result_failed_writefailed_left_decref,
 	roc_step_arg1_restarts_decref,
 	roc_step_arg1_saves_decref,
 	roc_step_arg1_saves_result_decref,
