@@ -519,8 +519,10 @@ axis. The Values tab of the example has three.
 
 A click on a field selects the whole number, so the person can type another
 one at once. A second click puts the caret at the pointer. The person can type
-digits, a minus and a period, on every keyboard layout, and the field ignores
-other typed characters. A paste goes in as it is.
+digits, a minus, a period and a comma, on every keyboard layout, and the field
+ignores other typed characters. The decimal mark is the period, so `1,5` is not a
+number: the field shows it as an error instead of reading it as 15. A paste goes
+in as it is.
 
 While the text is not a finite number, the field has the error colour and
 nothing applies. Enter and Tab then keep the edit open, and a press elsewhere

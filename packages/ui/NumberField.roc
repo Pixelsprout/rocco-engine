@@ -11,7 +11,8 @@ import Widget
 ## says which field got a new one.
 ##
 ## It takes the editing keys, the copies and the pastes of a TextField. The
-## person can type digits, a minus and a period, and paste any text.
+## person can type digits, a minus, a period and a comma, and paste any text. A
+## comma is not part of a number here, so it shows as an error.
 NumberField :: { line : TextLine }.{
 
 	## One number. `limit` is what the field accepts: any finite number, or
@@ -50,7 +51,7 @@ NumberField :: { line : TextLine }.{
 	## when `Input.copies` says that the clipboard has it.
 	update : NumberField, { input : TextLine.Input(_, _), results : TextLine.Results(_, _), events : List(Widget.Event), focus : Focus, fields : List(Field), is_finished : Bool, theme : Ui.Theme, dt : F32 } -> { number : NumberField, focus : Focus, applied : [Applied({ id : U64, value : F32 }), Unchanged], copies : List(Str) }
 	update = |{ line }, { input, results, events, focus, fields, is_finished, theme, dt }| {
-		typed = Str.from_utf8_lossy(input.text.to_utf8().keep_if(|byte| (byte >= '0' and byte <= '9') or byte == '-' or byte == '.'))
+		typed = Str.from_utf8_lossy(input.text.to_utf8().keep_if(|byte| (byte >= '0' and byte <= '9') or ['-', '.', ','].contains(byte)))
 		pastes = input.pastes.map(
 			|paste| match paste {
 				Pasted(text) => Pasted(text.trim())
@@ -182,8 +183,15 @@ expect {
 	seen.map(shown) == ["1: 4.0|", "1: 4.|0", "1: 4|0", "1: 4|0", "1: 4|.0"]
 }
 
-## Typed characters go in at the caret. Only digits, a minus and a period do.
-expect shown(type_text(press(type_text(press(edit(begin, 1), [Backspace]), "2a, 5"), [Left, Left, Left, Left]), "-")) == "1: -|4.25"
+## Typed characters go in at the caret. Only digits, a minus, a period and a comma do.
+expect shown(type_text(press(type_text(press(edit(begin, 1), [Backspace]), "2a 5"), [Left, Left, Left, Left]), "-")) == "1: -|4.25"
+
+## A comma stays in the text, which is then no number, so it never applies as another one.
+expect {
+	typed = type_text(click(begin, 1), "1,5")
+	done = press(typed, [Enter])
+	(shown(typed), drawn(typed, 1).border, shown(done), done.applied) == ("1: 1,5|", Ui.dark.error, "1: 1,5|", [])
+}
 
 ## Enter applies the number once, ends the edit and keeps the focus. Enter again starts the next edit.
 expect {
