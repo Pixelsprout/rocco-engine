@@ -33,15 +33,16 @@ The Editor loads the Prefab and its dependencies in one Pack. The first load
 of the village can take a minute. The host expands the Prefab in the Editor's
 own Scene. No game process is needed. The rest of this page uses the village.
 
-The Tree is docked on the left. The rest of the window is the Stage, where
-the tools, the Properties card and the snap capsule float over the Scene.
+The Tree is the Pane on the left. The rest of the window is the Scene pane,
+where the Edit modes, the Properties card and the snap capsule float over the
+Scene.
 
 1. Click **HouseA** in the Tree. The row opens to show the nested house and
    the ten windows authored alongside it. The Scene outlines the Group and
    draws its x, y and z axis lines from its pivot. Properties shows its
    local transform and its World Pose.
-2. Pick a tool from the rail at the top left of the Stage. **Select** shows
-   the values alone. **Move** adds steps of 0.5 units under each Position
+2. Pick an Edit mode from the rail at the top left of the Scene pane.
+   **Select** shows the values alone. **Move** adds steps of 0.5 units under each Position
    field, **Rotate** turns by 15 degrees about local Y, and **Scale** changes
    all three components by 0.125. Scale stays positive. Rotation is a
    quaternion: the fields show x, y and z, and World Pose shows all of
@@ -98,7 +99,7 @@ still writes your other edits. The Tree then shows the file, and the menu bar
 says **The edit of HouseA had no Group to go to.** until your next save. The
 Editor never writes that edit to another Group.
 
-`source/icons.svg` draws the logo and the tool icons of
+`source/icons.svg` draws the logo and the Edit mode icons of
 `assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
 with a transparent background.
 
@@ -113,11 +114,11 @@ to let the Pack load.
 | Button | Pointer | Result |
 | --- | --- | --- |
 | HouseA | `100,157` | Position (0, 0, 0), identity rotation, unit scale |
-| Move tool | `342,136` | Steps under Position |
+| Move mode | `342,136` | Steps under Position |
 | X +0.5 | `1183,222` | Position (0.5, 0, 0) |
-| Rotate tool | `342,170` | Steps under Rotation |
+| Rotate mode | `342,170` | Steps under Rotation |
 | +15 deg yaw | `1322,283` | World Pose rot (0, 0.131, 0, 0.991) |
-| Scale tool | `342,204` | Steps under Scale |
+| Scale mode | `342,204` | Steps under Scale |
 | +0.125 | `1322,344` | Scale (1.125, 1.125, 1.125) |
 | Open source Prefab | `1254,525` | Original house without the village windows |
 | Back to village | `1254,167` | The village with the edits and no selection |
@@ -130,7 +131,7 @@ are (3.375, 3.375, 2.25).
 
 ### Check Village Placement
 
-Select HouseA in a fresh village, pick the Move tool and click **X -0.5** at
+Select HouseA in a fresh village, pick the Move mode and click **X -0.5** at
 `1138,222` and **Z +0.5** at `1367,222` once each. Properties should show
 Position **(-0.5, 0, 0.5)**, identity rotation and unit scale. Choose **Grid 1**
 from the **View** menu. The orange marker at the center of the grid predicts

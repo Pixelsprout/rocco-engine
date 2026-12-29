@@ -1,4 +1,4 @@
-import Stage
+import ScenePane
 import Theme
 import editor.Editor
 import linalg.Vec3
@@ -69,7 +69,7 @@ target = |pos, spacing| {
 
 marker : Vec3.Vec3 -> Node
 marker = |pos| Draw({
-	..Stage.flat(Theme.accent),
+	..ScenePane.flat(Theme.accent),
 	id: 3,
 	pos,
 	mesh: Mesh.primitive(Sphere),

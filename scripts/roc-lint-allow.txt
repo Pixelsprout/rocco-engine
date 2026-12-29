@@ -87,7 +87,6 @@ bench/model-size/main.roc: positional-arguments: cube_draw
 examples/cards/main.roc: positional-arguments: card_draw
 examples/cards/main.roc: positional-arguments: update
 examples/entity-game/main.roc: positional-arguments: draw
-examples/entity-game/main.roc: positional-arguments: drop
 examples/entity-game/main.roc: positional-arguments: entity_at
 examples/entity-game/main.roc: positional-arguments: entity_nodes
 examples/entity-game/main.roc: positional-arguments: leaves
