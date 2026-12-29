@@ -35,6 +35,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	if s.capture.on { capture_frame_begin(&s.capture, s.frame_count+1, s.steps, platform.frame_duration, platform.window, platform.capture_start) }
 	s.input.pointer.locked = platform.mouse_locked
 	frame_time := platform.frame_duration if s.mode == .Real_Clock else s.clock.fixed_dt
+	s.small_scenes.limited = s.mode == .Real_Clock && !s.bridge.on
 	// A paused Bridge Frame runs no step, so it runs no upload pass either:
 	// the Model changes only in the steps that a Driver asks for.
 	// A blocking pass cannot wait for a fetch on the web, so the Frame runs no
@@ -51,7 +52,9 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	for dt in clock_next_step(&s.clock) {
 		// seam_step consumes the results. Every step of a Frame gets the ui
 		// of the last hit test.
+		// The Scene of the step before has no pictures yet.
 		if steps > 0 {
+			clear(&s.ui.drawn)
 			seam_set_ui(&s.seam, ui_results(&s.ui))
 		}
 		before := roc_heap_counters()

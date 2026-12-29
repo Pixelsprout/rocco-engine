@@ -106,8 +106,13 @@ renderer_ui :: proc(ctx: rawptr, quads: []Ui_Quad, screen: [2]f32) {
 	r := (^Renderer)(ctx)
 	g := &r.ui
 	assert(len(quads) * 4 <= len(g.scratch))
+	// A picture is a render target, whose rows run up from the bottom on GL.
+	origin_top_left := sg.query_features().origin_top_left
 	for q, i in quads {
 		corners := ui_quad_vertices(q)
+		if q.kind == .Small_Scene && !origin_top_left {
+			for &corner in corners { corner.uv.y = 1 - corner.uv.y }
+		}
 		copy(g.scratch[i * 4:], corners[:])
 	}
 	buffer_write(g.vertices, g.scratch[:len(quads) * 4])
@@ -133,6 +138,9 @@ renderer_ui :: proc(ctx: rawptr, quads: []Ui_Quad, screen: [2]f32) {
 
 // Image id 0 is the checker, which keeps its hard edges.
 ui_texture_binding :: proc(r: ^Renderer, texture: Ui_Texture) -> (sg.View, sg.Sampler) {
+	if texture.picture {
+		return r.small_scenes.pictures[texture.image].layer.texture, r.ui.atlas.sampler
+	}
 	if image, ok := image_lookup(&r.images, texture.image); ok {
 		return image.view, r.images.nearest if texture.filter == .Nearest else r.images.linear
 	}

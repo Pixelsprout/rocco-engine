@@ -13,6 +13,9 @@ SKINNED_DRAW_LIMIT :: 256
 SHADOW_UNIFORM_SLOTS :: (size_of(Shadow_Vs_Params) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN
 MAIN_UNIFORM_SLOTS :: (size_of(Vs_Params) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN + (size_of(Fs_Params) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN
 LIGHTS_UNIFORM_SLOTS :: (size_of(Fs_Lights) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN
+// Each part draw reserves these, and more for each shadow cascade.
+DRAW_UNIFORM_SLOTS :: 14
+CASCADE_UNIFORM_SLOTS :: 4
 // The slots outside the Draws: the lights once per pipeline before the sky,
 // the sky, the bloom, the tone map, the UI, two for the debug lines and two
 // blocks per particle source.
@@ -23,7 +26,7 @@ BLOOM_UNIFORM_SLOTS :: BLOOM_MIP_LIMIT
 // fit one. The limit takes MAX_CASCADES for every game.
 DRAW_LIMIT ::
 	((1 << 31 - 1) / UNIFORM_ALIGN - UNIFORM_SPARE_SLOTS - IMPOSTOR_UNIFORM_BYTES / UNIFORM_ALIGN - 4 * FAR_GROUND_PIECE_LIMIT - SCATTER_UNIFORM_SLOTS - (3 + MAX_CASCADES) * SKINNED_DRAW_LIMIT * size_of(Skin_Params) / UNIFORM_ALIGN) /
-	(14 + MAX_CASCADES * 4)
+	(DRAW_UNIFORM_SLOTS + MAX_CASCADES * CASCADE_UNIFORM_SLOTS)
 
 #assert(size_of(Vs_Params) <= UNIFORM_ALIGN && size_of(Shadow_Vs_Params) <= UNIFORM_ALIGN && size_of(Fs_Params) <= 128 && size_of(Fs_Lights) <= 512)
 // The 5 is one block each for the sky, the tone map and the UI, and one for
@@ -93,6 +96,7 @@ Renderer :: struct {
 	ui:                 Ui_Gpu,
 	particles:          Particle_Gpu,
 	debug_lines:        Debug_Line_Gpu,
+	small_scenes:       Small_Scene_Gpu,
 	sample_count:       i32,
 	target:             Render_Target,
 	// Taken when the Main pass begins, where the wait for the drawable is
@@ -115,22 +119,22 @@ Shadow_Map :: struct {
 // each Image, the shadow map, the font atlas and the UI's checker need one
 // more. Each Sky adds two lighting cubes. Missing skies share one black cube.
 // The Images add their Linear and Nearest samplers.
-// The render target adds its images.
+// The render target and the Small Scenes add their images.
 texture_pool_size :: proc(capacity: Capacity) -> i32 {
-	return i32(2 * MESH_TEXTURE_LIMIT * capacity.meshes + 2 + 4 * capacity.skies + 1 + 2 * capacity.images + 2 + 1 + 1 + 1 + TARGET_IMAGES + SHADER_ASSET_LIMIT * SHADER_TEXTURE_LIMIT)
+	return i32(2 * MESH_TEXTURE_LIMIT * capacity.meshes + 2 + 4 * capacity.skies + 1 + 2 * capacity.images + 2 + 1 + 1 + 1 + TARGET_IMAGES + SHADER_ASSET_LIMIT * SHADER_TEXTURE_LIMIT + SMALL_SCENE_IMAGES)
 }
 
 // The shadow map adds one depth view per cascade to its texture view, and
-// the render target adds its views.
+// the render target and the Small Scenes add their views.
 view_pool_size :: proc(capacity: Capacity) -> i32 {
-	return texture_pool_size(capacity) + MAX_CASCADES + TARGET_VIEWS - TARGET_IMAGES + 3
+	return texture_pool_size(capacity) + MAX_CASCADES + TARGET_VIEWS - TARGET_IMAGES + 3 + SMALL_SCENE_VIEWS - SMALL_SCENE_IMAGES
 }
 
 // Each part reserves Colour, scene depth, Selection, and shadow uniforms.
 // Each skinned part also reserves a palette for each pass.
 uniform_buffer_size :: proc(capacity: Capacity, cascades: int) -> i32 {
 	skins := (3 + cascades) * skinned_draw_capacity(int(capacity.draws)) * size_of(Skin_Params)
-	slots := 14 + cascades * 4
+	slots := DRAW_UNIFORM_SLOTS + cascades * CASCADE_UNIFORM_SLOTS
 	return i32(IMPOSTOR_UNIFORM_BYTES + (slots * int(capacity.draws) + UNIFORM_SPARE_SLOTS + 4 * FAR_GROUND_PIECE_LIMIT + SCATTER_UNIFORM_SLOTS) * UNIFORM_ALIGN + skins)
 }
 
@@ -406,6 +410,8 @@ renderer_begin_pass :: proc(ctx: rawptr, pass: Pass, view: int, clear_colour: Rg
 		gfx_begin_pass({action = coverage_pass_action(), attachments = r.target.post.selection.coverage.attachments, label = "selection"})
 	case .Post:
 		render_target_begin_post(&r.target)
+	case .Small_Scene:
+		renderer_begin_small_scene_pass(r, clear_colour)
 	}
 }
 
@@ -468,6 +474,7 @@ buffer_write :: proc(buffer: sg.Buffer, data: []$T) {
 
 renderer_end_frame :: proc(r: ^Renderer) {
 	r.instance_slots_used = 0
+	r.small_scenes.used = 0
 }
 
 // Every apply_pipeline of the Shadow and Main passes goes through here, so
@@ -624,6 +631,10 @@ renderer_submits :: proc(r: ^Renderer) -> Frame_Render_Submits {
 		upload_particles = renderer_upload_particles,
 		submit_particles = renderer_submit_particles,
 		submit_debug_lines = renderer_debug_lines,
+		fit_small_scenes = renderer_fit_small_scenes,
+		begin_small_scene = renderer_begin_small_scene,
+		submit_picture = renderer_picture,
+		drop_picture = renderer_drop_picture,
 		ctx = r,
 	}
 }

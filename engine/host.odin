@@ -70,6 +70,8 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	s.renderer.shaders = &s.packs.shaders
  s.renderer.packs=&s.packs
 	s.frame_render.packs = &s.packs
+	small_scenes_init(&s.small_scenes, context.allocator)
+	s.frame_render.small_scenes = &s.small_scenes
 	clock_init(&s.clock, s.launch.step_hz)
 	saved := store_read(&s.store, context.allocator)
 	defer store_values_destroy(saved, context.allocator)
@@ -108,6 +110,7 @@ host_destroy :: proc(s: ^State) {
 	audio_shutdown(&s.audio)
 	particles_destroy(&s.particles)
 	frame_render_destroy(&s.frame_render)
+	small_scenes_destroy(&s.small_scenes)
 	ui_destroy(&s.ui)
 	input_destroy(&s.input)
 	span_sink_destroy(&s.spans)

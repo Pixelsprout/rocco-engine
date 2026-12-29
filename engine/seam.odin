@@ -254,6 +254,9 @@ seam_set_ui :: proc(s: ^Seam, ui: Ui_Results) {
 	if s.results.ui.scroll.length > 0 {
 		roc_list_decref(s.results.ui.scroll)
 	}
+	if s.results.ui.drawn.length > 0 {
+		roc_list_decref(s.results.ui.drawn)
+	}
 	s.results.ui = ui
 }
 

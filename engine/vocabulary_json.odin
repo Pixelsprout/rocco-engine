@@ -196,6 +196,22 @@ json_write_scene :: proc(b: ^strings.Builder, scene: ^Scene) {
 	json_write_list(b, scene.queries, json_write_query)
 	json_key(b, "debug")
 	json_write_debug(b, &scene.debug)
+	json_key(b, "small_scenes")
+	json_write_list(b, scene.small_scenes, json_write_small_scene)
+	strings.write_byte(b, '}')
+}
+
+json_write_small_scene :: proc(b: ^strings.Builder, small: ^Small_Scene) {
+	json_key(b, "id", first = true)
+	strings.write_u64(b, small.id)
+	json_key(b, "camera")
+	json_write_camera(b, &small.camera)
+	json_key(b, "nodes")
+	json_write_list(b, small.nodes, json_write_node)
+	json_key(b, "environment")
+	json_write_environment(b, &small.environment)
+	json_key(b, "update")
+	json_write_tag(b, small.update)
 	strings.write_byte(b, '}')
 }
 
@@ -304,6 +320,8 @@ json_write_ui_results :: proc(b: ^strings.Builder, ui: ^Ui_Results) {
 	strings.write_byte(b, '}')
 	json_key(b, "scroll")
 	json_write_list(b, ui.scroll, json_write_scroll_size)
+	json_key(b, "drawn")
+	json_write_ids(b, ui.drawn)
 	strings.write_byte(b, '}')
 }
 
@@ -762,6 +780,10 @@ json_write_panel_config :: proc(b: ^strings.Builder, config: ^Panel_Config) {
 		json_key(b, "fit")
 		json_write_tag(b, show._1)
 		strings.write_string(b, "}}")
+	case .SmallScene:
+		json_key(b, "SmallScene", first = true)
+		strings.write_u64(b, config.image.payload.small_scene)
+		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, '}')
 }

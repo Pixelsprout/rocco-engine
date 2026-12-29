@@ -684,11 +684,17 @@ float outside(float d) {
     return smoothstep(-0.5, 0.5, d);
 }
 
-// shape.w is the Ui_Quad_Kind: 0 a rect, 1 a glyph, 2 an Image, 3 a border.
-// The Image is sRGB, so the sample is linear, like the tint.
+// shape.w is the Ui_Quad_Kind: 0 a rect, 1 a glyph, 2 an Image, 3 a border,
+// 4 the picture of a Small Scene. The Image is sRGB, so the sample is linear,
+// like the tint. The picture is in sRGB values already.
 void main() {
     vec4 color = v_color;
     float coverage;
+    if (v_shape.w > 3.5) {
+        vec3 picture = texture(sampler2D(image_tex, image_smp), v_uv).rgb;
+        frag_color = vec4(picture, 1.0 - outside(rounded_rect_distance()));
+        return;
+    }
     if (v_shape.w > 2.5) {
         float d = rounded_rect_distance();
         coverage = (1.0 - outside(d)) * outside(d + v_uv.x);

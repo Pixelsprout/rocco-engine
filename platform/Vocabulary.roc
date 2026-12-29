@@ -455,7 +455,11 @@ Vocabulary := [].{
 	## Panel with its `view` size and its `content` size in logical pixels. All
 	## arrive every step, with no Query, one step after the Scene that drew
 	## them.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
+	##
+	## `ui.drawn` lists the id of each `SmallScene` whose picture shows what the
+	## previous Scene asked for. It is empty in a step that runs before the host
+	## has drawn that Scene.
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
 
 	## A value in `Scene.queries` that asks the engine about the Colliders. The
 	## host runs it against that Scene and gives the QueryResults to the next
@@ -528,8 +532,9 @@ Vocabulary := [].{
 	## - `image`: `Show` draws an Image over the background and under the
 	##   children, cut by `radius`. `Stretch` fills the Panel. `Fit` keeps the
 	##   region's shape and centres it in the Panel. The Image does not size
-	##   the Panel. `NoImage` draws none.
-	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : { width : F32, color : Rgba }, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit])] }
+	##   the Panel. `SmallScene` shows the picture of the `SmallScene` with that
+	##   id, in the same place and cut the same way. `NoImage` draws none.
+	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : { width : F32, color : Rgba }, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit]), SmallScene(U64)] }
 
 	## One string in one of the engine's fonts, at a size in logical pixels and a
 	## colour. The names and the defaults are Clay's. The layout measures it. With `wrap` set to `Words`, the layout
@@ -633,7 +638,31 @@ Vocabulary := [].{
 	## - `shader_values`: generated Scene-scope values. Omitted parameters use their Shader defaults.
 	## - `debug`: lines, text and Collider wireframes that show what the game
 	##   computes. `Scene.empty` has `Debug.off`, which draws nothing.
-	Scene : { debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+	## - `small_scenes`: the Small Scenes that Panels of `ui` show. `[]` draws
+	##   none.
+	Scene : { small_scenes : List(SmallScene), debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+
+	## A 3D picture inside a Panel, such as an item in an inventory. A Panel with
+	## `image: SmallScene(id)` shows it. The host draws it to a texture of the
+	## Panel's size, at most 2048 pixels on a side.
+	##
+	## - `id`: names it for the Panel and for `QueryResults.ui.drawn`. Give each
+	##   one its own id. Panel ids and Node ids are apart from it.
+	## - `nodes`: the Draws, Groups, Attaches, Lights and Prefabs to draw. The
+	##   host skips each other kind of Node. No Light casts a shadow, and the
+	##   host uses the first 16 Points.
+	## - `environment`: `sky_blend` and `bloom` do nothing here.
+	## - `update`: with `OnChange` the host draws the picture again when the
+	##   Small Scene, the Panel's size or the loaded Packs change. With `Keep`
+	##   it leaves the picture as it is and reads no Nodes, so the game can
+	##   unload their Pack.
+	##
+	## The host takes it from the current Scene, with no interpolation. On the
+	## real clock it draws at most two in one Frame, so a picture can come a few
+	## Frames late. Until then the Panel shows its `background`. The host frees the
+	## picture when the id leaves `Scene.small_scenes`. It draws at most 64 and logs
+	## once past that.
+	SmallScene : { id : U64, camera : Camera, nodes : List(Node), environment : Environment, update : [OnChange, Keep] }
 
 	## What a game or a tool draws over the 3D view to see what it computes.
 	## Start from `Debug.off`. The host takes it from the current Scene, with no

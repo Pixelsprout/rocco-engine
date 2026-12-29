@@ -761,6 +761,53 @@ test_ui_quad_outside_its_clip_is_not_drawn :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_ui_small_scene_panel_draws_its_background_then_its_picture_then_its_children :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	f.window = {size = {1920, 1080}, dpi = 2}
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	picture := ui_rect(100, 50)
+	picture.radius = 6
+	picture.image = {tag = .SmallScene, payload = {small_scene = 8}}
+	roots := []Element{ui_panel_of(picture, ui_text("A", 16))}
+
+	quads := ui_frame(f.ui, roots, f.window)
+
+	if !testing.expect_value(t, len(quads), 3) || !testing.expect_value(t, len(f.ui.small_panels), 1) {
+		return
+	}
+	testing.expect_value(t, quads[0].kind, Ui_Quad_Kind.Rect)
+	testing.expect_value(t, quads[1].kind, Ui_Quad_Kind.Small_Scene)
+	testing.expect_value(t, quads[1].panel, [4]f32{0, 0, 200, 100})
+	testing.expect_value(t, quads[1].radius, 12)
+	testing.expect_value(t, quads[2].kind, Ui_Quad_Kind.Glyph)
+	testing.expect_value(t, f.ui.small_panels[0], Ui_Small_Panel{id = 8, quad = 1})
+	testing.expect_value(t, ui_quad_vertices(quads[1])[2], Ui_Vertex{pos = {200, 100}, uv = {1, 1}, local = {100, 50}, color = {1, 1, 1, 1}, shape = {100, 50, 12, 4}})
+}
+
+@(test)
+test_ui_small_scene_panel_out_of_sight_is_not_in_the_layout_list :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	picture := ui_rect(100, 50)
+	picture.image = {tag = .SmallScene, payload = {small_scene = 8}}
+	below := ui_floating(.LeftTop)
+	below.payload.float.offset = {0, f.window.size.y}
+	outside := picture
+	outside.floating = below
+	roots := []Element{ui_panel_of(ui_scroll(ui_tagged(9, 100, 100), {0, -50}), ui_panel_of(picture)), ui_panel_of(outside)}
+
+	_ = ui_frame(f.ui, roots, f.window)
+
+	testing.expect_value(t, len(f.ui.small_panels), 0)
+}
+
+@(test)
 test_ui_run_end_splits_on_a_clip_change :: proc(t: ^testing.T) {
 	small := Ui_Quad{clipped = true, clip = {0, 0, 10, 10}}
 	big := Ui_Quad{clipped = true, clip = {0, 0, 20, 20}}
@@ -782,7 +829,9 @@ test_ui_run_end_splits_only_where_the_image_or_the_filter_changes :: proc(t: ^te
 	a := Ui_Quad{kind = .Image, image = 1}
 	a_nearest := Ui_Quad{kind = .Image, image = 1, filter = .Nearest}
 	b := Ui_Quad{kind = .Image, image = 65538}
-	quads := []Ui_Quad{rect, a, glyph, a, rect, b, rect, glyph, a_nearest, a_nearest}
+	// The picture of a Small Scene can have the number of an Image.
+	picture := Ui_Quad{kind = .Small_Scene, image = 1}
+	quads := []Ui_Quad{rect, a, glyph, a, rect, b, rect, glyph, a_nearest, a_nearest, picture}
 
 	runs: [dynamic]Ui_Texture
 	defer delete(runs)
@@ -792,11 +841,12 @@ test_ui_run_end_splits_only_where_the_image_or_the_filter_changes :: proc(t: ^te
 		append(&runs, texture)
 		start = end
 	}
-	testing.expect_value(t, len(runs), 3)
-	if len(runs) == 3 {
+	testing.expect_value(t, len(runs), 4)
+	if len(runs) == 4 {
 		testing.expect_value(t, runs[0], Ui_Texture{image = 1})
 		testing.expect_value(t, runs[1], Ui_Texture{image = 65538})
 		testing.expect_value(t, runs[2], Ui_Texture{image = 1, filter = .Nearest})
+		testing.expect_value(t, runs[3], Ui_Texture{image = 1, picture = true})
 	}
 }
 

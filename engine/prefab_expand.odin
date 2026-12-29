@@ -125,6 +125,12 @@ prefab_buffers_destroy :: proc(b: ^Prefab_Buffers) {
 // buffers must not hold the expansion that is still prev.
 prefab_expand :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Roc_List(Node) {
 	far_ground_place(nodes, packs)
+	return prefab_expand_nodes(nodes, packs, cache, buffers)
+}
+
+// prefab_expand without the far ground of the Worlds, which only the main
+// Scene places.
+prefab_expand_nodes :: proc(nodes: Roc_List(Node), packs: ^Packs, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Roc_List(Node) {
 	buffers.taken = 0
 	cache.step += 1
 	cache.used = 0

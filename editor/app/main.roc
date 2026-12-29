@@ -1168,7 +1168,7 @@ ui_colors = |elements| elements.join_map(
 			if (border.width > 0.0) [border.color] else [],
 			match image {
 				Show({ tint, .. }, _) => [tint]
-				NoImage => []
+				NoImage | SmallScene(_) => []
 			},
 			ui_colors(children),
 		])

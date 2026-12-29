@@ -49,7 +49,7 @@ Ui := [].{
 
 	## The layout and look of a Panel. Start from `default_panel`. See
 	## `Vocabulary.PanelConfig`.
-	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : Padding, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : Border, overflow : [Visible, Clip, Scroll(Offset)], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : Offset })], image : [NoImage, Show(Image, [Stretch, Fit])] }
+	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : Padding, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : Border, overflow : [Visible, Clip, Scroll(Offset)], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : Offset })], image : [NoImage, Show(Image, [Stretch, Fit]), SmallScene(U64)] }
 
 	## One string at a size and a colour. Start from `label` or `text_in`.
 	## `size` is the height of a line in every font. See `Vocabulary.Text`.

@@ -70,6 +70,8 @@ Port_Message :: Roc_Step_Arg2_Ports
 Ui_Results :: Roc_Step_Arg2_Ui
 Scroll_Size :: Roc_Step_Arg2_Ui_Scroll
 Scene :: Roc_View
+Small_Scene :: Roc_View_SmallScenes
+Small_Scene_Update :: Roc_View_SmallScenes_Update
 Debug :: Roc_View_Debug
 Debug_Line :: Roc_View_Debug_Lines
 Debug_Line_Depth :: Roc_View_Debug_Lines_Depth
