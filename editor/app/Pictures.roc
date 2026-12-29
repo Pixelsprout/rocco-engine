@@ -179,14 +179,16 @@ prefabs = |manifest| manifest.keep_oks(
 	},
 )
 
-# The Manifest has no mesh sizes. So a Draw counts as a mesh of some 4 units that
-# stands on its origin, and one that is much larger can pass the edge.
+# The Manifest has no mesh sizes. A Primitive is one unit, and each other Draw
+# counts as a mesh of some 4 units that stands on its origin. One that is much
+# larger can pass the edge.
 subject_of : Manifest, Str -> Subject
 subject_of = |manifest, name| {
 	balls = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
 		|{ pos, scale, node, .. }| {
 			size = scale.x.abs().max(scale.y.abs()).max(scale.z.abs())
 			match node.kind {
+				Draw({ mesh, .. }) if mesh.starts_with("primitive/") => Ok({ pos, reach: Vec3.length(scale) / 2.0 })
 				Draw(_) => Ok({ pos: { ..pos, y: pos.y + size * mesh_reach / 2.0 }, reach: size * mesh_reach })
 				Collider(Box(half)) => Ok({ pos, reach: size * half.x.max(half.y).max(half.z) })
 				_ => Err(Other)
@@ -371,5 +373,5 @@ expect {
 	still = camera(at_rest)
 	turned = camera({ yaw: 1.0, pitch: 0.2 })
 	reach = |{ eye, target, .. }| Vec3.length(Vec3.sub(eye, target))
-	(still.target, turned.target, reach(still) > 20.0, (reach(still) - reach(turned)).abs() < 0.01, turned.eye.y > still.eye.y) == ({ x: 1.0, y: 2.0, z: 0.0 }, { x: 1.0, y: 2.0, z: 0.0 }, True, True, True)
+	(still.target, turned.target, reach(still) > 18.0, (reach(still) - reach(turned)).abs() < 0.01, turned.eye.y > still.eye.y) == ({ x: 1.0, y: 1.0, z: 0.0 }, { x: 1.0, y: 1.0, z: 0.0 }, True, True, True)
 }
