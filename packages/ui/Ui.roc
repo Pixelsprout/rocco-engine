@@ -212,6 +212,25 @@ Ui := [].{
 			}
 	}
 
+	## Fills the free space of the parent, with no limits.
+	grow : Sizing
+	grow = Grow({ min: 0.0, max: 0.0 })
+
+	## One line of `str` in a font of the UI theme, that does not wrap, such as
+	## `Ui.text_in(theme.fonts.code, { str: "0.5", size: Small, color: theme.detail_text })`.
+	text_in : ThemeFont, { str : Str, size : [Small, Body, Title], color : Rgba } -> Text
+	text_in = |font, { str, size, color }| {
+		str,
+		size: match size {
+			Small => font.small
+			Body => font.body
+			Title => font.title
+		},
+		color,
+		wrap: None,
+		font: font.face,
+	}
+
 	## Clay's defaults: not tagged, fits its children, no padding, no gap, a
 	## `Row`, children at the start, no background, square corners, no border,
 	## children drawn past the edges, not floating and no Image.
@@ -508,6 +527,13 @@ expect Ui.panel(LeftTop, { x: 16.0, y: 16.0 }) == {
 }
 
 expect Ui.pad_all(4.0) == { left: 4.0, right: 4.0, top: 4.0, bottom: 4.0 }
+
+## text_in takes the face and the size of the line from the font of the UI theme.
+expect {
+	{ code, .. } = Ui.dark.fonts
+	sizes = [Small, Body, Title].map(|size| Ui.text_in(code, { str: "0.5", size, color: Ui.dark.accent }).size)
+	(sizes, Ui.text_in(code, { str: "0.5", size: Body, color: Ui.dark.accent })) == ([15.0, 17.0, 26.0], { str: "0.5", size: 17.0, color: Ui.dark.accent, wrap: None, font: JetBrainsMono })
+}
 
 ## Mid grey 0xbc is half as bright as white. Black and white keep their ends.
 expect {

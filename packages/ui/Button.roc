@@ -9,6 +9,16 @@ import Widget
 ## a UI button, not a button of a gamepad.
 Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 
+	## The place of a button in the UI, for `themed`.
+	##
+	## - `Flat`: no fill until the pointer or the focus is on it, for a button
+	##   of a bar or a row of a list.
+	## - `Raised`: filled with `theme.hover`, for a button on a card, the title
+	##   of an open menu and the chosen tab.
+	## - `Active`: filled with `theme.accent`, for the one that is on. It keeps
+	##   the accent under the pointer.
+	Look : [Flat, Raised, Active]
+
 	## No Panel under the pointer and the left button up.
 	idle : Button
 	idle = { hover: Nowhere, press: Up }
@@ -38,7 +48,8 @@ Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 	## child centred on the y axis. The height fits the label. The background
 	## is `theme.pressed` while the left button is held over it, `theme.hover`
 	## while the pointer is over it, `theme.focus` while it has the focus, and
-	## `theme.button` else.
+	## `theme.button` else. If `theme.focus` is the same colour as
+	## `theme.button`, a border in `theme.text` shows the focus.
 	panel : Button, { id : U64, width : Ui.Sizing, theme : Ui.Theme, focus : Focus } -> Ui.PanelConfig
 	panel = |buttons, { id, width, theme, focus }| {
 		is_hovered = buttons.hover == Over(id)
@@ -59,8 +70,41 @@ Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 			pad: theme.pad.button,
 			child_align: { x: Start, y: Center },
 			radius: theme.radius.button,
+			border: if (theme.focus == theme.button and focus.is_on(id)) { width: 2.0, color: theme.text } else Ui.default_panel.border,
 			background,
 		}
+	}
+
+	## The UI theme that draws a button with a `Look`. Give it to `panel` or
+	## `view`: `buttons.view({ id, label, width, focus, theme: Button.themed(theme, Raised) })`.
+	themed : Ui.Theme, Look -> Ui.Theme
+	themed = |theme, look| match look {
+		Flat => { ..theme, button: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
+		Raised => { ..theme, button: theme.hover }
+		Active => { ..theme, button: theme.accent, hover: theme.accent, pressed: theme.accent, focus: theme.accent, text: theme.on_accent }
+	}
+
+	## A button of a bar: one label, 32 pixels high and as wide as the label
+	## with the sides of `theme.pad.button`.
+	tool : Button, { id : U64, label : Str, look : Look, theme : Ui.Theme, focus : Focus } -> Ui.Node
+	tool = |buttons, { id, label, look, theme, focus }| {
+		colors = themed(theme, look)
+		config = buttons.panel({ id, width: Ui.default_panel.width, theme: colors, focus })
+		Panel({ ..config, height: Fixed(32.0), pad: { ..config.pad, top: 0.0, bottom: 0.0 } }, [Widget.label(colors, label)])
+	}
+
+	## A square button of 32 pixels with an icon of 18. The icon takes the
+	## colour of a label, so draw it in white. While its `id` is 0, before the
+	## Pack has loaded, the button shows no icon.
+	icon : Button, { id : U64, image : Ui.Image, look : Look, theme : Ui.Theme, focus : Focus } -> Ui.Node
+	icon = |buttons, { id, image, look, theme, focus }| {
+		colors = themed(theme, look)
+		config = buttons.panel({ id, width: Fixed(32.0), theme: colors, focus })
+		shown = if (image.id == 0) NoImage else Show({ ..image, tint: colors.text }, Stretch)
+		Panel(
+			{ ..config, height: Fixed(32.0), pad: Ui.default_panel.pad, child_align: { x: Center, y: Center } },
+			[Panel({ ..Ui.default_panel, width: Fixed(18.0), height: Fixed(18.0), image: shown }, [])],
+		)
 	}
 
 	## A button Panel that holds one label.
@@ -127,3 +171,41 @@ expect
 		Panel(config, [Text(text)]) => (config.id, config.width, text.str) == (7, Fixed(160.0), "Add line")
 		_ => Bool.False
 	}
+
+## Flat has no fill, Raised has the hover colour, and both react to the pointer. Active keeps the accent.
+expect {
+	held = Button.idle.update({ input: press, results: over([7]) }).buttons
+	backgrounds = |look| [Button.idle, held].map(|buttons| buttons.panel({ id: 7, width: Ui.grow, theme: Button.themed(Ui.dark, look), focus: Focus.none }).background)
+	{ accent, hover, pressed, .. } = Ui.dark
+	[Flat, Raised, Active].map(backgrounds) == [[Ui.default_panel.background, pressed], [hover, pressed], [accent, accent]]
+}
+
+## The focus shows on every Look: as its colour, or as a border on the accent.
+expect {
+	focused = |look| {
+		config = Button.idle.panel({ id: 7, width: Ui.grow, theme: Button.themed(Ui.dark, look), focus: Focus.on(7) })
+		(config.background, config.border)
+	}
+	{ accent, focus, on_accent, .. } = Ui.dark
+	plain = Ui.default_panel.border
+	[Flat, Raised, Active].map(focused) == [(focus, plain), (focus, plain), (accent, { width: 2.0, color: on_accent })]
+}
+
+## A tool is as wide as its label. The label of an active one is readable on the accent.
+expect
+	match Button.idle.tool({ id: 7, label: "Local", look: Active, theme: Ui.dark, focus: Focus.none }) {
+		Panel(config, [Text(text)]) => (config.id, config.height, config.width, text.str, text.color) == (7, Fixed(32.0), Fit({ min: 0.0, max: 0.0 }), "Local", Ui.dark.on_accent)
+		_ => Bool.False
+	}
+
+## The icon takes the colour of a label. It shows only once its Image has loaded.
+expect {
+	image : Ui.Image
+	image = { id: 5, region: Whole, tint: Ui.dark.error, filter: Linear }
+	shown = |id, look|
+		match Button.idle.icon({ id: 7, image: { ..image, id }, look, theme: Ui.dark, focus: Focus.none }) {
+			Panel(_, [Panel(child, [])]) => child.image
+			_ => crash "the icon button has one child"
+		}
+	[shown(5, Flat), shown(5, Active), shown(0, Flat)] == [Show({ ..image, tint: Ui.dark.text }, Stretch), Show({ ..image, tint: Ui.dark.on_accent }, Stretch), NoImage]
+}

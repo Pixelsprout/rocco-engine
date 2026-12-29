@@ -4,15 +4,20 @@
 # expects in examples/widgets drive Focus with pf.Key codes.
 Seam := [].{
 
-	Key : [Space, Enter, Tab, PageUp, PageDown, Home, End, LeftShift, RightShift]
+	Key : [Space, Escape, Enter, Tab, Right, Left, Down, Up, PageUp, PageDown, Home, End, LeftShift, RightShift]
 
 	MouseButton : [Left, Right, Middle]
 
 	key_code : Key -> U16
 	key_code = |key| match key {
 		Space => 32
+		Escape => 256
 		Enter => 257
 		Tab => 258
+		Right => 262
+		Left => 263
+		Down => 264
+		Up => 265
 		PageUp => 266
 		PageDown => 267
 		Home => 268

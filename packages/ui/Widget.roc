@@ -1,10 +1,9 @@
 import Seam
 import Ui
 
-## The types that the widget modules share: `Button`, `Focus`, `Dropdown`,
-## `Accordion` and `Scroll`. A widget keeps its state in your Model, updates it
-## from Input and QueryResults in `step`, and builds a `Ui.Node` in `view`.
-## The engine has no widget.
+## The types and the small Nodes that the widget modules share. A widget keeps
+## its state in your Model, updates it from Input and QueryResults in `step`,
+## and builds a `Ui.Node` in `view`. The engine has no widget.
 Widget := [].{
 
 	## The fields of `Vocabulary.Input` that the widgets read. Give `update`
@@ -35,13 +34,22 @@ Widget := [].{
 	## One line of `str` in the body size and the text colour of the UI theme.
 	## It does not wrap.
 	label : Ui.Theme, Str -> Ui.Node
-	label = |theme, str| Text({
-		str,
-		size: theme.fonts.text.body,
-		color: theme.text,
-		wrap: None,
-		font: theme.fonts.text.face,
-	})
+	label = |theme, str| Text(Ui.text_in(theme.fonts.text, { str, size: Body, color: theme.text }))
+
+	## A Panel that is as wide as its parent and puts its children side by
+	## side, `gap` apart and centred on the y axis.
+	row : F32, List(Ui.Node) -> Ui.Node
+	row = |gap, children| Panel({ ..Ui.default_panel, width: Ui.grow, gap, child_align: { x: Start, y: Center } }, children)
+
+	## A Panel that is as wide as its parent and puts its children under each
+	## other, `gap` apart.
+	column : F32, List(Ui.Node) -> Ui.Node
+	column = |gap, children| Panel({ ..Ui.default_panel, direction: Col, width: Ui.grow, gap }, children)
+
+	## A small filled square, such as the mark of a row. A `radius` of half the
+	## `size` makes it a dot.
+	block : { size : F32, radius : F32, color : Ui.Rgba } -> Ui.Node
+	block = |{ size, radius, color }| Panel({ ..Ui.default_panel, width: Fixed(size), height: Fixed(size), radius, background: color }, [])
 }
 
 ## The hit is the innermost tagged Panel under the pointer, the first id of over.

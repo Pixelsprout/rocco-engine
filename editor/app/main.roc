@@ -11,7 +11,6 @@ import EditorOutline
 import Groups
 import Placement
 import Panes
-import Parts
 import Preview
 import Saves
 import ScenePane
@@ -20,9 +19,7 @@ import editor.Editor
 import editor.Shell
 import linalg.Vec3
 import mesh.Mesh
-import ui.Button
-import ui.Focus
-import ui.Scroll
+import ui.Card
 import ui.Ui
 import pf.Config
 import pf.Debug
@@ -45,9 +42,8 @@ Model : {
 	saves : Saves,
 	preview : [Loading, Missing, Ready(U32), Refused(Str)],
 	manifest : Manifest,
-	buttons : Button,
 	controls : Panes.Controls,
-	tree : Scroll,
+	widgets : Panes.Widgets,
 	window : ScenePane.Window,
 	camera : Vocabulary.Camera,
 	facts : List(Groups.Facts),
@@ -154,14 +150,8 @@ open_prefab = |{ manifest, project, theme }, destination| {
 			id => Ready(id)
 		},
 		manifest,
-		buttons: Button.idle,
 		controls: Panes.start,
-		tree: Scroll.new({
-			id: Panes.tree_id,
-			thumb: Panes.tree_id + 1,
-			line: Panes.row_height,
-			stick: NoStick,
-		}),
+		widgets: Panes.idle,
 		window: { width: 1440.0, height: 900.0 },
 		changes: Preview.changes(manifest, shell.view().preview),
 		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
@@ -274,11 +264,10 @@ apply = |model, action| {
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
-		controls: { ..controls, menu: Closed, framing: Whole },
+		controls: { ..controls, framing: Whole },
 	}
 	match action {
 		PickMode(mode) => { ..model, controls: { ..controls, mode } }
-		ToggleMenu(menu) => { ..model, controls: { ..controls, menu: if (controls.menu == Opened(menu)) Closed else Opened(menu) } }
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
 		SetFraming(framing) => { ..model, controls: { ..controls, framing } }
 		OpenSource(name) => open(Source(name, model.shell.view().preview.prefab))
@@ -298,27 +287,20 @@ is_save_shortcut = |input| {
 # Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, results, _dt| {
-	pointer = model.buttons.update({ input, results })
+step = |model, input, results, dt| {
 	context = pane_context(model)
+	{ widgets, events, tree } = Panes.update({ context, widgets: model.widgets, input, results, dt })
 	placement = model.placement.step({
 		context: context.shell.preview,
-		input: if (model.document == Root) pointer.events else [],
+		input: if (model.document == Root) events else [],
 	})
 	next = model.shell.step_with({
 		input: {
-			tree: Panes.tree_clicks(context.shell, pointer.events),
-			properties: Panes.edits(context, pointer.events),
+			tree,
+			properties: Panes.edits(context, events),
 		},
-		extra: placement.commands.concat(Panes.theme_commands(context, pointer.events)),
+		extra: placement.commands.concat(Panes.theme_commands(context, events)),
 	})
-	menu = Panes.menu_after(
-		context,
-		{
-			events: pointer.events,
-			escape: if (input.pressed.contains(Key.code(Escape))) Pressed else Up,
-		},
-	)
 	is_edited = next.model.view().preview.prefab.groups != context.shell.preview.prefab.groups
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
@@ -328,14 +310,12 @@ step = |model, input, results, _dt| {
 		saves: received.saves,
 		shell: next.model,
 		placement: placement.model,
-		buttons: pointer.buttons,
-		controls: { ..model.controls, menu },
-		tree: model.tree.update({ input, results, focus: Focus.none }),
+		widgets,
 		window: input.window,
 		changes: if (next.commands.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
 	}
-	acted = Panes.actions(context, pointer.events).fold(updated, apply)
-	if Panes.is_save_click(context, pointer.events) or is_save_shortcut(input) {
+	acted = Panes.actions(context, events).fold(updated, apply)
+	if Panes.is_save_click(context, events) or is_save_shortcut(input) {
 		{ saves, commands } = acted.saves.send(root_prefab(acted))
 		{ model: { ..acted, saves }, commands: received.commands.concat(commands) }
 	} else {
@@ -346,15 +326,14 @@ step = |model, input, results, _dt| {
 notice : Ui.Theme, Str -> Vocabulary.Scene
 notice = |ui, message| {
 	card = {
-		..Parts.surface(ui),
+		..Card.panel(ui),
 		width: Fit({ min: 0.0, max: 1200.0 }),
-		pad: ui.pad.card,
 		floating: Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }).floating,
 	}
 	{
 		..Scene.empty,
 		environment: { ..Scene.empty.environment, clear: ScenePane.rgb(ui.window) },
-		ui: [Panel(card, [Text(Parts.plain(message, { ui, size: Body, color: ui.text }))])],
+		ui: [Panel(card, [Text(Ui.text_in(ui.fonts.text, { str: message, size: Body, color: ui.text }))])],
 	}
 }
 
@@ -401,9 +380,8 @@ view = |model| {
 		ui: Panes.view(
 			context,
 			{
-				buttons: model.buttons,
+				widgets: model.widgets,
 				icons: Image.resolve(model.manifest, icons),
-				scroll: Scroll.offset(model.tree),
 				width: model.window.width,
 			},
 		),
@@ -986,7 +964,7 @@ expect {
 		}
 	}
 	(a, b) = (seen(selected), seen(light))
-	differ = |before, after| before.map2(after, |x, y| x != y or x == Parts.clear).all(|changed| changed) and before.len() == after.len()
+	differ = |before, after| before.map2(after, |x, y| x != y or x == Ui.default_panel.background).all(|changed| changed) and before.len() == after.len()
 	actual =
 		\\UI: ${Str.inspect(differ(a.ui, b.ui))}
 		\\Background: ${Str.inspect(a.clear != b.clear)}
