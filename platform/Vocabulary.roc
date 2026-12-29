@@ -543,8 +543,7 @@ Vocabulary := [].{
 	## the host logs once and drops the rest.
 	Debug : { lines : List(DebugLine), texts : List(DebugText), colliders : Bool }
 
-	## One straight line between two world points. Build one with `Debug.line`
-	## or `Debug.line_on_top`.
+	## One straight line between two world points.
 	##
 	## - `color`: linear. A channel can exceed 1. The line draws before bloom
 	##   and the tone map, so both change it. Fog and Lights do not.
@@ -555,7 +554,7 @@ Vocabulary := [].{
 	## with a number that is not finite.
 	DebugLine : { from : Vec3, to : Vec3, color : Rgba, depth : [Tested, OnTop] }
 
-	## One line of text, centred on a world point. Build one with `Debug.text`.
+	## One line of text, centred on a world point.
 	##
 	## - `size`: in logical pixels at any distance.
 	## - `color`: a UI colour. The tone map does not change it.

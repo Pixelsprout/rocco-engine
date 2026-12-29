@@ -742,16 +742,16 @@ debug = |model| {
 	end = V.add(sentry_eye, V.scale(look(model.angle), sight))
 	mark = match model.hit {
 		Hit(point) => [
-			Debug.line_on_top({ ..point, y: point.y - 0.4 }, { ..point, y: point.y + 0.4 }, red),
-			Debug.line_on_top({ ..point, z: point.z - 0.4 }, { ..point, z: point.z + 0.4 }, red),
+			{ from: { ..point, y: point.y - 0.4 }, to: { ..point, y: point.y + 0.4 }, color: red, depth: OnTop },
+			{ from: { ..point, z: point.z - 0.4 }, to: { ..point, z: point.z + 0.4 }, color: red, depth: OnTop },
 		]
 		Miss => []
 	}
 	{
-		lines: List.join([[Debug.line(sentry_eye, end, yellow)], mark]),
+		lines: List.join([[{ from: sentry_eye, to: end, color: yellow, depth: Tested }], mark]),
 		texts: [
-			Debug.text({ ..sentry_eye, y: 1.6 }, "sentry", 16.0, white),
-			Debug.text({ ..crate_pos, y: 1.6 }, "crate", 16.0, white),
+			{ str: "sentry", pos: { ..sentry_eye, y: 1.6 }, size: 16.0, color: white },
+			{ str: "crate", pos: { ..crate_pos, y: 1.6 }, size: 16.0, color: white },
 		],
 		colliders: Bool.True,
 	}
@@ -763,13 +763,13 @@ debug = |model| {
 `Scene.empty` has `Debug.off`. Run the `debug-draw` example and press D to
 turn its debug drawing off and on.
 
-`Debug.line` gives a line that a surface in front of it hides, so you can
-tell what is behind what. `Debug.line_on_top` gives a line that always
-shows. Both take two world points and a linear colour. A line is 1.5 logical
-pixels wide however far away it is. Lines draw in the 3D view, so bloom, the
+Each entry of `lines` joins two world points in a linear colour. With
+`depth: Tested`, a surface in front of the line hides it, so you can tell
+what is behind what. With `depth: OnTop`, the line always shows. A line is
+1.5 logical pixels wide however far away it is. Lines draw in the 3D view, so bloom, the
 tone map and Post shaders change them, but Lights and fog do not.
 
-`Debug.text` puts one line of text at a world point, centred on it. The size
+Each entry of `texts` puts one line of text at a world point, centred on it. The size
 is in logical pixels and does not change with the distance. The text uses
 the UI font and draws under the UI and over everything else, so a wall does
 not hide it. Text at a point behind the camera does not draw.

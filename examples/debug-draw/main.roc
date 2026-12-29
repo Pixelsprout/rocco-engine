@@ -77,16 +77,16 @@ debug = |model| {
 	end = V.add(sentry_eye, V.scale(look(model.angle), sight))
 	mark = match model.hit {
 		Hit(point) => [
-			Debug.line_on_top({ ..point, y: point.y - 0.4 }, { ..point, y: point.y + 0.4 }, red),
-			Debug.line_on_top({ ..point, z: point.z - 0.4 }, { ..point, z: point.z + 0.4 }, red),
+			{ from: { ..point, y: point.y - 0.4 }, to: { ..point, y: point.y + 0.4 }, color: red, depth: OnTop },
+			{ from: { ..point, z: point.z - 0.4 }, to: { ..point, z: point.z + 0.4 }, color: red, depth: OnTop },
 		]
 		Miss => []
 	}
 	{
-		lines: List.join([[Debug.line(sentry_eye, end, yellow)], mark]),
+		lines: List.join([[{ from: sentry_eye, to: end, color: yellow, depth: Tested }], mark]),
 		texts: [
-			Debug.text({ ..sentry_eye, y: 1.6 }, "sentry", 16.0, white),
-			Debug.text({ ..crate_pos, y: 1.6 }, "crate", 16.0, white),
+			{ str: "sentry", pos: { ..sentry_eye, y: 1.6 }, size: 16.0, color: white },
+			{ str: "crate", pos: { ..crate_pos, y: 1.6 }, size: 16.0, color: white },
 		],
 		colliders: Bool.True,
 	}
