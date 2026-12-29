@@ -907,6 +907,11 @@ _Avoid_: frame, host, workspace, window
 A stock or custom part of an Editor that contributes UI and behavior
 through a defined interface with the Shell.
 
+**UI theme**:
+The colours, sizes and fonts of an interface, each named by its role.
+Every Mod of one Shell uses the same one.
+_Avoid_: Theme alone (the look of a level), skin, style, palette, Look
+
 **Pane**:
 One rectangle of the Shell's layout where a Mod can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
