@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import lib.Text
+import project.ProjectName
 
 Project := [].{
 	usage =
@@ -78,8 +79,8 @@ Project := [].{
 		if !is_folder_name(last) {
 			return Err(Refused("${folder} cannot name a folder on macOS, Linux and Windows. Nothing changed."))
 		}
-		if !is_name(name) {
-			return Err(Refused("the name must have 1 to ${name_limit.to_str()} bytes and no control character, \", \\ or $. Nothing changed."))
+		if ProjectName.check(name).is_err() {
+			return Err(Refused("the name must have 1 to ${ProjectName.limit.to_str()} bytes and no control character, \", \\ or $. Nothing changed."))
 		}
 		parent = target.parent() ? |_| Refused("${folder} has no parent folder.")
 		if !(parent.is_dir!() ?? False) {
@@ -117,16 +118,6 @@ template = "editor/app/assets/template"
 
 name_mark = "{{project_name}}"
 
-# engine/project.odin has the same rules.
-name_limit : U64
-name_limit = 64
-
-device_names : List(Str)
-device_names = {
-	ports = ["com", "lpt"].join_map(|port| List.from_iter((1.U64).to(9)).map(|number| "${port}${number.to_str()}"))
-	["con", "prn", "aux", "nul"].concat(ports)
-}
-
 parse_new : List(Str), Project.NewOptions -> Try(Project.Options, [Usage])
 parse_new = |args, options| match args {
 	[] => Ok(New(options))
@@ -135,17 +126,11 @@ parse_new = |args, options| match args {
 	_ => Err(Usage)
 }
 
-has_any : Str, List(U8) -> Bool
-has_any = |text, refused| text.to_utf8().any(|byte| byte < 0x20 or byte == 0x7f or refused.contains(byte))
-
-is_name : Str -> Bool
-is_name = |name| name.trim() != "" and name.count_utf8_bytes() <= name_limit and !has_any(name, ['"', '\\', '$'])
-
 is_folder_name : Str -> Bool
 is_folder_name = |name| {
 	is_edge_plain = name != "" and !name.starts_with(".") and !name.starts_with(" ") and !name.ends_with(".") and !name.ends_with(" ")
-	stem = (name.split_on(".").first() ?? name).trim_end().with_ascii_lowercased()
-	is_edge_plain and !has_any(name, "<>:\"/\\|?*".to_utf8()) and !device_names.contains(stem)
+	stem = (name.split_on(".").first() ?? name).trim_end()
+	is_edge_plain and !ProjectName.has_any(name, "<>:\"/\\|?*".to_utf8()) and !ProjectName.is_device(stem)
 }
 
 # The path of each package of an engine copy, as an app header in the new folder
@@ -178,7 +163,7 @@ relative_path = |{ from, to }| {
 	common = parts(from).map2(parts(to), |a, b| a == b).find_first_index(|is_same| !is_same) ?? parts(from).len().min(parts(to).len())
 	path = Str.join_with(List.repeat("..", parts(from).len() - common).concat(parts(to).drop_first(common)), "/")
 	# A Windows path starts with its drive, so two drives have no common part.
-	if (common == 0 or path == "" or has_any(path, ['"', '\\', '$'])) Err(NoPath) else Ok(path)
+	if (common == 0 or path == "" or ProjectName.has_any(path, ['"', '\\', '$'])) Err(NoPath) else Ok(path)
 }
 
 # A URL of a package ends in <package>-<hash>.tar.zst.
@@ -354,7 +339,7 @@ expect {
 	bad = ["", ".", "..", ".a", " a", "a ", "a.", "a\\b", "a:b", "a*", "a\n", "CON", "nul.txt", "Lpt1", "con .a"]
 	names = ["Orchard", "Pip's 2nd game", "a/b", "a".repeat(64)]
 	no_names = ["", "  ", "a\"b", "a\\b", "a\$", "a\nb", "a".repeat(65)]
-	(good.all(is_folder_name), bad.any(is_folder_name), names.all(is_name), no_names.any(is_name)) == (True, False, True, False)
+	(good.all(is_folder_name), bad.any(is_folder_name), names.all(|name| ProjectName.check(name).is_ok()), no_names.any(|name| ProjectName.check(name).is_ok())) == (True, False, True, False)
 }
 
 ## The path goes up to the common folder. Two Windows drives have none.

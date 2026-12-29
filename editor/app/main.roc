@@ -3,6 +3,7 @@ app [init, launch, loaded, step, view] {
 	linalg: "../../packages/linalg/main.roc",
 	mesh: "../../packages/mesh/main.roc",
 	pf: platform "../../platform/main.roc",
+	project: "../project/main.roc",
 	roc: "0.1.0",
 	ui: "../../packages/ui/main.roc",
 }

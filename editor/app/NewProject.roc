@@ -1,4 +1,5 @@
 import ProjectPath
+import project.ProjectName
 import ui.Widget
 
 ## The form for a new project: what the person typed, the folder that it gives
@@ -47,8 +48,7 @@ NewProject := [].{
 
 	order : Form, Widget.System -> Try(Order, Wrong)
 	order = |{ name: typed, parent, engine, copy }, system| {
-		name = typed.trim()
-		folder = folder_name(name)
+		folder = folder_name(typed)
 		path = |text, at, nothing| ProjectPath.read(text, system).map_err(
 			|refusal| match refusal {
 				Empty => { at, says: nothing }
@@ -57,16 +57,17 @@ NewProject := [].{
 			},
 		)
 		if folder == "" {
-			return Err({ at: Name, says: "Type a name with at least one letter from A to Z or one number." })
+			return Err({ at: Name, says: no_letter })
 		}
-		if name.count_utf8_bytes() > name_limit {
-			return Err({ at: Name, says: "This name is too long. Use a shorter one." })
+		name = ProjectName.check(typed.trim()) ? |problem| {
+			at: Name,
+			says: match problem {
+				Blank => no_letter
+				TooLong => "This name is too long. Use a shorter one."
+				BadCharacter => "A name cannot have a \", a \\ or a $ in it."
+			},
 		}
-		# The name goes into a Roc string.
-		if ["\"", "\\", "$"].any(|mark| name.contains(mark)) {
-			return Err({ at: Name, says: "A name cannot have a \", a \\ or a $ in it." })
-		}
-		if device_names.contains(folder) {
+		if ProjectName.is_device(folder) {
 			return Err({ at: Name, says: "Windows keeps the name ${folder} for itself. Use another name." })
 		}
 		home = path(parent, Parent, "Type or paste the path of the folder that gets the new one.")?
@@ -94,22 +95,14 @@ NewProject := [].{
 	}
 }
 
+no_letter = "Type a name with at least one letter from A to Z or one number."
+
 # The name of the folder: the letters and the digits of the project's name
 # in lower case, with one "-" in each other place.
 folder_name : Str -> Str
 folder_name = |name| {
 	plain = name.with_ascii_lowercased().to_utf8().map(|byte| if ((byte >= 'a' and byte <= 'z') or (byte >= '0' and byte <= '9')) byte else ' ')
 	Str.join_with(Str.from_utf8_lossy(plain).split_on(" ").drop_if(Str.is_empty), "-")
-}
-
-# The host has the same limit and the same names in engine/project.odin.
-name_limit : U64
-name_limit = 64
-
-device_names : List(Str)
-device_names = {
-	ports = ["com", "lpt"].join_map(|port| List.from_iter((1.U64).to(9)).map(|number| "${port}${number.to_str()}"))
-	["con", "prn", "aux", "nul"].concat(ports)
 }
 
 typed : NewProject.Form
