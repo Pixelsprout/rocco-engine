@@ -401,3 +401,11 @@ expect {
 	seen = List.repeat({}, 150).fold(held, |state, _| drag(state, 400.0))
 	(look(seen).ends_with("|"), look(seen).starts_with("1: The[ house")) == (True, True)
 }
+
+## A paste over a selection that starts past the left edge leaves no caret inside a character, wherever the next press lands.
+expect {
+	long = press(open(Other, "The house on the far side of the mill, beside the old inn and its yard"), [Home, Right])
+	selected = press_with(long, { held: [LeftShift], keys: List.repeat(Right, 40) })
+	typed = |lead| look(type_text(tap(paste(selected, [Pasted("${lead}${Str.repeat("\u(4e2d)", 12)}")]), 110.0), "Z"))
+	["", "a", "ab"].map(typed).map(|text| (text.contains("Z|"), text.contains("\u(fffd)"))) == List.repeat((True, False), 3)
+}

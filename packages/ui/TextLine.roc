@@ -290,10 +290,11 @@ selected = |typing| {
 select_all : Typing -> Typing
 select_all = |typing| { ..typing, anchor: 0, caret: typing.bytes.len() }
 
+# The bytes after `low` change, so a `left` past it could point inside a character.
 put : Typing, { low : U64, high : U64, new : List(U8) } -> Typing
 put = |typing, { low, high, new }| {
 	at = low + new.len()
-	{ ..typing, bytes: List.join([typing.bytes.take_first(low), new, typing.bytes.drop_first(high)]), caret: at, anchor: at }
+	{ ..typing, bytes: List.join([typing.bytes.take_first(low), new, typing.bytes.drop_first(high)]), caret: at, anchor: at, left: typing.left.min(low) }
 }
 
 insert : Typing, Str -> Typing
