@@ -369,7 +369,7 @@ pictures_point : Point
 pictures_point = { x: 744, y: 71 }
 
 heart_point : Point
-heart_point = { x: 705, y: 185 }
+heart_point = { x: 749, y: 185 }
 
 values_point : Point
 values_point = { x: 612, y: 185 }
