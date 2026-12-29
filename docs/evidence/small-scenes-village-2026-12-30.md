@@ -15,6 +15,35 @@ Small Scene pay?
 - Release host with Spans: `roc scripts/build.roc host --release --spans`, then
   `roc scripts/build.roc editor`.
 - CPU time is the sum of the host's Spans of one Frame. GPU time was not measured.
+- `footprint -p <process id>` gave the memory.
+
+## Commands
+
+Each run had a Store of its own in `<out>`, and wrote its Spans to a CSV file. The
+two runs of the Editor start in `editor/app`. The Driver steps with
+`roc scripts/tools.roc bridge --port <port> step 1`, or the same request on one
+connection.
+
+```sh
+# The village is open, with a Driver.
+ROCCO_BRIDGE=<port> ROCCO_STORE=<out>/store ROCCO_SPANS_CSV=<out>/spans.csv \
+  ROCCO_EXIT_AFTER_FRAMES=1000000 ./editor.bin ../../examples/village prefab/village
+
+# The first look at the village, on the real clock.
+ROCCO_STORE=<out>/store ROCCO_SPANS_CSV=<out>/spans.csv \
+  ROCCO_EXIT_AFTER_FRAMES=1500 ./editor.bin ../../examples/village prefab/house_d
+
+# A game with no Small Scene, in bench/draws and bench/ui. The first 120 Frames
+# do not count.
+ROCCO_HEADLESS=1 ROCCO_SEED=0 ROCCO_EXIT_AFTER_FRAMES=2120 \
+  ROCCO_SPANS_CSV=<out>/spans.csv ./draws.bin 1024
+ROCCO_LOCKSTEP=1 ROCCO_SEED=0 ROCCO_EXIT_AFTER_FRAMES=600 \
+  ROCCO_SPANS_CSV=<out>/spans.csv ./draws.bin 1024
+```
+
+The Driver rests the pointer on the list, then turns the wheel by 30 each Frame, and
+then drags on the preview. `footprint` ran after each phase, and 4 times a second in
+the real-clock run.
 
 ## The village is open
 

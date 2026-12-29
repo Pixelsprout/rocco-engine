@@ -670,7 +670,8 @@ _Avoid_: command, request, event
 
 **Command**:
 A value that says do this once, for what a Description cannot say: `Quit`,
-`Restart`, `Load`, `Unload`, `Play`, `Burst`, `Tell` or `Log`.
+`Restart`, `Load`, `Unload`, `Play`, `Burst`, `Tell`, `Log`, `Copy`,
+`SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder` or `MakeProject`.
 _Avoid_: description, effect, action, message, event
 
 **Restart**:

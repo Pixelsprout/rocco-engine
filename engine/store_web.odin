@@ -6,6 +6,8 @@ import "core:strings"
 
 foreign import env "env.o"
 
+WEB_STORE_REFUSED :: "the browser did not take the change to localStorage"
+
 @(default_calling_convention = "c")
 foreign env {
 	rocco_web_store_list :: proc(prefix: [^]u8, prefix_size: i32) -> i32 ---
@@ -13,8 +15,6 @@ foreign env {
 	rocco_web_store_save :: proc(name: [^]u8, name_size: i32, value: [^]u8, value_size: i32) -> i32 ---
 	rocco_web_store_remove :: proc(name: [^]u8, name_size: i32) -> i32 ---
 }
-
-WEB_STORE_REFUSED :: "the browser did not take the change to localStorage"
 
 // A page has no ROCCO_STORE, and only a page with ?bridge is not on the real
 // clock.
