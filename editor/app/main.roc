@@ -376,40 +376,49 @@ in_project = |model, { input, results, dt }| {
 		Ready(_) => model.project.root
 		_ => NoPrefab
 	}
-	remembered = around.session.update({ input, root })
-	asked = around.leaving.update({ input, results })
-	packs = around.packs.step()
-	begun = { ..model, around: { ..around, session: remembered.session, leaving: asked.leaving, packs: packs.packs } }
-	seen = if around.leaving.is_busy() {
-		{ input: { ..Input.empty, window: input.window, saves: input.saves }, results: QueryResults.empty, dt }
+	{ session, commands: session_commands } = around.session.update({ input, root })
+	{ leaving: question, choice } = around.leaving.update({ input, results })
+	{ packs, commands: pack_commands } = around.packs.step()
+	for_panes = if around.leaving.is_busy() {
+		{ input: { ..Input.empty, window: input.window, saves: input.saves }, results: QueryResults.empty }
 	} else {
-		{ input, results, dt }
+		{ input, results }
 	}
-	acted = edit(begun, { input: seen.input, results: seen.results, dt, is_asked_to_save: asked.choice == Save })
-	theme = theme_of(acted.model)
-	writes = remembered.commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
-	is_unsaved = acted.model.saves.view(root_prefab(acted.model).groups).is_unsaved
-	has_failed = !Host.value_failures(input).is_empty() or !Host.restart_failures(input).is_empty() or (model.saves.is_waiting() and is_failed(acted.model.saves))
-	wish = if (around.leaving.is_busy()) NoWish else acted.wish
-	begun_leaving = match wish {
-		NoWish => asked.leaving
+	edited = edit(
+		{ ..model, around: { ..around, session, leaving: question, packs } },
+		{ input: for_panes.input, results: for_panes.results, dt, is_asked_to_save: choice == Save },
+	)
+	theme = theme_of(edited.model)
+	writes = session_commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
+	is_unsaved = edited.model.saves.view(root_prefab(edited.model).groups).is_unsaved
+	has_failed = !Host.value_failures(input).is_empty() or !Host.restart_failures(input).is_empty() or (model.saves.is_waiting() and is_failed(edited.model.saves))
+	wish = if (around.leaving.is_busy()) NoWish else edited.wish
+	asked = match wish {
+		NoWish => question
 		Go(to) => Leaving.ask(if (is_unsaved) Unsaved else NothingUnsaved, to)
 	}
-	{ leaving, way } = begun_leaving.finish({
-		is_writing: !writes.is_empty() or acted.model.saves.is_waiting(),
+	{ leaving, way } = asked.finish({
+		is_writing: !writes.is_empty() or edited.model.saves.is_waiting(),
 		has_failed,
 		is_unsaved,
 	})
-	session = if (wish != NoWish and !has_failed) remembered.session.calm() else remembered.session
-	{ chosen, list, .. } = Panes.wanted(acted.model.widgets, { assets: acted.model.assets, window: input.window })
-	pictured = acted.model.around.pictures.step({ chosen, list, clear: backdrop(theme), drawn: results.ui.drawn, is_busy: way != Stays or model.preview == Loading })
-	ended = { ..acted.model, around: { ..acted.model.around, session, leaving, pictures: pictured.pictures } }
-	gone = match way {
-		Stays => { model: ended, commands: [] }
-		GoesTo(Launcher) => { model: ended, commands: [Restart([])] }
-		GoesTo(Prefab(name)) => open_root(ended, name)
+	{ chosen, list, .. } = Panes.wanted(edited.model.widgets, { assets: edited.model.assets, window: input.window })
+	{ pictures, commands: picture_commands } = edited.model.around.pictures.step({ chosen, list, clear: backdrop(theme), drawn: results.ui.drawn, is_busy: way != Stays or model.preview == Loading })
+	stayed = {
+		..edited.model,
+		around: {
+			..edited.model.around,
+			session: if (wish != NoWish and !has_failed) session.calm() else session,
+			leaving,
+			pictures,
+		},
 	}
-	{ model: gone.model, commands: List.join([packs.commands, acted.commands, writes, pictured.commands, gone.commands]) }
+	next = match way {
+		Stays => { model: stayed, commands: [] }
+		GoesTo(Launcher) => { model: stayed, commands: [Restart([])] }
+		GoesTo(Prefab(name)) => open_root(stayed, name)
+	}
+	{ model: next.model, commands: List.join([pack_commands, edited.commands, writes, picture_commands, next.commands]) }
 }
 
 is_failed : Saves -> Bool
