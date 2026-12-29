@@ -1,3 +1,4 @@
+import Drag
 import Focus
 import Seam
 import Ui
@@ -9,7 +10,7 @@ import Widget
 ## focus. With `StickToBottom`, the view stays at the bottom as content grows,
 ## until the person scrolls up. Keep one Scroll in your Model for each
 ## scrolling Panel.
-Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen : F32, content : F32, stick : [NoStick, Stuck, Loose], drag : [Idle, Dragging({ y : F32, offset : F32 })] }.{
+Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen : F32, content : F32, stick : [NoStick, Stuck, Loose], drag : Drag }.{
 
 	## A Scroll at the top, with no sizes yet. `id` tags the Scroll Panel and
 	## `thumb` tags the scrollbar thumb. `line` is the pixels per wheel step:
@@ -28,7 +29,7 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 			StickToBottom => Stuck
 			NoStick => NoStick
 		},
-		drag: Idle,
+		drag: Drag.idle,
 	}
 
 	## Reads the sizes of the Scroll Panel from `results.ui.scroll`, then the
@@ -47,24 +48,13 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 			NoStick => sized.offset
 			Loose => sized.offset
 		}
-		is_held = Seam.is_button_held(input, Left)
-		dragged = match sized.drag {
-			Dragging({ y, offset: start }) =>
-				if is_held and travel > 0.0 {
-					start + (input.pointer.y - y) * max / travel
-				} else {
-					stuck
-				}
-			Idle => stuck
+		at = input.pointer.y
+		dragged = match sized.drag.moved({ input, at }) {
+			Moved({ start, by }) if travel > 0.0 => start + by * max / travel
+			_ => stuck
 		}
-		drag =
-			if Seam.is_button_pressed(input, Left) and Widget.hit(results) == Over(sized.thumb) {
-				Dragging({ y: input.pointer.y, offset: dragged })
-			} else if is_held {
-				sized.drag
-			} else {
-				Idle
-			}
+		is_grabbed = Seam.is_button_pressed(input, Left) and Widget.hit(results) == Over(sized.thumb)
+		drag = sized.drag.next({ input, at, start: dragged, is_grabbed })
 		under = results.ui.over.find_first(|id| results.ui.scroll.any(|row| row.id == id))
 		wheeled = if (under == Ok(sized.id)) dragged - input.pointer.wheel.dy * sized.line else dragged
 		keyed =
@@ -126,10 +116,7 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 	track : Scroll, Ui.Theme -> Ui.Node
 	track = |scroll, theme| {
 		{ top, height, .. } = bar(scroll)
-		thumb_color = match scroll.drag {
-			Dragging(_) => theme.detail_text
-			Idle => theme.border.color
-		}
+		thumb_color = if (scroll.drag.is_dragging()) theme.detail_text else theme.border.color
 		thumb = Panel({ ..Ui.default_panel, id: scroll.thumb, width: Fixed(8.0), height: Fixed(height), radius: 4.0, background: thumb_color }, [])
 		Panel({ ..Ui.default_panel, width: Fixed(8.0), height: Ui.grow, direction: Col, pad: { left: 0.0, right: 0.0, top, bottom: 0.0 }, background: theme.surface }, [thumb])
 	}
@@ -207,13 +194,23 @@ expect {
 	actual == [0.0, 108.0, 0.0, 108.0, 108.0]
 }
 
-## The thumb drag moves the offset by max / travel per pixel, and stops on release.
+# A step with the pointer at `y` and the Panels under it.
+thumb_step : Scroll, { y : F32, left : [Press, Hold, Release, Tap, LostFocus], over : List(U64) } -> Scroll
+thumb_step = |scroll, { y, left, over }| settle(scroll, Drag.input_at({ x: 0.0, y }, left), sized(216.0, over))
+
+## The thumb drag moves the offset by max / travel per pixel, also in the step of the release, and then stops.
 expect {
-	at = |y, held, pressed| { ..Seam.input, pointer: { ..Seam.input.pointer, y, held: held.map(Seam.button_code), pressed: pressed.map(Seam.button_code) } }
-	grabbed = settle(bottom, at(177.0, [Left], [Left]), sized(216.0, [6]))
-	moved = settle(grabbed, at(150.0, [Left], []), sized(216.0, []))
-	let_go = settle(moved, at(150.0, [], []), sized(216.0, []))
-	(moved.offset(), settle(let_go, at(100.0, [], []), sized(216.0, [])).offset()) == (54.0, 54.0)
+	grabbed = thumb_step(bottom, { y: 177.0, left: Press, over: [6] })
+	moved = thumb_step(grabbed, { y: 150.0, left: Hold, over: [] })
+	let_go = thumb_step(grabbed, { y: 150.0, left: Release, over: [] })
+	[moved, let_go, thumb_step(let_go, { y: 100.0, left: LostFocus, over: [] })].map(|scroll| scroll.offset()) == [54.0, 54.0, 54.0]
+}
+
+## A tap on the thumb drags nothing, also when the next step presses elsewhere.
+expect {
+	tapped = thumb_step(bottom, { y: 177.0, left: Tap, over: [6] })
+	pressed = thumb_step(tapped, { y: 100.0, left: Press, over: [5] })
+	[tapped, pressed, thumb_step(pressed, { y: 50.0, left: Hold, over: [] })].map(|scroll| scroll.offset()) == [108.0, 108.0, 108.0]
 }
 
 ## Content shorter than the view: no scroll, a full thumb, and still stuck.

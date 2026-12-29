@@ -1,4 +1,5 @@
 import Button
+import Drag
 import Focus
 import KeyRepeat
 import Seam
@@ -10,7 +11,7 @@ import Widget
 ##
 ## The host gives a game no Panel sizes, so you give the `width` of the Slider
 ## in pixels to both `update` and `view`.
-Slider :: { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32, step : F32, value : F32, repeat : KeyRepeat, drag : [Idle, Dragging({ x : F32, value : F32 })] }.{
+Slider :: { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32, step : F32, value : F32, repeat : KeyRepeat, drag : Drag }.{
 
 	## `track` tags the whole Slider and takes the focus. `fill` tags the part
 	## of it before the thumb, and `thumb` the thumb. The value goes from `min`
@@ -19,7 +20,7 @@ Slider :: { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32
 	## end. It crashes when `max` is not above `min` or `step` is not above 0.
 	new : { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32, step : F32, value : F32 } -> Slider
 	new = |{ ids, min, max, step, value: first }| if max > min and step > 0.0 {
-		{ ids, min, max, step, value: first.max(min).min(max), repeat: KeyRepeat.idle, drag: Idle }
+		{ ids, min, max, step, value: first.max(min).min(max), repeat: KeyRepeat.idle, drag: Drag.idle }
 	} else {
 		crash "Slider.new: max must be above min, and step above 0"
 	}
@@ -32,14 +33,13 @@ Slider :: { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32
 	update : Slider, { input : Widget.Input(_, _), results : Widget.Results(_, _), focus : Focus, dt : F32, width : F32 } -> { slider : Slider, focus : Focus }
 	update = |slider, { input, results, focus: before, dt, width }| {
 		{ ids, min, max, .. } = slider
-		is_held = Seam.is_button_held(input, Left)
-		dragged = match slider.drag {
-			Dragging({ x, value: grabbed_at }) if is_held or Seam.is_button_released(input, Left) => {
+		at = input.pointer.x
+		dragged = match slider.drag.moved({ input, at }) {
+			Moved({ start, by }) => {
 				travel = width - thumb_size
-				moved = input.pointer.x - x
-				if (travel <= 0.0 or moved == 0.0) grabbed_at else snap(slider, grabbed_at + moved * (max - min) / travel)
+				if (travel <= 0.0 or by == 0.0) start else snap(slider, start + by * (max - min) / travel)
 			}
-			_ => slider.value
+			Still => slider.value
 		}
 		hit = if (Seam.is_button_pressed(input, Left)) Widget.hit(results) else Nowhere
 		page = ((max - min) / 10.0).max(slider.step)
@@ -52,16 +52,7 @@ Slider :: { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32
 				dragged
 			}
 		is_grabbed = [ids.track, ids.fill, ids.thumb].any(|id| hit == Over(id))
-		drag =
-			if !is_held {
-				Idle
-			} else if is_grabbed {
-				Dragging({ x: input.pointer.x, value: pressed })
-			} else if Seam.is_button_pressed(input, Left) {
-				Idle
-			} else {
-				slider.drag
-			}
+		drag = slider.drag.next({ input, at, start: pressed, is_grabbed })
 		focus = if (is_grabbed) Focus.on(ids.track) else before
 		keys = if (focus.is_on(ids.track)) [Left, Down, Right, Up].map(Seam.key_code) else []
 		{ repeat, fired } = slider.repeat.update({ input, keys, dt })
@@ -91,7 +82,7 @@ Slider :: { ids : { track : U64, fill : U64, thumb : U64 }, min : F32, max : F32
 		{ ids, min, max, .. } = slider
 		filled = (width - thumb_size).max(0.0) * (slider.value - min) / (max - min)
 		config = Button.idle.panel({ id: ids.track, width: Fixed(width), theme: Button.themed(theme, Flat), focus })
-		thumb_color = if (slider.drag == Idle) theme.accent else theme.text
+		thumb_color = if (slider.drag.is_dragging()) theme.text else theme.accent
 		part = |id, size, color| Panel(
 			{ ..Ui.default_panel, id, width: size, height: Ui.grow, child_align: { x: Start, y: Center } },
 			[Panel({ ..Ui.default_panel, width: Ui.grow, height: Fixed(4.0), radius: 2.0, background: color }, [])],
@@ -143,20 +134,7 @@ width = 116.0
 volume = Slider.new({ ids, min: 0.0, max: 100.0, step: 5.0, value: 50.0 })
 
 pointer_at : F32, [Press, Hold, Release, Tap, LostFocus] -> Seam.TestInput
-pointer_at = |x, left| {
-	button = [Seam.button_code(Left)]
-	pointer = { ..Seam.input.pointer, x }
-	{
-		..Seam.input,
-		pointer: match left {
-			Press => { ..pointer, held: button, pressed: button }
-			Hold => { ..pointer, held: button }
-			Release => { ..pointer, released: button }
-			Tap => { ..pointer, pressed: button, released: button }
-			LostFocus => pointer
-		},
-	}
-}
+pointer_at = |x, left| Drag.input_at({ x, y: 0.0 }, left)
 
 send : Slider, { input : Seam.TestInput, over : List(U64) } -> { slider : Slider, focus : Focus }
 send = |slider, { input, over }| slider.update({ input, results: { ..Seam.results, ui: { over, scroll: [] } }, focus: Focus.none, dt: 0.0, width })
