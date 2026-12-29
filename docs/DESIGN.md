@@ -47,8 +47,9 @@ view : Model -> Scene
 
 `launch` returns the Launch: the window, the fixed step rate, the shadow map
 size, the shadow cascade count and the table capacities. It can also
-name a second assets folder. The host calls it once, with the same Config
-that `init` gets, but without the names in that folder. The host checks the Launch and sizes its tables from it.
+name a second assets folder and a Store. The host calls it once, with the same
+Config that `init` gets, but without the names in that folder and without the
+values of the Store. ADR 0073 and ADR 0074 record the Store and `Restart`. The host checks the Launch and sizes its tables from it.
 Then the host calls `init`. If a numeric field is zero, or a capacity is
 outside its bounds, the host prints the field's name and exits with code 1.
 Hot reload does not call `launch` again. ADR 0007 records the decision.
@@ -161,13 +162,13 @@ purpose.
 
 | Type | Carries | Does not carry |
 |---|---|---|
-| `Config` | a seed; the asset names found on disk, with no ids; the Args | how many pickups a round has; an id |
-| `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities | anything that changes after the window opens |
+| `Config` | a seed; the asset names found on disk, with no ids; the Args; the values of the Store | how many pickups a round has; an id |
+| `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities; the names of a second assets folder and of the Store | anything that changes after the window opens |
 | `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values; for a World, its nodes and the column and row of each square with content | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
-| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel; the text typed since the last step; the text of each paste; the result of each `SavePrefab` and each `Copy` of the last step | the clipboard, unless the person pastes; a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
+| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel; the text typed since the last step; the text of each paste; the result of each `SavePrefab`, `Copy`, `SaveValue` and `RemoveValue` of the last step; why a `Restart` did not start; the answer to each `CheckFolder` | the clipboard, unless the person pastes; a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
 | `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
 | `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
-| `List(Command)` | what the host does once after this step: `Quit`, `Load`, `Unload`, `SavePrefab`, `Copy`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
+| `List(Command)` | what the host does once after this step: `Quit`, `Restart`, `Load`, `Unload`, `SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder`, `Copy`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
 
 Key codes are sokol's: `SPACE = 32`, `A = 65`, `W = 87`. Games name them with
 `pf.Key`, for example `Key.held(input, W)`. `Input` still carries `U16` codes.

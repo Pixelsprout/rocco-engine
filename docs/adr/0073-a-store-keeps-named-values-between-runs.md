@@ -1,0 +1,105 @@
+# 0073: A Store keeps named values between runs, and a game can ask what a folder is
+
+Status: accepted, 2026-12-30. For hb1bohs5. Builds on
+[ADR 0007](0007-launch-runs-before-the-window-opens.md),
+[ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md) and
+[ADR 0071](0071-input-carries-typed-text-and-pastes-and-copy-is-a-command.md).
+
+## Context
+
+A game cannot keep a setting or a best score, because Roc code has no effects.
+The Editor's launcher must keep its list of recent projects, and it must know
+which of those folders still hold a project.
+
+`launch` runs before `init`, so the host knows the Launch when it makes the
+Config of `init`. An engine test, a replay or a Driver must give the same steps
+on each machine.
+
+## Decision
+
+### The Store
+
+- `Launch.store` names the Store. `""` is none, and that is the default. A name
+  has 1 to 64 lower-case letters, digits, `-` and `_`. The host stops on another
+  name, as for each bad Launch field.
+- `SaveValue({ key, value })` and `RemoveValue(key)` are Commands. The next step
+  gets one entry in `Input.values` for each, in the order sent.
+- `Config.saved` holds every value, sorted by key. `launch` gets none, because
+  it names the Store. Hot reload does not call `init`, so it reads nothing.
+- A key is 1 to 64 bytes of UTF-8. A value is at most 1,048,576 bytes. The host
+  refuses more and does not cut.
+- The folder is `rocco-<store>` in the person's own folder:
+  - macOS: `~/Library/Application Support`
+  - Linux: `XDG_DATA_HOME`, or `~/.local/share` without it
+  - Windows: `%APPDATA%`
+- `ROCCO_STORE` names another folder to use in place of the person's own.
+
+### Files
+
+- Each value has its own file. Its name is `value-` and the key. The host writes
+  each byte that is not a lower-case letter, a digit, `-` or `_` as `%` and two
+  hex digits.
+- Thus a key cannot leave the folder. Two keys never share a file, also on a
+  disk that ignores case. No name is a Windows device, such as `con`.
+- A write goes to a temporary file, and a rename then replaces the old file. A
+  crash leaves the old value or the new one.
+- The host leaves out a file that is not UTF-8 or is too large, and logs it. The
+  other values stay.
+- On the web, each value is one `localStorage` item with the name
+  `rocco/<store>/<key>`.
+
+### Runs that must repeat
+
+- A Lockstep, Headless or Bridge run keeps nothing, unless `ROCCO_STORE` names a
+  folder. `Config.saved` is then empty. A write gives the same result as a write
+  that works.
+- So a check cannot read or change the values of the person, and it takes the
+  same steps on each machine.
+- A page driven through a Relay is Lockstep, so it keeps nothing.
+- A replay log must hold the Config, as ADR 0072 says for `system`. It then
+  holds the saved values, so it is as private as they are.
+- A capture file holds the key and the byte count of a `SaveValue`.
+
+### What a folder is
+
+- `CheckFolder(path)` asks about one absolute path. `Input.folders` gives
+  `Missing`, `Empty`, `HasAssets`, `HasFiles` or `Failed` with a reason, beside
+  the path. It names no file and reads no file.
+- The host looks at each folder on a thread of its own, at most 16 together. A
+  drive that does not answer can hold a call for minutes. It holds up no Frame,
+  no Load and no other folder.
+- On the real clock, the answer comes in the first step after the host has it.
+  The end of the run does not wait for a thread.
+- A Lockstep, Headless or Bridge run waits for each answer, as it does for a
+  Load. So the next step always gets it, and a slow drive holds up that run.
+- The answer depends on the disk. A replay takes it from the logged Input.
+- A web page gets `Failed(NotSupported)`.
+
+## Considered options
+
+- One file for all values. Rejected: one bad byte loses every value, and two
+  programs with one Store would undo each other's writes.
+- A Roc value of any type. Rejected: the host would need the type of each game.
+  A game can encode its own value as text.
+- A read Command. Rejected: the values are few and small, and `init` needs them
+  before the first step.
+- An error in place of a kept value in a Lockstep run. Rejected: the game would
+  take other steps than in a real run.
+- A list of the names in a folder. Rejected: a game could then read the disk of
+  the person. The launcher needs only four answers.
+- A look at the folders on the Load workers. Rejected: one dead drive would hold
+  up the Loads, and `ROCCO_LOAD_WORKERS=0` has no worker.
+
+## Consequences
+
+- `Config`, `Launch` and `Input` grew, so each game builds again. A game that
+  starts from `Launch.default`, `Config.empty` or `Input.empty` needs no edit.
+- The Bridge protocol is 16.
+- A person can edit or delete the files, so a game must accept any text in a
+  value.
+- A Store is not a secret. Another program of the person can read it.
+- A write waits for the disk, so a game must not save in every step.
+- On itch.io, the games of all authors can share one site and its
+  `localStorage`, so give the Store a name of your own.
+- The web stores text as UTF-16 with a limit for the whole site, often about 5
+  million units. A write past it gives `WriteFailed`.

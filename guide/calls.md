@@ -111,14 +111,19 @@ assets:
 
 - `Quit` stops the game. The host binds no key to `Quit`, so if you want a
   quit key, return `Quit` from `step` when that key is pressed.
-  [Input](input.md) shows an example. A `Quit` from `init` stops only a
-  Headless run.
+  [Input](input.md) shows an example.
+- `Restart` stops the game and starts it again with new Args. See
+  [Restart](saving.md#restart).
 - `Load` loads the assets of a Pack. See [Assets and Packs](assets.md).
 - `Unload` drops a Pack. See [Assets and Packs](assets.md).
 - `SavePrefab` writes Group names and placements into a Prefab file. See
   [Save a Prefab](assets.md#save-a-prefab).
 - `Copy` puts text on the system clipboard. See
   [Copy and cut](input.md#copy-and-cut).
+- `SaveValue` and `RemoveValue` change a value that the next run gets. See
+  [Saving and restarting](saving.md).
+- `CheckFolder` asks what a folder is. See
+  [Ask what a folder is](saving.md#ask-what-a-folder-is).
 
 Use a Command only for something that happens once. For something that
 must stay true at each step, such as the mouse lock, use a field of the
@@ -147,7 +152,8 @@ the host draws smoothly between two steps.
 1. The host makes the Config.
 2. The host calls `launch` once, before the window opens.
 3. The host calls `init` once, with the same Config. If the Launch names a
-   second assets folder, `assets` also holds its names.
+   second assets folder, `assets` also holds its names. If it names a Store,
+   `saved` holds its values.
 4. The host runs the Commands from `init`, in list order.
 5. The host calls `view` once.
 6. The host opens the window.

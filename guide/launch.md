@@ -54,8 +54,7 @@ Launch.capacity.meshes must be at least 5, for the Fallback mesh and the four Pr
 ```
 
 `launch` itself cannot fail. If your game wants to reject its Args, return
-`Quit` from the first `step`, because a `Quit` from `init` does not stop a
-windowed run yet.
+`Quit` from `init`. A windowed run then stops after its first frame.
 
 ## Past a capacity
 
