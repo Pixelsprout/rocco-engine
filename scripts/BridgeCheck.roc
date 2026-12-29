@@ -718,7 +718,7 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 	texts! = |bridge| Ok(Str.join_with(ui_strings(widgets_ui!(bridge)?), " | "))
 	shows! = |bridge, { words, what }| {
 		texts = texts!(bridge)?
-		check!(texts.contains(words), "launcher: ${what}: ${texts}")
+		check!(shows(texts, words), "launcher: ${what}: ${texts}")
 	}
 	# Reads the reply of the last step, steps on until the Restart, and gives the
 	# Bridge of the run after it.
@@ -916,13 +916,13 @@ check_project_starts! = |{ io, suffix, log_dir }, shot| {
 		lasts = store_values!(store, "prefab-")?
 		check!(lasts == ["prefab/yard"], "starts: after ${name}, the last Prefab is the yard: ${Str.inspect(lasts)}")
 	}
-	run!({ name: "a Prefab", args: ["${games}/yard", "prefab/yard"], drive!: |_, texts| check!(texts.contains("Trees"), "starts: the yard is open: ${texts}") })?
+	run!({ name: "a Prefab", args: ["${games}/yard", "prefab/yard"], drive!: |_, texts| check!(shows(texts, "Trees"), "starts: the yard is open: ${texts}") })?
 	run!({
 		name: "a Prefab that does not load",
 		args: ["${games}/yard/assets/../../yard", "prefab/broken"],
 		drive!: |bridge, texts| {
-			check!(texts.contains("Cannot open prefab/broken"), "starts: the Editor says that the Prefab does not open: ${texts}")?
-			check!(texts.contains("This Prefab did not load."), "starts: the preview says that the Prefab did not load: ${texts}")?
+			check!(shows(texts, "Cannot open prefab/broken"), "starts: the Editor says that the Prefab does not open: ${texts}")?
+			check!(shows(texts, "This Prefab did not load."), "starts: the preview says that the Prefab did not load: ${texts}")?
 			_ = send!(bridge, Screenshot(beside(shot, "-broken-prefab")))?
 			drawn = Checks.items_at(send!(bridge, Scene)?, ["results", "ui", "drawn"])?
 			check!(drawn.len() == 2, "starts: the two other Prefabs have a picture: ${Str.inspect(drawn.map(|id| id.to_compact_str()))}")
@@ -931,7 +931,7 @@ check_project_starts! = |{ io, suffix, log_dir }, shot| {
 	run!({
 		name: "an argument too many",
 		args: ["${games}/yard", "prefab/tree", "prefab/yard"],
-		drive!: |_, texts| check!(texts.contains("takes two arguments") and texts.contains("Open project") and !texts.contains("PREFABS"), "starts: a refused start opens the launcher: ${texts}"),
+		drive!: |_, texts| check!(shows(texts, "takes two arguments") and shows(texts, "Open project") and !shows(texts, "PREFABS"), "starts: a refused start opens the launcher: ${texts}"),
 	})
 }
 
@@ -949,7 +949,7 @@ check_new_project! = |{ io, suffix, log_dir }, shot| {
 	tap! = |bridge, key| send!(bridge, Step({ tap: [key] }))
 	shows! = |bridge, { words, what }| {
 		texts = Str.join_with(ui_strings(widgets_ui!(bridge)?), " | ")
-		check!(texts.contains(words), "new project: ${what}: ${texts}")
+		check!(shows(texts, words), "new project: ${what}: ${texts}")
 	}
 	drive! = |first| {
 		_ = send!(first, Hello({}))?
@@ -2353,6 +2353,11 @@ door_speakers = |scene| {
 		_ => Err(CheckFailed("expected one Group with id ${door_group_id.to_str()}, got ${short_text(JsonValue.Array(nodes))}"))
 	}
 }
+
+# The length of a temporary path decides where a text wraps, and " | " stands
+# between two lines.
+shows : Str, Str -> Bool
+shows = |texts, words| texts.contains(words) or texts.replace_each(" | ", " ").contains(words)
 
 # The strings of the Texts in a UI tree, depth first.
 ui_strings : List(JsonValue) -> List(Str)
