@@ -32,7 +32,7 @@ Name only the packages that your game imports:
 | `pf` | `{{platform_url}}` | the [platform][Platform]: the vocabulary, `Key`, `Light`, `Query` and the defaults |
 | `mesh` | `{{mesh_url}}` | the [mesh package][Mesh]: `Mesh.primitive` and `Mesh.resolve` |
 | `ui` | `{{ui_url}}` | the [ui package][Ui]: `Ui.default_panel`, `Ui.label` and `Ui.panel` |
-| `linalg` | `{{linalg_url}}` | the [linalg package][Linalg]: `Vec3`, `Quat` and `Pose` |
+| `linalg` | `{{linalg_url}}` | the [linalg package][Linalg]: `Vec3`, `Quat`, `Degrees` and `Pose` |
 | `cam` | `{{camera_url}}` | the [camera package][Camera]: `Cam.look_at`, `Cam.follow` and `Cam.orbit` |
 | `collide` | `{{collide_url}}` | the [collide package][Collide]: `Ground` and `Solids` |
 | `controller` | `{{controller_url}}` | the [controller package][Controller]: a third-person `Controller` |

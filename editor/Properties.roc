@@ -1,5 +1,5 @@
-import Degrees
 import Editor
+import linalg.Degrees
 import linalg.Quat
 import linalg.Vec3
 

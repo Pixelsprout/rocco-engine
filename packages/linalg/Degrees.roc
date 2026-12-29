@@ -1,11 +1,16 @@
-import linalg.Quat
-import linalg.Vec3
+import Quat
+import Vec3
 
-# A rotation as degrees about x, y and z. The turn about z comes first, then
-# the one about x, then the one about y, so a house that turns on the ground
-# has only a y.
+## A rotation as degrees about `x`, `y` and `z`, for a person to read or type.
+## The turn about `z` comes first, then the one about `x`, then the one about
+## `y`, so a house that turns on the ground has only a `y`. The other modules
+## of this package take radians.
 Degrees := [].{
 
+	## The degrees of `rot`. `x` is from -90 to 90, and `y` and `z` are from
+	## above -180 to 180. At an `x` of 90 or -90, `z` is 0. The result is the
+	## roundest one that gives the same rotation. The search for it is slow, so
+	## do not call this for many Nodes in each step.
 	from_quat : Quat.Quat -> Vec3.Vec3
 	from_quat = |rot| {
 		unit = normalize(rot)
@@ -19,6 +24,7 @@ Degrees := [].{
 		narrow({ x: found.x, y: wrap(found.y), z: wrap(found.z) })
 	}
 
+	## The rotation that `degrees` gives, as a unit quaternion.
 	to_quat : Vec3.Vec3 -> Quat.Quat
 	to_quat = |{ x, y, z }| {
 		turn = compose({ x: x.to_f64(), y: y.to_f64(), z: z.to_f64() })
