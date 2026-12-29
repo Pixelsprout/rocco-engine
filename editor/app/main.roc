@@ -260,7 +260,7 @@ step = |model, input, results, dt| match model.preview {
 			commands: asked.requests.concat(answered.requests).join_map(launcher_commands),
 		}
 	}
-	_ => edit(model, input, results, dt)
+	_ => edit(model, { input, results, dt })
 }
 
 # The host has no settings store, no folder check and no restart yet, so each
@@ -281,8 +281,8 @@ launcher_commands = |request| match request {
 
 # Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
-edit : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-edit = |model, input, results, dt| {
+edit : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> { model : Model, commands : List(Command) }
+edit = |model, { input, results, dt }| {
 	# Both keys save on each system (ADR 0072).
 	saving = model.save_shortcut.update({ input, keys: [Key.code(S)], command: CmdOrCtrl })
 	is_saving = !saving.fired.is_empty()
@@ -387,14 +387,7 @@ notice = |ui, message| {
 }
 
 choose : Launcher, { icons : U32 } -> Vocabulary.Scene
-choose = |launcher, { icons: id }| {
-	shown = launcher.shown()
-	{
-		..Scene.empty,
-		environment: { ..Scene.empty.environment, clear: ScenePane.rgb(shown.theme.ui.window) },
-		ui: LauncherPane.view(shown, { icons: id }),
-	}
-}
+choose = |launcher, shown| { ..Scene.empty, ui: LauncherPane.view(launcher.shown(), shown) }
 
 # The outline runs after the tone map, where colours are sRGB and not linear.
 display : Ui.Rgba -> Ui.Rgba
@@ -750,7 +743,7 @@ expect {
 		\\Loads: ${Str.inspect(start.commands)}
 		\\First run: ${Str.inspect(has_text(shown, "Paste the path of a folder that you have."))}
 		\\Asks: ${Str.inspect(has_text(refused.model, "The Editor cannot look at /games/orchard. This Editor has no folder check yet."))}
-		\\Light: ${Str.inspect(view(light).environment.clear == ScenePane.rgb(Ui.light.window))}
+		\\Light: ${Str.inspect(view(light) != view(shown))}
 	actual ==
 		\\Loads: [Load({ assets: ["image/editor_icons"], pack: "editor" })]
 		\\First run: True

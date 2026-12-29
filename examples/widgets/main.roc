@@ -462,7 +462,7 @@ find_page = |model| {
 	choices = matches.map(
 		|{ id, path }| {
 			state = if (id != model.post) Idle else if (focus.is_on(posts_id)) Focused else Chosen
-			end = Ui.fit_text_start(Ui.text_in(theme.fonts.code, { str: path, size: Small, color: theme.detail_text }), 240.0)
+			end = Ui.fit_text_start(Ui.text_in(theme.fonts.code, { str: path, size: Small, color: theme.text }), 240.0)
 			Panel(buttons.choice({ id, width: Fixed(260.0), theme, state }), [Text(end)])
 		},
 	)

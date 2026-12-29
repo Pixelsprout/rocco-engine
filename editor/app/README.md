@@ -17,6 +17,8 @@ opens the village:
 editor/app/editor.bin examples/village prefab/village
 ```
 
+With no arguments, the Editor opens on [the launcher](#the-launcher).
+
 On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
 `editor\app\editor.exe`. The same program opens any other project, such as
 `examples/prefabs prefab/yard`. If you leave out the Prefab or name one that
@@ -75,6 +77,42 @@ colours, and a second click changes it back. Each start is dark. Every Pane
 reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-passes-it-to-every-mod.md)
 from the Shell's Context. The two stock ones are `dark` and `light` in
 [Editor.roc](../Editor.roc).
+
+## The launcher
+
+The launcher shows the projects that you opened before as cards, the newest
+first. The card at the right has the last Prefab of the chosen project, the time
+that you opened it and the buttons. In a narrow window, a strip at the bottom
+takes its place. The size of the window sets how many cards a page has.
+
+This part is not finished. The launcher does not keep a list between two runs,
+it cannot look at a folder and it cannot open a project yet. Start the Editor
+with a project folder and a Prefab until then.
+
+Type in the search field to filter the cards by name and folder. Each word must
+match. If you paste the full path of a folder that is not in the list, the
+launcher offers to open that folder. **Open project** has a form for a path too.
+Quotes around a path, `file://` before it and a slash after it do not matter.
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Move along the cards and on to the next page. Up from the first row goes to the search |
+| Home, End | Go to the first and the last card |
+| Page Up, Page Down | Turn the page |
+| `/`, Cmd+F or Ctrl+F | Go to the search |
+| Down, in the search | Go to the cards |
+| Enter | Open the chosen project |
+| O | Show the form for a path |
+| Delete or Backspace | Remove the chosen project from the list |
+| Escape | Close the form, or clear the search |
+| Tab, Shift+Tab | Go to the next or the last control |
+
+A double click on a card opens its project. Removing a project takes it out of
+the list only. Its files stay.
+
+The list is a text with one line for each project, after a first line with its
+version. [Recents.roc](Recents.roc) describes it. The Editor keeps a line that
+it cannot read, and it never writes over the list of a newer Editor.
 
 ## Type a rotation
 

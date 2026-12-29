@@ -22,7 +22,8 @@ LauncherPane := [].{
 		problem = line(ui, { str: Ui.fit_text(small(ui, Str.join_with(shown.problems, " ")), room).str, color: ui.error })
 		root : Ui.Node
 		root = Panel(
-			{ ..Ui.default_panel, direction: Col, width: Ui.grow, height: Ui.grow },
+			# The tone map changes the clear colour of the Scene, and not this one.
+			{ ..Ui.default_panel, direction: Col, width: Ui.grow, height: Ui.grow, background: ui.window },
 			[
 				Panel({ ..Ui.default_panel, height: Fixed(Bar.height) }, []),
 				Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow, pad: Ui.pad_all(pad), gap: 20.0 }, content(shown)),
@@ -113,8 +114,8 @@ head = |shown| {
 		Panel(
 			{
 				..config,
-				height: Fixed(26.0),
-				radius: 7.0,
+				height: Fixed(23.0),
+				radius: 5.0,
 				pad: { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 },
 				floating: Float({ to: Parent, attach: RightCenter, on: RightCenter, offset: { x: -3.0, y: 0.0 } }),
 			},
@@ -214,7 +215,7 @@ no_match = |shown| {
 		List.join([
 			[Text(title(ui, "This folder is not in the list")), Text(Ui.fit_text_start(code(ui, path), layout.width - 40.0))],
 			refusal(shown, layout.width.min(520.0)),
-			[Widget.row(8.0, [button(shown, { id: ids.open_query, label: open_label(shown, "Open this folder"), look: Active }), clear])],
+			[Panel({ ..Ui.default_panel, gap: 8.0 }, [button(shown, { id: ids.open_query, label: open_label(shown, "Open this folder"), look: Active }), clear])],
 		])
 	} else {
 		name = Ui.fit_text(title(ui, query.trim()), layout.width - 250.0).str
@@ -339,8 +340,12 @@ form = |shown| match shown.form {
 refusal : Launcher.View, F32 -> List(Ui.Node)
 refusal = |shown, room| {
 	{ theme: { ui, .. }, system, refusal: refused, .. } = shown
-	example = if (system == Windows) "C:\\games\\village" else "/home/pip/games/village"
-	says = |words| [Widget.column(0.0, lines(body(ui, { str: words, color: ui.error }), room))]
+	example = match system {
+		MacOS => "/Users/pip/games/village"
+		Windows => "C:\\games\\village"
+		Other => "/home/pip/games/village"
+	}
+	says = |words| [Panel({ ..Ui.default_panel, direction: Col }, lines(body(ui, { str: words, color: ui.error }), room))]
 	match refused {
 		NoRefusal => []
 		NoPath => says("Type or paste the path of a project folder.")

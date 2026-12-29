@@ -17,10 +17,6 @@ Recents :: { projects : List(Project), kept : List(Str), version : [Known, Newer
 
 	Project : { path : Str, last : [NoPrefab, Prefab(Str)], opened : I64 }
 
-	## The key of the text in the settings store.
-	key : Str
-	key = "projects"
-
 	none : Recents
 	none = { projects: [], kept: [], version: Known }
 

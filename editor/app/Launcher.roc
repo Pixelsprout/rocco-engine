@@ -218,7 +218,7 @@ act = |launcher, action| {
 		Go(way) => {
 			found = matching(calm)
 			index = found.find_first_index(|project| project.path == calm.selected) ?? 0
-			match Gallery.move({ index, count: found.len() }, Gallery.layout(calm.window), way) {
+			match Gallery.move({ index, count: found.len() }, { layout: Gallery.layout(calm.window), way }) {
 				Search => on(calm, PanelId.launcher.search)
 				To(next) => match found.get(next) {
 					Ok(project) => on(pick(calm, project.path), PanelId.launcher.cards)
@@ -812,19 +812,19 @@ disk = |requests, places| requests.keep_oks(
 )
 
 # Plays the turns, and then gives the answers to all that they asked.
-answered : Launcher, List(Turn), List((Str, Launcher.Found)) -> { launcher : Launcher, requests : List(Launcher.Request) }
-answered = |launcher, turns, places| {
+answered : Launcher, { turns : List(Turn), places : List((Str, Launcher.Found)) } -> { launcher : Launcher, requests : List(Launcher.Request) }
+answered = |launcher, { turns, places }| {
 	{ launcher: asked, requests } = play(launcher, turns)
 	asked.receive(disk(requests, places))
 }
 
 two : Launcher
-two = answered(begin([village, "/home/pip/tidepool"]), [Wait(0.01)], [(village, Project)]).launcher
+two = answered(begin([village, "/home/pip/tidepool"]), { turns: [Wait(0.01)], places: [(village, Project)] }).launcher
 
 ## Enter and a double click look at the folder again and then open the project with its last Prefab.
 expect {
 	opens = [[Keys([Enter])], [Click(PanelId.card(0)), Click(PanelId.card(0))], [Click(ids.open)], [Keys([Slash]), Type("vill"), Keys([Enter])]]
-		.map(|turns| answered(two, turns, [(village, Project)]))
+		.map(|turns| answered(two, { turns, places: [(village, Project)] }))
 	slow = play(two, [Click(PanelId.card(0)), Wait(0.5), Click(PanelId.card(0))])
 	is_opening = opens.all(|{ launcher, .. }| launcher.shown().opening == Opening(village))
 	(opens.map(|{ requests, .. }| requests), is_opening, slow.requests) == (List.repeat([Open({ folder: village, last: Prefab("prefab/village") })], 4), True, [])
@@ -832,13 +832,13 @@ expect {
 
 ## A project whose folder went away says so and does not open. The launcher looks again each time that the person chooses its card.
 expect {
-	gone = answered(two, [Keys([Enter])], [])
+	gone = answered(two, { turns: [Keys([Enter])], places: [] })
 	card = |launcher| match launcher.shown().chosen {
 		Chosen({ found, .. }) => found
 		NoCard => Project
 	}
 	chosen = play(two, [Keys([Right])])
-	back = answered(two, [Keys([Right])], [("/home/pip/tidepool", Project)])
+	back = answered(two, { turns: [Keys([Right])], places: [("/home/pip/tidepool", Project)] })
 	(gone.requests, card(gone.launcher), gone.launcher.shown().refusal, card(chosen.launcher), chosen.requests, card(back.launcher)) == ([], Missing, NoRefusal, Missing, [Check("/home/pip/tidepool")], Project)
 }
 
@@ -850,7 +850,7 @@ expect {
 
 ## After Open, a failed start gives the launcher back with the reason, and the keys wait until then.
 expect {
-	opening = answered(two, [Keys([Enter])], [(village, Project)]).launcher
+	opening = answered(two, { turns: [Keys([Enter])], places: [(village, Project)] }).launcher
 	busy = play(opening, [Keys([Right]), Keys([Delete])])
 	failed = busy.launcher.receive([NotOpened("No program.")]).launcher
 	(busy.requests, failed.shown().opening, failed.shown().problems, seen(failed).chosen) == ([], Idle, ["The project did not open. No program."], "village")
@@ -859,11 +859,11 @@ expect {
 ## The form opens a typed path. Each mistake has its own refusal, and the next character clears it.
 expect {
 	places = [(village, Project), ("/home/pip/new", Project), ("/home/pip/empty", NoAssets), ("${village}/assets", NoAssets), ("/home/pip/locked", Unreadable("Access denied."))]
-	submit = |text| answered(two, [Keys([O]), Type(text), Keys([Enter])], places)
+	submit = |text| answered(two, { turns: [Keys([O]), Type(text), Keys([Enter])], places })
 	refusal = |text| submit(text).launcher.shown().refusal
 	refusals = ["", "~/games", "games", "/home/pip/none", "/home/pip/empty", "/home/pip/locked"].map(refusal)
 	inside = submit("${village}/assets").launcher
-	holder = answered(inside, [Click(ids.holder)], places)
+	holder = answered(inside, { turns: [Click(ids.holder)], places })
 	(
 		submit(" '/home/pip/new/' ").requests,
 		submit(village).requests,
@@ -892,8 +892,8 @@ expect {
 ## A paste outside a field goes to the search. A path that no project has offers to open the folder.
 expect {
 	pasted = after(two, [Paste("'/home/pip/new/'\n")])
-	opened = answered(pasted, [Keys([Enter])], [("/home/pip/new", Project)])
-	refused = answered(pasted, [Click(ids.open_query)], [])
+	opened = answered(pasted, { turns: [Keys([Enter])], places: [("/home/pip/new", Project)] })
+	refused = answered(pasted, { turns: [Click(ids.open_query)], places: [] })
 	known = after(two, [Paste("${village}/")])
 	(pasted.shown().query, seen(pasted).count, opened.requests, refused.launcher.shown().refusal, seen(known).chosen) == ("'/home/pip/new/'", 0, [Open({ folder: "/home/pip/new", last: NoPrefab })], At("/home/pip/new", Missing), "village")
 }

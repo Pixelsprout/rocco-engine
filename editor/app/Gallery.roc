@@ -39,10 +39,6 @@ Gallery := [].{
 	row_height : F32
 	row_height = 32.0
 
-	## The name and the folder under a picture, with the space inside the card.
-	names_height : F32
-	names_height = 62.0
-
 	layout : Window -> Layout
 	layout = |window| {
 		is_narrow = window.width < 1060.0
@@ -96,8 +92,8 @@ Gallery := [].{
 	Way : [Left, Right, Up, Down, First, Last, PageBack, PageForward]
 
 	## Where a key goes from a place. `Up` from the first row goes to the search.
-	move : Place, Layout, Way -> [To(U64), Search]
-	move = |{ index, count }, { columns, rows, .. }, way| {
+	move : Place, { layout : Layout, way : Way } -> [To(U64), Search]
+	move = |{ index, count }, { layout: { columns, rows, .. }, way }| {
 		last = if (count == 0) 0 else count - 1
 		size = columns * rows
 		match way {
@@ -122,6 +118,10 @@ Gallery := [].{
 	on_page : List(a), { page : U64, layout : Layout } -> List(a)
 	on_page = |cards, { page: number, layout: { columns, rows, .. } }| cards.sublist({ start: number * columns * rows, len: columns * rows })
 }
+
+# The name and the folder under a picture, with the space inside the card.
+names_height : F32
+names_height = 62.0
 
 # How many parts of at least one size fit side by side.
 fits : F32, F32 -> U64
@@ -186,7 +186,7 @@ two_by_two : Gallery.Layout
 two_by_two = { ..Gallery.layout({ width: 1440.0, height: 900.0 }), columns: 2, rows: 2 }
 
 moved : U64, List(Gallery.Way) -> List([To(U64), Search])
-moved = |index, ways| ways.map(|way| Gallery.move({ index, count: 9 }, two_by_two, way))
+moved = |index, ways| ways.map(|way| Gallery.move({ index, count: 9 }, { layout: two_by_two, way }))
 
 ## The arrows cross a page edge and stop at the ends. Down goes to the last card when the last row is short, and stays in the last row.
 expect (moved(3, [Left, Right, Up, Down]), moved(0, [Left, Up]), moved(8, [Right, Down]), moved(7, [Down]), moved(1, [Up])) == ([To(2), To(4), To(1), To(5)], [To(0), Search], [To(8), To(8)], [To(8)], [Search])

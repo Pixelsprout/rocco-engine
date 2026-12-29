@@ -919,6 +919,11 @@ _Avoid_: IDE, studio, inspector, tool
 A game's folder, with an `assets` folder in it, that the Editor opens.
 _Avoid_: workspace, repo, game folder
 
+**Launcher**:
+The screen of the Editor before it has a Project. It shows the recent Projects
+and opens one of them.
+_Avoid_: home, start page, welcome screen, hub
+
 **Shell**:
 The app that composes the Editor's Mods and lays out its Panes.
 _Avoid_: frame, host, workspace, window
