@@ -1336,7 +1336,7 @@ drive_tree! = |bridge| {
 	_ = send!(bridge, hover(tree_thumb_point))?
 	_ = send!(bridge, point_step(tree_thumb_point, held_left))?
 	_ = send!(bridge, point_step({ x: tree_thumb_point.x, y: 520 }, held_left))?
-	_ = send!(bridge, hover(tree_thumb_point))?
+	_ = send!(bridge, hover({ x: tree_thumb_point.x, y: 520 }))?
 	ui = widgets_ui!(bridge)?
 	labels = ui_strings(ui)
 	rows = labels.keep_if(|label| label == "Group" or label == "Draw" or label == "Light").len()
