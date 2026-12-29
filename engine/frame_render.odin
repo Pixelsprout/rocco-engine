@@ -101,6 +101,8 @@ Frame_Render_Submits :: struct {
 	submit_ui:       Submit_Ui,
 	upload_particles: proc(ctx: rawptr, instances: []Particle_Instance, view: Frame_View),
 	submit_particles: proc(ctx: rawptr, batch: Particle_Batch),
+	// The first tested lines test depth, and the rest draw on top.
+	submit_debug_lines: proc(ctx: rawptr, lines: []Debug_Line_Instance, tested: int, window: Ui_Window),
 	ctx:             rawptr,
 }
 
@@ -162,6 +164,7 @@ Frame_Render :: struct {
 	environment_logged: bit_set[Environment_Clamp],
 	shadow_logged:      bit_set[Shadow_Field],
 	draws_logged:       bool,
+	debug_logged:       bool,
 	skinned_logged:     bool,
 	attach_logged:      map[Joint_Log_Key]struct {},
 	attach_zero_logged: bool,
@@ -434,6 +437,9 @@ frame_render_draw :: proc(
 	if !submit {
 		return
 	}
+	if ui != nil && curr.debug.texts.length > 0 {
+		quads = debug_text_frame(ui, curr.debug.texts.elements[:curr.debug.texts.length], view.view_proj, window)
+	}
 	clusters := cluster_build(gathered.points[:], view, window.size * window.dpi)
 	lights.cluster_grid = clusters.grid
 	if clusters.overflow { light_drop(fr, .Cluster_Over_Limit) }
@@ -496,6 +502,11 @@ frame_render_draw :: proc(
 	}
 	if fr.submits.submit_particles != nil {
 		for batch in batches { if batch.blend == .Add { fr.submits.submit_particles(fr.submits.ctx, batch) } }
+	}
+	if fr.submits.submit_debug_lines != nil {
+		debug_colliders := scene_colliders(nodes, meshes, context.temp_allocator) if curr.debug.colliders else nil
+		lines, tested := debug_lines_frame(fr, curr.debug, debug_colliders, view.view_proj)
+		if len(lines) > 0 { fr.submits.submit_debug_lines(fr.submits.ctx, lines, tested, window) }
 	}
 	fr.submits.end_pass(fr.submits.ctx)
 

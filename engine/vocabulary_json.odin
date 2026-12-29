@@ -98,6 +98,42 @@ json_write_scene :: proc(b: ^strings.Builder, scene: ^Scene) {
 	json_write_list(b, scene.ui, json_write_element)
 	json_key(b, "queries")
 	json_write_list(b, scene.queries, json_write_query)
+	json_key(b, "debug")
+	json_write_debug(b, &scene.debug)
+	strings.write_byte(b, '}')
+}
+
+json_write_debug :: proc(b: ^strings.Builder, debug: ^Debug) {
+	json_key(b, "lines", first = true)
+	json_write_list(b, debug.lines, json_write_debug_line)
+	json_key(b, "texts")
+	json_write_list(b, debug.texts, json_write_debug_text)
+	json_key(b, "colliders")
+	strings.write_string(b, "true" if debug.colliders else "false")
+	strings.write_byte(b, '}')
+}
+
+json_write_debug_line :: proc(b: ^strings.Builder, line: ^Debug_Line) {
+	json_key(b, "from", first = true)
+	json_write_vec3(b, line.from)
+	json_key(b, "to")
+	json_write_vec3(b, line.to)
+	json_key(b, "color")
+	json_write_rgba(b, line.color)
+	json_key(b, "depth")
+	json_write_tag(b, line.depth)
+	strings.write_byte(b, '}')
+}
+
+json_write_debug_text :: proc(b: ^strings.Builder, text: ^Debug_Text) {
+	json_key(b, "str", first = true)
+	json_write_roc_str(b, &text.str)
+	json_key(b, "pos")
+	json_write_vec3(b, text.pos)
+	json_key(b, "size")
+	json_write_f32(b, text.size)
+	json_key(b, "color")
+	json_write_rgba(b, text.color)
 	strings.write_byte(b, '}')
 }
 

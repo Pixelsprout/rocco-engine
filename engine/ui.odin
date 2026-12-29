@@ -568,7 +568,7 @@ ui_repair :: proc(ui: ^Ui, repair: Ui_Repair) {
 	case .Bad_Char:
 		system.eprintfln("a Text has a character outside ASCII %v to %v; the host draws ?", FONT_FIRST, FONT_LAST)
 	case .Quad_Cap:
-		system.eprintfln("a Scene's ui needs more than %v quads; the host drops the rest", len(ui.quads))
+		system.eprintfln("a Scene's ui and debug text need more than %v quads; the host drops the rest", len(ui.quads))
 	case .Duplicate_Id:
 		system.eprintln("two Panels in a Scene's ui share an id; the host hit tests only the first")
 	case .Scroll_Without_Id:

@@ -6,6 +6,7 @@ import ui.Ui
 import pf.Vocabulary exposing [Command, Config, Element, Input, Manifest, Rgba, Scene]
 import pf.QueryResults
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 
@@ -71,6 +72,7 @@ view = |m| {
 	cursor: Free,
 	environment: Environment.default,
 	shadow: Shadow.default,
+	debug: Debug.off,
 	post: [],
 	shader_values: [],
 	ui: elements(m),

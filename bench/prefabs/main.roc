@@ -7,6 +7,7 @@ import linalg.Quat
 import pf.Vocabulary exposing [Command, Config, Draw, Input, Manifest, PrefabNode, Scene, Vec3]
 import pf.Light
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 import pf.Material
@@ -88,6 +89,7 @@ view = |m| {
 	cursor: Free,
 	environment: Environment.default,
 	shadow: Shadow.default,
+	debug: Debug.off,
 	post: [],
 	shader_values: [],
 	ui: [],

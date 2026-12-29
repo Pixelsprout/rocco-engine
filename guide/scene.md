@@ -69,6 +69,7 @@ host to do one thing once.
 | `queries` | the [Query]s for the next step | [Collisions and Queries](collisions.md) |
 | `cursor` | the [Cursor] | [Input](input.md) |
 | `ui` | the root [Element]s of the UI tree over the 3D view | [The UI](ui.md) |
+| `debug` | the [Debug] lines, text and Collider wireframes | [this page](#debug-drawing) |
 
 ## Particles
 
@@ -727,6 +728,62 @@ and shows a smaller, dimmer halo, so check the strength at the window size
 your players use. Bloom adds up to eleven small passes to each frame, and
 a strength of 0 runs none of them.
 
+## Debug drawing
+
+A game computes many things that a player never sees: where a Raycast goes,
+what it hit, how big a Collider is. Set `Scene.debug` to see them while you
+work. This sentry shows where it looks, marks the point that its Raycast
+hit and names each part:
+
+<!-- region: examples/debug-draw/main.roc#debug -->
+```roc
+debug : Model -> Vocabulary.Debug
+debug = |model| {
+	end = V.add(sentry_eye, V.scale(look(model.angle), sight))
+	mark = match model.hit {
+		Hit(point) => [
+			Debug.line_on_top({ ..point, y: point.y - 0.4 }, { ..point, y: point.y + 0.4 }, red),
+			Debug.line_on_top({ ..point, z: point.z - 0.4 }, { ..point, z: point.z + 0.4 }, red),
+		]
+		Miss => []
+	}
+	{
+		lines: List.join([[Debug.line(sentry_eye, end, yellow)], mark]),
+		texts: [
+			Debug.text({ ..sentry_eye, y: 1.6 }, "sentry", 16.0, white),
+			Debug.text({ ..crate_pos, y: 1.6 }, "crate", 16.0, white),
+		],
+		colliders: Bool.True,
+	}
+}
+```
+<!-- endregion -->
+
+`view` then sets `debug: debug(model)`, or `Debug.off` to draw none of it.
+`Scene.empty` has `Debug.off`. Run the `debug-draw` example and press D to
+turn its debug drawing off and on.
+
+`Debug.line` gives a line that a surface in front of it hides, so you can
+tell what is behind what. `Debug.line_on_top` gives a line that always
+shows. Both take two world points and a linear colour. A line is 1.5 logical
+pixels wide however far away it is. Lines draw in the 3D view, so bloom, the
+tone map and Post shaders change them, but Lights and fog do not.
+
+`Debug.text` puts one line of text at a world point, centred on it. The size
+is in logical pixels and does not change with the distance. The text uses
+the UI font and draws under the UI and over everything else, so a wall does
+not hide it. Text at a point behind the camera does not draw.
+
+`colliders` draws the shape of every Collider in the Scene in green, on top
+of the 3D view. Each shape is where the Queries test it. The host does not
+interpolate debug drawing, so at a low step rate a wireframe can be a little
+ahead of the Draw that it belongs to.
+
+The host draws at most 16384 lines in a frame. A Box takes 12 of them, a
+Sphere 72 and a Capsule 100, after the game's own `lines`. Each character of
+text takes one of the [Launch](launch.md) capacity `ui_quads` that the UI
+left over. Past either limit, the host logs once and drops the rest.
+
 ## Defaults to start from
 
 The platform gives a default record for each large record. Start from it
@@ -736,6 +793,7 @@ with a record update, and set only the fields that you need.
 |---|---|---|
 | Scene | [`Scene.empty`][Scene.empty] | the start of each Scene in `view` |
 | Environment | [`Environment.default`][Environment.default] | the start of `Scene.environment`. Set `sky`, `tone_map`, `fog` or `bloom`. |
+| Debug | [`Debug.off`][Debug.off] | no debug drawing. Set `lines`, `texts` or `colliders`. |
 | Emitter | [`Emitter.default`][Emitter.default] | the start of each Emitter. Set `rate`, and `id` to burst it. |
 | Draw | [`Draw.default`][Draw.default] | the start of each Draw. Set `id` and `mesh`. |
 | Speaker | [`Speaker.default`][Speaker.default] | the start of each Speaker. Set `id` and `sound`. |
@@ -757,6 +815,8 @@ with a record update, and set only the fields that you need.
 [Emitter]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Emitter
 [Query]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Query
 [Cursor]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Cursor
+[Debug]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Debug
+[Debug.off]: https://pixelsprout.dev/projects/rocco/api/platform/Debug/#Debug.off
 [Element]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Element
 [Scene.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Scene/#Scene.empty
 [Environment]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Environment

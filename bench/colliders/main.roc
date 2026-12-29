@@ -7,6 +7,7 @@ import pf.Query
 import pf.Vocabulary exposing [Command, Config, Input, Manifest, Quat, Scene, Vec3]
 import pf.QueryResults
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 import "colliders.golden" as golden_colliders : Str
@@ -122,6 +123,7 @@ view = |m| {
 		cursor: Free,
 		environment: Environment.default,
 		shadow: Shadow.default,
+		debug: Debug.off,
 		post: [],
 		shader_values: [],
 		ui: [],
