@@ -1,8 +1,9 @@
+import Stage
+import Theme
 import editor.Editor
 import linalg.Vec3
 import mesh.Mesh
-import pf.Draw
-import pf.Vocabulary exposing [Node]
+import pf.Vocabulary exposing [DebugLine, Node]
 import ui.Widget
 
 Placement :: { spacing : F32 }.{
@@ -20,7 +21,7 @@ Placement :: { spacing : F32 }.{
 	}
 
 	Control : { id : U64, title : Str, state : [Highlighted, Normal] }
-	View : { controls : List(Control), nodes : List(Node) }
+	View : { grids : List(Control), snap : [NoSnap, Snap(Control)], nodes : List(Node), lines : List(DebugLine) }
 
 	view : Placement, Editor.Context -> View
 	view = |model, context| {
@@ -33,10 +34,18 @@ Placement :: { spacing : F32 }.{
 			},
 		)
 		match Editor.selected_group(context) {
-			NoSelection => { controls: options, nodes: [] }
+			NoSelection => { grids: options, snap: NoSnap, nodes: [], lines: [] }
 			Group(group) => {
-				controls: options.append({ id: snap_id, title: "Snap", state: Normal }),
-				nodes: guide(target(group.pos, spacing), spacing),
+				# Keep the marker and the grid above the village paving. Only they use
+				# this height. SetPosition preserves the authored Y.
+				snapped = target(group.pos, spacing)
+				center = { ..snapped, y: F32.max(snapped.y, 0.25) }
+				{
+					grids: options,
+					snap: Snap({ id: snap_id, title: "Snap ${spacing.to_str()}", state: Normal }),
+					nodes: [marker(center)],
+					lines: grid_lines(center, spacing),
+				}
 			}
 		}
 	}
@@ -58,69 +67,36 @@ target = |pos, spacing| {
 	{ ..pos, x: nearest(pos.x), z: nearest(pos.z) }
 }
 
+marker : Vec3.Vec3 -> Node
+marker = |pos| Draw({
+	..Stage.flat(Theme.accent),
+	id: 3,
+	pos,
+	mesh: Mesh.primitive(Sphere),
+	scale: Vec3.scale(Vec3.one, 0.42),
+})
+
 # Village Groups are at the root, so their local axes coincide with world axes.
-guide : Vec3.Vec3, F32 -> List(Node)
-guide = |intersection, spacing| {
-	# Keep the XZ guide above the village paving even at ground level.
-	# Only the Draws use this height. SetPosition preserves the authored Y.
-	center = if (intersection.y < 0.25) { ..intersection, y: 0.25 } else intersection
-	base = { ..Draw.default, mesh: Mesh.primitive(Cube), casts_shadow: False }
-	line = { ..base, glow: { r: 0.0, g: 1.1, b: 1.5 }, tint: { r: 0.0, g: 0.2, b: 0.3 } }
-	length = spacing * 4.0
-	var $nodes = [
-		Draw({
-			..base,
-			id: 3,
-			pos: center,
-			mesh: Mesh.primitive(Sphere),
-			tint: {
-				r: 1.0,
-				g: 0.25,
-				b: 0.0,
-			},
-			scale: Vec3.scale(Vec3.one, 0.42),
-			glow: {
-				r: 3.0,
-				g: 0.55,
-				b: 0.0,
-			},
-		}),
-	]
-	for offset in [
+grid_lines : Vec3.Vec3, F32 -> List(DebugLine)
+grid_lines = |center, spacing| {
+	reach = spacing * 2.0
+	line = |from, to| { from, to, color: Theme.in_scene(Theme.dim), depth: Tested }
+	[
 		-2.0,
 		-1.0,
 		0.0,
 		1.0,
 		2.0,
-	] {
-		delta = offset * spacing
-		id = 3 + $nodes.len()
-		$nodes = $nodes.append(
-			Draw({
-				..line,
-				id,
-				pos: { ..center, x: center.x + delta },
-				scale: {
-					x: 0.085,
-					y: 0.03,
-					z: length,
-				},
-			}),
-		)
-		$nodes = $nodes.append(
-			Draw({
-				..line,
-				id: id + 1,
-				pos: { ..center, z: center.z + delta },
-				scale: {
-					x: length,
-					y: 0.03,
-					z: 0.085,
-				},
-			}),
-		)
-	}
-	$nodes
+	].join_map(
+		|offset| {
+			x = center.x + offset * spacing
+			z = center.z + offset * spacing
+			[
+				line({ ..center, x, z: center.z - reach }, { ..center, x, z: center.z + reach }),
+				line({ ..center, z, x: center.x - reach }, { ..center, z, x: center.x + reach }),
+			]
+		},
+	)
 }
 
 ## Missing and stale selections contribute neither edits nor a guide.

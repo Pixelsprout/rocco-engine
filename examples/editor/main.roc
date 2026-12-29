@@ -7,20 +7,30 @@ app [init, launch, loaded, step, view] {
 	ui: "../../packages/ui/main.roc",
 }
 
+import EditorOutline
+import Groups
 import Placement
 import Panes
 import Preview
+import Stage
+import Theme
 import editor.Editor
 import editor.Shell
+import linalg.Vec3
 import mesh.Mesh
 import ui.Button
-import ui.Widget
+import ui.Focus
+import ui.Scroll
 import ui.Ui
 import pf.Config
+import pf.Debug
 import pf.Draw
+import pf.Image
 import pf.Input
+import pf.Key
 import pf.Launch
 import pf.Light
+import pf.Post
 import pf.Prefab
 import pf.QueryResults
 import pf.Scene
@@ -34,8 +44,12 @@ Model : {
 	preview : [Loading, Missing, Ready(U32)],
 	manifest : Manifest,
 	buttons : Button,
+	controls : Panes.Controls,
+	tree : Scroll,
+	window : Stage.Window,
 	camera : Vocabulary.Camera,
-	sources : List({ path : Editor.Path, name : Str }),
+	facts : List(Groups.Facts),
+	roots : List(Groups.Leaf),
 	document : Panes.Document,
 	changes : List(Preview.Change),
 }
@@ -45,8 +59,8 @@ launch = |_config| {
 	..Launch.default,
 	window: {
 		..Launch.default.window,
-		width: 1280,
-		height: 720,
+		width: 1440,
+		height: 900,
 		title: "Rocco Editor",
 	},
 	capacity: {
@@ -62,8 +76,10 @@ init = |_config| {
 		..open_prefab([], Village),
 		preview: Loading,
 	},
-	commands: [Load({ pack: "editor", assets: [village] })],
+	commands: [Load({ pack: "editor", assets: [village, icons, "shader/EditorOutline"] })],
 }
+
+icons = "image/editor_icons"
 
 loaded : Model, Str, Manifest -> Model
 loaded = |_model, _pack, manifest| open_prefab(manifest, Village)
@@ -85,13 +101,6 @@ open_prefab = |manifest, destination| {
 	}
 	shell = Shell.init(prefab)
 	nodes = Prefab.nodes(manifest, prefab.name)
-	sources = nodes.keep_oks(
-		|node| match node.kind {
-			Prefab(child) if node.path.len() > 1 and Mesh.resolve(manifest, child) != 0 =>
-				Ok({ path: node.path.drop_last(1), name: child })
-			_ => Err(Other)
-		},
-	)
 	{
 		shell,
 		placement: Placement.init({}).model,
@@ -101,8 +110,17 @@ open_prefab = |manifest, destination| {
 		},
 		manifest,
 		buttons: Button.idle,
+		controls: Panes.start,
+		tree: Scroll.new({
+			id: Panes.tree_id,
+			thumb: Panes.tree_id + 1,
+			line: Panes.row_height,
+			stick: NoStick,
+		}),
+		window: { width: 1440.0, height: 900.0 },
 		changes: Preview.changes(manifest, shell.view().preview),
-		sources,
+		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
+		roots: Groups.roots(manifest, prefab.name),
 		camera: camera(document, nodes),
 		document,
 	}
@@ -128,111 +146,133 @@ authored_prefab = |manifest, name| {
 # The house files keep the village coordinates. Their Group origins are
 # all zero, so aim at the authored box in each source instead.
 camera : Panes.Document, List(Vocabulary.PrefabNode) -> Vocabulary.Camera
-camera = |document, nodes| {
-	if document == Village {
-		return {
-			..Scene.empty.camera,
-			eye: {
-				x: 6.0,
-				y: 24.0,
-				z: 26.0,
-			},
-			target: {
-				x: 0.0,
-				y: 1.0,
-				z: -5.0,
-			},
-		}
-	}
-	target = nodes.find_first(
-		|node| match node.kind {
-			Collider(Box(_)) => True
-			_ => False
+camera = |document, nodes| match document {
+	Village => {
+		..Scene.empty.camera,
+		eye: {
+			x: 6.0,
+			y: 24.0,
+			z: 26.0,
 		},
-	).map_ok(|node| node.pos) ?? Prefab.identity.pos
+		target: {
+			x: 0.0,
+			y: 1.0,
+			z: -5.0,
+		},
+	}
+	House(_) => close_up(
+		nodes.find_first(
+			|node| match node.kind {
+				Collider(Box(_)) => True
+				_ => False
+			},
+		).map_ok(|node| node.pos) ?? Prefab.identity.pos,
+	)
+}
+
+close_up : Vec3.Vec3 -> Vocabulary.Camera
+close_up = |center| {
+	target = { ..center, y: center.y + 1.0 }
 	{
 		..Scene.empty.camera,
-		target: { ..target, y: target.y + 1.0 },
-		eye: {
-			x: target.x + 10.0,
-			y: target.y + 7.0,
-			z: target.z + 13.0,
-		},
+		target,
+		eye: Vec3.add(
+			target,
+			{
+				x: 10.0,
+				y: 6.0,
+				z: 13.0,
+			},
+		),
 	}
 }
 
-source_for : Model, Editor.Selection -> [NoSource, Source(Str)]
-source_for = |model, selection| match selection {
-	NoSelection => NoSource
-	Selected(path) => match model.sources.find_first(|source| source.path == path) {
-		Ok(source) => Source(source.name)
-		Err(NotFound) => NoSource
+pane_context : Model -> Panes.Context
+pane_context = |model| {
+	shell = model.shell.view()
+	{
+		shell,
+		document: model.document,
+		controls: model.controls,
+		facts: model.facts,
+		roots: model.roots,
+		placement: model.placement.view(shell.preview),
 	}
 }
 
-# Resolve the click against the view that supplied the hit. Only the
+apply : Model, Panes.Action -> Model
+apply = |model, action| {
+	controls = model.controls
+	# The next document starts with its own camera and Tree position.
+	open = |destination| {
+		..open_prefab(model.manifest, destination),
+		placement: model.placement,
+		window: model.window,
+		controls: { ..controls, menu: Closed, framing: WholeVillage },
+	}
+	match action {
+		PickTool(tool) => { ..model, controls: { ..controls, tool } }
+		ToggleMenu(menu) => { ..model, controls: { ..controls, menu: if (controls.menu == Opened(menu)) Closed else Opened(menu) } }
+		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
+		SetFraming(framing) => { ..model, controls: { ..controls, framing } }
+		OpenSource(name) => open(Source(name, model.shell.view().preview.prefab))
+		ReturnToVillage => match model.document {
+			House({ parent, .. }) => open(Back(parent))
+			Village => model
+		}
+	}
+}
+
+# Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
-route : Model, List(Widget.Event) -> [Edit(Shell.Input), Open(Destination)]
-route = |model, events| {
-	if events.is_empty() {
-		return Edit({ tree: [], properties: [] })
-	}
-	panes = model.shell.view()
-	match model.document {
-		House({ parent, .. }) if events.contains(Clicked(Panes.back_id)) => return Open(Back(parent))
-		_ => {}
-	}
-	match (panes.preview.selection, source_for(model, panes.preview.selection)) {
-		(Selected(path), Source(name)) if events.contains(Clicked(Panes.open_id(path))) =>
-			Open(Source(name, panes.preview.prefab))
-		_ => Edit({
-			properties: Panes.edits(panes.properties, events),
-			tree: panes.tree.rows.keep_oks(
-				|row| if (events.contains(Clicked(Panes.row_id(row.path)))) Ok(Click(row.path)) else Err(Idle),
-			),
-		})
-	}
-}
-
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, _dt| {
 	pointer = model.buttons.update({ input, results })
-	action = route(model, pointer.events)
-	routed = match action {
-		Open(_) => { tree: [], properties: [] }
-		Edit(edits) => edits
-	}
+	context = pane_context(model)
 	placement = model.placement.step({
-		context: model.shell.view().preview,
+		context: context.shell.preview,
 		input: if (model.document == Village) pointer.events else [],
 	})
-	next = model.shell.step_with({ input: routed, extra: placement.commands })
-	updated = match action {
-		Open(destination) => { ..open_prefab(model.manifest, destination), placement: model.placement }
-		Edit(_) => {
-			changes = if next.commands.is_empty() {
-				model.changes
-			} else {
-				Preview.changes(model.manifest, next.model.view().preview)
-			}
-			{
-				..model,
-				shell: next.model,
-				placement: placement.model,
-				buttons: pointer.buttons,
-				changes,
-			}
-		}
+	next = model.shell.step_with({
+		input: {
+			tree: Panes.tree_clicks(context.shell, pointer.events),
+			properties: Panes.edits(context, pointer.events),
+		},
+		extra: placement.commands,
+	})
+	menu = Panes.menu_after(
+		context,
+		{
+			events: pointer.events,
+			escape: if (input.pressed.contains(Key.code(Escape))) Pressed else Up,
+		},
+	)
+	updated = {
+		..model,
+		shell: next.model,
+		placement: placement.model,
+		buttons: pointer.buttons,
+		controls: { ..model.controls, menu },
+		tree: model.tree.update({ input, results, focus: Focus.none }),
+		window: input.window,
+		changes: if (next.commands.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
 	}
-	{ model: updated, commands: [] }
+	{ model: Panes.actions(context, pointer.events).fold(updated, apply), commands: [] }
 }
 
 notice : Str -> Vocabulary.Scene
 notice = |message| {
-	panel = Ui.panel(CenterCenter, { x: 0.0, y: 0.0 })
+	card = {
+		..Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }),
+		pad: Ui.pad_all(16.0),
+		background: Theme.surface.background,
+		border: Theme.surface.border,
+		radius: Theme.surface.radius,
+	}
 	{
 		..Scene.empty,
-		ui: [Panel(panel, [Text(Ui.label(message))])],
+		environment: { ..Scene.empty.environment, clear: Theme.rgb(Theme.window) },
+		ui: [Panel(card, [Text(Theme.plain(message, { size: Body, color: Theme.text }))])],
 	}
 }
 
@@ -240,36 +280,50 @@ view : Model -> Vocabulary.Scene
 view = |model| {
 	id = match model.preview {
 		Loading => return notice("Loading ${village} ...")
-		Missing => return notice("Cannot open ${village}. Set ROCCO_ASSETS to examples/village/assets.")
+		Missing => return notice("Cannot open ${village}. Link or copy meshes and prefabs from examples/village/assets to examples/editor/assets.")
 		Ready(found) => found
 	}
-	panes = model.shell.view()
+	context = pane_context(model)
 	placement = Prefab.identity
 	guide = match model.document {
-		Village => model.placement.view(panes.preview)
-		House(_) => { controls: [], nodes: [] }
+		Village => { nodes: context.placement.nodes, lines: context.placement.lines }
+		House(_) => { nodes: [], lines: [] }
+	}
+	axis_lines = match context.shell.properties {
+		NoSelection => []
+		Group(group) => Stage.axis_lines(Groups.world(context.shell.preview.prefab, group.path), model.controls.axes)
+	}
+	base = match model.controls.framing {
+		WholeVillage => model.camera
+		OneGroup(_, center) => close_up(center)
+	}
+	# The outline runs after the tone map, in display colours.
+	outline = {
+		r: 0.961,
+		g: 0.647,
+		b: 0.141,
+		a: 1.0,
 	}
 	{
 		..Scene.empty,
-		camera: model.camera,
+		camera: Stage.frame(base, model.window),
 		environment: {
 			..Scene.empty.environment,
-			clear: {
-				r: 0.16,
-				g: 0.23,
-				b: 0.32,
-			},
+			clear: Theme.rgb(Theme.in_scene(Theme.stage)),
+			tone_map: Neutral,
 		},
+		post: if (context.shell.properties == NoSelection) [] else [Post.after_tone_map(EditorOutline.draw("editor", { outline: outline }))],
+		debug: { ..Debug.off, lines: guide.lines.concat(axis_lines) },
 		ui: Panes.view(
-			panes,
+			context,
 			{
 				buttons: model.buttons,
-				source: source_for(model, panes.preview.selection),
-				document: model.document,
-				controls: guide.controls,
+				icons: Image.resolve(model.manifest, icons),
+				scroll: Scroll.offset(model.tree),
 			},
 		),
 		nodes: List.join([
+			Stage.ground,
 			[
 				Light(
 					Light.ambient({
@@ -292,26 +346,6 @@ view = |model| {
 						},
 					),
 				),
-				Draw({
-					..Draw.default,
-					id: 1,
-					mesh: Mesh.primitive(Plane),
-					pos: {
-						x: 0.0,
-						y: -0.02,
-						z: 0.0,
-					},
-					scale: {
-						x: 100.0,
-						y: 1.0,
-						z: 100.0,
-					},
-					tint: {
-						r: 0.18,
-						g: 0.26,
-						b: 0.17,
-					},
-				}),
 				Prefab({
 					id: 2,
 					prefab: id,
@@ -326,7 +360,7 @@ view = |model| {
 	}
 }
 
-## Opening the Editor requests the village alone and places it in the main Scene.
+## Opening the Editor requests the village with its icons and outline, and places it in the main Scene.
 expect {
 	start = init(Config.empty)
 	scene = view(loaded(start.model, "editor", assets))
@@ -337,7 +371,7 @@ expect {
 		},
 	)
 	{ commands: start.commands, placed: actual } == {
-		commands: [Load({ pack: "editor", assets: ["prefab/village"] })],
+		commands: [Load({ pack: "editor", assets: ["prefab/village", "image/editor_icons", "shader/EditorOutline"] })],
 		placed: [{ id: 19, changes: 0 }],
 	}
 }
@@ -441,19 +475,42 @@ labels = |elements, parent| elements.join_map(
 )
 
 click : Model, Str -> Try(Model, [NotFound])
-click = |model, text| {
-	button = labels(view(model).ui, 0).find_first(|item| item.id != 0 and item.text == text)?
+click = |model, text| click_nth(model, { text, index: 0 })
+
+# The three Move pairs have the same labels, in x, y, z order.
+click_nth : Model, { text : Str, index : U64 } -> Try(Model, [NotFound])
+click_nth = |model, { text, index }| {
+	found = labels(view(model).ui, 0).keep_if(|item| item.id != 0 and item.text == text)
+	button = found.get(index) ? |_| NotFound
+	Ok(tap(model, [button.id]))
+}
+
+tap : Model, List(U64) -> Model
+tap = |model, over| {
 	input = {
 		..Input.empty,
+		window: { width: 1440.0, height: 900.0 },
 		pointer: {
 			..Input.empty.pointer,
 			pressed: [0],
 			released: [0],
 		},
 	}
-	results = { ..QueryResults.empty, ui: { over: [button.id], scroll: [] } }
-	Ok(step(model, input, results, 0.01).model)
+	step(model, input, { ..QueryResults.empty, ui: { over, scroll: [] } }, 0.01).model
 }
+
+# The rail draws Images, so a test names its buttons by id.
+move_tool = 11
+
+rotate_tool = 12
+
+scale_tool = 13
+
+with_house_a : U64 -> Try(Model, [NotFound])
+with_house_a = |tool| Ok(tap(click(opened, "HouseA")?, [tool]))
+
+shows : Model, Str -> Bool
+shows = |model, text| Str.join_with(labels(view(model).ui, 0).map(|item| item.text), " ").contains(text)
 
 opened : Model
 opened = loaded(init(Config.empty).model, "editor", assets)
@@ -466,14 +523,13 @@ village_changes = |scene| scene.nodes.join_map(
 	},
 )
 
-## Selecting HouseA keeps the village open and highlights only its nested wall and sibling window.
+## Selecting HouseA keeps the village open and outlines only its nested wall and sibling window.
 expect {
 	selected = click(opened, "HouseA")?
 	scene = view(selected)
-	lines = labels(scene.ui, 0).map(|item| item.text)
-	highlighted = village_changes(scene).keep_oks(
+	outlined = village_changes(scene).keep_oks(
 		|change| match change {
-			Replace(path, Draw(d)) if d.glow != Draw.default.glow => Ok({ path, x: d.pos.x })
+			Replace(path, Group({ selected: True, .. }, [Draw(d)])) => Ok({ path, x: d.pos.x })
 			_ => Err(Other)
 		},
 	)
@@ -493,18 +549,22 @@ expect {
 		},
 	]
 	actual =
-		\\Row: ${Str.inspect(lines.contains("> HouseA"))}
-		\\Group: ${Str.inspect(lines.contains("Group / HouseA"))}
-		\\Position: ${Str.inspect(lines.contains("4   2   1"))}
-		\\Rotation: ${Str.inspect(lines.contains("0   0   0   1"))}
-		\\Scale: ${Str.inspect(lines.contains("1   1   1"))}
-		\\Draws: ${Str.inspect(highlighted)}
+		\\Heading: ${Str.inspect(shows(selected, "HouseA Group [0x000000000000000b]"))}
+		\\Position: ${Str.inspect(shows(selected, "POSITION x 4.0 y 2.0 z 1.0"))}
+		\\Rotation: ${Str.inspect(shows(selected, "ROTATION x 0.0 y 0.0 z 0.0"))}
+		\\Scale: ${Str.inspect(shows(selected, "SCALE x 1.0 y 1.0 z 1.0"))}
+		\\World Pose: ${Str.inspect(shows(selected, "pos 4.0, 2.0, 1.0 rot 0.0, 0.0, 0.0, 1.0"))}
+		\\Leaves: ${Str.inspect(shows(selected, "HouseA Group prefab/house_a Prefab Window Draw"))}
+		\\Outline: ${Str.inspect(scene.post.len())}
+		\\Draws: ${Str.inspect(outlined)}
 	expected =
-		\\Row: True
-		\\Group: True
+		\\Heading: True
 		\\Position: True
 		\\Rotation: True
 		\\Scale: True
+		\\World Pose: True
+		\\Leaves: True
+		\\Outline: 1
 		\\Draws: ${Str.inspect(expected_draws)}
 	actual == expected
 }
@@ -514,7 +574,6 @@ expect {
 	selected = click(opened, "HouseA")?
 	source = click(selected, "Open source Prefab")?
 	scene = view(source)
-	lines = labels(scene.ui, 0).map(|item| item.text)
 	back = click(source, "Back to village")?
 	placed = scene.nodes.keep_oks(
 		|node| match node {
@@ -522,31 +581,19 @@ expect {
 			_ => Err(Other)
 		},
 	)
+	direction = Vec3.normalize(Vec3.sub(scene.camera.eye, scene.camera.target))
+	expected_direction = Vec3.normalize({ x: 10.0, y: 6.0, z: 13.0 })
 	actual =
-		\\Source: ${Str.inspect(lines.contains("prefab/house_a"))}
-		\\Old selection: ${Str.inspect(lines.contains("Group / HouseA"))}
+		\\Source: ${Str.inspect(shows(source, "house_a Source Prefab 2 nodes"))}
+		\\Old selection: ${Str.inspect(shows(source, "HouseA"))}
 		\\Unmodified Prefabs: ${Str.inspect(placed)}
-		\\Camera: ${Str.inspect(scene.camera)}
+		\\Camera: ${Str.inspect(Vec3.length(Vec3.sub(direction, expected_direction)) < 0.001)}
 		\\Back to village: ${Str.inspect(view(back) == view(opened))}
-	framed : Vocabulary.Camera
-	framed = {
-		..Scene.empty.camera,
-		target: {
-			x: 4.0,
-			y: 3.0,
-			z: 1.0,
-		},
-		eye: {
-			x: 14.0,
-			y: 9.0,
-			z: 14.0,
-		},
-	}
 	expected =
 		\\Source: True
 		\\Old selection: False
 		\\Unmodified Prefabs: [23]
-		\\Camera: ${Str.inspect(framed)}
+		\\Camera: True
 		\\Back to village: True
 	actual == expected
 }
@@ -559,17 +606,16 @@ expect {
 
 ## Moving HouseA changes its local value, wall, window and box in the very next Scene.
 expect {
-	selected = click(opened, "HouseA")?
-	moved = click(selected, "X +")?
+	moved = click(with_house_a(move_tool)?, "+0.5")?
 	scene = view(moved)
 	xs = village_changes(scene).keep_oks(
 		|change| match change {
-			Replace(path, Draw(d)) => Ok({ path, x: d.pos.x })
+			Replace(path, Group(_, [Draw(d)])) => Ok({ path, x: d.pos.x })
 			Replace(path, Collider(c)) => Ok({ path, x: c.pos.x })
 			_ => Err(Other)
 		},
 	)
-	{ position: labels(scene.ui, 0).any(|line| line.text == "4.5   2   1"), xs } == {
+	{ position: shows(moved, "POSITION x 4.5 y 2.0 z 1.0"), xs } == {
 		position: True,
 		xs: [
 			{
@@ -595,10 +641,9 @@ expect {
 
 ## Six yaw steps turn local +X toward -Z. The wall, window and box turn together.
 expect {
-	selected = click(opened, "HouseA")?
-	var $current = selected
+	var $current = with_house_a(rotate_tool)?
 	for _ in (0.U64).until(6) {
-		$current = click($current, "Yaw +")?
+		$current = click($current, "+15 deg yaw")?
 	}
 	scene = view($current)
 	# Read the transformed coordinates to a thousandth of a unit.
@@ -610,7 +655,7 @@ expect {
 	}
 	turned = village_changes(scene).keep_oks(
 		|change| match change {
-			Replace(_, Draw(d)) => Ok(Leaf(pose(d)))
+			Replace(_, Group(_, [Draw(d)])) => Ok(Leaf(pose(d)))
 			Replace(_, Collider(c)) => Ok(Bounds(pose(c)))
 			_ => Err(Other)
 		},
@@ -620,7 +665,7 @@ expect {
 		z: 0,
 		yaw_component: 707,
 	})
-	{ displayed: labels(scene.ui, 0).any(|line| line.text == "0   0.707   0   0.707"), turned } == {
+	{ displayed: shows($current, "rot 0.0, 0.707, 0.0, 0.707"), turned } == {
 		displayed: True,
 		turned: [
 			draw,
@@ -634,19 +679,18 @@ expect {
 	}
 }
 
-## Scaling survives a selection change. HouseA loses its glow but keeps its placement.
+## Scaling survives a selection change. HouseA loses its outline but keeps its placement.
 expect {
-	selected = click(opened, "HouseA")?
-	scaled = click(selected, "Scale +")?
+	scaled = click(with_house_a(scale_tool)?, "+0.125")?
 	switched = click(scaled, "HouseB")?
 	sizes = village_changes(view(switched)).keep_oks(
 		|change| match change {
-			Replace([11, ..], Draw(d)) if d.glow == Draw.default.glow => Ok(d.scale.x)
+			Replace([11, ..], Draw(d)) => Ok(d.scale.x)
 			Replace([11, ..], Collider({ shape: Box(half), .. })) => Ok(half.x)
 			_ => Err(Other)
 		},
 	)
-	{ displayed: labels(view(scaled).ui, 0).any(|line| line.text == "1.125   1.125   1.125"), sizes } == {
+	{ displayed: shows(scaled, "SCALE x 1.125 y 1.125 z 1.125"), sizes } == {
 		displayed: True,
 		sizes: [
 			1.125,
@@ -658,8 +702,8 @@ expect {
 
 ## Inspecting the shared house shows the original and keeps unsaved village edits on return.
 expect {
-	selected = click(opened, "HouseA")?
-	moved = click(selected, "Z -")?
+	selected = with_house_a(move_tool)?
+	moved = click_nth(selected, { text: "-0.5", index: 2 })?
 	source = click(moved, "Open source Prefab")?
 	original = click(selected, "Open source Prefab")?
 	back = click(source, "Back to village")?
@@ -672,42 +716,113 @@ expect {
 
 ## Opposite position steps restore the original placement on every axis.
 expect {
+	selected = with_house_a(move_tool)?
+	walk = |from, { x, y, z }| click_nth(click_nth(click_nth(from, { text: x, index: 0 })?, { text: y, index: 1 })?, { text: z, index: 2 })
+	offset = walk(selected, { x: "-0.5", y: "+0.5", z: "-0.5" })?
+	restored = walk(offset, { x: "+0.5", y: "-0.5", z: "+0.5" })?
+	{ offset: shows(offset, "POSITION x 3.5 y 2.5 z 0.5"), restored: view(restored).nodes == view(selected).nodes } == { offset: True, restored: True }
+}
+
+## Local steps follow the turned axis lines. World steps follow the village.
+expect {
+	var $turned = with_house_a(rotate_tool)?
+	for _ in (0.U64).until(6) {
+		$turned = click($turned, "+15 deg yaw")?
+	}
+	local = tap($turned, [move_tool])
+	world = click(local, "Local")?
+	x_line = |model| view(model).debug.lines.find_first(|line| line.depth == OnTop).map_ok(|line| Vec3.normalize(Vec3.sub(line.to, line.from))) ?? Vec3.zero
+	near = |found, wanted| Vec3.length(Vec3.sub(found, wanted)) < 0.001
+	actual =
+		\\Local step: ${Str.inspect(shows(click(local, "+0.5")?, "POSITION x 4.0 y 2.0 z 0.5"))}
+		\\Local line: ${Str.inspect(near(x_line(local), { x: 0.0, y: 0.0, z: -1.0 }))}
+		\\World step: ${Str.inspect(shows(click(world, "+0.5")?, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\World line: ${Str.inspect(near(x_line(world), { x: 1.0, y: 0.0, z: 0.0 }))}
+	actual ==
+		\\Local step: True
+		\\Local line: True
+		\\World step: True
+		\\World line: True
+}
+
+## Each tool offers only its own steps. Select offers none.
+expect {
 	selected = click(opened, "HouseA")?
-	var $current = selected
-	for title in [
-		"X -",
-		"Y +",
-		"Z -",
-	] {
-		$current = click($current, title)?
+	steps = [
+		10,
+		move_tool,
+		rotate_tool,
+		scale_tool,
+	].map(
+		|tool| labels(view(tap(selected, [tool])).ui, 0).map(|item| item.text).keep_if(|text| text.starts_with("+")),
+	)
+	steps == [
+		[],
+		["+0.5", "+0.5", "+0.5"],
+		["+15 deg yaw"],
+		["+0.125"],
+	]
+}
+
+## A menu opens from its title. Its items work, and any other press closes it.
+expect {
+	menu = click(opened, "Prefab")?
+	source = click(menu, "Open prefab/house_a")?
+	back = click(click(source, "Prefab")?, "Back to village")?
+	is_open = |model, item| click(model, item).is_ok()
+	actual =
+		\\Opens: ${Str.inspect(is_open(menu, "Open prefab/house_a"))}
+		\\Source: ${Str.inspect(shows(source, "house_a Source Prefab"))}
+		\\No View menu in a source: ${Str.inspect(!is_open(source, "View"))}
+		\\Back: ${Str.inspect(view(back) == view(opened))}
+		\\Same title closes: ${Str.inspect(is_open(click(menu, "Prefab")?, "Open prefab/house_a"))}
+		\\Another title switches: ${Str.inspect(is_open(click(menu, "View")?, "Grid 2"))}
+		\\Press outside closes: ${Str.inspect(is_open(tap(menu, []), "Open prefab/house_a"))}
+	actual ==
+		\\Opens: True
+		\\Source: True
+		\\No View menu in a source: True
+		\\Back: True
+		\\Same title closes: False
+		\\Another title switches: True
+		\\Press outside closes: False
+}
+
+## Escape closes an open menu.
+expect {
+	menu = click(opened, "View")?
+	closed = step(menu, { ..Input.empty, window: { width: 1440.0, height: 900.0 }, pressed: [256] }, QueryResults.empty, 0.01).model
+	view(closed) == view(opened)
+}
+
+## Framing aims at the edited house and the same button returns to the village.
+expect {
+	selected = click(opened, "HouseA")?
+	close = click(selected, "Frame Group")?
+	back = click(close, "Whole village")?
+	distance = |model| {
+		camera_now = view(model).camera
+		Vec3.length(Vec3.sub(camera_now.eye, camera_now.target))
 	}
-	offset = labels(view($current).ui, 0).any(|line| line.text == "3.5   2.5   0.5")
-	for title in [
-		"X +",
-		"Y -",
-		"Z +",
-	] {
-		$current = click($current, title)?
-	}
-	{ offset, restored: view($current).nodes == view(selected).nodes } == { offset: True, restored: True }
+	distance(close) < distance(selected) and view(back).camera == view(selected).camera
 }
 
 ## Shrinking a Group stops before a box could collapse.
 expect {
-	var $current = click(opened, "HouseA")?
+	var $current = with_house_a(scale_tool)?
 	for _ in (0.U64).until(8) {
-		$current = click($current, "Scale -")?
+		$current = click($current, "-0.125")?
 	}
-	labels(view($current).ui, 0).any(|line| line.text == "0.125   0.125   0.125")
+	shows($current, "SCALE x 0.125 y 0.125 z 0.125")
 }
 
 ## HouseA starts at (4, 2, 1). At spacing 2 the halfway Z rounds up.
 expect {
-	selected = click(opened, "HouseA")?
-	grid = click(selected, "Grid 2")?
-	snapped = click(grid, "Snap")?
-	again = click(snapped, "Snap")?
-	expected = click(click(selected, "Z +")?, "Z +")?
+	selected = with_house_a(move_tool)?
+	grid = click(click(selected, "View")?, "Grid 2")?
+	snapped = click(grid, "Snap 2")?
+	again = click(snapped, "Snap 2")?
+	expected = click_nth(click_nth(selected, { text: "+0.5", index: 2 })?, { text: "+0.5", index: 2 })?
 	markers = view(grid).nodes.keep_oks(
 		|node| match node {
 			Draw(d) if d.id == 3 => Ok(d.pos)
@@ -717,7 +832,7 @@ expect {
 	changes = village_changes(view(snapped))
 	window = changes.keep_oks(
 		|change| match change {
-			Replace([11, 55], Draw(d)) => Ok(d.pos.z)
+			Replace([11, 55], Group(_, [Draw(d)])) => Ok(d.pos.z)
 			_ => Err(Other)
 		},
 	)
@@ -726,7 +841,7 @@ expect {
 		y: 2.0.F32,
 		z: 2.0.F32,
 	}
-	displayed = labels(view(snapped).ui, 0).any(|line| line.text == "4   2   2")
+	displayed = shows(snapped, "POSITION x 4.0 y 2.0 z 2.0")
 	actual =
 		\\Marker: ${Str.inspect(markers == [expected_pos])}
 		\\Properties: ${Str.inspect(displayed)}
@@ -743,23 +858,26 @@ expect {
 
 ## At ground level the guide clears the paving and Snap keeps the Group at Y zero.
 expect {
-	selected = click(opened, "HouseA")?
-	var $current = selected
+	var $current = with_house_a(move_tool)?
 	for _ in (0.U64).until(4) {
-		$current = click($current, "Y -")?
+		$current = click_nth($current, { text: "-0.5", index: 1 })?
 	}
-	offset = click($current, "X -")?
-	snapped = click(offset, "Snap")?
-	guide = view(offset).nodes.keep_oks(
+	offset = click($current, "-0.5")?
+	snapped = click(offset, "Snap 1")?
+	scene = view(offset)
+	markers = scene.nodes.keep_oks(
 		|node| match node {
-			Draw(d) if d.id >= 3 => Ok(d.pos.y)
+			Draw(d) if d.id == 3 => Ok(d.pos.y)
 			_ => Err(Other)
 		},
 	)
+	grid = scene.debug.lines.keep_if(|line| line.depth == Tested and line.from.y > 0.0)
 	actual =
-		\\Above ground: ${Str.inspect(guide.keep_if(|y| y > 0.0).len())}
-		\\Local XYZ: ${Str.inspect(labels(view(snapped).ui, 0).any(|line| line.text == "4   0   1"))}
+		\\Marker: ${Str.inspect(markers)}
+		\\Grid lines: ${Str.inspect(grid.len())}
+		\\Position: ${Str.inspect(shows(snapped, "POSITION x 4.0 y 0.0 z 1.0"))}
 	actual ==
-		\\Above ground: 11
-		\\Local XYZ: True
+		\\Marker: [0.25]
+		\\Grid lines: 10
+		\\Position: True
 }

@@ -9,6 +9,7 @@ examples/authoring/Foliage.roc: unused-member: *
 examples/authoring/Outline.roc: unused-member: *
 examples/authoring/Selection.roc: unused-member: *
 examples/authoring/Tree.roc: unused-member: *
+examples/editor/EditorOutline.roc: unused-member: *
 examples/post/Colour.roc: unused-member: *
 examples/post/Depth.roc: unused-member: *
 examples/post/Foliage.roc: positional-arguments: *
@@ -57,7 +58,6 @@ packages/mesh/Mesh.roc: positional-arguments: synced_time
 packages/ui/Dropdown.roc: unused-member: selected
 packages/ui/Scroll.roc: positional-arguments: settle
 packages/ui/Scroll.roc: unused-member: is_stuck
-packages/ui/Scroll.roc: unused-member: offset
 packages/ui/Ui.roc: positional-arguments: line_text
 platform/Collider.roc: positional-arguments: box
 platform/Collider.roc: positional-arguments: capsule
