@@ -4,6 +4,9 @@ package system
 import "core:fmt"
 import "core:os"
 
+// A web page cannot write its files, so a caller checks this first.
+CAN_REPLACE_FILES :: true
+
 Error :: os.Error
 File :: os.File
 File_Flags :: os.File_Flags
@@ -32,6 +35,28 @@ eprintfln :: fmt.eprintfln
 eprintln :: fmt.eprintln
 printfln :: fmt.printfln
 println :: fmt.println
+
+// Writes data to path.tmp and renames it over path, so path holds either
+// its old bytes or all of data. The sync comes before the rename, or a power
+// cut could leave path empty.
+replace_file :: proc(path: string, data: []byte) -> Error {
+	temp := fmt.tprintf("%v.tmp", path)
+	file := os.open(temp, {.Write, .Create, .Trunc}) or_return
+	_, err := os.write(file, data)
+	if err == nil {
+		err = os.sync(file)
+	}
+	if close_err := os.close(file); err == nil {
+		err = close_err
+	}
+	if err == nil {
+		err = os.rename(temp, path)
+	}
+	if err != nil {
+		_ = os.remove(temp)
+	}
+	return err
+}
 
 // system_windows.odin reads files with no shared temp arena.
 when ODIN_OS != .Windows {

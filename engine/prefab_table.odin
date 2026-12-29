@@ -92,6 +92,17 @@ prefab_table_add :: proc(t: ^Prefab_Table, name: string, asset: Prefab_Asset) ->
 	return prefab_id(t, slot)
 }
 
+// Puts another asset of the same name in the slot of a live id. The id stays,
+// so each Pack and Scene that holds it now reads asset, which must come from
+// t.allocator.
+prefab_table_replace :: proc(t: ^Prefab_Table, id: u32, asset: Prefab_Asset) {
+	old := t.slots[prefab_slot(id)].asset
+	replacement := asset
+	replacement.name = strings.clone(old.name, t.allocator)
+	prefab_asset_destroy(old^, t.allocator)
+	old^ = replacement
+}
+
 // Frees the asset and adds 1 to the slot's generation, so an id kept from
 // it no longer finds a Prefab.
 prefab_table_remove :: proc(t: ^Prefab_Table, slot: int) {

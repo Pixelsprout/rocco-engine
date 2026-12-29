@@ -7,24 +7,35 @@ FontTable := [].{
 
 	# Each Str number is Roc literal text, copied from the Odin text, so the
 	# generated table holds the same f32 values as the host.
-	Metrics : { first : U8, last : U8, bake_size : Str, line_height : Str, advances : List(Str), kerns : List({ first : U8, second : U8, advance : Str }) }
+	Metrics : { first : U8, last : U8, bake_size : Str, faces : List(Face) }
 
-	parse_baked : Str -> Try(Metrics, [MissingConstant(Str), BadConstantLine(Str), BadGlyphLine(Str), BadKernLine(Str), GlyphCount(U64), ExponentNumber(Str)])
+	# name is a font tag of the Vocabulary's Text.
+	Face : { name : Str, line_height : Str, advances : List(Str), kerns : List(Kern) }
+
+	Kern : { first : U8, second : U8, advance : Str }
+
+	parse_baked : Str -> Try(Metrics, [MissingConstant(Str), BadConstantLine(Str), BadFaceLine(Str), BadGlyphLine(Str), BadKernLine(Str), KernRange(Str), GlyphCount(U64), ExponentNumber(Str)])
 	parse_baked = |source| {
 		var $section = Constants
 		var $first = Missing
 		var $last = Missing
 		var $bake_size = Missing
-		var $line_height = Missing
+		var $faces = []
 		var $advances = []
 		var $kerns = []
 		# A trim drops the \r of a CRLF checkout, so Font.roc is the same on every OS.
 		for line in source.split_on("\n").map(Str.trim) {
 			match $section {
-				Glyphs =>
+				Faces =>
 					if line == "}" {
 						$section = Constants
 					} else {
+						$faces = $faces.append(face_row(line)?)
+					}
+				Glyphs =>
+					if line == "}" {
+						$section = Constants
+					} else if !line.starts_with(".") and line != "}," {
 						$advances = $advances.append(glyph_advance(line)?)
 					}
 				Kerns =>
@@ -34,7 +45,9 @@ FontTable := [].{
 						$kerns = $kerns.append(kern(line)?)
 					}
 				Constants =>
-					if line.starts_with("FONT_GLYPHS := [") {
+					if line.starts_with("FONT_FACES := [") {
+						$section = Faces
+					} else if line.starts_with("FONT_GLYPHS := [") {
 						$section = Glyphs
 					} else if line.starts_with("FONT_KERNING := [") {
 						$section = Kerns
@@ -48,9 +61,6 @@ FontTable := [].{
 							}
 							Ok({ before: "FONT_BAKE_SIZE", after }) => {
 								$bake_size = Found(f32_constant(line, after)?)
-							}
-							Ok({ before: "FONT_LINE_HEIGHT", after }) => {
-								$line_height = Found(f32_constant(line, after)?)
 							}
 							_ => {}
 						}
@@ -69,42 +79,82 @@ FontTable := [].{
 			Found(value) => value
 			Missing => return Err(MissingConstant("FONT_BAKE_SIZE"))
 		}
-		line_height = match $line_height {
-			Found(value) => value
-			Missing => return Err(MissingConstant("FONT_LINE_HEIGHT"))
-		}
-		if last < first or $advances.len() != last.to_u64() - first.to_u64() + 1 {
+		if last < first {
 			return Err(GlyphCount($advances.len()))
 		}
-		Ok({ first, last, bake_size, line_height, advances: $advances, kerns: $kerns })
+		chars = last.to_u64() - first.to_u64() + 1
+		if $advances.len() != chars * $faces.len() {
+			return Err(GlyphCount($advances.len()))
+		}
+		var $split = []
+		for { name, line_height, kern_start, kern_end } in $faces {
+			if kern_end < kern_start or kern_end > $kerns.len() {
+				return Err(KernRange(name))
+			}
+			advances = $advances.sublist({ start: $split.len() * chars, len: chars })
+			kerns = $kerns.sublist({ start: kern_start, len: kern_end - kern_start })
+			$split = $split.append({ name, line_height, advances, kerns })
+		}
+		Ok({ first, last, bake_size, faces: $split })
 	}
 
 	font_module : Metrics -> Str
 	font_module = |metrics| {
-		advances = Str.join_with(metrics.advances.map(|advance| "\t\t${advance},\n"), "")
-		var $rows = ""
-		for char in metrics.first.to(metrics.last) {
-			$rows = $rows.concat(kern_row(metrics.kerns.keep_if(|pair| pair.first == char)))
-		}
+		tags = Str.join_with(metrics.faces.map(|face| face.name), ", ")
+		arms = Str.join_with(metrics.faces.map(|face| "\t\t${face.name} => ${snake(face.name)}\n"), "")
 		Str.join_with(
 			[
 				font_module_head,
 				"\tfirst : U8\n\tfirst = ${metrics.first.to_str()}\n\n",
 				"\tlast : U8\n\tlast = ${metrics.last.to_str()}\n\n",
 				"\tbake_size : F32\n\tbake_size = ${metrics.bake_size}\n\n",
-				"\tline_height : F32\n\tline_height = ${metrics.line_height}\n\n",
-				"\t# The advance of each character from first to last, in pixels at bake_size.\n",
-				"\tadvances : List(F32)\n\tadvances = [\n",
-				advances,
-				"\t]\n\n",
-				"\t# Row i holds the kern pairs whose first character is first + i, in pixels at bake_size.\n",
-				"\tkerns : List(List({ second : U8, advance : F32 }))\n\tkerns = [\n",
-				$rows,
-				"\t]\n}\n",
+				"\t# Sizes are in pixels at bake_size. advances holds each character from first to\n",
+				"\t# last. Row i of kerns holds the pairs whose first character is first + i.\n",
+				"\tFace : { line_height : F32, advances : List(F32), kerns : List(List({ second : U8, advance : F32 })) }\n\n",
+				"\tface : [${tags}] -> Face\n\tface = |font| match font {\n${arms}\t}\n}\n",
+				Str.join_with(metrics.faces.map(|face| face_text(metrics, face)), ""),
 			],
 			"",
 		)
 	}
+}
+
+face_text : FontTable.Metrics, FontTable.Face -> Str
+face_text = |{ first, last, .. }, face| {
+	var $rows = ""
+	for char in first.to(last) {
+		$rows = $rows.concat(kern_row(face.kerns.keep_if(|pair| pair.first == char)))
+	}
+	name = snake(face.name)
+	Str.join_with(
+		[
+			"\n${name} : Font.Face\n${name} = {\n",
+			"\tline_height: ${face.line_height},\n",
+			"\tadvances: [\n",
+			Str.join_with(face.advances.map(|advance| "\t\t${advance},\n"), ""),
+			"\t],\n\tkerns: [\n",
+			$rows,
+			"\t],\n}\n",
+		],
+		"",
+	)
+}
+
+# SpaceGrotesk becomes space_grotesk.
+snake : Str -> Str
+snake = |tag| {
+	var $bytes = []
+	for byte in tag.to_utf8() {
+		if byte >= 'A' and byte <= 'Z' {
+			if !$bytes.is_empty() {
+				$bytes = $bytes.append('_')
+			}
+			$bytes = $bytes.append(byte + 32)
+		} else {
+			$bytes = $bytes.append(byte)
+		}
+	}
+	Str.from_utf8_lossy($bytes)
 }
 
 font_module_head : Str
@@ -123,6 +173,22 @@ kern_row = |pairs| match pairs {
 
 kern_record : { first : U8, second : U8, advance : Str } -> Str
 kern_record = |pair| "{ second: ${pair.second.to_str()}, advance: ${pair.advance} }"
+
+# .SpaceGrotesk = {ascent = 24.677114, line_height = 32, kern_start = 336, kern_end = 1221},
+face_row : Str -> Try({ name : Str, line_height : Str, kern_start : U64, kern_end : U64 }, [BadFaceLine(Str), ExponentNumber(Str)])
+face_row = |line| {
+	{ before, after } = line.split_first(" = {") ? |_| BadFaceLine(line)
+	field = |name, end| after.split_first("${name} = ").map_ok(|parts| parts.after)?.split_first(end).map_ok(|parts| parts.before)
+	line_height = field("line_height", ",") ? |_| BadFaceLine(line)
+	start = field("kern_start", ",") ? |_| BadFaceLine(line)
+	end = field("kern_end", "}") ? |_| BadFaceLine(line)
+	Ok({
+		name: before.drop_prefix("."),
+		line_height: number_text(line_height, BadFaceLine(line))?,
+		kern_start: U64.from_str(start) ? |_| BadFaceLine(line),
+		kern_end: U64.from_str(end) ? |_| BadFaceLine(line),
+	})
+}
 
 # {advance = 7.225806, bearing = {0, 0}, rect = {0, 0, 0, 0}}, // ' '
 glyph_advance : Str -> Try(Str, [BadGlyphLine(Str), ExponentNumber(Str)])
@@ -173,19 +239,37 @@ baked_sample =
 	\\FONT_FIRST :: 32
 	\\FONT_LAST :: 34
 	\\FONT_BAKE_SIZE :: f32(32)
-	\\FONT_LINE_HEIGHT :: f32(32)
-	\\FONT_GLYPHS := [FONT_LAST - FONT_FIRST + 1]Font_Glyph{
-	\\	{advance = 7.225806, bearing = {0, 0}, rect = {0, 0, 0, 0}}, // ' '
-	\\	{advance = 7, bearing = {-4, -23}, rect = {0, 0, 15, 29}}, // '!'
-	\\	{advance = 7.7677417, bearing = {-4, -23}, rect = {16, 0, 16, 17}}, // '"'
+	\\FONT_FACES := [Text_Font]Font_Face{
+	\\	.PlainSans = {ascent = 24.5, line_height = 32, kern_start = 0, kern_end = 2},
+	\\	.Mono = {ascent = 24.7, line_height = 32.5, kern_start = 2, kern_end = 2},
+	\\}
+	\\FONT_GLYPHS := [Text_Font][FONT_LAST - FONT_FIRST + 1]Font_Glyph{
+	\\	.PlainSans = {
+	\\		{advance = 7.225806, bearing = {0, 0}, rect = {0, 0, 0, 0}}, // ' '
+	\\		{advance = 7, bearing = {-4, -23}, rect = {0, 0, 15, 29}}, // '!'
+	\\		{advance = 7.7677417, bearing = {-4, -23}, rect = {16, 0, 16, 17}}, // '"'
+	\\	},
+	\\	.Mono = {
+	\\		{advance = 14.5, bearing = {0, 0}, rect = {0, 0, 0, 0}}, // ' '
+	\\		{advance = 14.5, bearing = {-4, -23}, rect = {0, 0, 15, 29}}, // '!'
+	\\		{advance = 14.5, bearing = {-4, -23}, rect = {16, 0, 16, 17}}, // '"'
+	\\	},
 	\\}
 	\\FONT_KERNING := [2]Font_Kern{
 	\\	{pair = 0x2122, advance = -0.5419355}, // "!\\""
 	\\	{pair = 0x2221, advance = 0.8}, // "\\"!"
 	\\}
 
-## The sample parses to its numbers, with .0 on a whole number.
-expect FontTable.parse_baked(baked_sample) == Ok({ first: 32, last: 34, bake_size: "32.0", line_height: "32.0", advances: ["7.225806", "7.0", "7.7677417"], kerns: [{ first: 33, second: 34, advance: "-0.5419355" }, { first: 34, second: 33, advance: "0.8" }] })
+## The sample parses to its numbers, with .0 on a whole number, and each font gets its own glyphs and kern pairs.
+expect FontTable.parse_baked(baked_sample) == Ok({
+	first: 32,
+	last: 34,
+	bake_size: "32.0",
+	faces: [
+		{ name: "PlainSans", line_height: "32.0", advances: ["7.225806", "7.0", "7.7677417"], kerns: [{ first: 33, second: 34, advance: "-0.5419355" }, { first: 34, second: 33, advance: "0.8" }] },
+		{ name: "Mono", line_height: "32.5", advances: ["14.5", "14.5", "14.5"], kerns: [] },
+	],
+})
 
 ## CRLF line ends parse the same as LF.
 expect FontTable.parse_baked(Str.join_with(baked_sample.split_on("\n"), "\r\n")) == FontTable.parse_baked(baked_sample)
@@ -196,11 +280,17 @@ expect FontTable.parse_baked(baked_sample.replace_first("FONT_LAST", "FONT_END")
 ## A constant that is not a number is refused.
 expect FontTable.parse_baked(baked_sample.replace_first("f32(32)", "f32(big)")) == Err(BadConstantLine("FONT_BAKE_SIZE :: f32(big)"))
 
-## A glyph table shorter than FONT_LAST - FONT_FIRST + 1 is refused.
-expect FontTable.parse_baked(baked_sample.replace_first("FONT_LAST :: 34", "FONT_LAST :: 35")) == Err(GlyphCount(3))
+## A glyph table shorter than FONT_LAST - FONT_FIRST + 1 for each font is refused.
+expect FontTable.parse_baked(baked_sample.replace_first("FONT_LAST :: 34", "FONT_LAST :: 35")) == Err(GlyphCount(6))
 
 ## A glyph line with no advance is refused.
 expect FontTable.parse_baked(baked_sample.replace_first("{advance = 7,", "{width = 7,")) == Err(BadGlyphLine("{width = 7, bearing = {-4, -23}, rect = {0, 0, 15, 29}}, // '!'"))
+
+## A font line with no kern range is refused.
+expect FontTable.parse_baked(baked_sample.replace_first(", kern_end = 2},", "},")) == Err(BadFaceLine(".PlainSans = {ascent = 24.5, line_height = 32, kern_start = 0},"))
+
+## A font whose kern range runs past the table is refused.
+expect FontTable.parse_baked(baked_sample.replace_first("kern_end = 2", "kern_end = 3")) == Err(KernRange("PlainSans"))
 
 ## A kern pair that is not hex is refused.
 expect FontTable.parse_baked(baked_sample.replace_first("0x2122", "0xZZ")) == Err(BadKernLine("{pair = 0xZZ, advance = -0.5419355}, // \"!\\\"\""))
@@ -211,7 +301,8 @@ expect FontTable.parse_baked(baked_sample.replace_first("0.8}", "1e-05}")) == Er
 ## The module groups the pairs by first character, one row per character.
 expect {
 	out = FontTable.parse_baked(baked_sample).map_ok(FontTable.font_module) ?? ""
-	out.contains("\tkerns = [\n\t\t[],\n\t\t[{ second: 34, advance: -0.5419355 }],\n\t\t[{ second: 33, advance: 0.8 }],\n\t]\n")
+	out.contains("\tkerns: [\n\t\t[],\n\t\t[{ second: 34, advance: -0.5419355 }],\n\t\t[{ second: 33, advance: 0.8 }],\n\t],\n")
+		and out.contains("\tface : [PlainSans, Mono] -> Face\n\tface = |font| match font {\n\t\tPlainSans => plain_sans\n\t\tMono => mono\n\t}\n")
 		and out.starts_with("# Generated by roc scripts/build.roc font-table")
 }
 

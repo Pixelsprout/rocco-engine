@@ -33,7 +33,7 @@ needs the same lines and labels for its gizmos.
   world Pose that the Queries test. A Box takes 12 lines, a Sphere 72 and a
   Capsule 100.
 - **Text.** The host projects the point and adds the characters to the UI
-  quads. The UI keeps its quads at the `ui_quads` capacity, and the text
+  quads, in the default UI font. The UI keeps its quads at the `ui_quads` capacity, and the text
   takes the rest. Text draws under the UI, after the tone map, and does not
   test depth.
 - **Capacity.** The host draws at most 16384 lines, those of the game first.

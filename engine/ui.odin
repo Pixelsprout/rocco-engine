@@ -52,12 +52,14 @@ Ui_Quad_Kind :: enum u8 {
 	Rect,
 	Glyph,
 	Image,
+	Border,
 }
 
 // rect is x, y, width, height in window pixels. uv is u0, v0, u1, v1 in the
 // font atlas for a glyph, and in the Image for an Image quad. A rect quad
 // rounds its corners by radius. An Image quad draws only inside panel with
 // its corners rounded by radius, and Fit leaves rect smaller than panel.
+// A Border quad draws a line border pixels wide inside the rounded rect.
 // image is an Image id, and 0 draws the checker. A clipped quad draws only
 // inside clip, in window pixels.
 Ui_Quad :: struct {
@@ -67,6 +69,7 @@ Ui_Quad :: struct {
 	clip:    [4]f32,
 	panel:   [4]f32,
 	radius:  f32,
+	border:  f32,
 	image:   u32,
 	filter:  Image_Filter,
 	kind:    Ui_Quad_Kind,
@@ -88,7 +91,7 @@ Ui_Repair :: enum {
 }
 
 // local is the offset from the centre of the rounded rect. shape is its half
-// size and corner radius, and w is the Ui_Quad_Kind.
+// size and corner radius, and w is the Ui_Quad_Kind. A Border has its width in uv.
 Ui_Vertex :: struct {
 	pos:   [2]f32,
 	uv:    [2]f32,
@@ -212,6 +215,11 @@ ui_frame :: proc(ui: ^Ui, roots: []Element, window: Ui_Window, images: ^Image_Ta
 			tinted, has_tinted = command.id, true
 		case .Text:
 			ui_push_text(ui, rect, command.renderData.text)
+		case .Border:
+			r := command.renderData.border
+			if r.color.a > 0 {
+				ui_push(ui, {rect = rect, color = r.color, radius = r.cornerRadius.topLeft, border = f32(r.width.left), kind = .Border})
+			}
 		case .ScissorStart:
 			outer := [4]f32{0, 0, window.size.x, window.size.y}
 			if len(ui.clips) > 0 {
@@ -235,8 +243,8 @@ ui_rect_intersect :: proc(a, b: [4]f32) -> [4]f32 {
 }
 
 // The end of the run of quads that share clipped and clip with quads[start]
-// and bind one texture. Rect and glyph quads bind no Image, so they join any
-// run. textured is false for a run with no Image quad.
+// and bind one texture. Only an Image quad binds an Image, so the others join
+// any run. textured is false for a run with no Image quad.
 ui_run_end :: proc(quads: []Ui_Quad, start: int) -> (end: int, texture: Ui_Texture, textured: bool) {
 	first := quads[start]
 	for end = start; end < len(quads); end += 1 {
@@ -318,7 +326,7 @@ ui_layout_element :: proc(ui: ^Ui, e: ^Element, dpi: f32, layer: u32) {
 		clay._CloseElement()
 	case .Text:
 		text := &e.payload.text
-		clay.TextDynamic(roc_str_string(&text.str), {textColor = ui_color(text.color), fontSize = ui_px(text.size, dpi), wrapMode = .Words if text.wrap == .Words else .None})
+		clay.TextDynamic(roc_str_string(&text.str), {textColor = ui_color(text.color), fontId = u16(text.font), fontSize = ui_px(text.size, dpi), wrapMode = .Words if text.wrap == .Words else .None})
 	}
 }
 
@@ -411,6 +419,7 @@ ui_declaration :: proc(config: Panel_Config, dpi: f32) -> clay.ElementDeclaratio
 		},
 		backgroundColor = ui_color(config.background),
 		cornerRadius = clay.CornerRadiusAll(config.radius * dpi),
+		border = {color = ui_color(config.border.color), width = clay.BorderOutside(ui_px(config.border.width, dpi))},
 	}
 	switch config.overflow.tag {
 	case .Visible:
@@ -460,11 +469,12 @@ ui_color :: proc(c: Rgba) -> clay.Color {
 // rect is one line of text. Clay has already split the lines.
 ui_push_text :: proc(ui: ^Ui, rect: [4]f32, text: clay.TextRenderData) {
 	str := string(text.stringContents.chars[:text.stringContents.length])
+	font := Text_Font(text.fontId)
 	scale := f32(text.fontSize) / FONT_BAKE_SIZE
 	// A whole-pixel origin puts a glyph at the bake size on the atlas texel grid.
 	origin_x := math.round(rect.x)
-	baseline := math.round(rect.y + FONT_ASCENT * scale)
-	pen := Font_Pen{text = str}
+	baseline := math.round(rect.y + FONT_FACES[font].ascent * scale)
+	pen := Font_Pen{font = font, text = str}
 	for g, pen_x, replaced in font_pen_next(&pen) {
 		if replaced {
 			ui_repair(ui, .Bad_Char)
@@ -540,10 +550,11 @@ ui_quad_vertices :: proc(q: Ui_Quad) -> [4]Ui_Vertex {
 	case .Glyph:
 		uv = q.uv
 		shape = {0, 0, 0, f32(Ui_Quad_Kind.Glyph)}
-	case .Rect:
+	case .Rect, .Border:
 		half := q.rect.zw / 2
+		uv = q.border
 		local = {-half.x, -half.y, half.x, half.y}
-		shape = {half.x, half.y, q.radius, f32(Ui_Quad_Kind.Rect)}
+		shape = {half.x, half.y, q.radius, f32(q.kind)}
 	case .Image:
 		uv = q.uv
 		half := q.panel.zw / 2
@@ -580,7 +591,7 @@ ui_repair :: proc(ui: ^Ui, repair: Ui_Repair) {
 
 ui_measure_cb :: proc "c" (text: clay.StringSlice, config: ^clay.TextElementConfig, user_data: rawptr) -> clay.Dimensions {
 	context = runtime.default_context()
-	size := font_measure(string(text.chars[:text.length]), f32(config.fontSize))
+	size := font_measure(Text_Font(config.fontId), string(text.chars[:text.length]), f32(config.fontSize))
 	return {size.x, size.y}
 }
 

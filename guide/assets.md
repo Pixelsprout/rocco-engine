@@ -192,6 +192,37 @@ the chain to its first repeat and logs the cycle once. If a Prefab file
 does not parse, the Prefab gets id 0, and the host logs the error with the
 node that has it.
 
+### Save a Prefab
+
+An editing tool can write the Pose of a Group back into the Prefab file.
+Send `SavePrefab` with the name of a loaded Prefab and the Groups to change:
+
+```roc
+SavePrefab({ prefab: "prefab/village", groups: [{ id, pos, rot, scale }] })
+```
+
+`id` is the Group's local id, the last id of its Path. The Pose is local to
+the parent node. The host changes only those three fields in
+`assets/prefabs/village.json`. The other nodes, the ids and the line layout
+stay as they are, so a diff shows only the placement.
+
+The next `step` gets the result in `Input.saves`, one entry for each
+`SavePrefab` in the order you sent them. Each entry has the `prefab` name and
+a `result`, which is `Saved` or `Failed(reason)`. The reasons are:
+
+- `NotLoaded`: no loaded Pack holds a Prefab of that name.
+- `UnknownGroup(id)`: the Prefab has no Group with that id.
+- `NotFinite(id)`: a number for that Group is NaN or infinite.
+- `BadPrefab(text)`: the file on disk cannot be read as a Prefab.
+- `WriteFailed(text)`: the host could not write the file.
+- `NotSupported(text)`: a web build cannot save, and the host does not save
+  a World.
+
+A failed save leaves the file as it was, so keep the edits in your Model
+until you see `Saved`. After a save, the host reads the Prefab again and calls
+`loaded` for each Pack that holds it. The Prefab and its assets keep their
+ids. `loaded` can come before or after the step that gets the result.
+
 ## Heightfields
 
 A heightfield is a grid of heights from a grey PNG. Your game reads it in
@@ -681,7 +712,7 @@ Each node has these fields:
 | `properties` | a list of properties, as below | no properties |
 | `pos` | 3 numbers, local to the parent node | `[0, 0, 0]` |
 | `rot` | 4 numbers, a quaternion in the order x, y, z, w | `[0, 0, 0, 1]` |
-| `scale` | 3 numbers. Only a `draw` or a `prefab` node has it. | `[1, 1, 1]` |
+| `scale` | 3 numbers. Only a `draw`, a `group` or a `prefab` node has it. | `[1, 1, 1]` |
 
 The id is a string, so a tool in JavaScript or Python does not round it.
 Give each new node a random id, so two people who add nodes on two

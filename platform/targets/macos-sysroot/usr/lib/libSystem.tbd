@@ -130,6 +130,8 @@ exports:
       - '_readdir'
       - '_realloc'
       - '_recv'
+      - '_remove'
+      - '_rename'
       - '_rewind'
       - '_sched_get_priority_max'
       - '_sched_get_priority_min'

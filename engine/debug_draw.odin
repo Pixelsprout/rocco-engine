@@ -15,6 +15,7 @@ DEBUG_SPHERE_LINES :: 3 * DEBUG_CIRCLE_LINES
 DEBUG_CAPSULE_LINES :: 4 * DEBUG_CIRCLE_LINES + 4
 // The largest finite value of a half float, which the colour target holds.
 DEBUG_COLOR_MAX :: f32(65504)
+DEBUG_TEXT_FONT :: Text_Font.AtkinsonHyperlegible
 DEBUG_COLLIDER_COLOR :: [4]f32{0.1, 1, 0.3, 1}
 
 #assert(DEBUG_BOX_LINES == 12 && DEBUG_SPHERE_LINES == 72 && DEBUG_CAPSULE_LINES == 100)
@@ -171,7 +172,7 @@ debug_text_frame :: proc(ui: ^Ui, texts: []Debug_Text, view_proj: Mat4, window: 
 		}
 		str := roc_str_string(&text.str)
 		font_size := ui_px(text.size, window.dpi)
-		size := font_measure(str, f32(font_size))
+		size := font_measure(DEBUG_TEXT_FONT, str, f32(font_size))
 		centre := ([2]f32{clip.x, -clip.y} / clip.w + 1) / 2 * window.size
 		at := centre - size / 2
 		if !(at.x < window.size.x && at.y < window.size.y && at.x + size.x > 0 && at.y + size.y > 0) {
@@ -180,6 +181,7 @@ debug_text_frame :: proc(ui: ^Ui, texts: []Debug_Text, view_proj: Mat4, window: 
 		ui_push_text(ui, {at.x, at.y, size.x, size.y}, {
 			stringContents = {length = i32(len(str)), chars = raw_data(str)},
 			textColor      = ui_color(text.color),
+			fontId         = u16(DEBUG_TEXT_FONT),
 			fontSize       = font_size,
 		})
 	}

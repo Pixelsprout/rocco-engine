@@ -847,7 +847,12 @@ pack_finish_loads :: proc(p: ^Packs, done: ^[dynamic]Finished_Load) -> (more: bo
 			}
 		}
 		p.uploads.prepared = true
-		lines, _ := pack_load(p, load.pack, load.assets, done.allocator)
+		lines: []Manifest_Line
+		if load.reload {
+			lines = pack_load_again(p, load.pack, load.assets, done.allocator)
+		} else {
+			lines, _ = pack_load(p, load.pack, load.assets, done.allocator)
+		}
 		p.uploads.prepared = false
 		// The first lines name the pending strings, which go next.
 		for &line in lines {

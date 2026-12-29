@@ -244,8 +244,8 @@ To place a Prefab, put one `Prefab` Node in the Scene:
 
 The host expands the Prefab. It draws it as a Group with the id
 `Prefab.node_id(id, [])`, and the Group's children are the Prefab's Draws,
-Lights, Colliders and Speakers. The Groups and Markers in the Prefab only
-move and turn the nodes under them. A Prefab node in the Prefab expands in
+Lights, Colliders and Speakers. The Groups in the Prefab only move, turn
+and scale the nodes under them. A Prefab node in the Prefab expands in
 the same way. Your game sends one Node for the whole Prefab, so a large
 Prefab costs little at the seam.
 
@@ -256,8 +256,8 @@ Prefab. These ids set bit 63. `Id.fresh` never sets it, so an expanded id
 never takes one of your ids. Use the id to name an expanded node, for
 example in a Query or a Contact.
 
-The placed `scale` and the `scale` of each nested Prefab node move the
-children and size each part:
+The placed `scale` and the `scale` of each Group and nested Prefab node in
+the file move the children and size each part:
 
 - A Draw's scale and a Box's half sizes take the scale on each axis.
 - A Sphere's radius takes the largest scale factor.
@@ -771,7 +771,7 @@ tone map and Post shaders change them, but Lights and fog do not.
 
 Each entry of `texts` puts one line of text at a world point, centred on it. The size
 is in logical pixels and does not change with the distance. The text uses
-the UI font and draws under the UI and over everything else, so a wall does
+the default UI font and draws under the UI and over everything else, so a wall does
 not hide it. Text at a point behind the camera does not draw.
 
 `colliders` draws the shape of every Collider in the Scene in green, on top

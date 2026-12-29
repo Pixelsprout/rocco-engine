@@ -10,14 +10,20 @@ import struct
 import tempfile
 import zipfile
 
-from prepare import CHECKSUM, IDENTITY, decompose, field, mul
+from prepare import CHECKSUM, IDENTITY, decompose, field, generated_digest, mul
 ROOT = Path(__file__).resolve().parents[1]
+
+def check_prefabs(manifest, directory):
+    """Return the text of each Prefab file. A Group can have any placement."""
+    prefabs = {name: (directory / name).read_text() for name in manifest['prefab_sha256']}
+    assert {name: generated_digest(text) for name, text in prefabs.items()} == manifest['prefab_sha256'], 'Stale generated Prefabs'
+    assert set(prefabs) == {p.name for p in directory.glob('*.json')}, 'Unlisted Prefab files'
+    return prefabs
+
 
 def validate():
     manifest = json.loads((ROOT / 'source/manifest.json').read_text())
-    prefabs = {name: (ROOT / 'assets/prefabs' / name).read_bytes() for name in manifest['prefab_sha256']}
-    assert {name: hashlib.sha256(data).hexdigest() for name, data in prefabs.items()} == manifest['prefab_sha256'], 'Stale generated Prefabs'
-    assert set(prefabs) == {p.name for p in (ROOT / 'assets/prefabs').glob('*.json')}, 'Unlisted Prefab files'
+    prefabs = check_prefabs(manifest, ROOT / 'assets/prefabs')
     assert hashlib.sha256((ROOT / 'Field.roc').read_bytes()).hexdigest() == manifest['field_sha256'], 'Stale generated field'
     assert len(manifest['placements']) == 1436
     assert len(manifest['field']['placements']) == 22000

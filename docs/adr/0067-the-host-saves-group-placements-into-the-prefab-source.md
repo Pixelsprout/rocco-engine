@@ -1,0 +1,72 @@
+# 0067: The host saves Group placements into the Prefab source
+
+Status: accepted, 2026-12-29. For gl09zt6u. Builds on
+[ADR 0043](0043-a-prefab-is-a-pack-asset-the-host-expands.md).
+
+## Context
+
+The Editor moves HouseA only in its own Model. To keep the edit, a file
+must change, and no Command wrote one. ADR 0043 says that the host loads a
+saved Prefab again and calls `loaded` again. People and agents edit the
+same file, so a save must not reformat it or drop their work.
+
+`prepare.py` also writes the village Prefabs. The owner decided that
+`village.json` owns the placement of its Groups.
+
+## Decision
+
+- `SavePrefab({ prefab, groups })` names a loaded Prefab and gives a list
+  of Groups. Each has its local id, `pos`, `rot` and `scale`.
+- The host runs it in list order with the other Commands, on the main
+  thread. It reads the source file from disk, not from its table, so an
+  edit that someone made since the Load stays in the file.
+- The host edits the text. It replaces only a number that reads back as
+  another F32. It adds a field only when the value is not the one that the
+  node already has. All other bytes stay.
+- The host writes `<file>.tmp` beside the source, syncs it and renames it
+  over the source. On a failure it removes the temporary file.
+- The name must be a Prefab that a loaded Pack holds. Those names come from
+  the scan of `assets/prefabs/`, so a name cannot leave that folder.
+- The next step gets one entry in `Input.saves` for each `SavePrefab`:
+  `Saved`, or `Failed` with a named reason. A failure changes no file and
+  calls no `loaded`, so an app keeps its unsaved edits and shows the reason.
+- After a save, each Pack that holds the Prefab loads again through the
+  upload pass, and `loaded` runs with a new Manifest. The Pack stays loaded
+  meanwhile. Assets in the old and the new closure keep their ids and do
+  not upload again. A name that the file gained loads.
+- The Prefab keeps its id. The `view` of the same step already draws the
+  saved placement, also inside another Prefab.
+- A Group in a Prefab file can have a `scale`. It acts on its children, as
+  the scale of a nested Prefab does.
+- On the web the result is `NotSupported`. It is also `NotSupported` for a
+  World, because its squares come from node positions and other Packs hold
+  its Chunks.
+- `write_prefabs` in the village's `prepare.py` keeps the `pos`, `rot` and
+  `scale` of each Group in the files. The manifest digest of a Prefab
+  leaves those fields out, so a save does not make `validate.py` fail.
+
+## Considered options
+
+- Parse the file and write it out again. Rejected: it changes the line
+  layout and the text of numbers, so a diff hides the edit.
+- A new id for the saved Prefab. Rejected: the Scene draws nothing until
+  the game handles `loaded`, and every outer Prefab must build again.
+- The result as a Port message. Rejected: ports carry text from a Driver,
+  and a typed result needs no parser.
+- A second `loaded` with an error in it. Rejected: `loaded` reports what
+  a Pack holds, and a failed save changes nothing there.
+- Save the whole Prefab from a tree that the app sends. Deferred until the
+  Editor edits more than Group placements.
+
+## Consequences
+
+- A step that saves waits for the disk. A save follows a click, so this is
+  rare.
+- `loaded` can run before or after the step that gets the result. Lockstep
+  and Headless run it before.
+- `loaded` now runs more than once for a Pack that is edited. A game that
+  sends no `SavePrefab` sees no difference.
+- Two saves of one Prefab in a short time can give one `loaded`, with the
+  last state.
+- The rename replaces the file, so a hard link or a symbolic link at that
+  file does not survive.

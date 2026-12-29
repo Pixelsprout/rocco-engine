@@ -223,11 +223,12 @@ game_run = |target, dir, name| {
 	cwd: dir,
 }
 
-# The tool binary goes in build/ so it stays out of the checkout.
+# The tool binary goes in build/ so it stays out of the checkout. Each name is a
+# font tag of the Vocabulary's Text.
 font_run : Run
 font_run = {
 	program: "odin",
-	args: ["run", "scripts/font_bake", "-out:build/font_bake", "--", "scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "engine/font_baked.odin"],
+	args: ["run", "scripts/font_bake", "-out:build/font_bake", "--", "engine/font_baked.odin", "AtkinsonHyperlegible=scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "JetBrainsMono=scripts/fonts/JetBrainsMono-Medium.ttf", "SpaceGrotesk=scripts/fonts/SpaceGrotesk-Medium.ttf"],
 	cwd: ".",
 }
 
@@ -844,13 +845,15 @@ font_table! = || {
 	Path.utf8(FontTable.module_path).write_utf8!(FontTable.font_module(metrics))
 }
 
-font_table_problem : [MissingConstant(Str), BadConstantLine(Str), BadGlyphLine(Str), BadKernLine(Str), GlyphCount(U64), ExponentNumber(Str)] -> Str
+font_table_problem : [MissingConstant(Str), BadConstantLine(Str), BadFaceLine(Str), BadGlyphLine(Str), BadKernLine(Str), KernRange(Str), GlyphCount(U64), ExponentNumber(Str)] -> Str
 font_table_problem = |problem| match problem {
 	MissingConstant(name) => "${name} is missing."
 	BadConstantLine(line) => "a constant is not NAME :: number or NAME :: f32(number): ${line}"
+	BadFaceLine(line) => "a FONT_FACES line is not .Tag = {line_height = number, kern_start = number, kern_end = number}: ${line}"
+	KernRange(name) => "FONT_KERNING does not hold the kern_start to kern_end of ${name}."
 	BadGlyphLine(line) => "a FONT_GLYPHS line has no {advance = number,: ${line}"
 	BadKernLine(line) => "a FONT_KERNING line is not {pair = hex, advance = number}: ${line}"
-	GlyphCount(count) => "FONT_GLYPHS has ${count.to_str()} lines, not FONT_LAST - FONT_FIRST + 1."
+	GlyphCount(count) => "FONT_GLYPHS has ${count.to_str()} lines, not FONT_LAST - FONT_FIRST + 1 for each font."
 	ExponentNumber(text) => "${text} is in exponent form, which the generator does not copy."
 }
 
@@ -1023,7 +1026,7 @@ expect {
 
 expect parse(["font"]) == Ok([Font, FontTable])
 expect parse(["font-table"]) == Ok([FontTable])
-expect font_run.args == ["run", "scripts/font_bake", "-out:build/font_bake", "--", "scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "engine/font_baked.odin"]
+expect font_run.args == ["run", "scripts/font_bake", "-out:build/font_bake", "--", "engine/font_baked.odin", "AtkinsonHyperlegible=scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "JetBrainsMono=scripts/fonts/JetBrainsMono-Medium.ttf", "SpaceGrotesk=scripts/fonts/SpaceGrotesk-Medium.ttf"]
 
 expect target_for(mac).map_ok(|target| target.extra_inputs) == Ok(MacSdk)
 expect target_for(linux).map_ok(|target| target.extra_inputs) == Ok(LinuxStubs)

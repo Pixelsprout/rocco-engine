@@ -273,7 +273,7 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 		kind_key = key
 	}
 	if kind_key == "" { return fmt.tprintf("%s: has no kind", at) }
-	if "scale" in o && kind_key != "draw" && kind_key != "prefab" { return fmt.tprintf("%s: scale is only for a draw or a prefab", at) }
+	if "scale" in o && kind_key != "draw" && kind_key != "prefab" && kind_key != "group" { return fmt.tprintf("%s: scale is only for a draw, a group or a prefab", at) }
 	if "children" in o && kind_key != "group" { return fmt.tprintf("%s: children are only for a group", at) }
 
 	if tags, has_tags := o["tags"]; has_tags {

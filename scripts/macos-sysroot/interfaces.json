@@ -3026,6 +3026,30 @@
           ]
         },
         {
+          "name": "_remove",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/remove.3.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T06:13:46+00:00",
+              "response_sha256": "f987667da2790543a814b4c6dd09a6114564c82bb49266ae36b300713a15f4d5"
+            }
+          ]
+        },
+        {
+          "name": "_rename",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/rename.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T06:13:45+00:00",
+              "response_sha256": "d1b170c34c3395103463794ed466a32e63e68be18aa977550c1e76b4517cbf83"
+            }
+          ]
+        },
+        {
           "name": "_rewind",
           "sources": [
             {

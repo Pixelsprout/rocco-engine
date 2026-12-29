@@ -356,7 +356,7 @@ What a Panel does with children past its edges: `Visible`, `Clip` or `Scroll`.
 _Avoid_: scroll view, viewport, mask
 
 **Text**:
-An Element that draws one string in the engine's font.
+An Element that draws one string in one of the engine's fonts.
 _Avoid_: label, string, glyph run
 
 **Ui.Node**:
@@ -872,6 +872,11 @@ _Avoid_: node id, address, key
 A game's alteration to one node of a placed Prefab for one step: replace it
 or hide it.
 _Avoid_: override, patch, edit, variant
+
+**Save**:
+Writing the placement of Groups into the source file of a loaded Prefab. The
+Packs that hold the Prefab then load again. See ADR 0067.
+_Avoid_: export, commit, write back, bake
 
 **Import setting**:
 A choice about how the host reads one source asset, kept in a sidecar file.
