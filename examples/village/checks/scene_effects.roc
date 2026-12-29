@@ -409,7 +409,9 @@ check_effects! = |session, { report, movie }| {
 	group = nodes_of(selected).keep_oks(|node| node.get("Group")).find_first(|candidate| int_at(candidate, "id") == Ok(20))?
 	children = group.get("children")?.items()?
 	ensure(group.get("selected") == Ok(JsonValue.Bool(Bool.True)) and children.len() > 1, "Group 20 must be selected with its children")?
-	ensure(children.all(is_white_tint), "A selected Group keeps each child's white tint")?
+	# The house Prefab is a child too, and a Prefab Node has no tint.
+	windows = children.keep_if(|child| child.get("Draw").is_ok())
+	ensure(!windows.is_empty() and windows.all(is_white_tint), "A selected Group keeps each window's white tint")?
 	send_all!(bridge, [Tell({ port: "view", message: "square" }), Step({})])?
 	outline_camera = scene!(bridge)?.get("camera")?
 	$report = put_all($report, [("selected_group", int(20)), ("selected_children", int(children.len()))])
@@ -465,7 +467,7 @@ check_effects! = |session, { report, movie }| {
 	ensure(Driver.scene_emitters(nodes_of(scene!(bridge)?)).len() == 41, "All effects on must give 41 Emitters")?
 	send_all!(bridge, [Tell({ port: "vegetation", message: "field" }), Tell({ port: "vegetation", message: "casting" }), Step({})])?
 	switched = draws(nodes_of(scene!(bridge)?))
-	ensure(switched.len() == 1437 and switched.all(|draw| id_of(draw) < 100 or !casts_shadow(draw)), "Field off must leave 1437 Draws that cast no vegetation shadow")?
+	ensure(switched.len() == source_placements + 1 and switched.all(|draw| id_of(draw) < 100 or !casts_shadow(draw)), "Field off must leave the source and ground Draws, with no vegetation shadow")?
 	send_all!(bridge, [Tell({ port: "vegetation", message: "field" }), Tell({ port: "vegetation", message: "casting" }), Step({})])?
 	restored = draws(nodes_of(scene!(bridge)?))
 	ensure(restored.len() > 20000 and restored.all(|draw| id_of(draw) < 100000 or !casts_shadow(draw)), "Field on must restore the field without its shadows")?

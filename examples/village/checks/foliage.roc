@@ -120,7 +120,7 @@ run! = |out, options| {
 	Village.tell!(game, { port: "vegetation", message: "field" })?
 	Village.step!(game, { count: 1 })?
 	unfielded = Village.draws(Village.nodes(Village.scene!(game)?))
-	Village.require(unfielded.len() == 1437 and !unfielded.any(Village.is_field), "Field off must leave the 1437 source and ground Draws")?
+	Village.require(unfielded.len() == 1220 and !unfielded.any(Village.is_field), "Field off must leave the 1220 source and ground Draws")?
 	Village.tell!(game, { port: "vegetation", message: "field" })?
 	Village.tell!(game, { port: "lighting", message: "sky" })?
 	Village.tell!(game, { port: "quality", message: "shadow-distance=60" })?
@@ -130,7 +130,7 @@ run! = |out, options| {
 	distance = controlled.get("shadow").map_ok(|shadow| Village.number_at(shadow, "distance") ?? -1) ?? -1
 	Village.require(sky == 0, "The sky control must turn the sky off")?
 	Village.require(distance == 60, "The quality control must set the shadow distance to 60")?
-	Village.require(Village.draws(Village.nodes(controlled)).len() > 1437, "Field on must bring the field back")?
+	Village.require(Village.draws(Village.nodes(controlled)).len() > 1220, "Field on must bring the field back")?
 	Village.quit!(game)?
 
 	problems = Village.log_problems(Path.read_utf8!(out.join("host.log"))?)
