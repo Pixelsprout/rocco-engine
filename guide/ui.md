@@ -190,6 +190,7 @@ The ui package also gives widgets, one module each. Import them as
 | [`TreeView`][TreeView] | A scrolling list of indented rows with one selected. |
 | [`Card`][Card] | A bordered Panel, with headings and sections to put in it. |
 | [`ValueField`][ValueField] | A box that shows one value. |
+| [`TextField`][TextField] | A box with one line of text that the person can change. |
 | [`NumberField`][NumberField] | A box that shows a number and lets the person type another. |
 | [`Checkbox`][Checkbox] | A box with a label that turns on and off. |
 | [`Slider`][Slider] | A track with a thumb that picks a number. |
@@ -249,13 +250,14 @@ step = |model, input, results, dt| {
 	events = List.join([pointer.events, keys.events])
 	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
-	number = model.number.update({ input, events, focus: keys.focus, fields: model.position, is_finished: False, dt })
-	menu = model.menu.update({ input, events, focus: number.focus, menus: menus(model) })
+	number = model.number.update({ input, results, events, focus: keys.focus, fields: model.position, is_finished: False, theme, dt })
+	text = model.text.update({ input, results, events, focus: number.focus, fields: [name_field(model)], is_finished: False, theme, dt })
+	menu = model.menu.update({ input, events, focus: text.focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
 	panes = model.panes.update({ input, results, size: lamp_size.width })
 	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
-	# An open menu, the edit of a number and a focused Slider use the arrows.
-	is_taken = model.menu.is_open() or model.number.is_editing() or brightness.focus.is_on(brightness_ids.track)
+	# An open menu, the edit of a field and a focused Slider use the arrows.
+	is_taken = model.menu.is_open() or model.number.is_editing() or model.text.is_editing() or brightness.focus.is_on(brightness_ids.track)
 	arrows = model.repeat.update({ input, keys: if (is_taken) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		buttons: pointer.buttons,
@@ -282,6 +284,11 @@ step = |model, input, results, dt| {
 			Applied({ id, value }) => model.position.map(|field| if (field.id == id) { ..field, value } else field)
 			Unchanged => model.position
 		},
+		text: text.text,
+		name: match text.applied {
+			Applied(new) => new.text
+			Unchanged => model.name
+		},
 		selected: match tree.selection {
 			Selected(id) => Selected(id)
 			Unchanged => model.selected
@@ -292,7 +299,8 @@ step = |model, input, results, dt| {
 		panes,
 		rows: model.rows.update({ input, results, size: lamp_size.height }),
 	}
-	{ model: next, commands: tells(events, picked.selection) }
+	copies = number.copies.concat(text.copies).map(|str| Copy(str))
+	{ model: next, commands: tells(events, picked.selection).concat(copies) }
 }
 ```
 <!-- endregion -->
@@ -422,12 +430,13 @@ lamp_card = |model| {
 		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
 		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
 	} else {
-		axes = [{ str: "x", color: theme.error }, { str: "y", color: theme.success }, { str: "z", color: theme.accent }]
-		position = model.position.map2(axes, |field, label| model.number.view({ field, label, width: 124.0, buttons, focus, theme }))
+		position = model.position.map(|field| model.number.view({ field, buttons, focus, theme }))
+		name = model.text.view({ field: name_field(model), buttons, focus, theme })
 		Widget.column(
 			12.0,
 			[
 				Card.section({ theme, title: "Position", gap: 6.0 }, [Widget.row(6.0, position)]),
+				Card.section({ theme, title: "Name", gap: 6.0 }, [name]),
 				Card.divided(theme, Card.section({ theme, title: "Mesh", gap: 6.0 }, [ValueField.view(theme, { label: NoLabel, value: "mesh/lamp" })])),
 			],
 		)
@@ -450,35 +459,79 @@ draws a line above a section. A `ValueField` only shows its value. An axis or
 another mark has its own colour, which no role of the UI theme names, so you
 pass that colour in the label.
 
+### Text fields
+
+A `TextField` lets the person change one line of text. Keep one in your Model
+for all the text fields of a UI, because at most one of them has the edit, and
+keep the texts themselves in your Model too. You give `update` a list of
+fields, each with an id, its text now and its width, and it says when one of
+them has a new text. The Values tab of the example has one for a name.
+
+A press puts the caret at the pointer, a drag selects, and a double click
+selects a word. The characters come from [typed text](input.md#typed-text) and
+from [pastes](input.md#paste), so they follow the keyboard layout. A line break
+in a paste becomes a space. A long text scrolls to keep the caret in the box.
+
+The editing keys are the ones of the person's system. Make the field with
+`TextField.new(config.system)`, with the [Config][Config] that `init` gets:
+
+| | macOS | Windows and Linux |
+|---|---|---|
+| A word to the left or right | Option and an arrow | Ctrl and an arrow |
+| The start or the end | Cmd and an arrow, Up, Down, Home, End | Home, End |
+| Remove a word | Option and Backspace or Delete | Ctrl and Backspace or Delete |
+| Remove to the start | Cmd and Backspace | |
+| Select all, copy, cut | Cmd and A, C, X | Ctrl and A, C, X |
+
+Shift with a key that moves the caret selects. The arrows, Backspace and Delete
+repeat while they are held. On Windows, AltGr arrives as Ctrl and Alt, so a
+shortcut never fires while Alt is down. A key of `Input` is a place on the
+keyboard and not a letter, so on a French layout select all is the key marked
+Q.
+
+Send a `Copy` Command for each text in the `copies` that `update` gives. A cut
+keeps its text until the next step says that the clipboard has it.
+
+Enter applies the text and Escape goes back to the old one. A press elsewhere
+applies it. Tab applies it and starts an edit of the next field with all its
+text selected, if the ids of the fields are in the focus order. For a key of
+your own that should apply the text first, such as a save, set `is_finished` in
+the step of that key. The keys belong to the field during an edit: check
+`is_editing` before you read them for something else, as the example does for
+its level.
+
+The caret moves by whole characters and never stops inside one. If the font
+lacks a character, a small box stands in its place and the text keeps the
+character. A letter with a separate accent mark is two characters here. The
+field takes no input method, so nobody can write Japanese or Chinese in it yet
+except with a paste.
+
+The host gives a game the corner of the Panel under the pointer, in
+`results.ui.corner`. The field works out the caret from it, so do not put
+another tagged Panel inside the field.
+
 ### Number fields
 
-A `NumberField` lets the person type a number. Keep one in your Model for all
-the number fields of a UI, and keep the numbers themselves in your Model too.
-You give `update` a list of fields, each with an id and its number now, and it
-says when one of them has a new number. The Values tab of the example has
-three.
+A `NumberField` is a text field for a number. It has the same keys, copies and
+pastes, and one of them in your Model serves all the number fields of a UI. Each
+field in the list has its number, a limit and a label, such as the letter of an
+axis. The Values tab of the example has three.
 
-A click on a field starts an edit with the caret at the end of the number.
-The characters come from [typed text](input.md#typed-text), so a minus and a
-period work on every keyboard layout. The field takes digits, a minus and a
-period, and ignores the rest. Left and Right move the caret, and Backspace and
-Delete remove a character. These four keys repeat while they are held.
-
-Enter applies the number and Escape goes back to the old one. A press elsewhere
-applies it. Tab applies it and starts an edit of the next field, if the ids of
-the fields are in the focus order. For a key of your own that should apply the
-number first, such as a save, set `is_finished` in the step of that key.
+A click on a field selects the whole number, so the person can type another
+one at once. A second click puts the caret at the pointer. The person can type
+digits, a minus and a period, on every keyboard layout, and the field ignores
+other typed characters. A paste goes in as it is.
 
 While the text is not a finite number, the field has the error colour and
 nothing applies. Enter and Tab then keep the edit open, and a press elsewhere
 drops it. A field with the limit `AboveZero` refuses zero and less too.
 
 The box shows a number to a thousandth. If the person changes nothing, `update`
-gives no new number, so the digits that do not show are safe. The arrows, Space
-and Enter belong to the field during an edit: check `is_editing` before you
-read them for something else, as the example does for its level.
+gives no new number, so the digits that do not show are safe.
 
-The field has no selection, copy or paste.
+If a UI has both kinds, update the `NumberField` first and give its focus to the
+`TextField`. A bad number keeps the focus at a Tab, and the text field must see
+that.
 
 ### Checkboxes, sliders and split Panes
 
@@ -559,8 +612,8 @@ arrows with it. See [Repeat a held key](input.md#repeat-a-held-key).
 
 Up and Down also repeat in a tree. The arrows do not move along tabs or
 through a `Dropdown`: use Tab there. Nothing draws the focus of a tree or a
-`Scroll`. The widgets have no field for text other than a number,
-and no kinetic scrolling.
+`Scroll`. The widgets have no field for more than one line of text, and no
+kinetic scrolling.
 
 ## UI themes
 
@@ -882,6 +935,8 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [TreeView]: https://pixelsprout.dev/projects/rocco/api/ui/TreeView/
 [Card]: https://pixelsprout.dev/projects/rocco/api/ui/Card/
 [ValueField]: https://pixelsprout.dev/projects/rocco/api/ui/ValueField/
+[TextField]: https://pixelsprout.dev/projects/rocco/api/ui/TextField/
+[Config]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Config
 [NumberField]: https://pixelsprout.dev/projects/rocco/api/ui/NumberField/
 [Checkbox]: https://pixelsprout.dev/projects/rocco/api/ui/Checkbox/
 [Slider]: https://pixelsprout.dev/projects/rocco/api/ui/Slider/

@@ -124,8 +124,9 @@ speed in the person's system settings.
 
 ## Typed text
 
-To let the player type a name, read `Input.text`, not the keys. It holds the
-characters typed since the last step, in order, as one `Str`:
+To let the player type a name, use a [text field](ui.md#text-fields) from the
+ui package. It reads `Input.text`, and so can you. It holds the characters
+typed since the last step, in order, as one `Str`:
 
 ```roc
 name = m.name.concat(input.text)
@@ -184,7 +185,11 @@ commands = if copy_pressed { [Copy(selected)] } else { [] }
 ```
 
 Cmd is `LeftSuper` or `RightSuper` in [Key], and Ctrl is `LeftControl` or
-`RightControl`.
+`RightControl`. `Config.system` says which one the player expects: `MacOS`,
+`Windows` or `Other`, which is Linux. A web page asks the browser for the
+player's own system. Keep it in your Model if you need it in `step`, and use it
+for keys only. On Windows, AltGr gives Ctrl and Alt together, so ignore a
+shortcut while Alt is down.
 
 The next step gets one entry in `Input.copies` for each `Copy`, in order:
 

@@ -553,7 +553,7 @@ parts_of = |typing, { slot, theme, color, is_open }| {
 			Known => Text(Ui.text_in(slot.font, { str: Str.from_utf8_lossy(bytes.sublist({ start: from, len: to - from })), size: Body, color: ink }))
 			Missing => Panel({ ..Ui.default_panel, width: Fixed((end - x - 3.0).max(3.0)), height: Fixed(slot.font.body * 0.6), border: { width: 1.0, color: ink } }, [])
 		}
-		part = Panel({ ..Ui.default_panel, width, height, child_align: { x: Start, y: Center }, background }, [child])
+		part = Panel({ ..Ui.default_panel, width, height, child_align: { x: if (glyphs == Known) Start else Center, y: Center }, background }, [child])
 		if (is_followed) [part, bar(to)] else [part]
 	}
 	[bar(left)].concat(parts.join_map(drawn))

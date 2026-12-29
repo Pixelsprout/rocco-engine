@@ -115,7 +115,7 @@ assets:
   Headless run.
 - `Load` loads the assets of a Pack. See [Assets and Packs](assets.md).
 - `Unload` drops a Pack. See [Assets and Packs](assets.md).
-- `SavePrefab` writes Group placements into a Prefab file. See
+- `SavePrefab` writes Group names and placements into a Prefab file. See
   [Save a Prefab](assets.md#save-a-prefab).
 - `Copy` puts text on the system clipboard. See
   [Copy and cut](input.md#copy-and-cut).

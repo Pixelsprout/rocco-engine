@@ -74,7 +74,7 @@ to the system clipboard.
 ## Consequences
 
 - A cut must delete its text after `Copied`, one step later. A refused copy
-  then loses nothing.
+  then loses nothing. The `TextField` of `packages/ui` does this.
 - On the web, a copy works for a limited time after the key press. In tests,
   Chromium and Firefox still copied after 1.5 s and refused after 6 s. WebKit
   copied after 0.5 s and refused after 1.5 s. A `Copy` in the step that sees
@@ -91,4 +91,4 @@ to the system clipboard.
 - A game that ignores the fields behaves as before. The Input type grew, so
   a test that writes a full Input record must add three fields. A test that
   starts from `Input.empty` does not change.
-- The Bridge protocol is 14.
+- This change made the Bridge protocol 14.
