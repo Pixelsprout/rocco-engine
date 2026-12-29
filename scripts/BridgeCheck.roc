@@ -26,7 +26,8 @@ BridgeCheck := [].{
 		\\                        It also asks about folders and gives each answer
 		\\                        to the folder dialog
 		\\  editor                the launcher in a folder of the check: the first run,
-		\\                        a folder with no assets, a project by its path,
+		\\                        the folder dialog with no portal, a cancel and a
+		\\                        choice, a folder with no assets,
 		\\                        an edit that the way back saves, the recent
 		\\                        project, a missing folder and a remove. A second
 		\\                        run opens a project by a relative path. Three more
@@ -708,7 +709,7 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 	project = real_folder!("${log_dir}/yard-project")?
 	bare = "${log_dir}/no-project"
 	store = "${log_dir}/editor-store"
-	first_run = "Paste the path of a folder that you have."
+	first_run = "Choose a folder that you have."
 	yard = path_of("${project}/assets/prefabs/yard.json")
 	Path.create_all!(path_of("${bare}/src"))?
 	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${project}/assets"))?
@@ -748,16 +749,27 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 		shows!(first, { words: first_run, what: "with nothing saved, the first run offers a path" })?
 		_ = tap!(first, "Tab")?
 		_ = tap!(first, "Enter")?
+		asked = commands_of(tap!(first, "Enter")?)?
+		check!(list_text(asked).contains("ChooseFolder"), "launcher: Enter in the Open project form opens the folder dialog: ${list_text(asked)}")?
+		shows!(first, { words: "Choosing ...", what: "the button says that the dialog is open" })?
+		again_asked = commands_of(tap!(first, "Enter")?)?
+		check!(again_asked.is_empty(), "launcher: a second Enter opens no second dialog: ${list_text(again_asked)}")?
+		_ = send!(first, Step({ choice: NotAvailable("no portal") }))?
+		shows!(first, { words: "There is no folder dialog: no portal.", what: "with no dialog, the form points to the path" })?
+		_ = send!(first, Screenshot(beside(shot, "-launcher-no-dialog")))?
 		_ = send!(first, Step({ text: bare }))?
 		_ = tap!(first, "Enter")?
 		_ = send!(first, Step({}))?
 		shows!(first, { words: "has no assets folder", what: "a folder with no assets says so and does not open" })?
-		_ = tap!(first, "Escape")?
+		_ = send!(first, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
 		_ = tap!(first, "Enter")?
-		_ = send!(first, Step({ text: "${bare}/../yard-project" }))?
-		opened = tap!(first, "Enter")?
+		cancelled = commands_of(send!(first, Step({ choice: Cancelled }))?)?
+		check!(cancelled.is_empty(), "launcher: a cancelled dialog asks for nothing: ${list_text(cancelled)}")?
+		shows!(first, { words: "${bare} | ", what: "a cancelled dialog keeps the path" })?
+		_ = tap!(first, "Enter")?
+		opened = send!(first, Step({ choice: Chosen("${bare}/../yard-project") }))?
 
-		folder = next_run!(first, { reply: opened, args: [project], what: "another path of a project" })?
+		folder = next_run!(first, { reply: opened, args: [project], what: "a chosen project" })?
 		shows!(folder, { words: "PREFABS | tree | yard", what: "a folder alone lists its Prefabs" })?
 		_ = tap!(folder, "Right")?
 		_ = tap!(folder, "Enter")?
@@ -944,6 +956,15 @@ check_new_project! = |{ io, suffix, log_dir }, shot| {
 		_ = send!(first, Step({ count: 3 }))?
 		_ = tap!(first, "Enter")?
 		_ = send!(first, Step({ text: "Orchard" }))?
+		_ = tap!(first, "Tab")?
+		_ = send!(first, Step({ text: "/nowhere" }))?
+		_ = tap!(first, "Tab")?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({ choice: Chosen(games) }))?
+		shows!(first, { words: "Orchard | ", what: "a chosen parent folder keeps the name" })?
+		for _tab in [1, 2] {
+			_ = send!(first, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+		}
 		_ = send!(first, Screenshot(beside(shot, "-launcher-new")))?
 		_ = tap!(first, "Enter")?
 		_ = send!(first, Step({}))?
