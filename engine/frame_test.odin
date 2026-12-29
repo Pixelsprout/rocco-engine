@@ -67,6 +67,7 @@ fake_platform :: proc(frame_duration: f64) -> Frame_Platform {
 			g_fake_platform.commits_at_first_frame = g_fake_platform.commits
 		},
 		request_quit = proc() {g_fake_platform.quits += 1},
+		folder_dialog = {open = fake_dialog_open, take = fake_dialog_take, close = fake_dialog_close},
 		put_clipboard = proc(text: string) -> bool {
 			if g_fake_platform.copied == nil {
 				g_fake_platform.copied = make([dynamic]string, context.temp_allocator)

@@ -161,6 +161,40 @@ one step. A network drive can take a long time to answer, so the host looks in
 the background, and each answer comes in the first step after it is known. Show
 the folder as unknown until then.
 
+## Let the player choose a folder
+
+Typing a path is hard work. `ChooseFolder` opens the folder dialog of the
+player's system instead:
+
+```roc
+ChooseFolder({ title: "Open a project", start: config.folder })
+```
+
+The title says what the folder is for. The dialog shows the `start` folder
+first, and with `""` the system picks one. The game keeps running behind the
+dialog, so the answer can take many steps. It comes in `Input.choices`:
+
+- `Chosen(path)`: the absolute path of the folder.
+- `Cancelled`: the player closed the dialog. Leave everything as it was.
+- `Failed(NotAvailable(why))`: there is no dialog here, so keep a text field for
+  the path as a second way. This happens on a web page, and on a Linux desktop
+  that has no portal.
+- `Failed(AlreadyOpen)`: your game asked again while the dialog was open. The
+  first request still gets its answer.
+- `Failed(BadTitle)` and `Failed(BadStart)`: the title has more than 256 bytes or
+  a line break, or the start folder isn't an absolute path.
+- `Failed(NotUtf8)`: the name of the folder is not valid text, so your game can't
+  get it.
+
+You learn the path of the chosen folder and nothing else. To find out what is in
+it, send a [`CheckFolder`](#ask-what-a-folder-is).
+
+On macOS, a path can hold an `é` as two characters, so it can differ from the
+path that the player types for the same folder. Both work.
+
+In Lockstep and Headless no dialog opens, and the answer is `NotAvailable`. With
+the Bridge, your test [gives the answer](bridge.md#the-folder-dialog).
+
 ## Make a new project
 
 A tool such as the Editor can make a new game. Put a small game, with its

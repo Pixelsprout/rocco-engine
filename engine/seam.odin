@@ -16,8 +16,8 @@ Game_Calls :: struct {
 
 // Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
 // change the Packs that the upload pass reads. It also runs Copy, SaveValue,
-// RemoveValue, Restart, CheckFolder and MakeProject, because a later step gets
-// the result of each. A Restart that can start gives the runner a Quit.
+// RemoveValue, Restart, CheckFolder, ChooseFolder and MakeProject, because a
+// later step gets the result of each. A Restart that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
 
 Clipboard_Put :: #type proc(text: string) -> bool
@@ -60,6 +60,7 @@ Seam :: struct {
 	store:   ^Store,
 	restart: ^Restart,
 	folders: Folder_Checks,
+	dialog:  Folder_Dialog,
 	// The next step takes these, one for each MakeProject of the last step.
 	projects: Roc_List(Project_Entry),
 	// The app's own assets folder, which holds its Template.
@@ -139,6 +140,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		restarts = s.restarts,
 		folders  = seam_folder_entries(folder_checks_take(&s.folders)),
 		projects = s.projects,
+		choices  = seam_choices(folder_dialog_take(&s.dialog)),
 		text     = roc_str_from_slice(step_input.text),
 		pastes   = seam_pastes(step_input.pastes),
 		held     = roc_list_from_slice(step_input.held),
@@ -324,6 +326,9 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 			}
 		case .CheckFolder:
 			folder_checks_send(&s.folders, roc_str_string(&command.payload.check_folder))
+		case .ChooseFolder:
+			choose := &command.payload.choose_folder
+			folder_dialog_send(&s.dialog, roc_str_string(&choose.title), roc_str_string(&choose.start))
 		case .MakeProject:
 			append(&projects, seam_make_project(s, &command.payload.make_project))
 		case .Quit:
@@ -411,6 +416,33 @@ seam_folder_entries :: proc(answers: []Folder_Answer) -> Roc_List(Folder_Entry) 
 			failed.tag = .NotSupported
 		case .Unreadable:
 			failed^ = {tag = .Unreadable, payload = {unreadable = roc_str_from_slice(answer.why)}}
+		}
+	}
+	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_choices :: proc(choices: []Folder_Choice) -> Roc_List(Choice_Entry) {
+	entries := make([]Choice_Entry, len(choices), context.temp_allocator)
+	for choice, i in choices {
+		entry := &entries[i]
+		entry.tag = .Failed
+		failed := &entry.payload.failed
+		switch choice.kind {
+		case .Chosen:
+			entry^ = {tag = .Chosen, payload = {chosen = roc_str_from_slice(choice.text)}}
+		case .Cancelled:
+			entry.tag = .Cancelled
+		case .Already_Open:
+			failed.tag = .AlreadyOpen
+		case .Bad_Start:
+			failed.tag = .BadStart
+		case .Bad_Title:
+			failed.tag = .BadTitle
+		case .Not_Available:
+			failed^ = {tag = .NotAvailable, payload = {not_available = roc_str_from_slice(choice.text)}}
+		case .Not_Utf8:
+			failed.tag = .NotUtf8
 		}
 	}
 	return roc_list_from_slice(entries)
@@ -733,6 +765,7 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_list_decref(s.restarts)
 	roc_list_decref(s.projects)
 	folder_checks_close(&s.folders)
+	folder_dialog_destroy(&s.dialog)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

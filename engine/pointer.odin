@@ -77,9 +77,13 @@ pointer_on_event :: proc(p: ^Pointer_Latch, e: ^sapp.Event) {
 		p.wheel += {e.scroll_x, e.scroll_y}
 	case .UNFOCUSED:
 		// The button-up events of held buttons go to the window that took focus.
-		p.released += p.held
-		p.held = {}
+		pointer_release(p)
 	}
+}
+
+pointer_release :: proc(p: ^Pointer_Latch) {
+	p.released += p.held
+	p.held = {}
 }
 
 pointer_take :: proc(p: ^Pointer_Latch, buf: ^Pointer_Buffers, window: Ui_Window) -> Step_Pointer {

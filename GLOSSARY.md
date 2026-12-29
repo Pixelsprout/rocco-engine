@@ -671,7 +671,8 @@ _Avoid_: command, request, event
 **Command**:
 A value that says do this once, for what a Description cannot say: `Quit`,
 `Restart`, `Load`, `Unload`, `Play`, `Burst`, `Tell`, `Log`, `Copy`,
-`SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder` or `MakeProject`.
+`SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder`, `ChooseFolder` or
+`MakeProject`.
 _Avoid_: description, effect, action, message, event
 
 **Restart**:
@@ -683,6 +684,12 @@ _Avoid_: relaunch, reload, exec
 The question of a `CheckFolder` Command: what the folder at one path is. Its
 answer in `Input.folders` names no file. It gives the folder's real path.
 _Avoid_: directory listing, folder scan, stat
+
+**Folder dialog**:
+The window of the system in which the person chooses one folder. A
+`ChooseFolder` Command opens it, and `Input.choices` gives the answer. See
+ADR 0079.
+_Avoid_: file picker, file dialog, browser, open panel
 
 **Template**:
 The small game in an app's `assets/template` folder. A `MakeProject` Command

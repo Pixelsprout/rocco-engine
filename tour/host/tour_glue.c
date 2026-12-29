@@ -18,7 +18,7 @@ ROC_TYPE(Roc_Init, 16);
 ROC_TYPE(Roc_Launch, 92);
 ROC_TYPE(Roc_Str, 12);
 ROC_TYPE(Roc_List, 12);
-ROC_TYPE(Roc_Step_Arg1, 204);
+ROC_TYPE(Roc_Step_Arg1, 216);
 ROC_TYPE(Roc_Step_Arg2, 92);
 ROC_TYPE(Roc_View, 240);
 

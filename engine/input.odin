@@ -56,7 +56,7 @@ input_on_event :: proc(latch: ^Input_Latch, e: ^sapp.Event) {
 	case .UNFOCUSED:
 		latch.text.half = 0
 		// The key-up events of held keys go to the window that took focus.
-		latch.held = {}
+		input_release(latch)
 		gamepad_latch_focus(&latch.gamepads, false)
 	case .FOCUSED:
 		gamepad_latch_focus(&latch.gamepads, true)
@@ -97,6 +97,12 @@ input_take :: proc(latch: ^Input_Latch, buf: ^Input_Buffers) -> Step_Input {
 	text_take(&latch.text, &step_input)
 	input_drop(latch)
 	return step_input
+}
+
+// Lets go of each held key and button.
+input_release :: proc(latch: ^Input_Latch) {
+	latch.held = {}
+	pointer_release(&latch.pointer)
 }
 
 // Drops the pressed keys and buttons, the mouse delta, the wheel, the text and
