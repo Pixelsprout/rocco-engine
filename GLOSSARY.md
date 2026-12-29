@@ -174,12 +174,13 @@ _Avoid_: breaking change, API change
 
 **Config**:
 What the host gives `launch` and `init`: the Seed, the Args and the asset
-names found on disk.
+names found on disk. The names from the Launch's second assets folder are
+only in the one that `init` gets.
 _Avoid_: settings, options, init args, environment
 
 **Launch**:
 What the game decides once before the window opens, such as its window, step
-rate and capacities.
+rate, capacities and second assets folder. See ADR 0069.
 _Avoid_: settings, options, project file, conf, window config
 
 **Args**:
@@ -327,6 +328,11 @@ _Avoid_: sky fade, sky transition, skybox lerp
 
 ## The UI
 
+**Debug drawing**:
+The Scene field that shows what a game or a tool computes: lines, text at
+world points and the shape of each Collider. It is off by default.
+_Avoid_: gizmo (the Editor's own handles), debug camera, overlay
+
 **UI**:
 The Scene field that lists the root Elements drawn flat over the 3D view. It
 is a Description, never interpolated. "HUD" is a game's word for what it shows.
@@ -351,7 +357,7 @@ What a Panel does with children past its edges: `Visible`, `Clip` or `Scroll`.
 _Avoid_: scroll view, viewport, mask
 
 **Text**:
-An Element that draws one string in the engine's font.
+An Element that draws one string in one of the engine's fonts.
 _Avoid_: label, string, glyph run
 
 **Ui.Node**:
@@ -373,12 +379,14 @@ _Avoid_: selection, active element
 
 **Draw id**:
 A stable number on a Draw that pairs it with its predecessor in the previous
-Scene. Under ADR 0045 it is optional.
+Scene. It is optional: 0 means no id, and the Draw pairs by its Position key.
+An entity takes one from Ids. Scenery needs none. See ADR 0045.
 _Avoid_: handle, key, index, entity id (when the draw is scenery)
 
 **Group id**:
-A stable number on a Group that pairs it as a Draw id pairs a Draw. Group ids
-and Draw ids are apart.
+A stable number on a Group that pairs it as a Draw id pairs a Draw. It is
+optional too. Group ids and Draw ids are apart, so an entity can use one
+number for both.
 _Avoid_: parent id, node id, draw id
 
 **Emitter id**:
@@ -388,7 +396,8 @@ _Avoid_: source id, slot
 
 **Position key**:
 How the host pairs a Draw or Group with id 0: its nearest ancestor Group with
-an id, and its index among its id-0 siblings of the same kind. See ADR 0045.
+an id, and its index among its id-0 siblings of the same kind. Each id-0 Group
+between the two adds its own index. See ADR 0045.
 _Avoid_: path (a Prefab's Path), index, slot
 
 **Ids**:
@@ -867,6 +876,11 @@ A game's alteration to one node of a placed Prefab for one step: replace it
 or hide it.
 _Avoid_: override, patch, edit, variant
 
+**Save**:
+Writing the placement of Groups into the source file of a loaded Prefab. The
+Packs that hold the Prefab then load again. See ADR 0067.
+_Avoid_: export, commit, write back, bake
+
 **Import setting**:
 A choice about how the host reads one source asset, kept in a sidecar file.
 See ADR 0044.
@@ -881,6 +895,10 @@ _Avoid_: import, compile, cook, convert
 A composition of Mods for authoring a game's Prefabs and inspecting its run.
 _Avoid_: IDE, studio, inspector, tool
 
+**Project**:
+A game's folder, with an `assets` folder in it, that the Editor opens.
+_Avoid_: workspace, repo, game folder
+
 **Shell**:
 The app that composes the Editor's Mods and lays out its Panes.
 _Avoid_: frame, host, workspace, window
@@ -888,6 +906,11 @@ _Avoid_: frame, host, workspace, window
 **Mod**:
 A stock or custom part of an Editor that contributes UI and behavior
 through a defined interface with the Shell.
+
+**UI theme**:
+The colours, sizes and fonts of an interface, each named by its role.
+Every Mod of one Shell uses the same one.
+_Avoid_: Theme alone (the look of a level), skin, style, palette, Look
 
 **Pane**:
 One rectangle of the Shell's layout where a Mod can show its UI.
@@ -897,6 +920,11 @@ _Avoid_: panel (a UI Element), dock, tab, window, viewport
 A Roc package for one editing job, such as browsing files. Its core names
 no Rocco type, so a Mod or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
+
+**Edit mode**:
+Which edits the Editor offers for the selected Group: `Select`, `Move`,
+`Rotate` or `Scale`. `Select` offers none.
+_Avoid_: tool (a Roc package), gizmo, edit tool
 
 **Scene pane**:
 A Pane in which the Editor draws the game's Scene with its own camera,

@@ -42,6 +42,8 @@ Pending_Load :: struct {
 	pack:   string,
 	assets: []string,
 	wait:   Load_Wait,
+	// A loaded Pack loads again after a save. It stays loaded meanwhile.
+	reload: bool,
 }
 
 // A Load the upload pass finished, for its loaded call. The names live in the
@@ -63,13 +65,30 @@ Pack_Loader :: struct {
 	walked:   map[string]struct {},
 }
 
+// Where one assets folder keeps each kind. sound_files maps each Sound name
+// to its file in sound_dir.
+Asset_Folder :: struct {
+	mesh_dir:        string,
+	sky_dir:         string,
+	sound_dir:       string,
+	image_dir:       string,
+	shader_dir:      string,
+	prefab_dir:      string,
+	heightfield_dir: string,
+	scatter_dir:     string,
+	lod_dir:         string,
+	sound_files:     map[string]string,
+}
+
 // An asset unloads when the refs of its slot reach 0. Each logged set keeps a
 // nonsense Command or a bad asset to one log line per run.
-// on_disk lists the meshes, then the skies, then the Sounds, then the
-// Images, the Shaders, the Prefabs and the heightfields; it is also
-// Config.assets.
-// sound_files maps each Sound name to its file in sound_dir.
+// on_disk holds the names of folder, then those that only second holds; it is
+// also Config.assets.
 Packs :: struct {
+	using folder:   Asset_Folder,
+	// The folder of Launch.assets. in_second borrows its names from on_disk.
+	second:         Asset_Folder,
+	in_second:      map[string]struct {},
 	scatters: [dynamic]Scatter_Asset,
  scatter_cells: map[u64]f32,
  scatter_upload_bytes: u64,
@@ -77,19 +96,13 @@ Packs :: struct {
 	skies:          ^Sky_Table,
 	images:         ^Image_Table,
 	audio:          ^Audio,
-	mesh_dir:       string,
-	sky_dir:        string,
-	sound_dir:      string,
-	image_dir:      string,
-	shader_dir: string,
 	shaders: Shader_Table,
-	prefab_dir:     string,
 	prefabs:        Prefab_Table,
-	heightfield_dir: string,
 	heightfields:   Heightfield_Table,
 	on_disk:        []string,
-	sound_files:    map[string]string,
 	loaded:         map[string][]Held_Asset,
+	// The names each loaded Pack's Load asked for.
+	asked:          map[string][]string,
 	// The loading Packs, oldest first. The upload pass finishes them in order.
 	pending:        [dynamic]Pending_Load,
 	shader_requests: map[string][]string,
@@ -115,6 +128,9 @@ Packs :: struct {
 	worlds:         [dynamic]World,
 	chunks:         [dynamic]Chunk_Slot,
 	world_revision: u64,
+	// Changes when a save replaces a Prefab and when a Pack loads or unloads,
+	// because either can change the id that a name in a Prefab has.
+	prefab_revision: u64,
 	// A bad Chunk name and a nested World log once by name. An Unload of a
 	// World whose Chunk Packs stay logs once by World name, and so does a
 	// World whose heightfield gives no Heightfield tiles.
@@ -126,10 +142,6 @@ Packs :: struct {
 	perm:           mem.Allocator,
 }
 
-// Names the meshes, skies, Sounds, Images, Shaders, Prefabs and heightfields
-// under assets_dir and loads none of them.
-// A Load needs packs_attach first. The allocator must free, because packs
-// unload in any order.
 // The file that an asset's read opens, in the temp allocator. A sky's is its
 // folder of faces, and a heightfield also opens heightfield_sidecar_path.
 asset_path :: proc(kind: Asset_Kind, dir, name: string) -> string {
@@ -157,7 +169,10 @@ sky_face_path :: proc(dir, name, face: string) -> string {
 	return fmt.tprintf("%v%v.png", asset_path(.Sky, dir, name), face)
 }
 
-packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
+// Names the meshes, skies, Sounds, Images, Shaders, Prefabs and heightfields
+// under assets_dir. A folder that does not exist has no names.
+@(private = "file")
+asset_folder_read :: proc(assets_dir: string, logged_stems: ^map[string]struct {}, allocator: mem.Allocator) -> (folder: Asset_Folder, names: []string) {
 	mesh_dir := fmt.aprintf("%v/meshes", assets_dir, allocator = allocator)
 	sky_dir := fmt.aprintf("%v/sky", assets_dir, allocator = allocator)
 	sound_dir := fmt.aprintf("%v/sound", assets_dir, allocator = allocator)
@@ -165,9 +180,11 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	shader_dir := fmt.aprintf("%v/shaders", assets_dir, allocator = allocator)
 	shader_names := shader_names_on_disk(shader_dir, allocator)
 	defer delete(shader_names, allocator)
-	lod_names := lod_names_on_disk(fmt.tprintf("%v/lods", assets_dir), allocator)
+	lod_dir := fmt.aprintf("%v/lods", assets_dir, allocator = allocator)
+	lod_names := lod_names_on_disk(lod_dir, allocator)
  defer delete(lod_names, allocator)
- scatter_names := lod_names_on_disk(fmt.tprintf("%v/scatters", assets_dir), allocator)
+	scatter_dir := fmt.aprintf("%v/scatters", assets_dir, allocator = allocator)
+	scatter_names := lod_names_on_disk(scatter_dir, allocator)
  for &name in scatter_names { old:=name; name=strings.concatenate({"scatter/", strings.trim_prefix(old,"lod/")},allocator); delete(old,allocator) }
  defer delete(scatter_names,allocator)
  mesh_names := mesh_names_on_disk(mesh_dir, allocator)
@@ -175,8 +192,7 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	sky_names := sky_names_on_disk(sky_dir, allocator)
 	defer delete(sky_names, allocator)
 	sound_files := make(map[string]string, allocator)
-	logged_stems := make(map[string]struct {}, allocator)
-	sound_names := sound_names_on_disk(sound_dir, &sound_files, &logged_stems, allocator)
+	sound_names := sound_names_on_disk(sound_dir, &sound_files, logged_stems, allocator)
 	defer delete(sound_names, allocator)
 	image_names := image_names_on_disk(image_dir, allocator)
 	defer delete(image_names, allocator)
@@ -186,20 +202,49 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	heightfield_dir := fmt.aprintf("%v/heightfields", assets_dir, allocator = allocator)
 	heightfield_names := heightfield_names_on_disk(heightfield_dir, allocator)
 	defer delete(heightfield_names, allocator)
+	folder = {
+		mesh_dir        = mesh_dir,
+		sky_dir         = sky_dir,
+		sound_dir       = sound_dir,
+		image_dir       = image_dir,
+		shader_dir      = shader_dir,
+		prefab_dir      = prefab_dir,
+		heightfield_dir = heightfield_dir,
+		scatter_dir     = scatter_dir,
+		lod_dir         = lod_dir,
+		sound_files     = sound_files,
+	}
+	names = slice.concatenate([][]string{scatter_names, lod_names, mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator)
+	return
+}
+
+@(private = "file")
+asset_folder_destroy :: proc(folder: Asset_Folder, allocator: mem.Allocator) {
+	for dir in ([]string{folder.mesh_dir, folder.sky_dir, folder.sound_dir, folder.image_dir, folder.shader_dir, folder.prefab_dir, folder.heightfield_dir, folder.scatter_dir, folder.lod_dir}) {
+		delete(dir, allocator)
+	}
+	for name, file in folder.sound_files {
+		delete(name, allocator)
+		delete(file, allocator)
+	}
+	delete(folder.sound_files)
+}
+
+// Reads the names under assets_dir and loads none of them. A Load needs
+// packs_attach first. The allocator must free, because packs unload in any
+// order.
+packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
+	logged_stems := make(map[string]struct {}, allocator)
+	folder, names := asset_folder_read(assets_dir, &logged_stems, allocator)
 	p^ = {
 		scatters = make([dynamic]Scatter_Asset,allocator),
  scatter_cells=make(map[u64]f32,allocator),
-		mesh_dir       = mesh_dir,
-		sky_dir        = sky_dir,
-		sound_dir      = sound_dir,
-		image_dir      = image_dir,
-		shader_dir = shader_dir,
+		folder         = folder,
+		in_second      = make(map[string]struct {}, allocator),
 		shaders = {allocator = allocator},
-		prefab_dir     = prefab_dir,
-		heightfield_dir = heightfield_dir,
-		on_disk        = slice.concatenate([][]string{scatter_names, lod_names, mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
-		sound_files    = sound_files,
+		on_disk        = names,
 		loaded         = make(map[string][]Held_Asset, allocator),
+		asked          = make(map[string][]string, allocator),
 		pending        = make([dynamic]Pending_Load, allocator),
 		shader_requests = make(map[string][]string, allocator),
 		logged_packs   = make(map[string]struct {}, allocator),
@@ -220,6 +265,73 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 	}
 	prefab_table_init(&p.prefabs, allocator)
 	heightfield_table_init(&p.heightfields, allocator)
+}
+
+// Adds the folder of Launch.assets. The game's own file keeps a name that
+// both folders hold, so a project cannot replace what the Editor draws with.
+// Runs once, before any Load.
+packs_add_folder :: proc(p: ^Packs, assets_dir: string) {
+	names: []string
+	p.second, names = asset_folder_read(assets_dir, &p.logged_stems, p.allocator)
+	defer delete(names, p.allocator)
+	own := make(map[string]struct {}, context.temp_allocator)
+	for name in p.on_disk {
+		own[name] = {}
+	}
+	added := make([dynamic]string, 0, len(names), context.temp_allocator)
+	for name in names {
+		if name in own {
+			system.eprintfln("%v also holds %q; the game uses its own file", assets_dir, name)
+			delete(name, p.allocator)
+			continue
+		}
+		append(&added, name)
+		p.in_second[name] = {}
+	}
+	old := p.on_disk
+	p.on_disk = slice.concatenate([][]string{old, added[:]}, p.allocator)
+	delete(old, p.allocator)
+}
+
+// The folder that holds name, or the game's own folder for an unknown name.
+pack_folder :: proc(p: ^Packs, name: string) -> ^Asset_Folder {
+	return &p.second if name in p.in_second else &p.folder
+}
+
+pack_dir :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> string {
+	return folder_dir(pack_folder(p, name), kind)
+}
+
+@(private = "file")
+folder_dir :: proc(folder: ^Asset_Folder, kind: Asset_Kind) -> string {
+	switch kind {
+	case .Scatter:
+		return folder.scatter_dir
+	case .Lod:
+		return folder.lod_dir
+	case .Mesh:
+		return folder.mesh_dir
+	case .Sky:
+		return folder.sky_dir
+	case .Sound:
+		return folder.sound_dir
+	case .Image:
+		return folder.image_dir
+	case .Shader:
+		return folder.shader_dir
+	case .Prefab:
+		return folder.prefab_dir
+	case .Heightfield:
+		return folder.heightfield_dir
+	case .Chunk, .Unknown:
+	}
+	return ""
+}
+
+// Names each folder that can hold an asset of this kind, for a log line.
+pack_dirs_text :: proc(p: ^Packs, kind: Asset_Kind) -> string {
+	own := folder_dir(&p.folder, kind)
+	return own if p.second.mesh_dir == "" else fmt.tprintf("%v or %v", own, folder_dir(&p.second, kind))
 }
 
 // Runs after launch, because the tables take their size from the Launch.
@@ -243,13 +355,15 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(names, p.allocator); delete(pack, p.allocator)
 	}
 	delete(p.shader_requests)
+	for pack, names in p.asked {
+		pack_names_delete(p, names)
+		delete(pack, p.allocator)
+	}
+	delete(p.asked)
 	for &asset in p.scatters { scatter_asset_destroy(p,&asset) }; delete(p.scatters); delete(p.scatter_cells)
 	shader_table_destroy(&p.shaders)
-	delete(p.shader_dir, p.allocator)
 	prefab_table_destroy(&p.prefabs)
-	delete(p.prefab_dir, p.allocator)
 	heightfield_table_destroy(&p.heightfields)
-	delete(p.heightfield_dir, p.allocator)
 	for name, ids in p.loaded {
 		delete(name, p.allocator)
 		delete(ids, p.allocator)
@@ -260,11 +374,9 @@ packs_destroy :: proc(p: ^Packs) {
 		pending_load_delete(p, &load)
 	}
 	delete(p.pending)
-	for name, file in p.sound_files {
-		delete(name, p.allocator)
-		delete(file, p.allocator)
-	}
-	delete(p.sound_files)
+	asset_folder_destroy(p.folder, p.allocator)
+	asset_folder_destroy(p.second, p.allocator)
+	delete(p.in_second)
 	for &world in p.worlds {
 		world_destroy(p, &world)
 	}
@@ -283,10 +395,6 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(name, p.allocator)
 	}
 	delete(p.on_disk, p.allocator)
-	delete(p.mesh_dir, p.allocator)
-	delete(p.sky_dir, p.allocator)
-	delete(p.sound_dir, p.allocator)
-	delete(p.image_dir, p.allocator)
 	delete(p.mesh_refs, p.perm)
 	delete(p.sky_refs, p.perm)
 	delete(p.sound_refs, p.perm)
@@ -304,12 +412,53 @@ pack_request :: proc(p: ^Packs, pack: string, assets: []string) -> (ok: bool) {
 		pack_log_repeat(p, &p.logged_loading, pack, "pack %q is loading; ignoring the Load")
 		return false
 	}
-	names := make([]string, len(assets), p.allocator)
-	for name, i in assets {
-		names[i] = strings.clone(name, p.allocator)
-	}
-	append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = names})
+	append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = pack_names_clone(p, assets)})
 	return true
+}
+
+pack_any_holds :: proc(p: ^Packs, asset: Held_Asset) -> bool {
+	for _, held in p.loaded {
+		if slice.contains(held, asset) { return true }
+	}
+	return false
+}
+
+// Queues each loaded Pack that holds the saved Prefab, so its loaded runs
+// again. With other names in the Prefab, a Load that already walked it
+// starts again.
+pack_reload_holders :: proc(p: ^Packs, name: string, id: u32, same_names: bool) {
+	if !same_names {
+		for &load in p.pending {
+			if name in load.wait.seen {
+				pack_load_wait_free(p, &load)
+			}
+		}
+	}
+	holders := make([dynamic]string, context.temp_allocator)
+	for pack, held in p.loaded {
+		if slice.contains(held, Held_Asset{.Prefab, id}) && pack_pending_index(p, pack) < 0 {
+			append(&holders, pack)
+		}
+	}
+	// A map has no fixed order, and Lockstep needs one.
+	slice.sort(holders[:])
+	for pack in holders {
+		append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = pack_names_clone(p, p.asked[pack]), reload = true})
+	}
+}
+
+// Loads a loaded Pack again. The old refs go last, so an asset in both
+// closures keeps its id.
+pack_load_again :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allocator) -> []Manifest_Line {
+	name, held, _ := pack_take(p, pack)
+	pack_forget_names(p, pack)
+	lines, _ := pack_load(p, pack, assets, allocator)
+	for asset in held {
+		pack_asset_release(p, asset)
+	}
+	delete(name, p.allocator)
+	delete(held, p.allocator)
+	return lines
 }
 
 // Loads each named asset that is not loaded yet, and every asset a named
@@ -384,6 +533,9 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 	if p.shader_requests == nil { p.shader_requests = make(map[string][]string, p.allocator) }
 	p.shader_requests[strings.clone(pack, p.allocator)] = l.requests[:]
 	if len(l.requests) > 0 { p.shader_revision_set = false }
+	if p.asked == nil { p.asked = make(map[string][]string, p.allocator) }
+	p.asked[strings.clone(pack, p.allocator)] = pack_names_clone(p, assets)
+	p.prefab_revision += 1
 	return l.lines[:], true
 }
 
@@ -450,10 +602,11 @@ pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
 // ok = false.
 pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	if i := pack_pending_index(p, pack); i >= 0 {
+		reload := p.pending[i].reload
 		pack_load_wait_free(p, &p.pending[i])
 		pending_load_delete(p, &p.pending[i])
 		ordered_remove(&p.pending, i)
-		return true
+		if !reload { return true }
 	}
 	name, held, found := pack_take(p, pack)
 	if !found {
@@ -466,17 +619,42 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	for asset in held {
 		pack_asset_release(p, asset)
 	}
-	for request_pack, names in p.shader_requests {
-		if request_pack != pack { continue }
-		delete_key(&p.shader_requests, request_pack)
-		for asset_name in names { delete(asset_name, p.allocator) }
-		if len(names) > 0 { p.shader_revision_set = false }
-		delete(names, p.allocator); delete(request_pack, p.allocator)
-		break
-	}
+	pack_forget_names(p, pack)
 	delete(name, p.allocator)
 	delete(held, p.allocator)
+	p.prefab_revision += 1
 	return true
+}
+
+// Drops the Shader and Load names of a Pack that leaves loaded.
+@(private = "file")
+pack_forget_names :: proc(p: ^Packs, pack: string) {
+	if pack in p.shader_requests {
+		request_pack, names := delete_key(&p.shader_requests, pack)
+		if len(names) > 0 { p.shader_revision_set = false }
+		pack_names_delete(p, names)
+		delete(request_pack, p.allocator)
+	}
+	if pack in p.asked {
+		asked_pack, names := delete_key(&p.asked, pack)
+		pack_names_delete(p, names)
+		delete(asked_pack, p.allocator)
+	}
+}
+
+@(private = "file")
+pack_names_clone :: proc(p: ^Packs, names: []string) -> []string {
+	out := make([]string, len(names), p.allocator)
+	for name, i in names {
+		out[i] = strings.clone(name, p.allocator)
+	}
+	return out
+}
+
+@(private = "file")
+pack_names_delete :: proc(p: ^Packs, names: []string) {
+	for name in names { delete(name, p.allocator) }
+	delete(names, p.allocator)
 }
 
 // Drops one ref, and unloads the asset when no Pack holds it.
@@ -682,35 +860,34 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 	}
 	found_id: u32
 	found: bool
-	dir: string
+	dir := pack_dir(p, kind, name)
 	full: bool
 	full_reason: string
 	switch kind {
- case .Scatter: found_id,found=scatter_find(p,name); dir=scatter_dir(p)
+ case .Scatter: found_id,found=scatter_find(p,name)
 	case .Unknown, .Chunk:
 		unreachable()
 	case .Mesh, .Lod:
 		found_id, found = mesh_table_find(p.meshes, name)
-		dir, full = p.mesh_dir, mesh_table_full(p.meshes)
- if kind == .Lod { dir = fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes")) }
+		full = mesh_table_full(p.meshes)
 	case .Sky:
 		found_id, found = sky_table_find(p.skies, name)
-		dir, full = p.sky_dir, sky_table_full(p.skies)
+		full = sky_table_full(p.skies)
 	case .Sound:
 		found_id, found = sound_table_find(&p.audio.sounds, name)
-		dir, full = p.sound_dir, sound_table_full(&p.audio.sounds)
+		full = sound_table_full(&p.audio.sounds)
 	case .Image:
 		found_id, found = image_table_find(p.images, name)
-		dir, full = p.image_dir, image_table_full(p.images)
+		full = image_table_full(p.images)
 	case .Shader:
 		found_id, found = shader_table_find(&p.shaders, name)
-		dir, full = p.shader_dir, shader_table_full(&p.shaders)
+		full = shader_table_full(&p.shaders)
 	case .Prefab:
 		found_id, found = prefab_table_find(&p.prefabs, name)
-		dir, full = p.prefab_dir, prefab_table_full(&p.prefabs)
+		full = prefab_table_full(&p.prefabs)
 	case .Heightfield:
 		found_id, found = heightfield_table_find(&p.heightfields, name)
-		dir, full = p.heightfield_dir, heightfield_table_full(&p.heightfields)
+		full = heightfield_table_full(&p.heightfields)
 	}
 	if found {
 		return {kind, found_id}
@@ -719,7 +896,7 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		return {kind, 0}
 	}
 	if !slice.contains(p.on_disk, name) {
-		pack_log_asset(p, name, fmt.tprintf("%v names %q, which is not in %v", who, name, dir))
+		pack_log_asset(p, name, fmt.tprintf("%v names %q, which is not in %v", who, name, pack_dirs_text(p, kind)))
 		return {kind, 0}
 	}
 	if name in p.uploads.failed {
@@ -768,19 +945,19 @@ pack_asset_id :: proc(p: ^Packs, who, name: string) -> Held_Asset {
 		if kind == .Lod {
  bytes, err := system.read_entire_file(asset_path(.Lod, dir, name), context.temp_allocator)
  if err == nil { set: Lod_Set; set, reason = lod_parse(bytes, context.temp_allocator); if reason == "" { lod_validate_names(p, set); id, ok = lod_table_add(p.meshes, name, set) } } else { reason = system.error_string(err) }
- } else { id, reason, ok = mesh_load_file(p.meshes, p.mesh_dir, name) }
+ } else { id, reason, ok = mesh_load_file(p.meshes, dir, name) }
 	case .Sky:
-		id, reason, ok = sky_load_dir(p.skies, p.sky_dir, name)
+		id, reason, ok = sky_load_dir(p.skies, dir, name)
 	case .Sound:
-		id, reason, ok = sound_load_file(&p.audio.sounds, p.sound_dir, name, p.sound_files[name])
+		id, reason, ok = sound_load_file(&p.audio.sounds, dir, name, pack_folder(p, name).sound_files[name])
 	case .Image:
-		id, reason, ok = image_load_file(p.images, p.image_dir, name)
+		id, reason, ok = image_load_file(p.images, dir, name)
 	case .Shader:
-		id, reason, ok = shader_load_file(&p.shaders, p.shader_dir, name)
+		id, reason, ok = shader_load_file(&p.shaders, dir, name)
 	case .Prefab:
-		id, reason, ok = prefab_load_file(&p.prefabs, p.prefab_dir, name)
+		id, reason, ok = prefab_load_file(&p.prefabs, dir, name)
 	case .Heightfield:
-		id, reason, ok = heightfield_load_file(&p.heightfields, p.heightfield_dir, name)
+		id, reason, ok = heightfield_load_file(&p.heightfields, dir, name)
 	case .Unknown, .Chunk:
 		unreachable()
 	}

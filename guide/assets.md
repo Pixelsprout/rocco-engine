@@ -25,7 +25,7 @@ The entity game loads one mesh and one sky in a Pack called `sprout`:
 <!-- region: examples/entity-game/main.roc#load -->
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
+init = |_config| { model: new_game(primitive_meshes, round_pickups, Id.empty), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, meshes: resolve_meshes(manifest) }
@@ -191,6 +191,46 @@ Prefab places itself, directly or through other Prefabs, the host expands
 the chain to its first repeat and logs the cycle once. If a Prefab file
 does not parse, the Prefab gets id 0, and the host logs the error with the
 node that has it.
+
+### Save a Prefab
+
+An editing tool can write the Pose of a Group back into the Prefab file.
+Send `SavePrefab` with the name of a loaded Prefab and the Groups to change.
+This one moves a Group and leaves its rotation and scale alone:
+
+```roc
+SavePrefab({
+	prefab: "prefab/village",
+	groups: [{ id, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep }],
+})
+```
+
+`id` is the Group's local id, the last id of its Path. A `Set` value is local
+to the parent node. The host changes only those fields in
+`assets/prefabs/village.json`. The other nodes, the ids and the line layout
+stay as they are, so a diff shows only the placement.
+
+Send `Set` only for the fields that the person changed. The host reads the
+file from disk when it saves, and `Keep` leaves what is there, so a scale
+that someone else wrote in the meantime is not lost.
+
+The next `step` gets the result in `Input.saves`, one entry for each
+`SavePrefab` in the order you sent them. Each entry has the `prefab` name and
+a `result`, which is `Saved` or `Failed(reason)`. The reasons are:
+
+- `NotLoaded`: no loaded Pack holds a Prefab of that name.
+- `UnknownGroup(id)`: the Prefab has no Group with that id.
+- `NotFinite(id)`: a number for that Group is NaN or infinite.
+- `BadPrefab(text)`: the file on disk cannot be read as a Prefab.
+- `WriteFailed(text)`: the host could not write the file.
+- `NotSupported(text)`: a web build cannot save, and the host does not save
+  a World.
+
+A failed save leaves the file as it was, so keep the edits in your Model
+until you see `Saved`. After a save, the host reads the Prefab again and calls
+`loaded` for each Pack that holds it. It does this for an empty `groups` list
+too, so you can ask for the tree on disk. The Prefab and its assets keep their
+ids. `loaded` can come before or after the step that gets the result.
 
 ## Heightfields
 
@@ -465,6 +505,14 @@ The host looks for `assets/` in the folder of the program path:
 
 The variable `ROCCO_ASSETS` gives a different path for the `assets` folder.
 
+`Launch.assets` names a second folder of the same shape. A relative path
+starts at the working directory. The host lists it after `launch`, so only
+the `Config.assets` that `init` gets holds its names. If both folders hold a
+name, the host uses the file in the game's own folder and logs the other.
+A save of a Prefab from the second folder writes to that folder. The host
+watches only the game's own folder for shader changes, and a web page has no
+second folder.
+
 ### Commands that do nothing
 
 The host ignores these Commands, and logs each one once:
@@ -681,7 +729,7 @@ Each node has these fields:
 | `properties` | a list of properties, as below | no properties |
 | `pos` | 3 numbers, local to the parent node | `[0, 0, 0]` |
 | `rot` | 4 numbers, a quaternion in the order x, y, z, w | `[0, 0, 0, 1]` |
-| `scale` | 3 numbers. Only a `draw` or a `prefab` node has it. | `[1, 1, 1]` |
+| `scale` | 3 numbers. Only a `draw`, a `group` or a `prefab` node has it. | `[1, 1, 1]` |
 
 The id is a string, so a tool in JavaScript or Python does not round it.
 Give each new node a random id, so two people who add nodes on two
@@ -692,10 +740,10 @@ Each node also has exactly one kind field:
 | Kind | Value |
 |---|---|
 | `group` | `{}`. Its `children` hold its child nodes. |
-| `draw` | `mesh`, an asset name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
+| `draw` | `mesh`, a `mesh/`, `lod/` or `primitive/` name. `tint` and `glow`, 3 numbers each, default `[1, 1, 1]` and `[0, 0, 0]`. `casts_shadow`, default `true`. |
 | `light` | one of `{"ambient": color}`, `{"directional": {"dir", "color", "shadow"}}` or `{"point": {"color", "range"}}`. A directional Light needs all of `dir`, `color` and `shadow`. A Point Light is at the node's `pos`. |
 | `collider` | one of `{"box": half sizes}`, `{"sphere": radius}` or `{"capsule": {"radius", "half_height"}}`. |
-| `speaker` | `sound`, an asset name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
+| `speaker` | `sound`, a `sound/` name, and `gain`, `pitch`, `range` and `repeat`, which is `"loop"` or `"once"`. All are needed. |
 | `prefab` | the name of another Prefab, such as `"prefab/tree"`. |
 | `marker` | `{}`. A Marker draws nothing. Your game reads its Pose, tags and properties in `loaded`. |
 
@@ -708,6 +756,7 @@ These fail the file:
 
 - an unknown field,
 - a value of the wrong type,
+- an asset name of the wrong kind, such as a `sound/` name in `mesh`,
 - two nodes with the same id,
 - a node with no kind field, or with two,
 - a missing required field. The required fields are `rocco_prefab` and

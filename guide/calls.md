@@ -106,7 +106,8 @@ step. See [The Scene](scene.md).
 
 ## Commands
 
-A Command asks the host to do one thing, once. There are three:
+A Command asks the host to do one thing, once. These act on the game and its
+assets:
 
 - `Quit` stops the game. The host binds no key to `Quit`, so if you want a
   quit key, return `Quit` from `step` when that key is pressed.
@@ -114,6 +115,8 @@ A Command asks the host to do one thing, once. There are three:
   Headless run.
 - `Load` loads the assets of a Pack. See [Assets and Packs](assets.md).
 - `Unload` drops a Pack. See [Assets and Packs](assets.md).
+- `SavePrefab` writes Group placements into a Prefab file. See
+  [Save a Prefab](assets.md#save-a-prefab).
 
 Use a Command only for something that happens once. For something that
 must stay true at each step, such as the mouse lock, use a field of the
@@ -141,7 +144,8 @@ the host draws smoothly between two steps.
 
 1. The host makes the Config.
 2. The host calls `launch` once, before the window opens.
-3. The host calls `init` once, with the same Config.
+3. The host calls `init` once, with the same Config. If the Launch names a
+   second assets folder, `assets` also holds its names.
 4. The host runs the Commands from `init`, in list order.
 5. The host calls `view` once.
 6. The host opens the window.

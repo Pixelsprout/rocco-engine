@@ -12,7 +12,8 @@ ground. You use:
 
 - the `Load` Command, which loads the files of a Pack,
 - the `loaded` call, which gets the mesh ids,
-- the Manifest, which gives each name its id.
+- the Manifest, which gives each name its id,
+- `Id`, which makes an id for Pip's Draw.
 
 ![Pip stands on a green ground](../images/tutorial-02-character.png)
 
@@ -65,15 +66,27 @@ of asset goes.
 
 ## The Model
 
-Change the Model. The cube becomes the ground, and Pip gets its own mesh
-id:
+Import `Id` below `pf.Draw`:
+
+```roc
+import pf.Id
+```
+
+Then change the Model. The cube becomes the ground, and Pip gets its own
+mesh id and its own draw id:
 
 <!-- region: examples/tutorial/02-character/main.roc#model -->
 ```roc
+# ids makes the ids of the Draws, and pip_id is the id of Pip's Draw.
 # pip is 0, the fallback mesh, until loaded gives its id.
-Model : { ground : U32, pip : U32 }
+Model : { ids : Id.Ids, pip_id : U64, ground : U32, pip : U32 }
 ```
 <!-- endregion -->
+
+A mesh id says which mesh to draw. A draw id says which thing in your game
+a Draw stands for, so the host can tell that it is the same Pip at every
+step. You don't make up draw ids yourself: `ids` is a counter that makes
+them for you.
 
 ## Load the Pack
 
@@ -84,7 +97,8 @@ Pack with the `Load` Command. Change `init`, and fill in `loaded`:
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { ground: Mesh.primitive(Cube), pip: 0 }
+	(ids, pip_id) = Id.empty.fresh()
+	model = { ids, pip_id, ground: Mesh.primitive(Cube), pip: 0 }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 
@@ -92,6 +106,11 @@ loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, pip: Mesh.resolve(manifest, "mesh/pip") }
 ```
 <!-- endregion -->
+
+`Id.empty` is a counter that has made no ids yet. `fresh` gives the next id
+and the counter that follows it. Keep both in the Model: `pip_id`, so Pip
+has the same id at every step, and `ids`, so the next thing you make gets an
+id that nothing else has.
 
 The host runs the `Load` right after `init` returns:
 
@@ -117,8 +136,8 @@ Draw the cube as a flat ground, and draw Pip on top of it:
 ```roc
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: 1, mesh: model.ground, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: 2, mesh: model.pip }
+	ground = { ..Draw.default, mesh: model.ground, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip }
 	camera = Cam.look_at({ x: 0.0, y: 1.4, z: 2.6 }, { x: 0.0, y: 0.5, z: 0.0 })
 	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(ground), Draw(pip)] }
 }
@@ -130,8 +149,10 @@ view = |model| {
 - Pip stands on y 0 and faces `+z`, toward the camera. Pip is about 1.1
   units tall. Its colours come from the file, so it keeps the white tint of
   `Draw.default`.
-- Each Draw has its own id. Keep the id of a thing the same from one step
-  to the next. [The Scene](../scene.md) explains why.
+- Pip's Draw has the id from the Model. The ground is scenery that never
+  changes, so it needs no id. The rule is to give an id to anything that
+  comes, goes or moves between lists. [Pairing by
+  id](../scene.md#pairing-by-id) explains why.
 - `nodes` holds the lights from chapter 1, then the ground and Pip.
 - The camera moves closer and looks at the middle of Pip.
 

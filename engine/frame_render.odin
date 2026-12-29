@@ -101,6 +101,8 @@ Frame_Render_Submits :: struct {
 	submit_ui:       Submit_Ui,
 	upload_particles: proc(ctx: rawptr, instances: []Particle_Instance, view: Frame_View),
 	submit_particles: proc(ctx: rawptr, batch: Particle_Batch),
+	// The first tested lines test depth, and the rest draw on top.
+	submit_debug_lines: proc(ctx: rawptr, lines: []Debug_Line_Instance, tested: int, window: Ui_Window),
 	ctx:             rawptr,
 }
 
@@ -162,8 +164,10 @@ Frame_Render :: struct {
 	environment_logged: bit_set[Environment_Clamp],
 	shadow_logged:      bit_set[Shadow_Field],
 	draws_logged:       bool,
+	debug_logged:       bool,
 	skinned_logged:     bool,
 	attach_logged:      map[Joint_Log_Key]struct {},
+	attach_zero_logged: bool,
 	shadow_map:         u32,
 	cascades:           int,
 	allocator:          mem.Allocator,
@@ -392,8 +396,9 @@ frame_render_draw :: proc(
 			continue
 		}
 		d := &node.payload.draw
+		key := draw_key(d, &root)
 		if room, fits := frame_room(&frame_walk, d); fits {
-			frame_place(&frame_walk, d, room, draw_place_root(&fr.pairing, d, alpha))
+			frame_place(&frame_walk, d, room, draw_place_root(&fr.pairing, d, key, alpha))
 		}
 	}
 	tree_walk_attached(&walk)
@@ -431,6 +436,9 @@ frame_render_draw :: proc(
 	shadow := shadow_clamp(curr.shadow, &fr.shadow_logged)
 	if !submit {
 		return
+	}
+	if ui != nil && curr.debug.texts.length > 0 {
+		quads = debug_text_frame(ui, curr.debug.texts.elements[:curr.debug.texts.length], view.view_proj, window)
 	}
 	clusters := cluster_build(gathered.points[:], view, window.size * window.dpi)
 	lights.cluster_grid = clusters.grid
@@ -494,6 +502,11 @@ frame_render_draw :: proc(
 	}
 	if fr.submits.submit_particles != nil {
 		for batch in batches { if batch.blend == .Add { fr.submits.submit_particles(fr.submits.ctx, batch) } }
+	}
+	if fr.submits.submit_debug_lines != nil {
+		debug_colliders := scene_colliders(nodes, meshes, context.temp_allocator) if curr.debug.colliders else nil
+		lines, tested := debug_lines_frame(fr, curr.debug, debug_colliders, view.view_proj)
+		if len(lines) > 0 { fr.submits.submit_debug_lines(fr.submits.ctx, lines, tested, window) }
 	}
 	fr.submits.end_pass(fr.submits.ctx)
 
@@ -677,14 +690,20 @@ frame_render_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) 
 	switch node.tag {
 	case .Draw:
 		d := &node.payload.draw
+		key := draw_key(d, parent)
 		if room, fits := frame_room(fw, d); fits {
-			frame_place(fw, d, room, draw_place(walk.pairing, d, parent, walk.alpha), parent.selected)
+			frame_place(fw, d, room, draw_place(walk.pairing, d, key, parent, walk.alpha), parent.selected)
 		}
 	case .Light:
 		light_gather(fw.fr, &fw.lights, light_under(node.payload.light, parent))
 	case .Scatter:
   scatter_visit(fw.fr,&node.payload.scatter,parent)
- case .Group, .Attach, .Collider, .Speaker, .Emitter, .Prefab:
+	case .Attach:
+		if node.payload.attach._0.draw == 0 && !fw.fr.attach_zero_logged {
+			fw.fr.attach_zero_logged = true
+			system.eprintln("an Attach names draw id 0, which names no Draw; it places no children")
+		}
+ case .Group, .Collider, .Speaker, .Emitter, .Prefab:
 	}
 }
 
@@ -1078,21 +1097,21 @@ scene_view_proj :: proc(camera: Camera_Pose, aspect: f32) -> Mat4 {
 
 // A root Pose is a world Pose. So a root Draw whose partner was also a root
 // Draw interpolates its own Pose, with no parent to compose.
-draw_place_root :: #force_inline proc(p: ^Pairing, d: ^Draw, alpha: f32) -> Draw_Transform {
-	index, found := p.draws[d.id]
+draw_place_root :: #force_inline proc(p: ^Pairing, d: ^Draw, key: u64, alpha: f32) -> Draw_Transform {
+	index, found := p.draws[key]
 	if !found {
 		return draw_transform(d, d, pose_of(d.pos, d.rot), alpha)
 	}
 	from := p.prev_draws[index]
 	if from.parent.grouped {
 		root := WALK_ROOT
-		return draw_place(p, d, &root, alpha)
+		return draw_place(p, d, key, &root, alpha)
 	}
 	return draw_transform(from.draw, d, pose_lerp(pose_of(from.draw.pos, from.draw.rot), pose_of(d.pos, d.rot), alpha), alpha)
 }
 
-draw_place :: proc(p: ^Pairing, d: ^Draw, parent: ^Walk_Parent, alpha: f32) -> Draw_Transform {
-	from, prev, paired := pairing_draw(p, d.id, parent.id)
+draw_place :: proc(p: ^Pairing, d: ^Draw, key: u64, parent: ^Walk_Parent, alpha: f32) -> Draw_Transform {
+	from, prev, paired := pairing_draw(p, key, parent.id)
 	world := node_world(&prev if paired else nil, parent, pose_of(d.pos, d.rot), alpha)
 	return draw_transform(from if paired else d, d, world, alpha)
 }

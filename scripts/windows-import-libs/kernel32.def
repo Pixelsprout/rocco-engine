@@ -12,6 +12,7 @@ CreateFileA
 CreateFileW
 CreateSemaphoreA
 CreateThread
+DeleteFileW
 ExitProcess
 FindClose
 FindFirstFileW
@@ -23,6 +24,7 @@ GetConsoleMode
 GetConsoleOutputCP
 GetEnvironmentVariableW
 GetFileAttributesExW
+GetFileAttributesW
 GetFileInformationByHandle
 GetFileInformationByHandleEx
 GetFileSizeEx
@@ -46,6 +48,7 @@ HeapFree
 HeapReAlloc
 LoadLibraryA
 LocalFree
+MoveFileExW
 MultiByteToWideChar
 OutputDebugStringA
 PeekNamedPipe
@@ -56,12 +59,14 @@ ReadFile
 ReleaseSRWLockExclusive
 ReleaseSRWLockShared
 ReleaseSemaphore
+RemoveDirectoryW
 ResetEvent
 ResumeThread
 RtlFillMemory
 RtlMoveMemory
 SetConsoleOutputCP
 SetEvent
+SetFileAttributesW
 SetFilePointer
 SetHandleInformation
 SetLastError

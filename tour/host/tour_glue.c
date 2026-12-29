@@ -15,12 +15,12 @@
 #define ROC_TYPE(name, size) typedef struct { uint8_t b[size]; } name
 ROC_TYPE(Roc_Init_Arg0, 32);
 ROC_TYPE(Roc_Init, 16);
-ROC_TYPE(Roc_Launch, 68);
+ROC_TYPE(Roc_Launch, 80);
 ROC_TYPE(Roc_Str, 12);
 ROC_TYPE(Roc_List, 12);
-ROC_TYPE(Roc_Step_Arg1, 108);
+ROC_TYPE(Roc_Step_Arg1, 120);
 ROC_TYPE(Roc_Step_Arg2, 72);
-ROC_TYPE(Roc_View, 200);
+ROC_TYPE(Roc_View, 228);
 
 extern void roc_entrypoint_from_image(uint32_t entry, void *ops, void *ret, void *args, void *image, size_t image_len);
 extern void *roc_shim_get_ops(void);
@@ -145,8 +145,11 @@ static void call(uint32_t entry, void *ret, void *args) {
 		return r; \
 	} while (0)
 
-// The argument buffer offsets are Roc's wasm32 entry table for this
-// platform (src/layout/entrypoint_args.zig).
+// The argument buffer offsets follow Roc's src/layout/entrypoint_args.zig. Each
+// argument here has the alignment 4 on wasm32, so they stay in order. A record
+// or a pointer takes a multiple of 8 bytes.
+#define SLOT(type) ((sizeof(type) + 7) / 8 * 8)
+
 void roc_drop_model(void *model) {
 	_Alignas(16) uint8_t args[8] = {0};
 	memcpy(args, &model, 4);
@@ -177,11 +180,16 @@ void *roc_loaded(void *model, Roc_Str pack, Roc_List manifest) {
 }
 
 Roc_Init roc_step(void *model, Roc_Step_Arg1 input, Roc_Step_Arg2 results, float dt) {
-	_Alignas(16) uint8_t args[200] = {0}, ret[sizeof(Roc_Init)] = {0};
-	memcpy(args + 0, &model, 4);
-	memcpy(args + 8, &input, sizeof input);
-	memcpy(args + 120, &results, sizeof results);
-	memcpy(args + 192, &dt, 4);
+	enum {
+		INPUT = SLOT(void *),
+		RESULTS = INPUT + SLOT(Roc_Step_Arg1),
+		DT = RESULTS + SLOT(Roc_Step_Arg2),
+	};
+	_Alignas(16) uint8_t args[DT + SLOT(float)] = {0}, ret[sizeof(Roc_Init)] = {0};
+	memcpy(args, &model, 4);
+	memcpy(args + INPUT, &input, sizeof input);
+	memcpy(args + RESULTS, &results, sizeof results);
+	memcpy(args + DT, &dt, 4);
 	call(E_STEP, ret, args);
 	RETURN(Roc_Init, ret);
 }

@@ -11,6 +11,7 @@ import pf.Vocabulary exposing [Command, Contact, Manifest, Vec3]
 import pf.Config
 import pf.Draw
 import pf.Environment
+import pf.Id
 import pf.Input
 import pf.Launch
 import pf.Scene
@@ -33,13 +34,12 @@ Entity : { id : U64, kind : Kind, parent : [Root, Child(U64)], pos : Vec3, vel :
 # in the Model, never looked up per step.
 MeshIds : { cube : U32, sphere : U32, plane : U32, sprout : U32, sky : U32 }
 
-# next_id only grows, so an id is never reused and the host never pairs a
-# new entity with a dead one.
 # Won holds the seconds since the win.
 Phase : [Playing, Won(F32)]
 
+# ids never gives an id twice, so the host never pairs a new entity with a dead one.
 # The player's shadow sits on ground_below, the height its ground ray last hit.
-Model : { steps : U64, score : U64, next_id : U64, phase : Phase, meshes : MeshIds, entities : List(Entity), orphans_logged : List(U64), ground_below : F32 }
+Model : { steps : U64, score : U64, ids : Id.Ids, phase : Phase, meshes : MeshIds, entities : List(Entity), orphans_logged : List(U64), ground_below : F32 }
 
 # An entity and its index in the entity list.
 Slot : { entity : Entity, index : U64 }
@@ -58,7 +58,7 @@ launch = |_config| Launch.default
 
 # region: load
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
+init = |_config| { model: new_game(primitive_meshes, round_pickups, Id.empty), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, meshes: resolve_meshes(manifest) }
@@ -82,18 +82,31 @@ resolve_meshes = |manifest| { ..primitive_meshes, sprout: Mesh.resolve(manifest,
 # endregion
 
 # Fills the first `pickups` pickup spots.
-new_game : MeshIds, U64, U64 -> Model
-new_game = |meshes, pickups, first_id| {
-	player_entity = { id: first_id, kind: Player({ grounded: Bool.True }), parent: Root, pos: V.zero, vel: V.zero, yaw: 0.0, alive: Bool.True }
-	door = { id: first_id + 1, kind: Door({ open: Bool.False, lift: 0.0 }), parent: Root, pos: { x: 0.0, y: 1.5, z: -8.0 }, vel: V.zero, yaw: 0.0, alive: Bool.True }
-	block_entity = { id: first_id + 2 + pickups, kind: Block, parent: Root, pos: block_pos, vel: V.zero, yaw: 0.0, alive: Bool.True }
-	goal = { id: first_id + 3 + pickups, kind: Goal, parent: Root, pos: goal_pos, vel: V.zero, yaw: 0.0, alive: Bool.True }
+new_game : MeshIds, U64, Id.Ids -> Model
+new_game = |meshes, pickups, ids| {
+	pickup = |i| new_entity(Pickup, pickup_spot(i))
+	start = [new_entity(Player({ grounded: Bool.True }), V.zero), new_entity(Door({ open: Bool.False, lift: 0.0 }), { x: 0.0, y: 1.5, z: -8.0 })]
+	spawned = with_ids(ids, List.join([start, (0..<pickups).iter().map(pickup).collect(), [new_entity(Block, block_pos), new_entity(Goal, goal_pos)]]))
 
-	pickup = |i| { id: first_id + 2 + i, kind: Pickup, parent: Root, pos: pickup_spot(i), vel: V.zero, yaw: 0.0, alive: Bool.True }
-	entities = List.join([[player_entity, door], (0..<pickups).iter().map(pickup).collect(), [block_entity, goal]])
-
-	{ steps: 0, score: 0, next_id: first_id + 4 + pickups, phase: Playing, meshes, entities, orphans_logged: [], ground_below: 0.0 }
+	{ steps: 0, score: 0, ids: spawned.ids, phase: Playing, meshes, entities: spawned.entities, orphans_logged: [], ground_below: 0.0 }
 }
+
+# A root entity with no id yet. with_ids gives it one.
+new_entity : Kind, Vec3 -> Entity
+new_entity = |kind, pos| { id: 0, kind, parent: Root, pos, vel: V.zero, yaw: 0.0, alive: Bool.True }
+
+# region: with-ids
+# Gives each new entity the next id, in order.
+with_ids : Id.Ids, List(Entity) -> { ids : Id.Ids, entities : List(Entity) }
+with_ids = |ids, entities| entities.fold(
+	{ ids, entities: [] },
+	|so_far, entity| {
+		(next, id) = so_far.ids.fresh()
+		{ ids: next, entities: so_far.entities.append({ ..entity, id }) }
+	},
+)
+
+# endregion
 
 block_pos : Vec3
 block_pos = { x: -4.5, y: 0.5, z: -4.0 }
@@ -214,10 +227,10 @@ toward = |from, to, max_step| {
 celebration : F32
 celebration = 4.0
 
-# The new round's ids start at next_id, so the host pairs nothing across it.
+# The new round goes on with the same ids, so the host pairs no entity across it.
 restart : Model -> Model
 restart = |m| match m.phase {
-	Won(t) if t >= celebration => new_game(m.meshes, round_pickups, m.next_id)
+	Won(t) if t >= celebration => new_game(m.meshes, round_pickups, m.ids)
 	_ => m
 }
 
@@ -438,16 +451,16 @@ drop_delays = [0.0, 0.32, 0.12, 0.45, 0.22, 0.38]
 
 spawn_drops : Model, U64, U64 -> Model
 spawn_drops = |m, parent, count| {
-	spawned = |i| {
+	new_drop = |i| {
 		slot = i % drops_per_pickup
-		delay = List.get(drop_delays, slot) ?? 0.0
-		drop(m.next_id + i, parent, ring_phase(slot), delay)
+		drop({ parent, phase: ring_phase(slot), delay: List.get(drop_delays, slot) ?? 0.0 })
 	}
-	{ ..m, next_id: m.next_id + count, entities: m.entities.concat((0..<count).iter().map(spawned).collect()) }
+	spawned = with_ids(m.ids, (0..<count).iter().map(new_drop).collect())
+	{ ..m, ids: spawned.ids, entities: m.entities.concat(spawned.entities) }
 }
 
-drop : U64, U64, F32, F32 -> Entity
-drop = |id, parent, phase, delay| { id, kind: Drop({ age: 0.0, phase, delay }), parent: Child(parent), pos: V.zero, vel: V.zero, yaw: 0.0, alive: Bool.True }
+drop : { parent : U64, phase : F32, delay : F32 } -> Entity
+drop = |{ parent, phase, delay }| { ..new_entity(Drop({ age: 0.0, phase, delay }), V.zero), parent: Child(parent) }
 
 ring_phase : U64 -> F32
 ring_phase = |slot| (slot % drops_per_pickup).to_f32() * 2.0 * pi / drops_per_pickup.to_f32()
@@ -463,7 +476,10 @@ celebrate = |m, dt| match m.phase {
 		advanced = { ..m, phase: Won(t + dt) }
 		due = (t + dt).div_floor_by(rain_every) > t.div_floor_by(rain_every)
 		match player(m) {
-			Ok(p) if due => { ..advanced, next_id: m.next_id + 1, entities: List.append(m.entities, drop(m.next_id, p.id, ring_phase(m.steps), 0.0)) }
+			Ok(p) if due => {
+				(ids, id) = m.ids.fresh()
+				{ ..advanced, ids, entities: m.entities.append({ ..drop({ parent: p.id, phase: ring_phase(m.steps), delay: 0.0 }), id }) }
+			}
 			_ => advanced
 		}
 	}
@@ -603,15 +619,9 @@ count_step = |m| { ..m, steps: m.steps + 1 }
 # Runs once per fixed step, after step. It sees one Model and no alpha. The
 # host holds this Scene and the previous one and interpolates between Draws
 # with the same id, and Groups with the same Group id, when it draws a frame.
+# The floor and the shadow have no id, so they pair by their place in the Scene.
 # That keeps the Model's refcount at one, so step mutates in place and nothing
 # is copied to remember the past.
-
-# region: scenery-id
-# Scenery ids count down from the top, so next_id never reaches them.
-floor_id : U64
-floor_id = U64.highest
-
-# endregion
 
 camera_offset : Vec3
 camera_offset = { x: 0.0, y: 1.5, z: 3.5 }
@@ -628,7 +638,7 @@ pickup_light = |pos| Light.point(pos, { r: 3.0, g: 1.5, b: 0.5 }, 3.0)
 
 view : Model -> Vocabulary.Scene
 view = |curr| {
-	floor = { ..Draw.default, id: floor_id, mesh: curr.meshes.plane, scale: { x: 20.0, y: 1.0, z: 20.0 }, tint: { r: 0.051, g: 0.051, b: 0.064 } }
+	floor = { ..Draw.default, mesh: curr.meshes.plane, scale: { x: 20.0, y: 1.0, z: 20.0 }, tint: { r: 0.051, g: 0.051, b: 0.064 } }
 
 	scenery = [
 		Draw(floor),
@@ -703,9 +713,6 @@ ground_ray = |p| Query.ray(p.id, player_middle(p), { x: 0.0, y: -1.0, z: 0.0 }, 
 ground_ray_length : F32
 ground_ray_length = 20.0
 
-shadow_id : U64
-shadow_id = floor_id - 1
-
 # Lifts the shadow off the ground so it does not z-fight the surface under it.
 shadow_lift : F32
 shadow_lift = 0.01
@@ -713,7 +720,7 @@ shadow_lift = 0.01
 shadow : Model, Entity -> Vocabulary.Draw
 shadow = |m, p| {
 	pos = { x: p.pos.x, y: m.ground_below + shadow_lift, z: p.pos.z }
-	{ ..Draw.default, id: shadow_id, mesh: m.meshes.sphere, pos, scale: { x: 0.6, y: 0.01, z: 0.6 }, tint: { r: 0.01, g: 0.01, b: 0.01 } }
+	{ ..Draw.default, mesh: m.meshes.sphere, pos, scale: { x: 0.6, y: 0.01, z: 0.6 }, tint: { r: 0.01, g: 0.01, b: 0.01 } }
 }
 
 # Radians per second. At t 0 the eye is behind the player, on the follow camera's side.
@@ -871,79 +878,79 @@ right : Vocabulary.Input
 right = { ..Input.empty, held: [Key.code(D)] }
 
 expect {
-	m = new_game(test_meshes, 3, 0)
+	m = new_game(test_meshes, 3, Id.empty)
 	List.len(m.entities) == 7 and m.score == 0
 }
 
 expect {
 	# A plane floor, a sprout player, a cube door and cube pickups.
-	scene = view(new_game(test_meshes, 1, 0))
+	scene = view(new_game(test_meshes, 1, Id.empty))
 	mesh_of = |id| List.find_first(draws_of(scene), |d| d.id == id).map_ok(|d| d.mesh) ?? 0
-	mesh_of(floor_id) == test_meshes.plane and mesh_of(0) == test_meshes.sprout and mesh_of(1) == test_meshes.cube and mesh_of(2) == test_meshes.cube
+	mesh_of(0) == test_meshes.plane and mesh_of(1) == test_meshes.sprout and mesh_of(2) == test_meshes.cube and mesh_of(3) == test_meshes.cube
 }
 
 expect {
 	centre = { x: 0.0, y: 0.5, z: 0.0 }
-	view(new_game(test_meshes, 1, 0)).queries == [Query.contacts_of(0), Query.ray(0, centre, { x: 0.0, y: -1.0, z: 0.0 }, ground_ray_length), Query.overlap(0, Sphere(magnet_radius), centre)]
+	view(new_game(test_meshes, 1, Id.empty)).queries == [Query.contacts_of(1), Query.ray(1, centre, { x: 0.0, y: -1.0, z: 0.0 }, ground_ray_length), Query.overlap(1, Sphere(magnet_radius), centre)]
 }
 
 pos_of : Model, U64 -> Vec3
 pos_of = |m, id| List.find_first(m.entities, |e| e.id == id).map_ok(|e| e.pos) ?? { x: -100.0, y: -100.0, z: -100.0 }
 
 caught : List(U64) -> Vocabulary.QueryResults
-caught = |ids| { ..QueryResults.empty, overlaps: List.map(ids, |id| { owner: 0, slot: 0, id }) }
+caught = |ids| { ..QueryResults.empty, overlaps: List.map(ids, |id| { owner: 1, slot: 0, id }) }
 
 expect {
-	m = step(new_game(test_meshes, 2, 0), Input.empty, caught([2]), 0.1).model
-	near_vec(pos_of(m, 2), { x: -3.6, y: 0.5, z: 0.0 }) and pos_of(m, 3) == pickup_spot(1)
+	m = step(new_game(test_meshes, 2, Id.empty), Input.empty, caught([3]), 0.1).model
+	near_vec(pos_of(m, 3), { x: -3.6, y: 0.5, z: 0.0 }) and pos_of(m, 4) == pickup_spot(1)
 }
 
 expect {
 	# The magnet pulls pickups only, so the block stays.
-	m = step(new_game(test_meshes, 1, 0), Input.empty, caught([3]), 0.1).model
-	pos_of(m, 3) == block_pos
+	m = step(new_game(test_meshes, 1, Id.empty), Input.empty, caught([4]), 0.1).model
+	pos_of(m, 4) == block_pos
 }
 
 expect {
 	# Another owner's overlap does not pull.
-	other = { ..QueryResults.empty, overlaps: [{ owner: 5, slot: 0, id: 2 }] }
-	m = step(new_game(test_meshes, 1, 0), Input.empty, other, 0.1).model
-	pos_of(m, 2) == pickup_spot(0)
+	other = { ..QueryResults.empty, overlaps: [{ owner: 5, slot: 0, id: 3 }] }
+	m = step(new_game(test_meshes, 1, Id.empty), Input.empty, other, 0.1).model
+	pos_of(m, 3) == pickup_spot(0)
 }
 
 expect toward({ x: 1.0, y: 0.0, z: 0.0 }, V.zero, 4.0) == V.zero
 
 shadow_y : Vocabulary.Scene -> F32
-shadow_y = |scene| List.find_first(draws_of(scene), |d| d.id == shadow_id).map_ok(|d| d.pos.y) ?? -100.0
+shadow_y = |scene| List.find_first(draws_of(scene), |d| d.id == 0 and d.mesh == test_meshes.sphere).map_ok(|d| d.pos.y) ?? -100.0
 
 ground_hit : U64, F32 -> Vocabulary.RayHit
-ground_hit = |owner, y| { owner, slot: 0, id: 3, point: { x: 0.0, y, z: 0.0 }, normal: { x: 0.0, y: 1.0, z: 0.0 }, distance: player_half.y - y }
+ground_hit = |owner, y| { owner, slot: 0, id: 4, point: { x: 0.0, y, z: 0.0 }, normal: { x: 0.0, y: 1.0, z: 0.0 }, distance: player_half.y - y }
 
 expect {
 	# The first step gets empty QueryResults, so the shadow is on the floor.
-	m = step(new_game(test_meshes, 1, 0), Input.empty, QueryResults.empty, 1.0 / 120.0).model
+	m = step(new_game(test_meshes, 1, Id.empty), Input.empty, QueryResults.empty, 1.0 / 120.0).model
 	m.ground_below == 0.0 and near(shadow_y(view(m)), shadow_lift)
 }
 
 expect {
 	# A hit on the block puts the shadow on its top.
-	hit = { ..QueryResults.empty, rays: [ground_hit(0, 1.0)] }
-	m = step(new_game(test_meshes, 1, 0), Input.empty, hit, 1.0 / 120.0).model
+	hit = { ..QueryResults.empty, rays: [ground_hit(1, 1.0)] }
+	m = step(new_game(test_meshes, 1, Id.empty), Input.empty, hit, 1.0 / 120.0).model
 	m.ground_below == 1.0 and near(shadow_y(view(m)), 1.0 + shadow_lift)
 }
 
 expect {
 	# A miss after a hit puts the shadow back on the floor.
-	hit = { ..QueryResults.empty, rays: [ground_hit(0, 1.0)] }
-	over_block = step(new_game(test_meshes, 1, 0), Input.empty, hit, 1.0 / 120.0).model
+	hit = { ..QueryResults.empty, rays: [ground_hit(1, 1.0)] }
+	over_block = step(new_game(test_meshes, 1, Id.empty), Input.empty, hit, 1.0 / 120.0).model
 	missed = step(over_block, Input.empty, { ..QueryResults.empty, rays: [ground_hit(5, 1.0)] }, 1.0 / 120.0).model
 	missed.ground_below == 0.0 and near(shadow_y(view(missed)), shadow_lift)
 }
 
 expect {
 	# The sprout carries its own colours, so its tint is white.
-	scene = view(new_game(test_meshes, 1, 0))
-	match List.find_first(draws_of(scene), |d| d.id == 0) {
+	scene = view(new_game(test_meshes, 1, Id.empty))
+	match List.find_first(draws_of(scene), |d| d.id == 1) {
 		Ok(d) => d.tint == { r: 1.0, g: 1.0, b: 1.0 }
 		Err(_) => Bool.False
 	}
@@ -1039,13 +1046,13 @@ facing = |m, yaw| map_entities(
 
 expect {
 	# One short step turns the player part of the way, at turn_speed.
-	moved = update(new_game(test_meshes, 0, 0), right, [], 0.05)
+	moved = update(new_game(test_meshes, 0, Id.empty), right, [], 0.05)
 	near(yaw_of(moved), turn_speed * 0.05)
 }
 
 expect {
 	# Given time, the player faces where it moves, and keeps that yaw when it stops.
-	moved = run_steps(new_game(test_meshes, 0, 0), right, 20, 0.05)
+	moved = run_steps(new_game(test_meshes, 0, Id.empty), right, 20, 0.05)
 	stopped = run_steps(moved, Input.empty, 5, 0.05)
 	back = run_steps(stopped, { ..Input.empty, held: [Key.code(W)] }, 20, 0.05)
 	near(yaw_of(moved), pi / 2.0) and near(yaw_of(stopped), pi / 2.0) and near(yaw_of(back), pi)
@@ -1053,14 +1060,14 @@ expect {
 
 expect {
 	# From 3/4 pi toward -3/4 pi, the short way is up through pi.
-	m = facing(new_game(test_meshes, 0, 0), 0.75 * pi)
+	m = facing(new_game(test_meshes, 0, Id.empty), 0.75 * pi)
 	turned = update(m, { ..Input.empty, held: [Key.code(W), Key.code(A)] }, [], 0.05)
 	yaw_of(turned) > 0.75 * pi
 }
 
 expect {
 	# Touching every pickup collects every pickup and opens the door in one step.
-	after = collected(new_game(test_meshes, 2, 0), 1.0 / 120.0)
+	after = collected(new_game(test_meshes, 2, Id.empty), 1.0 / 120.0)
 	after.score == 2 and door_open(after) and List.len(after.entities) == 4 + 2 * drops_per_pickup
 }
 
@@ -1078,24 +1085,21 @@ drop_count = |m| List.count_if(m.entities, is_drop)
 
 expect {
 	# Each collected pickup spawns its drops, and the pickup is swept.
-	after = update(new_game(test_meshes, 3, 0), Input.empty, [touch(0, 2)], 1.0 / 120.0)
+	after = update(new_game(test_meshes, 3, Id.empty), Input.empty, [touch(1, 3)], 1.0 / 120.0)
 	drop_count(after) == drops_per_pickup and List.count_if(after.entities, is_pickup) == 2
 }
 
 expect {
 	# New ids start past the last pickup, only grow, and are never reused.
-	m = new_game(test_meshes, 2, 0)
-	after = collected(m, 1.0 / 120.0)
+	after = collected(new_game(test_meshes, 2, Id.empty), 1.0 / 120.0)
 	drop_ids = List.keep_if(after.entities, is_drop).map(|e| e.id)
-	fresh = List.all(drop_ids, |id| id >= m.next_id and id < after.next_id)
-	distinct = List.all(drop_ids, |id| List.count_if(drop_ids, |other| other == id) == 1)
-	m.next_id == 6 and after.next_id == m.next_id + 2 * drops_per_pickup and fresh and distinct
+	drop_ids == [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
 }
 
 expect {
 	# A drop lives for its delay plus drop_life, then sweep drops it. The
 	# delays differ, so the drops die one after another.
-	watered = collected(new_game(test_meshes, 1, 0), 0.1)
+	watered = collected(new_game(test_meshes, 1, Id.empty), 0.1)
 	before = run_steps(watered, Input.empty, 8, 0.1)
 	some = run_steps(before, Input.empty, 3, 0.1)
 	after = run_steps(some, Input.empty, 5, 0.1)
@@ -1111,7 +1115,7 @@ drawn_drops = |m| List.len(drop_draws(m))
 
 expect {
 	# Drops wait for their delays, so they appear one after another.
-	watered = collected(new_game(test_meshes, 1, 0), 1.0 / 120.0)
+	watered = collected(new_game(test_meshes, 1, Id.empty), 1.0 / 120.0)
 	soon = run_steps(watered, Input.empty, 2, 0.1)
 	later = run_steps(soon, Input.empty, 3, 0.1)
 	drawn_drops(watered) == 1 and drawn_drops(soon) > 1 and drawn_drops(soon) < drops_per_pickup and drawn_drops(later) == drops_per_pickup
@@ -1119,8 +1123,8 @@ expect {
 
 expect {
 	# Pickups are cubes so the spin shows. Drops are small spheres.
-	watered = run_steps(collected(new_game(test_meshes, 2, 0), 0.1), Input.empty, 5, 0.1)
-	pickup_mesh = List.find_first(draws_of(view(new_game(test_meshes, 1, 0))), |d| d.id == 2).map_ok(|d| d.mesh) ?? 0
+	watered = run_steps(collected(new_game(test_meshes, 2, Id.empty), 0.1), Input.empty, 5, 0.1)
+	pickup_mesh = List.find_first(draws_of(view(new_game(test_meshes, 1, Id.empty))), |d| d.id == 3).map_ok(|d| d.mesh) ?? 0
 	drops = drop_draws(watered)
 	pickup_mesh == test_meshes.cube and List.len(drops) == 2 * drops_per_pickup and List.all(drops, |d| d.mesh == test_meshes.sphere)
 }
@@ -1136,79 +1140,79 @@ door_lift = |m| List.fold(
 )
 
 door_draw_y : Model -> F32
-door_draw_y = |m| List.find_first(draws_of(view(m)), |d| d.id == 1).map_ok(|d| d.pos.y) ?? -1.0
+door_draw_y = |m| List.find_first(draws_of(view(m)), |d| d.id == 2).map_ok(|d| d.pos.y) ?? -1.0
 
 # One idle step on which the player touches every live pickup.
 collected : Model, F32 -> Model
 collected = |m, dt| {
-	contacts = List.keep_if(m.entities, |e| is_pickup(e) and e.alive).map(|e| touch(0, e.id))
+	contacts = List.keep_if(m.entities, |e| is_pickup(e) and e.alive).map(|e| touch(1, e.id))
 	update(m, Input.empty, contacts, dt)
 }
 
 expect {
 	# The door starts to rise on the step it opens, at door_speed.
-	after = collected(new_game(test_meshes, 2, 0), 0.1)
+	after = collected(new_game(test_meshes, 2, Id.empty), 0.1)
 	near(door_lift(after), door_speed * 0.1) and near(door_draw_y(after), 1.5 + door_speed * 0.1)
 }
 
 expect {
 	# Given time, the door stops at door_height.
-	after = run_steps(collected(new_game(test_meshes, 2, 0), 0.1), Input.empty, 29, 0.1)
+	after = run_steps(collected(new_game(test_meshes, 2, Id.empty), 0.1), Input.empty, 29, 0.1)
 	near(door_lift(after), door_height) and near(door_draw_y(after), 1.5 + door_height)
 }
 
 expect {
 	# A shut door does not rise.
-	after = run_steps(new_game(test_meshes, 2, 0), Input.empty, 30, 0.1)
+	after = run_steps(new_game(test_meshes, 2, Id.empty), Input.empty, 30, 0.1)
 	door_lift(after) == 0.0 and near(door_draw_y(after), 1.5)
 }
 
 expect {
 	# Nothing touched: the door stays shut and nothing is swept.
-	after = update(new_game(test_meshes, 4, 0), Input.empty, [], 1.0 / 120.0)
+	after = update(new_game(test_meshes, 4, Id.empty), Input.empty, [], 1.0 / 120.0)
 	after.score == 0 and !door_open(after) and List.len(after.entities) == 8
 }
 
 expect {
 	# update is pure. The same Model and Input give the same step count and score,
 	# which is what makes a recorded input log a replay.
-	m = new_game(test_meshes, 4, 0)
+	m = new_game(test_meshes, 4, Id.empty)
 	a = update(m, right, [], 0.5)
 	b = update(m, right, [], 0.5)
 	a.steps == b.steps and a.score == b.score
 }
 
 expect {
-	out = step(new_game(test_meshes, 1, 0), { ..Input.empty, pressed: [Key.code(Escape)] }, QueryResults.empty, 1.0 / 120.0)
+	out = step(new_game(test_meshes, 1, Id.empty), { ..Input.empty, pressed: [Key.code(Escape)] }, QueryResults.empty, 1.0 / 120.0)
 	out.commands == [Quit]
 }
 
 expect {
-	out = step(new_game(test_meshes, 1, 0), Input.empty, QueryResults.empty, 1.0 / 120.0)
+	out = step(new_game(test_meshes, 1, Id.empty), Input.empty, QueryResults.empty, 1.0 / 120.0)
 	out.commands == []
 }
 
 expect {
-	m = new_game(test_meshes, 1, 0)
-	stepped = step(m, Input.empty, { ..QueryResults.empty, contacts: [touch(0, 2)] }, 0.1).model
-	stepped.score == update(m, Input.empty, [touch(0, 2)], 0.1).score and stepped.score != m.score
+	m = new_game(test_meshes, 1, Id.empty)
+	stepped = step(m, Input.empty, { ..QueryResults.empty, contacts: [touch(1, 3)] }, 0.1).model
+	stepped.score == update(m, Input.empty, [touch(1, 3)], 0.1).score and stepped.score != m.score
 }
 
 expect {
-	won = { ..new_game(test_meshes, 1, 0), phase: Won(0.0) }
+	won = { ..new_game(test_meshes, 1, Id.empty), phase: Won(0.0) }
 	out = step(won, { ..Input.empty, pressed: [Key.code(Escape)] }, QueryResults.empty, 1.0 / 120.0)
 	out.commands == [Quit]
 }
 
 expect {
 	# view carries the entity id onto its draw, so the host can pair this
-	# step's draw with the last one. The floor's id never collides.
-	m = new_game(test_meshes, 1, 0)
+	# step's draw with the last one. Only the floor and the shadow have no id.
+	m = new_game(test_meshes, 1, Id.empty)
 	scene = view(update(m, right, [], 1.0))
-	player_draw = List.find_first(draws_of(scene), |d| d.id == 0)
-	ids_unique = List.len(draws_of(scene)) == 7 and List.count_if(draws_of(scene), |d| d.id == floor_id) == 1
+	player_draw = List.find_first(draws_of(scene), |d| d.id == 1)
+	draw_ids = draws_of(scene).map(|d| d.id)
 	match player_draw {
-		Ok(d) => d.pos.x == 6.0 and ids_unique
+		Ok(d) => d.pos.x == 6.0 and draw_ids == [0, 1, 2, 3, 4, 5, 0]
 		Err(_) => Bool.False
 	}
 }
@@ -1219,37 +1223,37 @@ collider_of = |scene, id| List.find_first(colliders_of(scene), |c| c.id == id)
 expect {
 	# The player stands on a box, the door is a thin box, a pickup is a sphere, the
 	# block is a cube and the goal is a flat box. The floor has no collider.
-	scene = view(new_game(test_meshes, 1, 0))
-	player_box = collider_of(scene, 0) == Ok(Collider.box(0, { x: 0.0, y: 0.5, z: 0.0 }, Quat.identity, player_half))
-	door_box = collider_of(scene, 1) == Ok(Collider.box(1, { x: 0.0, y: 1.5, z: -8.0 }, Quat.identity, door_half))
-	pickup_sphere = collider_of(scene, 2).map_ok(|c| c.shape == Sphere(pickup_radius) and near_vec(c.pos, { x: -4.0, y: 0.5, z: 0.0 })) == Ok(Bool.True)
-	block_box = collider_of(scene, 3) == Ok(Collider.box(3, block_pos, Quat.identity, block_half))
-	goal_box = collider_of(scene, 4) == Ok(Collider.box(4, { x: 0.0, y: 0.05, z: -9.2 }, Quat.identity, { x: 1.0, y: 0.05, z: 0.75 }))
+	scene = view(new_game(test_meshes, 1, Id.empty))
+	player_box = collider_of(scene, 1) == Ok(Collider.box(1, { x: 0.0, y: 0.5, z: 0.0 }, Quat.identity, player_half))
+	door_box = collider_of(scene, 2) == Ok(Collider.box(2, { x: 0.0, y: 1.5, z: -8.0 }, Quat.identity, door_half))
+	pickup_sphere = collider_of(scene, 3).map_ok(|c| c.shape == Sphere(pickup_radius) and near_vec(c.pos, { x: -4.0, y: 0.5, z: 0.0 })) == Ok(Bool.True)
+	block_box = collider_of(scene, 4) == Ok(Collider.box(4, block_pos, Quat.identity, block_half))
+	goal_box = collider_of(scene, 5) == Ok(Collider.box(5, { x: 0.0, y: 0.05, z: -9.2 }, Quat.identity, { x: 1.0, y: 0.05, z: 0.75 }))
 	player_box and door_box and pickup_sphere and block_box and goal_box and List.len(colliders_of(scene)) == 5
 }
 
 expect {
 	# The player's box turns with the player.
-	scene = view(facing(new_game(test_meshes, 0, 0), 1.0))
-	collider_of(scene, 0).map_ok(|c| c.rot) == Ok(Quat.from_yaw(1.0))
+	scene = view(facing(new_game(test_meshes, 0, Id.empty), 1.0))
+	collider_of(scene, 1).map_ok(|c| c.rot) == Ok(Quat.from_yaw(1.0))
 }
 
 expect {
 	# An open door lifts its collider out of the way with its draw.
-	after = run_steps(collected(new_game(test_meshes, 2, 0), 0.1), Input.empty, 29, 0.1)
-	collider_of(view(after), 1).map_ok(|c| near(c.pos.y, 1.5 + door_height)) == Ok(Bool.True)
+	after = run_steps(collected(new_game(test_meshes, 2, Id.empty), 0.1), Input.empty, 29, 0.1)
+	collider_of(view(after), 2).map_ok(|c| near(c.pos.y, 1.5 + door_height)) == Ok(Bool.True)
 }
 
 expect {
 	# Water drops touch nothing.
-	watered = run_steps(collected(new_game(test_meshes, 2, 0), 0.1), Input.empty, 5, 0.1)
+	watered = run_steps(collected(new_game(test_meshes, 2, Id.empty), 0.1), Input.empty, 5, 0.1)
 	scene = view(watered)
-	drawn_drops(watered) > 0 and List.map(colliders_of(scene), |c| c.id) == [0, 1, 4, 5]
+	drawn_drops(watered) > 0 and List.map(colliders_of(scene), |c| c.id) == [1, 2, 5, 6]
 }
 
 expect {
 	# The camera follows the player from a fixed offset.
-	scene = view(update(new_game(test_meshes, 1, 0), right, [], 1.0))
+	scene = view(update(new_game(test_meshes, 1, Id.empty), right, [], 1.0))
 	scene.camera.target.x == 6.0 and scene.camera.eye.x == 6.0 and scene.camera.eye.y == 1.5
 }
 
@@ -1258,7 +1262,7 @@ entity_at : U64, [Root, Child(U64)], Vec3, F32 -> Entity
 entity_at = |id, parent, pos, yaw| { id, kind: Pickup, parent, pos, vel: V.zero, yaw, alive: Bool.True }
 
 with_entities : List(Entity) -> Model
-with_entities = |entities| { ..new_game(test_meshes, 0, 0), entities }
+with_entities = |entities| { ..new_game(test_meshes, 0, Id.empty), entities }
 
 draw_of : Vocabulary.Scene, U64 -> Try(Vocabulary.Draw, [NotFound])
 draw_of = |scene, id| List.find_first(draws_of(scene), |d| d.id == id)
@@ -1328,8 +1332,8 @@ expect {
 
 expect {
 	# A child of the door lifts with the slab, because the door's Group carries the lift.
-	opened = run_steps(collected(new_game(test_meshes, 1, 0), 0.1), Input.empty, 29, 0.1)
-	with_child = { ..opened, entities: List.append(opened.entities, entity_at(50, Child(1), { x: 0.0, y: 2.0, z: 0.0 }, 0.0)) }
+	opened = run_steps(collected(new_game(test_meshes, 1, Id.empty), 0.1), Input.empty, 29, 0.1)
+	with_child = { ..opened, entities: List.append(opened.entities, entity_at(50, Child(2), { x: 0.0, y: 2.0, z: 0.0 }, 0.0)) }
 	draw_of(view(with_child), 50).map_ok(|d| near(d.pos.y, 1.5 + door_height + 2.0)) ?? Bool.False
 }
 
@@ -1350,9 +1354,9 @@ expect {
 
 expect {
 	# A drop with no delay starts in a ring above the plant, and follows and turns with it.
-	watered = collected(new_game(test_meshes, 1, 0), 1.0 / 120.0)
+	watered = collected(new_game(test_meshes, 1, Id.empty), 1.0 / 120.0)
 	offsets = |m| {
-		p = draw_of(view(m), 0).map_ok(|d| d.pos) ?? V.zero
+		p = draw_of(view(m), 1).map_ok(|d| d.pos) ?? V.zero
 		drop_draws(m).map(|d| V.sub(d.pos, p))
 	}
 	on_ring = |o| near(o.x * o.x + o.z * o.z, drop_start_radius * drop_start_radius) and near(o.y, drop_start_height)
@@ -1366,9 +1370,9 @@ expect {
 	# The drops sit in the player's Group, at their local offsets, so the host
 	# turns them with the player along an arc. The player's own leaves sit at
 	# the Group's origin.
-	watered = facing(collected(new_game(test_meshes, 1, 0), 1.0 / 120.0), 1.0)
+	watered = facing(collected(new_game(test_meshes, 1, Id.empty), 1.0 / 120.0), 1.0)
 	in_player = |node| match node {
-		Group(g, _) => g.id == 0
+		Group(g, _) => g.id == 1
 		_ => Bool.False
 	}
 	match List.find_first(view(watered).nodes, in_player) {
@@ -1382,7 +1386,7 @@ expect {
 
 expect {
 	# With no children the player is no Group, so a quiet step makes no Group list.
-	scene = view(new_game(test_meshes, 1, 0))
+	scene = view(new_game(test_meshes, 1, Id.empty))
 	List.all(
 		scene.nodes,
 		|node| match node {
@@ -1412,11 +1416,11 @@ placed = |m, pos| map_entities(
 )
 
 door_contact : F32 -> Contact
-door_contact = |depth| { a: 0, b: 1, normal: { x: 0.0, y: 0.0, z: -1.0 }, depth }
+door_contact = |depth| { a: 1, b: 2, normal: { x: 0.0, y: 0.0, z: -1.0 }, depth }
 
 expect {
 	# A closed door pushes the player out by the depth and stops the walk into it. The walk along it goes on.
-	m = placed(new_game(test_meshes, 0, 0), { x: 0.0, y: 0.0, z: -7.6 })
+	m = placed(new_game(test_meshes, 0, Id.empty), { x: 0.0, y: 0.0, z: -7.6 })
 	after = update(m, { ..Input.empty, held: [Key.code(W), Key.code(D)] }, [door_contact(0.1)], 0.1)
 	match player(after) {
 		Ok(p) => near_vec(p.pos, { x: 0.6, y: 0.0, z: -7.5 }) and p.vel.z == 0.0
@@ -1426,36 +1430,36 @@ expect {
 
 expect {
 	# A player that walks away from the door keeps its speed.
-	m = placed(new_game(test_meshes, 0, 0), { x: 0.0, y: 0.0, z: -7.6 })
+	m = placed(new_game(test_meshes, 0, Id.empty), { x: 0.0, y: 0.0, z: -7.6 })
 	after = update(m, { ..Input.empty, held: [Key.code(S)] }, [door_contact(0.1)], 0.1)
 	player(after).map_ok(|p| near(p.pos.z, -6.9)) ?? Bool.False
 }
 
 expect {
-	# A contact collects a pickup. Distance alone does not: pickup 2 sits on the player
-	# with no contact, and pickup 3 is far away with one.
+	# A contact collects a pickup. Distance alone does not: pickup 3 sits on the player
+	# with no contact, and pickup 4 is far away with one.
 	m = map_entities(
-		new_game(test_meshes, 3, 0),
-		|e| if e.id == 2 {
+		new_game(test_meshes, 3, Id.empty),
+		|e| if e.id == 3 {
 			{ ..e, pos: V.zero }
 		} else {
 			e
 		},
 	)
-	after = update(m, Input.empty, [touch(0, 3)], 1.0 / 120.0)
+	after = update(m, Input.empty, [touch(1, 4)], 1.0 / 120.0)
 	alive_pickups = List.keep_if(after.entities, is_pickup).map(|e| e.id)
-	after.score == 1 and alive_pickups == [2, 4]
+	after.score == 1 and alive_pickups == [3, 5]
 }
 
 expect {
 	# A contact with the door collects nothing.
-	after = update(new_game(test_meshes, 1, 0), Input.empty, [touch(0, 1)], 1.0 / 120.0)
+	after = update(new_game(test_meshes, 1, Id.empty), Input.empty, [touch(1, 2)], 1.0 / 120.0)
 	after.score == 0 and List.count_if(after.entities, is_pickup) == 1
 }
 
 door_gap : Vocabulary.Scene -> F32
 door_gap = |scene|
-	match (collider_of(scene, 0), collider_of(scene, 1)) {
+	match (collider_of(scene, 1), collider_of(scene, 2)) {
 		(Ok(p), Ok(d)) => (d.pos.y - door_half.y) - (p.pos.y + player_half.y)
 		_ => -100.0
 	}
@@ -1463,7 +1467,7 @@ door_gap = |scene|
 expect {
 	# A shut door reaches the player. An open door rises clear of the player's box,
 	# so the host finds no contact and the player walks through under it.
-	shut = new_game(test_meshes, 1, 0)
+	shut = new_game(test_meshes, 1, Id.empty)
 	opened = run_steps(collected(shut, 0.1), Input.empty, 29, 0.1)
 	at_door = placed(opened, { x: 0.0, y: 0.0, z: -7.6 })
 	through = run_steps(at_door, { ..Input.empty, held: [Key.code(W)] }, 2, 0.1)
@@ -1494,7 +1498,7 @@ peak = |m, n, dt| {
 expect {
 	# A jump peaks near jump_speed squared over twice fall_accel and lands within a second.
 	dt = 1.0 / 120.0
-	jumped = update(new_game(test_meshes, 0, 0), space, [], dt)
+	jumped = update(new_game(test_meshes, 0, Id.empty), space, [], dt)
 	top = peak(jumped, 120, dt)
 	landed = run_steps(jumped, Input.empty, 120, dt)
 	top > 1.15 and top < 1.25 and height_of(landed) == 0.0
@@ -1503,14 +1507,14 @@ expect {
 expect {
 	# Space in the air does nothing. Space again after the landing jumps.
 	dt = 1.0 / 120.0
-	in_air = run_steps(update(new_game(test_meshes, 0, 0), space, [], dt), Input.empty, 10, dt)
+	in_air = run_steps(update(new_game(test_meshes, 0, Id.empty), space, [], dt), Input.empty, 10, dt)
 	landed = run_steps(in_air, Input.empty, 120, dt)
 	again = update(landed, space, [], dt)
 	player(update(in_air, space, [], dt)) == player(update(in_air, Input.empty, [], dt)) and height_of(again) > 0.0
 }
 
 airborne : F32 -> Entity
-airborne = |y| { id: 0, kind: Player({ grounded: Bool.False }), parent: Root, pos: { ..block_pos, y }, vel: V.zero, yaw: 0.0, alive: Bool.True }
+airborne = |y| { id: 1, kind: Player({ grounded: Bool.False }), parent: Root, pos: { ..block_pos, y }, vel: V.zero, yaw: 0.0, alive: Bool.True }
 
 test_block : Entity
 test_block = { id: 5, kind: Block, parent: Root, pos: block_pos, vel: V.zero, yaw: 0.0, alive: Bool.True }
@@ -1527,7 +1531,7 @@ expect {
 	# the jump step comes from the last Scene, so it does not ground the player again.
 	dt = 1.0 / 120.0
 	falling = { ..airborne(0.95), vel: { x: 0.0, y: -3.0, z: 0.0 } }
-	on_top = { a: 0, b: 5, normal: { x: 0.0, y: -1.0, z: 0.0 }, depth: 0.05 }
+	on_top = { a: 1, b: 5, normal: { x: 0.0, y: -1.0, z: 0.0 }, depth: 0.05 }
 	landed = update(with_entities([falling, test_block]), Input.empty, [on_top], dt)
 	jumped = update(landed, space, [on_top], dt)
 	near(height_of(landed), 1.0) and grounded(landed) and height_of(jumped) > 1.0 and !grounded(jumped)
@@ -1537,11 +1541,11 @@ floor_pickup : Entity -> Bool
 floor_pickup = |e| is_pickup(e) and e.pos.y < 1.0
 
 touch_all : Model, (Entity -> Bool) -> Model
-touch_all = |m, keep| update(m, Input.empty, List.keep_if(m.entities, keep).map(|e| touch(0, e.id)), 1.0 / 120.0)
+touch_all = |m, keep| update(m, Input.empty, List.keep_if(m.entities, keep).map(|e| touch(1, e.id)), 1.0 / 120.0)
 
 expect {
 	# The arc runs left to right in front of the player. The last pickup is out of reach from the floor.
-	m = new_game(test_meshes, 8, 0)
+	m = new_game(test_meshes, 8, Id.empty)
 	scene = view(m)
 	arc = List.keep_if(m.entities, floor_pickup)
 	xs = arc.map(|e| e.pos.x)
@@ -1549,7 +1553,7 @@ expect {
 	left_to_right = List.fold(xs, { ok: Bool.True, last: -100.0 }, |acc, x| { ok: acc.ok and x > acc.last, last: x }).ok
 	cube = List.find_first(m.entities, |e| e.kind == Block).map_ok(|e| collider_of(scene, e.id))
 	high = List.find_first(m.entities, |e| is_pickup(e) and !floor_pickup(e)).map_ok(|e| collider_of(scene, e.id))
-	block_ok = cube == Ok(Ok(Collider.box(10, { x: -4.5, y: 0.5, z: -4.0 }, Quat.identity, block_half)))
+	block_ok = cube == Ok(Ok(Collider.box(11, { x: -4.5, y: 0.5, z: -4.0 }, Quat.identity, block_half)))
 	high_ok = match high {
 		Ok(Ok({ pos, shape: Sphere(radius), .. })) => pos.x == -4.5 and pos.z == -4.0 and pos.y - radius > 2.0 * player_half.y
 		_ => Bool.False
@@ -1559,7 +1563,7 @@ expect {
 
 expect {
 	# The door stays shut until the pickup on the block is collected.
-	m = new_game(test_meshes, 8, 0)
+	m = new_game(test_meshes, 8, Id.empty)
 	floor_done = touch_all(m, floor_pickup)
 	all_done = touch_all(floor_done, is_pickup)
 	floor_done.score == 7 and !door_open(floor_done) and all_done.score == 8 and door_open(all_done)
@@ -1575,7 +1579,7 @@ expect {
 	var $i = 0
 	while $i < 120 {
 		y = height_of($m)
-		contacts = if (y < top) [{ a: 0, b: 5, normal: { x: 0.0, y: -1.0, z: 0.0 }, depth: top - y }] else []
+		contacts = if (y < top) [{ a: 1, b: 5, normal: { x: 0.0, y: -1.0, z: 0.0 }, depth: top - y }] else []
 		$m = update($m, Input.empty, contacts, dt)
 		$steady = $steady and grounded($m) and (height_of($m) - top).abs() < 0.01
 		$i = $i + 1
@@ -1588,15 +1592,15 @@ goal_id = |m| List.find_first(m.entities, |e| e.kind == Goal).map_ok(|e| e.id) ?
 
 expect {
 	# A goal contact wins the round. The goal is not solid, so it does not move the player.
-	m = new_game(test_meshes, 1, 0)
-	after = update(m, Input.empty, [touch(0, goal_id(m))], 1.0 / 120.0)
+	m = new_game(test_meshes, 1, Id.empty)
+	after = update(m, Input.empty, [touch(1, goal_id(m))], 1.0 / 120.0)
 	at_origin = player(after).map_ok(|p| p.pos == V.zero) ?? Bool.False
 	m.phase == Playing and after.phase == Won(0.0) and at_origin
 }
 
 expect {
 	# After the win, keys neither move the player nor make it jump.
-	won = { ..new_game(test_meshes, 0, 0), phase: Won(0.0) }
+	won = { ..new_game(test_meshes, 0, Id.empty), phase: Won(0.0) }
 	dt = 1.0 / 120.0
 	player(update(won, { ..right, pressed: [Key.code(Space)] }, [], dt)) == player(update(won, Input.empty, [], dt))
 }
@@ -1604,10 +1608,10 @@ expect {
 expect {
 	# After the win, one drop falls onto the player every 0.08 seconds: six in half a second.
 	dt = 1.0 / 120.0
-	raining = run_steps({ ..new_game(test_meshes, 0, 0), phase: Won(0.0) }, Input.empty, 60, dt)
-	dry = run_steps(new_game(test_meshes, 0, 0), Input.empty, 60, dt)
+	raining = run_steps({ ..new_game(test_meshes, 0, Id.empty), phase: Won(0.0) }, Input.empty, 60, dt)
+	dry = run_steps(new_game(test_meshes, 0, Id.empty), Input.empty, 60, dt)
 	drops = List.keep_if(raining.entities, is_drop)
-	on_player = List.all(drops, |e| e.parent == Child(0))
+	on_player = List.all(drops, |e| e.parent == Child(1))
 	phases = drops.map(
 		|e| match e.kind {
 			Drop(d) => d.phase
@@ -1621,10 +1625,11 @@ expect {
 expect {
 	# Four seconds after the win a new round starts. Every entity in it has an id
 	# the last round never used, so the host pairs nothing across the restart.
-	won = { ..new_game(test_meshes, 8, 0), score: 8, phase: Won(0.0) }
+	won = { ..new_game(test_meshes, 8, Id.empty), score: 8, phase: Won(0.0) }
 	before = run_steps(won, Input.empty, 39, 0.1)
 	after = run_steps(before, Input.empty, 2, 0.1)
-	fresh = List.all(after.entities, |e| e.id >= before.next_id)
+	(_, next_id) = before.ids.fresh()
+	fresh = List.all(after.entities, |e| e.id >= next_id)
 	at_start = player(after).map_ok(|p| p.pos == V.zero) ?? Bool.False
 	pickups = List.count_if(after.entities, is_pickup)
 	before.phase != Playing and after.phase == Playing and after.score == 0 and fresh and at_start and pickups == 8 and drop_count(after) == 0
@@ -1632,14 +1637,14 @@ expect {
 
 expect {
 	# After the win the camera circles the player at radius 6 and height 3, 0.8 radians a second.
-	won = placed({ ..new_game(test_meshes, 0, 0), phase: Won(1.0) }, { x: 1.0, y: 0.0, z: -2.0 })
+	won = placed({ ..new_game(test_meshes, 0, Id.empty), phase: Won(1.0) }, { x: 1.0, y: 0.0, z: -2.0 })
 	cam = view(won).camera
 	near_vec(cam.target, { x: 1.0, y: 0.0, z: -2.0 }) and near_vec(cam.eye, { x: 5.30414, y: 3.0, z: 2.18024 })
 }
 
 expect {
 	shadows = List.keep_oks(
-		lights_of(view(new_game(test_meshes, 1, 0))),
+		lights_of(view(new_game(test_meshes, 1, Id.empty))),
 		|l| match l {
 			Directional(d) => Ok(d.shadow)
 			_ => Err(NotDirectional)
@@ -1659,20 +1664,20 @@ point_positions = |scene| List.keep_oks(
 
 expect {
 	# A fresh round has one Point per pickup, at the pickup.
-	m = new_game(test_meshes, round_pickups, 0)
+	m = new_game(test_meshes, round_pickups, Id.empty)
 	pickup_pos = List.keep_if(m.entities, is_pickup).map(|e| e.pos)
 	point_positions(view(m)) == pickup_pos and List.len(pickup_pos) == round_pickups
 }
 
 expect {
 	# Collecting a pickup removes its Point.
-	m = new_game(test_meshes, 2, 0)
-	after = update(m, Input.empty, [touch(0, 2)], 1.0 / 120.0)
+	m = new_game(test_meshes, 2, Id.empty)
+	after = update(m, Input.empty, [touch(1, 3)], 1.0 / 120.0)
 	point_positions(view(after)) == [pickup_spot(1)]
 }
 
 expect {
 	# Nine Directional and Point lights. Each Draw gets its own 8, so the last one, the Point on the block, still lights the block.
-	lights = lights_of(view(new_game(test_meshes, round_pickups, 0)))
+	lights = lights_of(view(new_game(test_meshes, round_pickups, Id.empty)))
 	List.len(lights) == 10 and List.take_first(lights, 2) == [ambient, sun] and List.last(lights) == Ok(pickup_light(pickup_spot(arc_pickups)))
 }

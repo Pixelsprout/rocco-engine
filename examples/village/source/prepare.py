@@ -149,16 +149,41 @@ LIT_WINDOWS = ('Window_Thin_Round1', 'Window_Wide_Round1')
 BUILDINGS = {10: ('HouseA', 'house_a'), 20: ('HouseB', 'house_b'), 30: ('HouseC', 'house_c'), 40: ('HouseD', 'house_d')}
 PREFAB_DIR = OUT / 'assets/prefabs'
 
-def old_prefab_ids():
-    """Each node id in the Prefabs on disk, by node name."""
-    ids = {}
-    def walk(nodes):
+# The fields of a Group that belong to the Prefab file, not to the source scene.
+AUTHORED_FIELDS = ('name', 'pos', 'rot', 'scale')
+
+def old_prefab_nodes():
+    """The nodes in the Prefabs on disk: the ids by node name, and each Group
+    by its number in BUILDINGS, which a rename does not change.
+
+    Stop if a file holds a Group that the source scene does not have, because
+    a new file would lose it."""
+    ids, groups = {}, {}
+    def walk(file, nodes):
         for node in nodes:
-            ids[node['name']] = node['id']
-            walk(node.get('children', []))
-    for path in PREFAB_DIR.glob('*.json'):
-        walk(json.loads(path.read_text())['nodes'])
-    return ids
+            if 'group' in node:
+                number = next((p.get('i64') for p in node.get('properties', []) if p['name'] == 'group'), None)
+                where = f"{file}: the Group {node['name']} ({node['id']})"
+                if number not in BUILDINGS:
+                    raise SystemExit(f'{where} is not in the source scene. No Prefab was written.')
+                if number in groups:
+                    raise SystemExit(f"{where} has the same group property as {groups[number]['name']}. No Prefab was written.")
+                groups[number] = node
+            else:
+                ids[node['name']] = node['id']
+            walk(file, node.get('children', []))
+    for path in sorted(PREFAB_DIR.glob('*.json')):
+        walk(path.name, json.loads(path.read_text())['nodes'])
+    return ids, groups
+
+def generated_digest(text):
+    """The sha256 of a Prefab file without the names and placements of its Groups."""
+    def strip(node):
+        out = {k: v for k, v in node.items() if not ('group' in node and k in AUTHORED_FIELDS)}
+        if 'children' in node:
+            out['children'] = [strip(child) for child in node['children']]
+        return out
+    return hashlib.sha256(prefab_text([strip(node) for node in json.loads(text)['nodes']]).encode()).hexdigest()
 
 def prefab_text(nodes):
     """One node on each line; a Group's children follow it, indented."""
@@ -180,22 +205,25 @@ def prefab_text(nodes):
     return '{"rocco_prefab": 1, "nodes": [\n' + '\n'.join(siblings(nodes, 1)) + '\n]}\n'
 
 def write_prefabs(rows, info, boxes):
-    """Write village.json and the Prefabs it places. Return each file's sha256."""
-    old = old_prefab_ids()
-    taken = set(old.values())
+    """Write village.json and the Prefabs it places. Return each file's generated_digest.
+
+    The Prefab files own the names and placements of their Groups, which the
+    Editor or a person can edit, so each Group keeps what it has there."""
+    ids, groups = old_prefab_nodes()
+    taken = {*ids.values(), *(node['id'] for node in groups.values())}
     def node_id(name):
-        if name in old:
-            return old[name]
+        if name in ids:
+            return ids[name]
         while True:
             fresh = f'{random.getrandbits(64):016x}'
             if fresh not in taken:
                 taken.add(fresh)
                 return fresh
     names = set()
-    def node(name, **fields):
+    def node(name, id=None, **fields):
         assert name not in names, f'Two Prefab nodes are named {name}'
         names.add(name)
-        return {'id': node_id(name), 'name': name, **fields}
+        return {'id': id or node_id(name), 'name': name, **fields}
     def pose(row):
         return {'pos': list(row['pos'].values()), 'rot': list(row['rot'].values())}
     def draw(row):
@@ -218,14 +246,16 @@ def write_prefabs(rows, info, boxes):
     for group, (name, stem) in BUILDINGS.items():
         files[stem] = [draw(row) for row in rows if row['group'] == group and not shaded(row)] + [collider(box) for box in boxes if box['id'] == group]
         children = [node('prefab/' + stem, prefab='prefab/' + stem)] + [draw(row) for row in rows if row['group'] == group and shaded(row)]
-        village.append(node(name, properties=[{'name': 'group', 'i64': group}], group={}, children=children))
+        kept = groups.get(group, {'id': None, 'name': name})
+        placement = {field: kept[field] for field in ('pos', 'rot', 'scale') if field in kept}
+        village.append(node(kept['name'], kept['id'], properties=[{'name': 'group', 'i64': group}], **placement, group={}, children=children))
     files['village'] = village
     PREFAB_DIR.mkdir(exist_ok=True)
     digests = {}
     for stem, nodes in sorted(files.items()):
         path = PREFAB_DIR / f'{stem}.json'
         path.write_text(prefab_text(nodes))
-        digests[f'{stem}.json'] = hashlib.sha256(path.read_bytes()).hexdigest()
+        digests[f'{stem}.json'] = generated_digest(path.read_text())
     return digests
 
 def write_field(field_rows):
@@ -321,6 +351,7 @@ def mesh_info(src, category):
 
 
 def prepare(root, blender, maximum):
+    old_prefab_nodes()  # Stops before the first write if write_prefabs would stop.
     text = (root / 'scenes/world.tscn').read_text()
     resources = dict(((i, p) for p, i in re.findall('\\[ext_resource type="PackedScene" path="res://([^"]+)" id="([^"]+)"\\]', text)))
     nodes = {}

@@ -14,8 +14,9 @@ SHADOW_UNIFORM_SLOTS :: (size_of(Shadow_Vs_Params) + UNIFORM_ALIGN - 1) / UNIFOR
 MAIN_UNIFORM_SLOTS :: (size_of(Vs_Params) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN + (size_of(Fs_Params) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN
 LIGHTS_UNIFORM_SLOTS :: (size_of(Fs_Lights) + UNIFORM_ALIGN - 1) / UNIFORM_ALIGN
 // The slots outside the Draws: the lights once per pipeline before the sky,
-// the sky, the bloom, the tone map, the UI and two blocks per particle source.
-UNIFORM_SPARE_SLOTS :: 21 + 2 * EMITTER_LIMIT + POST_UNIFORM_SLOTS
+// the sky, the bloom, the tone map, the UI, two for the debug lines and two
+// blocks per particle source.
+UNIFORM_SPARE_SLOTS :: 23 + 2 * EMITTER_LIMIT + POST_UNIFORM_SLOTS
 // The Prefilter and each Up apply a block. A Down applies none.
 BLOOM_UNIFORM_SLOTS :: BLOOM_MIP_LIMIT
 // sokol takes the uniform buffer size as a C int, so uniform_buffer_size must
@@ -25,8 +26,9 @@ DRAW_LIMIT ::
 	(14 + MAX_CASCADES * 4)
 
 #assert(size_of(Vs_Params) <= UNIFORM_ALIGN && size_of(Shadow_Vs_Params) <= UNIFORM_ALIGN && size_of(Fs_Params) <= 128 && size_of(Fs_Lights) <= 512)
-// The 3 is one block each for the sky, the tone map and the UI.
-#assert(2 * len(SCENE_ORDER_PIPELINES) * LIGHTS_UNIFORM_SLOTS + 3 + BLOOM_UNIFORM_SLOTS <= UNIFORM_SPARE_SLOTS)
+// The 5 is one block each for the sky, the tone map and the UI, and one for
+// each pipeline of the debug lines.
+#assert(2 * len(SCENE_ORDER_PIPELINES) * LIGHTS_UNIFORM_SLOTS + 5 + BLOOM_UNIFORM_SLOTS <= UNIFORM_SPARE_SLOTS)
 // The skin block is the one block above UNIFORM_ALIGN.
 #assert(size_of(Skin_Params) % UNIFORM_ALIGN == 0)
 #assert(sg.NUM_INFLIGHT_FRAMES == 2)
@@ -90,6 +92,8 @@ Renderer :: struct {
 	shadow:             Shadow_Map,
 	ui:                 Ui_Gpu,
 	particles:          Particle_Gpu,
+	debug_lines:        Debug_Line_Gpu,
+	sample_count:       i32,
 	target:             Render_Target,
 	// Taken when the Main pass begins, where the wait for the drawable is
 	// outside the render Span. The copy pass after the Post pass reuses it.
@@ -146,6 +150,7 @@ renderer_init :: proc(r: ^Renderer, launch: Launch) {
 		r.cluster_views[i] = sg.make_view({storage_buffer = {buffer = r.cluster_buffers[i]}})
 	}
 	sample_count := msaa_sample_count(launch.window.samples)
+	r.sample_count = sample_count
 	render_target_init(&r.target, sample_count)
 	particle_gpu_init(&r.particles, sample_count)
 	r.instance_slot_count = instance_slot_count(int(launch.shadow_cascades))
@@ -618,6 +623,7 @@ renderer_submits :: proc(r: ^Renderer) -> Frame_Render_Submits {
 		submit_ui = renderer_ui,
 		upload_particles = renderer_upload_particles,
 		submit_particles = renderer_submit_particles,
+		submit_debug_lines = renderer_debug_lines,
 		ctx = r,
 	}
 }

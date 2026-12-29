@@ -18,7 +18,8 @@ Vocabulary := [].{
 	## A UI colour with linear channels from 0 to 1. Alpha is not premultiplied.
 	Rgba : { r : F32, g : F32, b : F32, a : F32 }
 
-	## What the host gives `launch` and then `init`, the same value both times.
+	## What the host gives `launch` and then `init`. Both get the same value,
+	## except that `assets` in `init` also holds the names from `Launch.assets`.
 	## Tests start from `Config.empty`.
 	##
 	## - `seed`: the number that starts your game's randomness. The host reads it
@@ -45,12 +46,17 @@ Vocabulary := [].{
 	##   view up to Scene.shadow.distance (150 by default), so near shadows are sharp and far ones
 	##   are coarse. Each cascade is one more `shadow_map` by `shadow_map` map.
 	## - `capacity`: the table sizes. No Scene field replaces them.
+	## - `assets`: a second assets folder, such as the one of a project that an
+	##   Editor opens. A relative path starts at the working directory. `""` is
+	##   none. The game's own assets folder wins if both hold a name. A page on
+	##   the web holds no second folder.
 	Launch : {
 		window : Window,
 		step_hz : U32,
 		shadow_map : U32,
 		shadow_cascades : U32,
 		capacity : Capacity,
+		assets : Str,
 	}
 
 	## The window that a Launch opens. As in Launch, a field with no note about
@@ -95,7 +101,7 @@ Vocabulary := [].{
 	## - `groups`: the Groups per Scene that the host pairs to interpolate.
 	##   Above zero and at most 1048576. Past it, the host pairs the first
 	##   Groups.
-	## - `ui_quads`: UI quads per Frame. Above zero and at most 16384, the u16
+	## - `ui_quads`: UI and debug text quads per Frame. Above zero and at most 16384, the u16
 	##   index bound.
 	## - `sounds`: Sound slots. At least 2, for the reserved slot and one Sound,
 	##   and at most 65536.
@@ -169,8 +175,8 @@ Vocabulary := [].{
 	##   the node's own. A root node has one id. The parent is the node whose
 	##   path is one shorter and a prefix.
 	## - `name`, `tags`, `properties`: what the author gave the node.
-	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw
-	##   and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
+	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw,
+	##   Group and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
 	## - `kind`: what the node is. A nested Prefab stays unexpanded here. Its
 	##   own Manifest entry holds its nodes.
 	PrefabNode : { path : List(U64), name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
@@ -229,9 +235,23 @@ Vocabulary := [].{
 	##   rules of the keys. Use `MouseButton` to name them. `wheel` is the
 	##   scroll since the previous step, in the units that the OS gives. Your
 	##   game scales it. `mouse` stays for mouse look.
+	## - `saves`: the result of each `SavePrefab` that the previous step sent,
+	##   in the order sent.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+
+	## Why a `SavePrefab` did not save. The Prefab file did not change, and
+	## `loaded` does not follow. A `Str` says what went wrong.
+	##
+	## - `BadPrefab`: the file on disk cannot be read as a Prefab.
+	## - `NotFinite`: the Group with this id has a NaN or an infinite number.
+	## - `NotLoaded`: no loaded Pack holds a Prefab of that name.
+	## - `NotSupported`: a web page cannot save, and the host does not save a
+	##   World.
+	## - `UnknownGroup`: the Prefab has no Group with this id.
+	## - `WriteFailed`: the host could not write the file.
+	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownGroup(U64), WriteFailed(Str)]
 
 	## One connected gamepad at one step. Use `GamepadButton` to name the buttons.
 	##
@@ -261,7 +281,11 @@ Vocabulary := [].{
 	## One thing to draw in a Scene. Start from `Draw.default`.
 	##
 	## - `id`: the draw id. The host pairs a Draw with the Draw of the same id
-	##   in the previous Scene and interpolates between them.
+	##   in the previous Scene and interpolates between them. It is optional:
+	##   id 0 means no id. The host pairs a Draw with id 0 by its place among
+	##   the Draws with id 0 in the same Group, so a new one ahead of it shifts
+	##   it. Give an id to anything that comes, goes or moves between lists. An
+	##   Attach cannot name id 0. Only the nodes of a placed Prefab set bit 63.
 	## - `mesh`: a mesh id from a Manifest. An id that the engine does not know
 	##   draws the Fallback mesh.
 	## - `pos`: the position in the space of the Draw's Group, or in the world
@@ -317,7 +341,9 @@ Vocabulary := [].{
 	## `Collider.sphere` or `Collider.capsule`.
 	##
 	## - `id`: the draw id of the Collider. A Query skips the Collider whose id
-	##   is the Query's owner.
+	##   is the Query's owner. A Collider with id 0 collides, and Contacts and
+	##   hits report it as id 0. As with every id, only the first Collider with
+	##   id 0 collides.
 	## - `pos`, `rot`: the Pose in the space of the Collider's Group. `rot` turns
 	##   the shape and is a unit quaternion. The host composes the world Pose
 	##   from the current Scene before it answers the Queries.
@@ -406,6 +432,11 @@ Vocabulary := [].{
 	##   logs once and uses the first Panel.
 	## - `direction`: lays out the children in a `Row` or a `Col`.
 	## - `radius`: the corner radius.
+	## - `border`: a line inside the Panel's edges that follows `radius`. The host
+	##   rounds `width` to whole pixels, after the DPI scale. It draws over the
+	##   background, the Image and the children, and takes no room in the
+	##   layout, so give the Panel a `pad` of at least the width. A `width` of 0
+	##   draws none.
 	## - `overflow`: `Visible` draws the children past the edges. `Clip` cuts
 	##   them at the Panel edges. `Scroll` cuts them and moves them by the
 	##   offset, so a negative `y` shows later content. A `Scroll` Panel needs a
@@ -420,12 +451,16 @@ Vocabulary := [].{
 	##   children, cut by `radius`. `Stretch` fills the Panel. `Fit` keeps the
 	##   region's shape and centres it in the Panel. The Image does not size
 	##   the Panel. `NoImage` draws none.
-	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit])] }
+	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : { width : F32, color : Rgba }, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit])] }
 
-	## One string in the engine's font, at a size in logical pixels and a
+	## One string in one of the engine's fonts, at a size in logical pixels and a
 	## colour. The names and the defaults are Clay's. The layout measures it. With `wrap` set to `Words`, the layout
 	## breaks lines between words. With `None`, it does not break lines.
-	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None] }
+	##
+	## `size` is the height of a line in every font. The default `font` is
+	## `AtkinsonHyperlegible`. In `JetBrainsMono` every character has the same
+	## width. `SpaceGrotesk` is a medium weight for the UI of a tool.
+	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None], font : [AtkinsonHyperlegible, JetBrainsMono, SpaceGrotesk] }
 
 	## One part of the UI tree. Write the tags directly.
 	##
@@ -451,7 +486,11 @@ Vocabulary := [].{
 	##
 	## - `Group`: a Group id, a Pose and the children. The children's Poses are
 	##   local to the Group. The host pairs a Group with the first Group of the
-	##   same id in the previous Scene. Group ids and draw ids are apart.
+	##   same id in the previous Scene. Group ids and draw ids are apart. The
+	##   id is optional: id 0 means no id. The host pairs a Group with id 0 by
+	##   its place among the Groups with id 0 in the same parent. If that
+	##   parent has id 0 too, its own place counts, up to the nearest Group
+	##   with an id. Only the nodes of a placed Prefab set bit 63.
 	##   `selected` includes all descendant Draws in one coverage and nearest-depth union.
 	##   The current Scene supplies selection membership without interpolation.
 	## - `Attach`: a draw id, a joint name and the children. The children's
@@ -459,7 +498,7 @@ Vocabulary := [].{
 	##   Joint's position and rot, never its scale. The parent of the Attach
 	##   does not move it. The joint is the node name in the .glb. If the Draw,
 	##   its Skin or the Joint is missing, the host logs once and omits the
-	##   children.
+	##   children. It does the same for draw id 0.
 	## - `Draw`, `Light`, `Collider`, `Speaker`, `Emitter`: the leaves.
 	## - `Prefab`: places a Prefab. `id` is the placement id. `prefab` is the
 	##   Prefab's id from a Manifest, as a Draw's `mesh` is a mesh id. `pos`,
@@ -514,7 +553,45 @@ Vocabulary := [].{
 	##   `step` gets their QueryResults.
 	## - `post`: ordered world effects. Disabled or invalid effects allocate no extra inputs.
 	## - `shader_values`: generated Scene-scope values. Omitted parameters use their Shader defaults.
-	Scene : { post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+	## - `debug`: lines, text and Collider wireframes that show what the game
+	##   computes. `Scene.empty` has `Debug.off`, which draws nothing.
+	Scene : { debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+
+	## What a game or a tool draws over the 3D view to see what it computes.
+	## Start from `Debug.off`. The host takes it from the current Scene, with no
+	## interpolation.
+	##
+	## - `lines`: the lines, drawn in list order. Those that test depth draw
+	##   first.
+	## - `texts`: strings at world points.
+	## - `colliders`: draw the shape of each Collider in the Scene as green
+	##   lines on top of the 3D view, at the world Pose that the Queries test.
+	##
+	## The host draws at most 16384 lines, and a Collider uses 12 for a Box, 72
+	## for a Sphere and 100 for a Capsule. `lines` come first. Past the limit,
+	## the host logs once and drops the rest.
+	Debug : { lines : List(DebugLine), texts : List(DebugText), colliders : Bool }
+
+	## One straight line between two world points.
+	##
+	## - `color`: linear. A channel can exceed 1. The line draws before bloom
+	##   and the tone map, so both change it. Fog and Lights do not.
+	## - `depth`: `Tested` hides the parts behind an opaque or masked surface.
+	##   `OnTop` shows the whole line.
+	##
+	## A line is 1.5 logical pixels wide at any distance. The host skips a line
+	## with a number that is not finite.
+	DebugLine : { from : Vec3, to : Vec3, color : Rgba, depth : [Tested, OnTop] }
+
+	## One line of text, centred on a world point.
+	##
+	## - `size`: in logical pixels at any distance.
+	## - `color`: a UI colour. The tone map does not change it.
+	##
+	## The text uses the default UI font and draws over the 3D view and under the UI. A
+	## point behind the camera draws nothing. Each character uses one of
+	## `Capacity.ui_quads`, after the UI has taken its own.
+	DebugText : { str : Str, pos : Vec3, size : F32, color : Rgba }
 
 	## A leaf Node that the host turns into Particles. Start from `Emitter.default`.
 	##
@@ -684,6 +761,14 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
+	## - `SavePrefab`: write placements of Groups into the file of a loaded
+	##   Prefab, such as `prefab/village`. `id` is the Group's local id, the
+	##   last id of its Path. `Set` gives a field its value, local to the
+	##   parent, and `Keep` leaves what the file holds. The rest of the file
+	##   keeps its text. The next step gets the result in `Input.saves`. After
+	##   a save the host reads the Prefab again and calls `loaded` again for
+	##   each Pack that holds it, also if `groups` is empty. The Prefab keeps
+	##   its id.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -694,7 +779,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

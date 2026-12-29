@@ -49,23 +49,22 @@ Preview := [].{
 				}
 				changed = edited.any(|path| placed.path.starts_with(path))
 				match placed.node.kind {
-					Draw(d) if selected or changed => Ok(
-						Replace(
-							placed.path,
-							Draw({
-								..Draw.default,
-								mesh: Mesh.resolve(manifest, d.mesh),
-								pos: placed.pos,
-								rot: placed.rot,
-								scale: placed.scale,
-								tint: d.tint,
-								casts_shadow: d.casts_shadow,
-								glow: if (selected) highlight else d.glow,
-							}),
-						),
-					)
+					Draw(d) if selected or changed => {
+						draw = Draw({
+							..Draw.default,
+							mesh: Mesh.resolve(manifest, d.mesh),
+							pos: placed.pos,
+							rot: placed.rot,
+							scale: placed.scale,
+							tint: d.tint,
+							casts_shadow: d.casts_shadow,
+							glow: d.glow,
+						})
+						# Only a Group can join the selection that the outline reads.
+						Ok(Replace(placed.path, if (selected) outlined(draw) else draw))
+					}
 					Collider(Box(half)) if changed => {
-						# The village bakes composed scale into each box's half extents.
+						# The host bakes composed scale into each box's half extents.
 						size = Vec3.mul(half, placed.scale)
 						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
 					}
@@ -76,9 +75,13 @@ Preview := [].{
 	}
 }
 
-highlight : Vocabulary.Rgb
-highlight = {
-	r: 0.0,
-	g: 0.55,
-	b: 0.65,
-}
+outlined : Node -> Node
+outlined = |draw| Group(
+	{
+		id: 0,
+		pos: Prefab.identity.pos,
+		rot: Prefab.identity.rot,
+		selected: True,
+	},
+	[draw],
+)

@@ -38,6 +38,14 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command) {
 		strings.write_string(b, `{"Unload":`)
 		json_write_roc_str(b, &command.payload.unload)
 		strings.write_byte(b, '}')
+	case .SavePrefab:
+		save := &command.payload.save_prefab
+		json_key(b, "SavePrefab", first = true)
+		json_key(b, "prefab", first = true)
+		json_write_roc_str(b, &save.prefab)
+		json_key(b, "groups")
+		json_write_list(b, save.groups, json_write_save_group)
+		strings.write_string(b, "}}")
 	case .Log:
 		strings.write_string(b, `{"Log":`)
 		json_write_roc_str(b, &command.payload.log)
@@ -72,6 +80,36 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command) {
 	}
 }
 
+json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
+	json_key(b, "id", first = true)
+	strings.write_u64(b, group.id)
+	json_key(b, "pos")
+	json_write_save_vec3(b, group.pos)
+	json_key(b, "rot")
+	switch group.rot.tag {
+	case .Keep:
+		json_write_tag(b, group.rot.tag)
+	case .Set:
+		json_key(b, "Set", first = true)
+		json_write_quat(b, group.rot.payload.set)
+		strings.write_byte(b, '}')
+	}
+	json_key(b, "scale")
+	json_write_save_vec3(b, group.scale)
+	strings.write_byte(b, '}')
+}
+
+json_write_save_vec3 :: proc(b: ^strings.Builder, field: Save_Prefab_Vec3) {
+	switch field.tag {
+	case .Keep:
+		json_write_tag(b, field.tag)
+	case .Set:
+		json_key(b, "Set", first = true)
+		json_write_vec3(b, field.payload.set)
+		strings.write_byte(b, '}')
+	}
+}
+
 // b holds the elements of a JSON array with no brackets, so the Commands of
 // many steps join into one array.
 json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command)) {
@@ -98,6 +136,42 @@ json_write_scene :: proc(b: ^strings.Builder, scene: ^Scene) {
 	json_write_list(b, scene.ui, json_write_element)
 	json_key(b, "queries")
 	json_write_list(b, scene.queries, json_write_query)
+	json_key(b, "debug")
+	json_write_debug(b, &scene.debug)
+	strings.write_byte(b, '}')
+}
+
+json_write_debug :: proc(b: ^strings.Builder, debug: ^Debug) {
+	json_key(b, "lines", first = true)
+	json_write_list(b, debug.lines, json_write_debug_line)
+	json_key(b, "texts")
+	json_write_list(b, debug.texts, json_write_debug_text)
+	json_key(b, "colliders")
+	strings.write_string(b, "true" if debug.colliders else "false")
+	strings.write_byte(b, '}')
+}
+
+json_write_debug_line :: proc(b: ^strings.Builder, line: ^Debug_Line) {
+	json_key(b, "from", first = true)
+	json_write_vec3(b, line.from)
+	json_key(b, "to")
+	json_write_vec3(b, line.to)
+	json_key(b, "color")
+	json_write_rgba(b, line.color)
+	json_key(b, "depth")
+	json_write_tag(b, line.depth)
+	strings.write_byte(b, '}')
+}
+
+json_write_debug_text :: proc(b: ^strings.Builder, text: ^Debug_Text) {
+	json_key(b, "str", first = true)
+	json_write_roc_str(b, &text.str)
+	json_key(b, "pos")
+	json_write_vec3(b, text.pos)
+	json_key(b, "size")
+	json_write_f32(b, text.size)
+	json_key(b, "color")
+	json_write_rgba(b, text.color)
 	strings.write_byte(b, '}')
 }
 
@@ -536,6 +610,8 @@ json_write_element :: proc(b: ^strings.Builder, element: ^Element) {
 		json_write_rgba(b, text.color)
 		json_key(b, "wrap")
 		json_write_tag(b, text.wrap)
+		json_key(b, "font")
+		json_write_tag(b, text.font)
 		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, '}')
@@ -572,6 +648,12 @@ json_write_panel_config :: proc(b: ^strings.Builder, config: ^Panel_Config) {
 	json_write_rgba(b, config.background)
 	json_key(b, "radius")
 	json_write_f32(b, config.radius)
+	json_key(b, "border")
+	json_key(b, "width", first = true)
+	json_write_f32(b, config.border.width)
+	json_key(b, "color")
+	json_write_rgba(b, config.border.color)
+	strings.write_byte(b, '}')
 	json_key(b, "overflow")
 	switch config.overflow.tag {
 	case .Visible, .Clip:

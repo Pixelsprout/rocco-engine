@@ -63,10 +63,11 @@ behind it.
 fade, more than one shadow caster, foot contacts and IK, and render scale
 with upscaling.
 
-**Start the Rocco Editor.** ADR 0042 sets its shape. The first milestone,
-Editor 1, inspects only: a Node tree, read-only properties, a Scene pane,
-pause, step and a log. Generated Draw and Group ids (ADR 0045) come first.
-Prefabs (ADRs 0043 and 0044) say how an author makes a Pack.
+**Start the Rocco Editor.** ADR 0042 sets its shape. Prefab editing comes
+first, with no game running: place, change and save what a Prefab holds
+(ADRs 0043, 0044 and 0067). Then Editor 1 works on a running game: play,
+pause and step it, read its log, inspect its live Scene, and see a saved
+Prefab change in it.
 
 **Pick the next candidate.** Each candidate gets a milestone number and a
 grilling when it starts. dex holds the members of each.
@@ -103,7 +104,7 @@ needs beyond that, such as sprite sheet animation, tile maps and 2D
 collision.
 
 **The editor as a level editor.** After Editor 1 the editor grows toward
-authoring levels. Debug drawing sits under it in dex.
+authoring whole levels of a running game.
 
 ## Out of scope
 

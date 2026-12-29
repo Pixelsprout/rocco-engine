@@ -1,0 +1,176 @@
+# The Editor
+
+The Editor opens a Prefab of a project, moves its Groups and saves them. After
+you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
+these commands from the repository root. The build compiles the outline
+shader, so it needs the pinned `sokol-shdc`. The first command fetches it.
+
+```sh
+python3 platform/shader-tools/tests/contract/install.py
+ROCCO_SHDC="$PWD/build/shader-tools/sokol-shdc" roc scripts/build.roc editor
+```
+
+Start the Editor with a project folder and the name of a Prefab in it. This
+opens the village:
+
+```sh
+editor/app/editor.bin examples/village prefab/village
+```
+
+On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
+`editor\app\editor.exe`. The same program opens any other project, such as
+`examples/prefabs prefab/yard`. If you leave out the Prefab or name one that
+does not exist, the window lists the Prefabs of the project.
+
+A project is a folder with an `assets` folder in it. A relative path starts at
+the folder that you run the Editor from. The Editor reads the project's files
+in place and keeps its own icons and shader in [assets](assets). If a project
+uses its own shaders, build the project first so that they exist.
+[ADR 0069](../../docs/adr/0069-a-launch-can-name-a-second-assets-folder.md)
+explains how the two folders work together.
+
+The Editor loads the Prefab and its dependencies in one Pack. The first load
+of the village can take a minute. The host expands the Prefab in the Editor's
+own Scene. No game process is needed. The rest of this page uses the village.
+
+The Tree is the Pane on the left. The rest of the window is the Scene pane,
+where the Edit modes, the Properties card and the snap capsule float over the
+Scene.
+
+1. Click **HouseA** in the Tree. The row opens to show the nested house and
+   the ten windows authored alongside it. The Scene outlines the Group and
+   draws its x, y and z axis lines from its pivot. Properties shows its
+   local transform and its World Pose.
+2. Pick an Edit mode from the rail at the top left of the Scene pane.
+   **Select** shows the values alone. **Move** adds steps of 0.5 units under each Position
+   field, **Rotate** turns by 15 degrees about local Y, and **Scale** changes
+   all three components by 0.125. Scale stays positive. Rotation is a
+   quaternion: the fields show x, y and z, and World Pose shows all of
+   x, y, z and w. The house and windows use village coordinates, so turning
+   and scaling pivot around the Group origin at the village origin.
+3. **Local** in the capsule makes the Move steps and the axis lines follow
+   the Group's rotation. Click it to change to **World**, which keeps them
+   on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
+   **Whole village** moves it back.
+4. Select another Group to see HouseA without its outline. Its edits stay in
+   the preview.
+5. Select HouseA and click **Open source Prefab** to inspect the original
+   `prefab/house_a` by itself. The **Prefab** menu opens any of the four
+   houses with no selection. The windows belong to the village.
+   **Back to village**, in the card and in the Prefab menu, clears the
+   selection and keeps your edits.
+
+## Save the Prefab
+
+An edit changes only the Editor's preview until you save it. While an edit is
+unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
+menu has **Save village**. You can also press Cmd+S or Ctrl+S.
+
+A save writes each position, rotation or scale you changed into
+`examples/village/assets/prefabs/village.json`. That file owns the
+placement of its Groups. The house Prefabs stay as they are, and `git diff`
+shows one changed line for each Group:
+
+```diff
+-  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
++  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "pos": [0.5, 0, 0], "rot": [0, 0.13052621, 0, 0.9914449], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
+```
+
+The next start of the Editor opens the saved placement. `write_prefabs` in
+the village's `source/prepare.py` keeps it, together with the ids, when it
+writes the Prefab files again. To see the saved village in the game, build
+and run it again:
+
+```sh
+roc scripts/build.roc game village
+```
+
+If a save fails, the menu bar says why, such as
+**Not saved. village.json: permission denied**. The file stays as it was and
+your edits stay in the Editor. Correct the cause and save again.
+
+An agent can edit `village.json` while the Editor is open. The next save
+keeps those changes and the Editor then shows them, also for a Group that you
+edited too. If you both changed the same field of one Group, such as its
+position, the save writes your value.
+
+If someone removed a Group that you edited, or gave it another id, the save
+still writes your other edits. The Tree then shows the file, and the menu bar
+says **The edit of HouseA had no Group to go to.** until your next save. The
+Editor never writes that edit to another Group.
+
+`source/icons.svg` draws the logo and the Edit mode icons of
+`assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
+with a transparent background.
+
+## Repeat the placement check
+
+Run `roc test editor/app/main.roc` for the pointer and Scene tests.
+For the real village, use the [Bridge](../../guide/bridge.md) with the
+default 1440 by 900 window. For each row, step with the pointer at the
+given coordinates, then tap Left there. Use two steps before the first tap
+to let the Pack load.
+
+| Button | Pointer | Result |
+| --- | --- | --- |
+| HouseA | `100,157` | Position (0, 0, 0), identity rotation, unit scale |
+| Move mode | `342,136` | Steps under Position |
+| X +0.5 | `1183,222` | Position (0.5, 0, 0) |
+| Rotate mode | `342,170` | Steps under Rotation |
+| +15 deg yaw | `1322,283` | World Pose rot (0, 0.131, 0, 0.991) |
+| Scale mode | `342,204` | Steps under Scale |
+| +0.125 | `1322,344` | Scale (1.125, 1.125, 1.125) |
+| Open source Prefab | `1254,525` | Original house without the village windows |
+| Back to village | `1254,167` | The village with the edits and no selection |
+
+Before opening the source, inspect the village Prefab Changes in `scene`.
+The 40 nested Draws, ten window Draws and one box Collider all have
+Paths starting with HouseA's local id `9057650765bacd2f` (hex). The box
+center is approximately (-6.1635, 3.375, 2.9502) and its half extents
+are (3.375, 3.375, 2.25).
+
+### Check Village Placement
+
+Select HouseA in a fresh village, pick the Move mode and click **X -0.5** at
+`1138,222` and **Z +0.5** at `1367,222` once each. Properties should show
+Position **(-0.5, 0, 0.5)**, identity rotation and unit scale. Choose **Grid 1**
+from the **View** menu. The orange marker at the center of the grid predicts
+**(0, 0, 1)**. Snap rounds local X and Z to the nearest grid intersection,
+breaking ties toward positive coordinates and keeping Y.
+
+Click **Snap 1** in the capsule at `416,844` twice. The first click should move
+the house and windows together and update Properties immediately. The second
+should leave them still. Check that rotation and scale stayed the same,
+HouseB stayed put and **Open source Prefab** still shows the original house.
+The grid only appears for an editable selection in the village.
+
+### Check Save
+
+Save writes to the project's own file, so work on a copy of the project:
+
+```sh
+mkdir -p /tmp/village
+cp -R examples/village/assets /tmp/village/
+editor/app/editor.bin /tmp/village prefab/village
+```
+
+1. Move, turn and scale HouseA as in the first table, then press Cmd+S or
+   Ctrl+S. The mark changes from **Unsaved** to **Saved**. `diff -r` against
+   `examples/village/assets/prefabs` shows only the HouseA line.
+2. Close the Editor and start it again on the copy. HouseA has position
+   (0.5, 0, 0), rotation y 0.131 and scale 1.125.
+3. Run `chmod a-w /tmp/village/assets/prefabs`, make another edit and save. The
+   menu bar names the reason and the edit stays. Run
+   `chmod u+w /tmp/village/assets/prefabs` and save again.
+4. Remove the last line of the copied `village.json` and save an edit. The
+   menu bar says that the file is not JSON, and the file does not change.
+5. Start again on a new copy. Move HouseB and HouseA, change the id of HouseA
+   in the copied `village.json`, then save. The file gets only the HouseB edit,
+   and the menu bar names HouseA beside **Saved**.
+
+To check a saved edit in the village game itself, build both and run
+`roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the
+edit of the first table with the Editor and again as text, on copies of the
+Prefab files, and compares both with an unedited game. The
+[saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md)
+records a run.

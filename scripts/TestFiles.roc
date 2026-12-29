@@ -4,7 +4,7 @@ import lib.Text
 # roc test follows imports, so an entry file also tests each module it
 # imports. A * in a pattern stands for one name in one folder.
 TestFiles := [].{
-	roc_entry_files = ["scripts/tools.roc", "scripts/build.roc", "examples/*/main.roc", "examples/tutorial/*/main.roc", "examples/*/checks/*.roc"]
+	roc_entry_files = ["scripts/tools.roc", "scripts/build.roc", "editor/app/main.roc", "examples/*/main.roc", "examples/tutorial/*/main.roc", "examples/*/checks/*.roc"]
 
 	# packages/ui/main.roc does not expose TextCorpus.roc, so roc test on the
 	# package skips its expects.

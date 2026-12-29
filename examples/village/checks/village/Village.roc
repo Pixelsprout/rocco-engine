@@ -21,9 +21,10 @@ Village := [].{
 
 	## How a check starts the game. The log takes the game's standard output
 	## and standard error. The run_prefix words go before the game, as
-	## RUN_PREFIX gives them.
+	## RUN_PREFIX gives them. program is the village, or the Editor.
 	Launch := {
 		log : Path,
+		program : [Game, Editor] ?? Game,
 		exit_after_frames : U64,
 		seed : U64 ?? 0,
 		arguments : List(Str) ?? [],
@@ -39,14 +40,7 @@ Village := [].{
 
 	## The game's binary for this OS, in examples/village.
 	binary! : () => Try(Path, [NotRepositoryRoot(Str)])
-	binary! = || {
-		suffix = match System.target!().os() {
-			MacOS(_) => ".bin"
-			Linux(_) => "_linux.bin"
-			Windows(_) => ".exe"
-		}
-		Ok(game_dir!()?.join("village${suffix}"))
-	}
+	binary! = || Ok(program!(Game)?.binary)
 
 	## An absolute folder for a check's output. It makes the folder.
 	out_dir! : Str => Try(Path, _)
@@ -69,8 +63,7 @@ Village := [].{
 	## exits.
 	launch! : Launch => Try(Game, _)
 	launch! = |launch| {
-		dir = game_dir!()?
-		binary = Village.binary!()?
+		{ dir, binary } = program!(launch.program)?
 		port = free_port!()?
 		command = match launch.run_prefix {
 			[] => Cmd.new(binary.to_os_str()).args(launch.arguments.map(OsStr.from_str))
@@ -225,6 +218,11 @@ Village := [].{
 			},
 		)
 
+	## The source placements that the game draws itself. Five Prefab Nodes hold
+	## the other 217 and the six Colliders.
+	source_placements : U64
+	source_placements = 1219
+
 	## The game's own source Draws (canopy, plants and lit windows) have ids
 	## from 100 below 100000. The other source placements are in Prefabs.
 	is_source : JsonValue -> Bool
@@ -317,12 +315,21 @@ has_first_count = |lower|
 		},
 	)
 
-game_dir! : () => Try(Path, [NotRepositoryRoot(Str)])
-game_dir! = || {
+program! : [Game, Editor] => Try({ dir : Path, binary : Path }, [NotRepositoryRoot(Str)])
+program! = |program| {
+	(folder, name) = match program {
+		Game => ("examples/village", "village")
+		Editor => ("editor/app", "editor")
+	}
+	suffix = match System.target!().os() {
+		MacOS(_) => ".bin"
+		Linux(_) => "_linux.bin"
+		Windows(_) => ".exe"
+	}
 	cwd = Env.cwd!() ? |_| NotRepositoryRoot("the working directory is unavailable")
-	dir = cwd.join("examples").join("village")
+	dir = cwd.join(folder)
 	if dir.join("main.roc").is_file!() ?? Bool.False {
-		Ok(dir)
+		Ok({ dir, binary: dir.join("${name}${suffix}") })
 	} else {
 		Err(NotRepositoryRoot("run the check from the repository root"))
 	}

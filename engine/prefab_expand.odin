@@ -8,14 +8,15 @@ import "system"
 
 PREFAB_SCALE_ONE :: [3]f32{1, 1, 1}
 
-// A Prefab id holds its generation, so a Prefab loaded again misses. A
-// World's entry also keys on the world revision, so a Chunk that loads or
-// unloads builds a new entry.
+// A saved Prefab keeps its id, and a name in a Prefab can find its asset only
+// after a later Load, so assets holds the prefab revision. A World's entry
+// also keys on the world revision.
 Prefab_Cache_Key :: struct {
 	placed:   u64,
 	prefab:   u32,
 	scale:    [3]f32,
 	revision: u64,
+	assets:   u64,
 }
 
 // leaves hold the Poses relative to the placed Group and never change after
@@ -213,7 +214,7 @@ prefab_expand_placed :: proc(p: ^Prefab_Node, packs: ^Packs, cache: ^Prefab_Cach
 		system.eprintfln("a Prefab Node of %q has id 0, so its node ids match every other placement with id 0", asset.name)
 	}
 	world, is_world := world_lookup(packs, p.prefab)
-	key := Prefab_Cache_Key{p.id, p.prefab, vec3_array(p.scale), packs.world_revision if is_world else 0}
+	key := Prefab_Cache_Key{p.id, p.prefab, vec3_array(p.scale), packs.world_revision if is_world else 0, packs.prefab_revision}
 	entry, found := cache.entries[key]
 	if !found {
 		entry = prefab_build(cache, packs, asset, key, world)

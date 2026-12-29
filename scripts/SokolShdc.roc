@@ -14,22 +14,23 @@ SokolShdc := [].{
 	}
 
 	## Regenerates engine/shader_basic.odin with compact GL storage bindings,
-	## engine/shader_particles.odin, engine/shader_impostor_bake.odin, and the default impostor package.
+	## engine/shader_particles.odin, engine/shader_debug_lines.odin,
+	## engine/shader_impostor_bake.odin, and the default impostor package.
 	## On a failure all generated files keep their
 	## old bytes.
 	build! : Str => Try({}, _)
 	build! = |shdc| {
-		basic_before = Path.utf8(basic.output).read_bytes!()?
-		particles_before = Path.utf8(particles.output).read_bytes!()?
-		impostor_before = Path.utf8(impostor.output).read_bytes!()?
-		default_before = Path.utf8("engine/shaders/impostor-default.shaderpack").read_bytes!()?
+		var $before = []
+		for name in outputs {
+			path = Path.utf8(name)
+			$before = $before.append({ path, bytes: path.read_bytes!()? })
+		}
 		match generate!(shdc) {
 			Ok(compacted) => Path.utf8(basic.output).write_utf8!(compacted)
 			Err(problem) => {
-				Path.utf8(basic.output).write_bytes!(basic_before)?
-				Path.utf8(particles.output).write_bytes!(particles_before)?
-				Path.utf8(impostor.output).write_bytes!(impostor_before)?
-				Path.utf8("engine/shaders/impostor-default.shaderpack").write_bytes!(default_before)?
+				for { path, bytes } in $before {
+					path.write_bytes!(bytes)?
+				}
 				Err(problem)
 			}
 		}
@@ -44,8 +45,16 @@ basic = { input: "engine/shaders/basic.glsl", output: "engine/shader_basic.odin"
 particles : Shader
 particles = { input: "engine/shaders/particles.glsl", output: "engine/shader_particles.odin" }
 
+debug_lines : Shader
+debug_lines = { input: "engine/shaders/debug_lines.glsl", output: "engine/shader_debug_lines.odin" }
+
 impostor : Shader
 impostor = { input: "engine/shaders/impostor_bake.glsl", output: "engine/shader_impostor_bake.odin" }
+
+default_impostor = "engine/shaders/impostor-default.shaderpack"
+
+outputs : List(Str)
+outputs = [basic, particles, debug_lines, impostor].map(|shader| shader.output).append(default_impostor)
 
 shdc_args : Shader -> List(Str)
 shdc_args = |shader| ["-i", shader.input, "-o", shader.output, "-l", "metal_macos:glsl430:hlsl5:wgsl", "-f", "sokol_odin"]
@@ -54,11 +63,12 @@ shdc_args = |shader| ["-i", shader.input, "-o", shader.output, "-l", "metal_maco
 # here leaves nothing half written.
 generate! : Str => Try(Str, _)
 generate! = |shdc| {
-	Cmd.new("python3").args(["platform/shader-tools/build.py", "--engine-impostor", "engine/shaders/impostor-default.shaderpack", "--shdc", shdc].map(OsStr.from_str)).call!()?
+	Cmd.new("python3").args(["platform/shader-tools/build.py", "--engine-impostor", default_impostor, "--shdc", shdc].map(OsStr.from_str)).call!()?
 	run_shdc!(shdc, basic)?
 	text = Path.utf8(basic.output).read_utf8!()?
 	compacted = compact_odin(text) ? |problem| Failed("${basic.output}: ${describe(problem)}")
 	run_shdc!(shdc, particles)?
+	run_shdc!(shdc, debug_lines)?
 	run_shdc!(shdc, impostor)?
 	Ok(compacted)
 }

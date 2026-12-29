@@ -69,6 +69,7 @@ host to do one thing once.
 | `queries` | the [Query]s for the next step | [Collisions and Queries](collisions.md) |
 | `cursor` | the [Cursor] | [Input](input.md) |
 | `ui` | the root [Element]s of the UI tree over the 3D view | [The UI](ui.md) |
+| `debug` | the [Debug] lines, text and Collider wireframes | [this page](#debug-drawing) |
 
 ## Particles
 
@@ -189,6 +190,7 @@ Blend materials cover their full shape, including alpha-zero glass.
 Mask materials preserve their cutoff and deformation.
 See [Runtime Post effects](../docs/guides/post-runtime.md) for the shader inputs and example policies.
 
+A Group id is optional, as a draw id is. See [Pairing by id](#pairing-by-id).
 Group ids and draw ids are apart. A Group pairs only with a Group, so an
 entity can use its own id for both its Group and its Draw. Keep a Group's
 id the same from one step to the next, as you do for a Draw.
@@ -242,8 +244,8 @@ To place a Prefab, put one `Prefab` Node in the Scene:
 
 The host expands the Prefab. It draws it as a Group with the id
 `Prefab.node_id(id, [])`, and the Group's children are the Prefab's Draws,
-Lights, Colliders and Speakers. The Groups and Markers in the Prefab only
-move and turn the nodes under them. A Prefab node in the Prefab expands in
+Lights, Colliders and Speakers. The Groups in the Prefab only move, turn
+and scale the nodes under them. A Prefab node in the Prefab expands in
 the same way. Your game sends one Node for the whole Prefab, so a large
 Prefab costs little at the seam.
 
@@ -254,14 +256,22 @@ Prefab. These ids set bit 63. `Id.fresh` never sets it, so an expanded id
 never takes one of your ids. Use the id to name an expanded node, for
 example in a Query or a Contact.
 
-The placed `scale` and the `scale` of each nested Prefab node move the
-children and size each part:
+The placed `scale` and the `scale` of each Group and nested Prefab node in
+the file move the children and size each part:
 
 - A Draw's scale and a Box's half sizes take the scale on each axis.
 - A Sphere's radius takes the largest scale factor.
 - A Capsule's radius takes the larger of the x and z factors. Its half
   height takes the y factor.
 - A Point Light's `range` and a Speaker's `range` do not scale.
+
+Keep these scales positive. A negative scale mirrors the positions of the
+nodes directly under it, but not the parts themselves, and not the
+positions inside a Group or a nested Prefab under it.
+
+Each placed Prefab is one Group in the Scene, so it takes one of the
+`Launch.capacity.groups` that the host pairs, 1024 by default. The Groups
+inside the Prefab take none.
 
 If the `prefab` id is not a loaded Prefab, the host draws nothing for the
 Node and logs once for that id. The `scene` reply of the
@@ -287,7 +297,9 @@ A Change inside a subtree that an earlier Change hid or replaced does
 nothing. So if two Changes name one path, the first one applies.
 Send a Change only for a node that must change. With no Changes, the host
 uses the same expansion from the step before, so a Prefab costs least
-when most of it stays as authored.
+when most of it stays as authored. The placed `pos` and `rot` can change
+each step at no extra cost. A placed `scale` that changes each step makes
+the host build the whole expansion again in each step.
 
 ### Read a Prefab in loaded
 
@@ -448,13 +460,24 @@ A Draw with no partner simply draws where it is.
 The host blends the `pose` of a skinned Draw too. [The Pose of a
 Draw](animation.md#the-pose-of-a-draw) gives the rules.
 
-So the ids matter. Follow these rules:
+An id is optional. A Draw or Group with id 0 has no id, and the host pairs
+it by its place instead: the first Draw with id 0 in a Group pairs with the
+first one there in the previous Scene, the second with the second, and so on.
+Only siblings of the same kind that also have id 0 count, so a new Light or a
+Draw with an id shifts nothing. Fixed scenery works well this way.
 
-- Give each Draw an id that no other Draw in the Scene has.
+If a list of Draws with id 0 gains or loses one near the front, each Draw after
+it pairs with its neighbour and slides from there. So give an id to anything
+that comes, goes or moves between lists. For those things, follow these rules:
+
+- Give each such Draw an id that no other Draw in the Scene has.
 - Keep the id of a thing the same from one step to the next.
 - Give a new thing a new id, so that it does not slide from where an old
-  thing was.
-- Give fixed scenery ids that your entities never get.
+  thing was. `Id.Ids` makes one for you, as shown below.
+- Give an id to a Draw that an Attach names. An Attach to draw id 0 places
+  nothing, and the host logs it once.
+- Keep every id below 2^63. The host uses the higher ids for the nodes of
+  placed Prefabs, and a debug build logs a typed id that is too high.
 
 If two Draws in a Scene have the same id, both draw, and the host logs the
 id once. A Draw keeps its id when it moves to a new Group, so it pairs
@@ -476,16 +499,33 @@ serve = |m, dir| {
 ```
 <!-- endregion -->
 
-The entity game gives each entity an id from a counter that only goes up.
-Its scenery ids count down from the top, so the two sets never meet:
+You don't need to number things by hand. `Id.empty` is a counter, and
+`ids.fresh()` gives the next id with the counter that follows it. Keep the
+counter in your Model, and no two things ever get the same id. It starts at
+1 on every run, so a replay gets the same ids too. The entity game gives
+each new entity its id this way, from the pickups at the start of a round to
+the drops that fall from a collected one:
 
-<!-- region: examples/entity-game/main.roc#scenery-id -->
+<!-- region: examples/entity-game/main.roc#with-ids -->
 ```roc
-# Scenery ids count down from the top, so next_id never reaches them.
-floor_id : U64
-floor_id = U64.highest
+# Gives each new entity the next id, in order.
+with_ids : Id.Ids, List(Entity) -> { ids : Id.Ids, entities : List(Entity) }
+with_ids = |ids, entities| entities.fold(
+	{ ids, entities: [] },
+	|so_far, entity| {
+		(next, id) = so_far.ids.fresh()
+		{ ids: next, entities: so_far.entities.append({ ..entity, id }) }
+	},
+)
 ```
 <!-- endregion -->
+
+Its floor and the player's shadow are always there, so they have no id.
+
+A Speaker, a Panel, an Emitter that you burst and a Draw that an Attach
+names always need an id, because your game names them by it. If there is only
+ever one of a thing, as with a tutorial's music Speaker, a constant works
+well.
 
 ## The camera
 
@@ -714,6 +754,62 @@ and shows a smaller, dimmer halo, so check the strength at the window size
 your players use. Bloom adds up to eleven small passes to each frame, and
 a strength of 0 runs none of them.
 
+## Debug drawing
+
+A game computes many things that a player never sees: where a Raycast goes,
+what it hit, how big a Collider is. Set `Scene.debug` to see them while you
+work. This sentry shows where it looks, marks the point that its Raycast
+hit and names each part:
+
+<!-- region: examples/debug-draw/main.roc#debug -->
+```roc
+debug : Model -> Vocabulary.Debug
+debug = |model| {
+	end = V.add(sentry_eye, V.scale(look(model.angle), sight))
+	mark = match model.hit {
+		Hit(point) => [
+			{ from: { ..point, y: point.y - 0.4 }, to: { ..point, y: point.y + 0.4 }, color: red, depth: OnTop },
+			{ from: { ..point, z: point.z - 0.4 }, to: { ..point, z: point.z + 0.4 }, color: red, depth: OnTop },
+		]
+		Miss => []
+	}
+	{
+		lines: List.join([[{ from: sentry_eye, to: end, color: yellow, depth: Tested }], mark]),
+		texts: [
+			{ str: "sentry", pos: { ..sentry_eye, y: 1.6 }, size: 16.0, color: white },
+			{ str: "crate", pos: { ..crate_pos, y: 1.6 }, size: 16.0, color: white },
+		],
+		colliders: Bool.True,
+	}
+}
+```
+<!-- endregion -->
+
+`view` then sets `debug: debug(model)`, or `Debug.off` to draw none of it.
+`Scene.empty` has `Debug.off`. Run the `debug-draw` example and press D to
+turn its debug drawing off and on.
+
+Each entry of `lines` joins two world points in a linear colour. With
+`depth: Tested`, a surface in front of the line hides it, so you can tell
+what is behind what. With `depth: OnTop`, the line always shows. A line is
+1.5 logical pixels wide however far away it is. Lines draw in the 3D view, so bloom, the
+tone map and Post shaders change them, but Lights and fog do not.
+
+Each entry of `texts` puts one line of text at a world point, centred on it. The size
+is in logical pixels and does not change with the distance. The text uses
+the default UI font and draws under the UI and over everything else, so a wall does
+not hide it. Text at a point behind the camera does not draw.
+
+`colliders` draws the shape of every Collider in the Scene in green, on top
+of the 3D view. Each shape is where the Queries test it. The host does not
+interpolate debug drawing, so at a low step rate a wireframe can be a little
+ahead of the Draw that it belongs to.
+
+The host draws at most 16384 lines in a frame. A Box takes 12 of them, a
+Sphere 72 and a Capsule 100, after the game's own `lines`. Each character of
+text takes one of the [Launch](launch.md) capacity `ui_quads` that the UI
+left over. Past either limit, the host logs once and drops the rest.
+
 ## Defaults to start from
 
 The platform gives a default record for each large record. Start from it
@@ -723,8 +819,9 @@ with a record update, and set only the fields that you need.
 |---|---|---|
 | Scene | [`Scene.empty`][Scene.empty] | the start of each Scene in `view` |
 | Environment | [`Environment.default`][Environment.default] | the start of `Scene.environment`. Set `sky`, `tone_map`, `fog` or `bloom`. |
+| Debug | [`Debug.off`][Debug.off] | no debug drawing. Set `lines`, `texts` or `colliders`. |
 | Emitter | [`Emitter.default`][Emitter.default] | the start of each Emitter. Set `rate`, and `id` to burst it. |
-| Draw | [`Draw.default`][Draw.default] | the start of each Draw. Set `id` and `mesh`. |
+| Draw | [`Draw.default`][Draw.default] | the start of each Draw. Set `mesh`, and `id` if it comes, goes or moves between lists. |
 | Speaker | [`Speaker.default`][Speaker.default] | the start of each Speaker. Set `id` and `sound`. |
 | Launch | [`Launch.default`][Launch.default] | the value of `launch`, or the start of it |
 | PanelConfig | [`Ui.default_panel`][Ui.default_panel] | the config of each Panel in the UI |
@@ -744,6 +841,8 @@ with a record update, and set only the fields that you need.
 [Emitter]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Emitter
 [Query]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Query
 [Cursor]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Cursor
+[Debug]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Debug
+[Debug.off]: https://pixelsprout.dev/projects/rocco/api/platform/Debug/#Debug.off
 [Element]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Element
 [Scene.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Scene/#Scene.empty
 [Environment]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Environment

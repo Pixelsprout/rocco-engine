@@ -93,6 +93,10 @@ Recorder :: struct {
 	sky_view_proj: Mat4,
 	sky_calls:     int,
 	sky_after:     int,
+	debug_lines:   [dynamic]Debug_Line_Instance,
+	debug_tested:  int,
+	debug_calls:   int,
+	debug_pass:    Pass,
 	ui_quads:      [dynamic]Ui_Quad,
 	ui_screen:     [2]f32,
 	ui_calls:      int,
@@ -280,6 +284,14 @@ record_ui :: proc(ctx: rawptr, quads: []Ui_Quad, screen: [2]f32) {
 	r.ui_pass = r.passes[len(r.passes) - 1].pass
 }
 
+record_debug_lines :: proc(ctx: rawptr, lines: []Debug_Line_Instance, tested: int, window: Ui_Window) {
+	r := (^Recorder)(ctx)
+	append(&r.debug_lines, ..lines)
+	r.debug_tested = tested
+	r.debug_calls += 1
+	r.debug_pass = r.passes[len(r.passes) - 1].pass
+}
+
 record_tone_map :: proc(ctx: rawptr, params: Tone_Map_Params) {
 	r := (^Recorder)(ctx)
 	r.tone_map = params
@@ -344,6 +356,7 @@ recorder_destroy :: proc(r: ^Recorder) {
 	delete(r.submits)
 	delete(r.passes)
 	delete(r.shadows)
+	delete(r.debug_lines)
 	delete(r.ui_quads)
 	delete(r.blooms)
 	delete(r.particles)
@@ -361,6 +374,7 @@ recorder_submits :: proc(r: ^Recorder) -> Frame_Render_Submits {
 		submit_bloom = record_bloom,
 		submit_tone_map = record_tone_map,
 		submit_ui = record_ui,
+		submit_debug_lines = record_debug_lines,
 		ctx = r,
 	}
 }

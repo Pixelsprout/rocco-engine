@@ -25,6 +25,13 @@ Command :: Roc_Init_Commands
 Load_Command :: Roc_Init_Commands_Load
 Play_Command :: Roc_Init_Commands_Play
 Tell_Command :: Roc_Init_Commands_Tell
+Save_Prefab_Command :: Roc_Init_Commands_SavePrefab
+Save_Prefab_Group :: Roc_Init_Commands_SavePrefab_Groups
+Save_Prefab_Vec3 :: Roc_Init_Commands_SavePrefab_Groups_Pos
+Prefab_Save :: Roc_Step_Arg1_Saves
+Prefab_Save_Result :: Roc_Step_Arg1_Saves_Result
+Prefab_Save_Failure :: Roc_Step_Arg1_Saves_Result_Failed
+Prefab_Save_Failure_Tag :: Roc_Step_Arg1_Saves_Result_Failed_Tag
 Place :: Roc_Init_Commands_Play_At
 Place_Tag :: Roc_Init_Commands_Play_At_Tag
 Place_At :: Roc_Init_Commands_Play_At_At
@@ -48,6 +55,10 @@ Port_Message :: Roc_Step_Arg2_Ports
 Ui_Results :: Roc_Step_Arg2_Ui
 Scroll_Size :: Roc_Step_Arg2_Ui_Scroll
 Scene :: Roc_View
+Debug :: Roc_View_Debug
+Debug_Line :: Roc_View_Debug_Lines
+Debug_Line_Depth :: Roc_View_Debug_Lines_Depth
+Debug_Text :: Roc_View_Debug_Texts
 Shadow :: Roc_View_Shadow
 Shadow_Filter :: Roc_View_Shadow_Filter
 Environment :: Roc_View_Environment
@@ -96,6 +107,7 @@ Floating_Tag :: Roc_VocabularyElement_Panel_0_Floating_Tag
 Float_Config :: Roc_VocabularyElement_Panel_0_Floating_Float
 Attach_Point :: Roc_VocabularyElement_Panel_0_Floating_Float_Attach
 Float_To :: Roc_VocabularyElement_Panel_0_Floating_Float_To
+Panel_Border :: Roc_VocabularyElement_Panel_0_Border
 Overflow :: Roc_VocabularyElement_Panel_0_Overflow
 Overflow_Tag :: Roc_VocabularyElement_Panel_0_Overflow_Tag
 Panel_Image :: Roc_VocabularyElement_Panel_0_Image
@@ -110,6 +122,7 @@ Image_Filter :: Roc_VocabularyElement_Panel_0_Image_Show_0_Filter
 Image_Fit :: Roc_VocabularyElement_Panel_0_Image_Show_1
 Text :: Roc_VocabularyElement_Text
 Text_Wrap :: Roc_VocabularyElement_Text_Wrap
+Text_Font :: Roc_VocabularyElement_Text_Font
 
 Emitter :: Roc_VocabularyNode_Emitter
 Particle_Blend :: Roc_VocabularyNode_Emitter_Blend

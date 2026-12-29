@@ -77,6 +77,24 @@ test_json_writes_a_tell_command :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	groups := []Save_Prefab_Group{{id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}}
+	command := Command {
+		tag = .SavePrefab,
+		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), groups = roc_list_from_slice(groups)}},
+	}
+	defer roc_decref(command)
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_command(&b, &command)
+
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}]}}`)
+}
+
+@(test)
 test_json_write_f32_writes_the_shortest_round_trip_and_null_for_nan_and_inf :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	b := strings.builder_make(context.temp_allocator)
@@ -175,6 +193,7 @@ test_json_write_element_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		child_align = {.Center, .End},
 		background  = {r = 1, a = 0.5},
 		radius      = 6,
+		border      = {width = 2, color = {g = 1, a = 0.5}},
 		overflow    = {tag = .Scroll, payload = {scroll = {x = 0, y = -20}}},
 		floating    = {tag = .NoFloat},
 		image       = {tag = .Show, payload = {show = {_0 = {id = 7, region = {tag = .Whole}, tint = {r = 1, g = 1, b = 1, a = 1}}, _1 = .Stretch}}},
@@ -187,7 +206,7 @@ test_json_write_element_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 	// A short string is stored inline, so it needs no Roc heap.
 	text := Element {
 		tag = .Text,
-		payload = {text = {str = roc_str_from_slice(`say "hi"`), size = 16, color = {r = 1, g = 1, b = 1, a = 1}, wrap = .Words}},
+		payload = {text = {str = roc_str_from_slice(`say "hi"`), size = 16, color = {r = 1, g = 1, b = 1, a = 1}, wrap = .Words, font = .JetBrainsMono}},
 	}
 	elements := []Element{ui_panel_of(column, ui_panel_of(corner, text)), ui_panel_of(ui_default_panel())}
 	b := strings.builder_make(context.temp_allocator)
@@ -199,17 +218,17 @@ test_json_write_element_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		&b,
 		`[{"Panel":{"config":{"id":3,"width":{"Fit":{"min":1,"max":2}},"height":{"Grow":{"min":0,"max":0}},` +
 		`"pad":{"left":1,"right":2,"top":3,"bottom":4},"gap":5,"direction":"Col","child_align":{"x":"Center","y":"End"},` +
-		`"background":{"r":1,"g":0,"b":0,"a":0.5},"radius":6,"overflow":{"Scroll":{"x":0,"y":-20}},"floating":"NoFloat",` +
+		`"background":{"r":1,"g":0,"b":0,"a":0.5},"radius":6,"border":{"width":2,"color":{"r":0,"g":1,"b":0,"a":0.5}},"overflow":{"Scroll":{"x":0,"y":-20}},"floating":"NoFloat",` +
 		`"image":{"Show":{"image":{"id":7,"region":"Whole","tint":{"r":1,"g":1,"b":1,"a":1},"filter":"Linear"},"fit":"Stretch"}}},"children":[` +
 		`{"Panel":{"config":{"id":0,"width":{"Fixed":100},"height":{"Percent":0.5},` +
 		`"pad":{"left":0,"right":0,"top":0,"bottom":0},"gap":0,"direction":"Row","child_align":{"x":"Start","y":"Start"},` +
-		`"background":{"r":0,"g":0,"b":0,"a":0},"radius":0,"overflow":"Visible",` +
+		`"background":{"r":0,"g":0,"b":0,"a":0},"radius":0,"border":{"width":0,"color":{"r":0,"g":0,"b":0,"a":0}},"overflow":"Visible",` +
 		`"floating":{"Float":{"to":"Window","attach":"RightBottom","on":"RightTop","offset":{"x":2,"y":-3}}},` +
 		`"image":{"Show":{"image":{"id":65537,"region":{"Px":{"x":1,"y":2,"w":3,"h":4}},"tint":{"r":0,"g":1,"b":0,"a":0.5},"filter":"Nearest"},"fit":"Fit"}}},"children":[` +
-		`{"Text":{"str":"say \"hi\"","size":16,"color":{"r":1,"g":1,"b":1,"a":1},"wrap":"Words"}}]}}]}},` +
+		`{"Text":{"str":"say \"hi\"","size":16,"color":{"r":1,"g":1,"b":1,"a":1},"wrap":"Words","font":"JetBrainsMono"}}]}}]}},` +
 		`{"Panel":{"config":{"id":0,"width":{"Fit":{"min":0,"max":0}},"height":{"Fit":{"min":0,"max":0}},` +
 		`"pad":{"left":0,"right":0,"top":0,"bottom":0},"gap":0,"direction":"Row","child_align":{"x":"Start","y":"Start"},` +
-		`"background":{"r":0,"g":0,"b":0,"a":0},"radius":0,"overflow":"Visible","floating":"NoFloat","image":"NoImage"},"children":[]}}]`,
+		`"background":{"r":0,"g":0,"b":0,"a":0},"radius":0,"border":{"width":0,"color":{"r":0,"g":0,"b":0,"a":0}},"overflow":"Visible","floating":"NoFloat","image":"NoImage"},"children":[]}}]`,
 	)
 }
 
@@ -228,6 +247,11 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		camera = {eye = {0, 2, 5}, up = {0, 1, 0}, fov_y = 1},
 		nodes  = json_test_list(nodes),
 		cursor = .Locked,
+		debug = {
+			lines = json_test_list([]Debug_Line{{from = {1, 2, 3}, to = {4, 5, 6}, color = {r = 2, g = 0.5, a = 1}, depth = .Tested}, {to = {0, 1, 0}, depth = .OnTop}}),
+			texts = json_test_list([]Debug_Text{{str = roc_str_from_slice(`door "A"`), pos = {0, 2, 0}, size = 14, color = {r = 1, a = 0.5}}}),
+			colliders = true,
+		},
 		environment = {sky = 2, sky_blend = {to = 3, amount = 0.5}, clear = {r = 0.25, g = 0.5, b = 1}, tone_map = .Neutral, exposure = 2, fog = {color = {r = 0.5}, start = 1, end = 8, amount = 0.75, sky = 0.25}, bloom = {strength = 0.5, threshold = 1, knee = 0.25}},
 	}
 	b := strings.builder_make(context.temp_allocator)
@@ -251,7 +275,10 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		`{"Speaker":{"id":9,"sound":2,"gain":0.5,"pitch":1,"at":"Here","repeat":"Once"}}],` +
 		`"cursor":"Locked","environment":{"sky":2,"sky_blend":{"to":3,"amount":0.5},"clear":{"r":0.25,"g":0.5,"b":1},"tone_map":"Neutral","exposure":2,` +
 		`"fog":{"color":{"r":0.5,"g":0,"b":0},"start":1,"end":8,"amount":0.75,"sky":0.25},"bloom":{"strength":0.5,"threshold":1,"knee":0.25}},` +
-		`"shadow":{"distance":0,"normal_bias":0,"depth_bias":0,"distribution":0,"blend":0,"filter":"Hard"},"ui":[],"queries":[]}`,
+		`"shadow":{"distance":0,"normal_bias":0,"depth_bias":0,"distribution":0,"blend":0,"filter":"Hard"},"ui":[],"queries":[],` +
+		`"debug":{"lines":[{"from":{"x":1,"y":2,"z":3},"to":{"x":4,"y":5,"z":6},"color":{"r":2,"g":0.5,"b":0,"a":1},"depth":"Tested"},` +
+		`{"from":{"x":0,"y":0,"z":0},"to":{"x":0,"y":1,"z":0},"color":{"r":0,"g":0,"b":0,"a":0},"depth":"OnTop"}],` +
+		`"texts":[{"str":"door \"A\"","pos":{"x":0,"y":2,"z":0},"size":14,"color":{"r":1,"g":0,"b":0,"a":0.5}}],"colliders":true}}`,
 	)
 }
 

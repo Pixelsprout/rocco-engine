@@ -54,6 +54,7 @@ import mesh.Mesh as Mesh
 import pf.Vocabulary exposing [Command, Contact, Manifest, Vec3]
 import pf.Collider
 import pf.Draw
+import pf.Id
 import pf.Key
 import pf.Launch
 import pf.Light
@@ -72,9 +73,11 @@ pickups that are left in the Model:
 # id is the draw id of the pickup and of its Collider.
 Pickup : { id : U64, pos : Vec3 }
 
+# ids makes the ids of Pip and the pickups. Pip takes the first one, so Pip is
+# always `a` in a Contact.
 # pip is 0, the fallback mesh, until loaded gives its id.
 # yaw turns Pip about +y. At 0, Pip faces +z.
-Model : { cube : U32, sphere : U32, pip : U32, pos : Vec3, yaw : F32, pickups : List(Pickup) }
+Model : { ids : Id.Ids, pip_id : U64, cube : U32, sphere : U32, pip : U32, pos : Vec3, yaw : F32, pickups : List(Pickup) }
 ```
 <!-- endregion -->
 
@@ -82,50 +85,53 @@ The pickups are spheres, so the Model now holds two primitive meshes.
 Rename `ground` to `cube`, to name each mesh by its shape, and add
 `sphere`. Change `model.ground` to `model.cube` in `view` too.
 
-## Ids
-
-So far, `view` gave the ground id 1 and Pip id 2. Give those ids names,
-because `step` and `view` both need Pip's id now:
-
-<!-- region: examples/tutorial/05-pickups/main.roc#ids -->
-```roc
-ground_id : U64
-ground_id = 1
-
-# Pip's id is lower than the id of every other Collider, so Pip is always `a`
-# in a Contact.
-pip_id : U64
-pip_id = 2
-```
-<!-- endregion -->
-
-The pickups get the ids 10 to 14. Each pickup's Draw and its Collider use
-the same id, so a Contact names the pickup.
+A pickup goes away when Pip collects it, so it needs an id. Without one,
+the host would pair each pickup by its place in the list, and the pickups
+after a collected one would slide over from their neighbours. Each pickup's
+Draw and its Collider use the same id, so a Contact names the pickup.
 
 ## init
 
-Put the five pickups in the first Model:
+List the five places, and give the pickup at each one a fresh id. Then put
+the pickups in the first Model:
 
 <!-- region: examples/tutorial/05-pickups/main.roc#init -->
 ```roc
-start_pickups : List(Pickup)
-start_pickups = [
-	{ id: 10, pos: { x: -2.0, y: 0.45, z: -1.6 } },
-	{ id: 11, pos: { x: 2.1, y: 0.45, z: -1.9 } },
-	{ id: 12, pos: { x: 0.5, y: 0.45, z: -1.0 } },
-	{ id: 13, pos: { x: -1.7, y: 0.45, z: 1.6 } },
-	{ id: 14, pos: { x: 1.8, y: 0.45, z: 1.9 } },
+pickup_spots : List(Vec3)
+pickup_spots = [
+	{ x: -2.0, y: 0.45, z: -1.6 },
+	{ x: 2.1, y: 0.45, z: -1.9 },
+	{ x: 0.5, y: 0.45, z: -1.0 },
+	{ x: -1.7, y: 0.45, z: 1.6 },
+	{ x: 1.8, y: 0.45, z: 1.9 },
 ]
+
+# Gives each pickup the next id from ids.
+spawn_pickups : Id.Ids -> { ids : Id.Ids, pickups : List(Pickup) }
+spawn_pickups = |ids| pickup_spots.fold(
+	{ ids, pickups: [] },
+	|so_far, pos| {
+		(next, id) = so_far.ids.fresh()
+		{ ids: next, pickups: so_far.pickups.append({ id, pos }) }
+	},
+)
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, pos: V.zero, yaw: 0.0, pickups: start_pickups }
+	(after_pip, pip_id) = Id.empty.fresh()
+	spawned = spawn_pickups(after_pip)
+	model = { ids: spawned.ids, pip_id, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, pos: V.zero, yaw: 0.0, pickups: spawned.pickups }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 ```
 <!-- endregion -->
 
 Each pickup floats at a height of 0.45, about at Pip's waist.
+
+`fresh` never changes a counter. It gives you a new one, so pass that on to
+whatever needs the next id. `init` takes Pip's id first and gives
+`after_pip` to `spawn_pickups`. There, `fold` carries the counter from one
+pickup to the next, and hands back the last counter with the finished list.
 
 ## Colliders and the Query
 
@@ -141,14 +147,14 @@ pickup_radius = 0.25
 
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: ground_id, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
+	ground = { ..Draw.default, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
 	pickups = model.pickups.map(|p| Draw(pickup(model.sphere, p)))
 	camera = Cam.look_at({ x: 0.0, y: 3.6, z: 4.8 }, { x: 0.0, y: 0.0, z: 0.3 })
 	# The box's centre is half its height up, so it stands on Pip's feet.
-	pip_box = Collider.box(pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
+	pip_box = Collider.box(model.pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
 	colliders = [Collider(pip_box)].concat(model.pickups.map(|p| Collider(Collider.sphere(p.id, p.pos, pickup_radius))))
-	queries = [Query.contacts_of(pip_id)]
+	queries = [Query.contacts_of(model.pip_id)]
 	nodes = [Light(sky_light), Light(sunlight), Draw(ground), Draw(pip)].concat(pickups).concat(colliders)
 	{ ..Scene.empty, camera, nodes, queries }
 }
@@ -167,7 +173,7 @@ pickup = |mesh, p| {
   box with Pip, as it turns Pip's Draw.
 - `Collider.sphere` gives each pickup a sphere, the same size as its Draw.
 - The ground has no Collider, so it touches nothing.
-- `Query.contacts_of(pip_id)` asks the host for each Collider that
+- `Query.contacts_of(model.pip_id)` asks the host for each Collider that
   overlaps Pip's Collider.
 - Each Collider goes in `nodes` with the `Collider` tag, next to the
   lights and the Draws. Each pickup's Draw takes the `Draw` tag in the
@@ -182,7 +188,7 @@ The host answers the Query of each Scene, and the next `step` gets the
 answer in its QueryResults. So the Contacts are always one step old.
 
 Each Contact names two Colliders, `a` and `b`, and `a` always has the
-lower id. Pip has the lowest id of all the Colliders, so Pip is always `a`
+lower id. Ids only go up, and Pip took the first one. So Pip is always `a`,
 and the other Collider is `b`:
 
 <!-- region: examples/tutorial/05-pickups/main.roc#step -->
@@ -191,12 +197,12 @@ step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model,
 step = |model, input, results, dt| { model: collect(model, results.contacts) |> walk(input, dt), commands: [] }
 
 # The ids of the Colliders that Pip touched in the previous step.
-touched : List(Contact) -> List(U64)
-touched = |contacts| List.keep_if(contacts, |c| c.a == pip_id).map(|c| c.b)
+touched : Model, List(Contact) -> List(U64)
+touched = |model, contacts| List.keep_if(contacts, |c| c.a == model.pip_id).map(|c| c.b)
 
 collect : Model, List(Contact) -> Model
 collect = |model, contacts| {
-	ids = touched(contacts)
+	ids = touched(model, contacts)
 	{ ..model, pickups: List.drop_if(model.pickups, |p| List.contains(ids, p.id)) }
 }
 ```

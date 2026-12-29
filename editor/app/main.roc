@@ -1,0 +1,1226 @@
+app [init, launch, loaded, step, view] {
+	editor: "../main.roc",
+	linalg: "../../packages/linalg/main.roc",
+	mesh: "../../packages/mesh/main.roc",
+	pf: platform "../../platform/main.roc",
+	roc: "0.1.0",
+	ui: "../../packages/ui/main.roc",
+}
+
+import EditorOutline
+import Groups
+import Placement
+import Panes
+import Preview
+import Saves
+import ScenePane
+import Start
+import Theme
+import editor.Editor
+import editor.Shell
+import linalg.Vec3
+import mesh.Mesh
+import ui.Button
+import ui.Focus
+import ui.Scroll
+import ui.Ui
+import pf.Config
+import pf.Debug
+import pf.Draw
+import pf.Image
+import pf.Input
+import pf.Key
+import pf.Launch
+import pf.Light
+import pf.Post
+import pf.Prefab
+import pf.QueryResults
+import pf.Scene
+import pf.Vocabulary exposing [Command, Manifest]
+
+Model : {
+	project : Panes.Project,
+	shell : Shell,
+	placement : Placement,
+	saves : Saves,
+	preview : [Loading, Missing, Ready(U32), Refused(Str)],
+	manifest : Manifest,
+	buttons : Button,
+	controls : Panes.Controls,
+	tree : Scroll,
+	window : ScenePane.Window,
+	camera : Vocabulary.Camera,
+	facts : List(Groups.Facts),
+	roots : List(Groups.Leaf),
+	document : Panes.Document,
+	changes : List(Preview.Change),
+}
+
+launch : Vocabulary.Config -> Vocabulary.Launch
+launch = |config| {
+	..Launch.default,
+	window: {
+		..Launch.default.window,
+		width: 1440,
+		height: 900,
+		title: "Rocco Editor",
+	},
+	capacity: {
+		..Launch.default.capacity,
+		meshes: 128,
+		draws: 32768,
+	},
+	assets: Start.assets(config),
+}
+
+init : Vocabulary.Config -> { model : Model, commands : List(Command) }
+init = |config| match Start.read(config) {
+	Open(project) => {
+		model: { ..open_prefab({ manifest: [], project }, Root), preview: Loading },
+		commands: [Load({ pack: "editor", assets: [project.root, icons, "shader/EditorOutline"] })],
+	}
+	Refused(message) => {
+		model: { ..open_prefab({ manifest: [], project: { folder: "", root: "" } }, Root), preview: Refused(message) },
+		commands: [],
+	}
+}
+
+icons = "image/editor_icons"
+
+loaded : Model, Str, Manifest -> Model
+loaded = |model, _pack, manifest| match model.preview {
+	Ready(_) => reload(model, manifest)
+	_ => open_prefab({ manifest, project: model.project }, Root)
+}
+
+# `loaded` runs again after each save. The new tree can also hold a
+# placement that an agent wrote.
+reload : Model, Manifest -> Model
+reload = |model, manifest| {
+	file = authored_prefab(manifest, model.project.root)
+	merged = model.saves.reload({ file: file.groups, open: root_prefab(model).groups })
+	edited = { ..file, groups: merged.groups }
+	name = model.shell.view().preview.prefab.name
+	{ prefab, document } = match model.document {
+		Root => { prefab: edited, document: Root }
+		Source(_) => {
+			prefab: authored_prefab(manifest, name),
+			document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent: edited }),
+		}
+	}
+	shell = model.shell.reload(prefab)
+	{
+		..model,
+		manifest,
+		shell,
+		document,
+		saves: merged.saves,
+		changes: Preview.changes(manifest, shell.view().preview),
+		facts: Groups.read(manifest, authored_prefab(manifest, name)),
+		roots: Groups.roots(manifest, name),
+	}
+}
+
+# The Root with its edits, also while a source is open.
+root_prefab : Model -> Editor.Prefab
+root_prefab = |model| match model.document {
+	Root => model.shell.view().preview.prefab
+	Source({ parent, .. }) => parent
+}
+
+Destination : [Root, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
+
+open_prefab : { manifest : Manifest, project : Panes.Project }, Destination -> Model
+open_prefab = |{ manifest, project }, destination| {
+	{ prefab, document } = match destination {
+		Root => {
+			prefab: authored_prefab(manifest, project.root),
+			document: Root,
+		}
+		Source(name, parent) => {
+			prefab: authored_prefab(manifest, name),
+			document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent }),
+		}
+		Back(parent) => { prefab: parent, document: Root }
+	}
+	shell = Shell.init(prefab)
+	{
+		project,
+		shell,
+		placement: Placement.init({}).model,
+		saves: Saves.start(prefab.groups),
+		preview: match Mesh.resolve(manifest, prefab.name) {
+			0 => Missing
+			id => Ready(id)
+		},
+		manifest,
+		buttons: Button.idle,
+		controls: Panes.start,
+		tree: Scroll.new({
+			id: Panes.tree_id,
+			thumb: Panes.tree_id + 1,
+			line: Panes.row_height,
+			stick: NoStick,
+		}),
+		window: { width: 1440.0, height: 900.0 },
+		changes: Preview.changes(manifest, shell.view().preview),
+		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
+		roots: Groups.roots(manifest, prefab.name),
+		camera: match document {
+			Root => overview(manifest, prefab.name)
+			Source(_) => source_view(Prefab.nodes(manifest, prefab.name))
+		},
+		document,
+	}
+}
+
+authored_prefab : Manifest, Str -> Editor.Prefab
+authored_prefab = |manifest, name| {
+	groups = Prefab.nodes(manifest, name).keep_oks(
+		|node| match node.kind {
+			Group => Ok({
+				path: node.path,
+				name: node.name,
+				pos: node.pos,
+				rot: node.rot,
+				scale: node.scale,
+			})
+			_ => Err(Other)
+		},
+	)
+	{ name, groups }
+}
+
+# The Root from above. A Prefab that is smaller than the wide view gets a
+# nearer camera on the middle of its Draws.
+overview : Manifest, Str -> Vocabulary.Camera
+overview = |manifest, name| {
+	draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
+		|placed| match placed.node.kind {
+			Draw(_) => Ok(placed.pos)
+			_ => Err(Other)
+		},
+	)
+	wide = { target: { x: 0.0, y: 1.0, z: -5.0 }, arm: { x: 6.0, y: 23.0, z: 31.0 } }
+	{ target, arm } = match draws {
+		[] => wide
+		[first, ..] => {
+			low = draws.fold(first, |a, b| { x: F32.min(a.x, b.x), y: F32.min(a.y, b.y), z: F32.min(a.z, b.z) })
+			high = draws.fold(first, |a, b| { x: F32.max(a.x, b.x), y: F32.max(a.y, b.y), z: F32.max(a.z, b.z) })
+			reach = F32.max(high.x - low.x, high.z - low.z) / 2.0
+			if reach > 15.0 {
+				wide
+			} else {
+				{ target: Vec3.scale(Vec3.add(low, high), 0.5), arm: Vec3.scale(wide.arm, 0.5 + reach / 30.0) }
+			}
+		}
+	}
+	{ ..Scene.empty.camera, target, eye: Vec3.add(target, arm) }
+}
+
+# A source can keep the coordinates of the Prefab that places it, so aim at
+# its authored box and not at its origin.
+source_view : List(Vocabulary.PrefabNode) -> Vocabulary.Camera
+source_view = |nodes| close_up(
+	nodes.find_first(
+		|node| match node.kind {
+			Collider(Box(_)) => True
+			_ => False
+		},
+	).map_ok(|node| node.pos) ?? Prefab.identity.pos,
+)
+
+close_up : Vec3.Vec3 -> Vocabulary.Camera
+close_up = |center| {
+	target = { ..center, y: center.y + 1.0 }
+	{
+		..Scene.empty.camera,
+		target,
+		eye: Vec3.add(
+			target,
+			{
+				x: 10.0,
+				y: 6.0,
+				z: 13.0,
+			},
+		),
+	}
+}
+
+pane_context : Model -> Panes.Context
+pane_context = |model| {
+	shell = model.shell.view()
+	{
+		project: model.project,
+		shell,
+		document: model.document,
+		controls: model.controls,
+		facts: model.facts,
+		roots: model.roots,
+		placement: model.placement.view(shell.preview),
+		saves: model.saves.view(root_prefab(model).groups),
+	}
+}
+
+apply : Model, Panes.Action -> Model
+apply = |model, action| {
+	controls = model.controls
+	# The next document starts with its own camera and Tree position.
+	open = |destination| {
+		..open_prefab({ manifest: model.manifest, project: model.project }, destination),
+		placement: model.placement,
+		saves: model.saves,
+		window: model.window,
+		controls: { ..controls, menu: Closed, framing: Whole },
+	}
+	match action {
+		PickMode(mode) => { ..model, controls: { ..controls, mode } }
+		ToggleMenu(menu) => { ..model, controls: { ..controls, menu: if (controls.menu == Opened(menu)) Closed else Opened(menu) } }
+		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
+		SetFraming(framing) => { ..model, controls: { ..controls, framing } }
+		OpenSource(name) => open(Source(name, model.shell.view().preview.prefab))
+		ReturnToRoot => match model.document {
+			Source({ parent, .. }) => open(Back(parent))
+			Root => model
+		}
+	}
+}
+
+is_save_shortcut : Vocabulary.Input -> Bool
+is_save_shortcut = |input| {
+	modifiers = [Key.code(LeftControl), Key.code(RightControl), Key.code(LeftSuper), Key.code(RightSuper)]
+	input.pressed.contains(Key.code(S)) and modifiers.any(|key| input.held.contains(key))
+}
+
+# Resolve each click against the view that supplied the hit. Only the
+# authored Path travels in a transform Command.
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, results, _dt| {
+	pointer = model.buttons.update({ input, results })
+	context = pane_context(model)
+	placement = model.placement.step({
+		context: context.shell.preview,
+		input: if (model.document == Root) pointer.events else [],
+	})
+	next = model.shell.step_with({
+		input: {
+			tree: Panes.tree_clicks(context.shell, pointer.events),
+			properties: Panes.edits(context, pointer.events),
+		},
+		extra: placement.commands,
+	})
+	menu = Panes.menu_after(
+		context,
+		{
+			events: pointer.events,
+			escape: if (input.pressed.contains(Key.code(Escape))) Pressed else Up,
+		},
+	)
+	is_edited = next.model.view().preview.prefab.groups != context.shell.preview.prefab.groups
+	# An edit clears the last result, but not one that comes in this step.
+	earlier = if (is_edited) model.saves.edited() else model.saves
+	received = earlier.receive({ prefab: model.project.root, results: input.saves })
+	updated = {
+		..model,
+		saves: received.saves,
+		shell: next.model,
+		placement: placement.model,
+		buttons: pointer.buttons,
+		controls: { ..model.controls, menu },
+		tree: model.tree.update({ input, results, focus: Focus.none }),
+		window: input.window,
+		changes: if (next.commands.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
+	}
+	acted = Panes.actions(context, pointer.events).fold(updated, apply)
+	if Panes.is_save_click(context, pointer.events) or is_save_shortcut(input) {
+		{ saves, commands } = acted.saves.send(root_prefab(acted))
+		{ model: { ..acted, saves }, commands: received.commands.concat(commands) }
+	} else {
+		{ model: acted, commands: received.commands }
+	}
+}
+
+notice : Str -> Vocabulary.Scene
+notice = |message| {
+	card = {
+		..Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }),
+		width: Fit({ min: 0.0, max: 1200.0 }),
+		pad: Ui.pad_all(16.0),
+		background: Theme.surface.background,
+		border: Theme.surface.border,
+		radius: Theme.surface.radius,
+	}
+	{
+		..Scene.empty,
+		environment: { ..Scene.empty.environment, clear: Theme.rgb(Theme.window) },
+		ui: [Panel(card, [Text(Theme.plain(message, { size: Body, color: Theme.text }))])],
+	}
+}
+
+# The outline runs after the tone map, where colours are sRGB and not linear.
+display : Ui.Rgba -> Ui.Rgba
+display = |color| {
+	encoded = |value| if (value <= 0.0031308) value * 12.92 else 1.055 * value.pow(1.0 / 2.4) - 0.055
+	{ ..color, r: encoded(color.r), g: encoded(color.g), b: encoded(color.b) }
+}
+
+view : Model -> Vocabulary.Scene
+view = |model| {
+	id = match model.preview {
+		Loading => return notice("Loading ${model.project.root} ...")
+		Missing => return notice("Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
+		Refused(message) => return notice(message)
+		Ready(found) => found
+	}
+	context = pane_context(model)
+	placement = Prefab.identity
+	guide = match model.document {
+		Root => { nodes: context.placement.nodes, lines: context.placement.lines }
+		Source(_) => { nodes: [], lines: [] }
+	}
+	axis_lines = match context.shell.properties {
+		NoSelection => []
+		Group(group) => ScenePane.axis_lines(Groups.world(context.shell.preview.prefab, group.path), model.controls.axes)
+	}
+	base = match model.controls.framing {
+		Whole => model.camera
+		OneGroup(_, center) => close_up(center)
+	}
+	{
+		..Scene.empty,
+		camera: ScenePane.frame(base, model.window),
+		environment: {
+			..Scene.empty.environment,
+			clear: Theme.rgb(Theme.in_scene(Theme.stage)),
+			tone_map: Neutral,
+		},
+		post: if (context.shell.properties == NoSelection) [] else [Post.after_tone_map(EditorOutline.draw("editor", { outline: display(Theme.accent) }))],
+		debug: { ..Debug.off, lines: guide.lines.concat(axis_lines) },
+		ui: Panes.view(
+			context,
+			{
+				buttons: model.buttons,
+				icons: Image.resolve(model.manifest, icons),
+				scroll: Scroll.offset(model.tree),
+				width: model.window.width,
+			},
+		),
+		nodes: List.join([
+			ScenePane.ground,
+			[
+				Light(
+					Light.ambient({
+						r: 0.55,
+						g: 0.60,
+						b: 0.72,
+					}),
+				),
+				Light(
+					Light.sun(
+						{
+							x: -0.45,
+							y: -0.85,
+							z: -0.35,
+						},
+						{
+							r: 3.0,
+							g: 2.8,
+							b: 2.5,
+						},
+					),
+				),
+				Prefab({
+					id: 2,
+					prefab: id,
+					pos: placement.pos,
+					rot: placement.rot,
+					scale: placement.scale,
+					changes: model.changes,
+				}),
+			],
+			guide.nodes,
+		]),
+	}
+}
+
+## Opening a project requests its Prefab with its icons and outline, and places it in the main Scene.
+expect {
+	start = init(config)
+	scene = view(loaded(start.model, "editor", assets))
+	actual = scene.nodes.keep_oks(
+		|node| match node {
+			Prefab(p) => Ok({ id: p.prefab, changes: p.changes.len() })
+			_ => Err(Other)
+		},
+	)
+	{ commands: start.commands, placed: actual } == {
+		commands: [Load({ pack: "editor", assets: ["prefab/village", "image/editor_icons", "shader/EditorOutline"] })],
+		placed: [{ id: 19, changes: 0 }],
+	}
+}
+
+config : Vocabulary.Config
+config = { ..Config.empty, args: ["examples/village", village], assets: [icons, "prefab/house_a", village] }
+
+village = "prefab/village"
+
+# Two houses instance the same wall. The window belongs to the Group directly.
+group_a : Vocabulary.PrefabNode
+group_a = {
+	name: "HouseA",
+	path: [11],
+	tags: [],
+	properties: [],
+	kind: Group,
+	pos: {
+		x: 4.0,
+		y: 2.0,
+		z: 1.0,
+	},
+	rot: Prefab.identity.rot,
+	scale: Prefab.identity.scale,
+}
+
+wall : Vocabulary.PrefabNode
+wall = {
+	..group_a,
+	path: [33],
+	name: "Wall",
+	pos: {
+		x: 1.0,
+		y: 0.0,
+		z: 0.0,
+	},
+	kind: Draw({
+		mesh: "primitive/cube",
+		tint: Draw.default.tint,
+		glow: Draw.default.glow,
+		casts_shadow: True,
+	}),
+}
+
+assets : Manifest
+assets = {
+	source = {
+		..group_a,
+		name: "House",
+		path: [11, 22],
+		kind: Prefab("prefab/house_a"),
+		pos: Prefab.identity.pos,
+	}
+	entry = {
+		name: "prefab/house_a",
+		id: 23,
+		clips: [],
+		scatters: [],
+		size: { w: 0, h: 0 },
+		duration: 0.0,
+		content: Prefab([
+			wall,
+			{
+				..group_a,
+				path: [66],
+				name: "Bounds",
+				kind: Collider(Box(Prefab.identity.scale)),
+			},
+		]),
+	}
+	[
+		{
+			..entry,
+			name: "prefab/village",
+			id: 19,
+			content: Prefab([
+				{
+					..group_a,
+					name: "HouseB",
+					path: [44],
+				},
+				{
+					..source,
+					path: [44, 22],
+				},
+				group_a,
+				source,
+				{
+					..wall,
+					path: [11, 55],
+					name: "Window",
+				},
+			]),
+		},
+		entry,
+	]
+}
+
+# Read labels and their enclosing button ids from the visible Clay tree.
+labels : List(Vocabulary.Element), U64 -> List({ id : U64, text : Str })
+labels = |elements, parent| elements.join_map(
+	|el| match el {
+		Text(t) => [{ id: parent, text: t.str }]
+		Panel(panel, children) => labels(children, if (panel.id == 0) parent else panel.id)
+	},
+)
+
+click : Model, Str -> Try(Model, [NotFound])
+click = |model, text| click_nth(model, { text, index: 0 })
+
+# The three Move pairs have the same labels, in x, y, z order.
+click_nth : Model, { text : Str, index : U64 } -> Try(Model, [NotFound])
+click_nth = |model, { text, index }| {
+	found = labels(view(model).ui, 0).keep_if(|item| item.id != 0 and item.text == text)
+	button = found.get(index) ? |_| NotFound
+	Ok(tap(model, [button.id]))
+}
+
+tap : Model, List(U64) -> Model
+tap = |model, over| tap_with(model, { input: press, over }).model
+
+tap_with : Model, { input : Vocabulary.Input, over : List(U64) } -> { model : Model, commands : List(Command) }
+tap_with = |model, { input, over }| step(model, input, { ..QueryResults.empty, ui: { over, scroll: [] } }, 0.01)
+
+still : Vocabulary.Input
+still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }
+
+press : Vocabulary.Input
+press = { ..still, pointer: { ..Input.empty.pointer, pressed: [0], released: [0] } }
+
+# The rail draws Images, so a test names its buttons by id.
+move_mode = 11
+
+rotate_mode = 12
+
+scale_mode = 13
+
+with_house_a : U64 -> Try(Model, [NotFound])
+with_house_a = |mode| Ok(tap(click(opened, "HouseA")?, [mode]))
+
+has_text : Model, Str -> Bool
+has_text = |model, text| Str.join_with(labels(view(model).ui, 0).map(|item| item.text), " ").contains(text)
+
+opened : Model
+opened = loaded(init(config).model, "editor", assets)
+
+village_changes : Vocabulary.Scene -> List(Preview.Change)
+village_changes = |scene| scene.nodes.join_map(
+	|node| match node {
+		Prefab(p) if p.prefab == 19 => p.changes
+		_ => []
+	},
+)
+
+## Selecting HouseA keeps the village open and outlines only its nested wall and sibling window.
+expect {
+	selected = click(opened, "HouseA")?
+	scene = view(selected)
+	outlined = village_changes(scene).keep_oks(
+		|change| match change {
+			Replace(path, Group({ selected: True, .. }, [Draw(d)])) => Ok({ path, x: d.pos.x })
+			_ => Err(Other)
+		},
+	)
+	expected_draws : List({ path : Editor.Path, x : F32 })
+	expected_draws = [
+		{
+			path: [
+				11,
+				22,
+				33,
+			],
+			x: 5.0,
+		},
+		{
+			path: [11, 55],
+			x: 5.0,
+		},
+	]
+	actual =
+		\\Heading: ${Str.inspect(has_text(selected, "HouseA Group [0x000000000000000b]"))}
+		\\Position: ${Str.inspect(has_text(selected, "POSITION x 4.0 y 2.0 z 1.0"))}
+		\\Rotation: ${Str.inspect(has_text(selected, "ROTATION x 0.0 y 0.0 z 0.0"))}
+		\\Scale: ${Str.inspect(has_text(selected, "SCALE x 1.0 y 1.0 z 1.0"))}
+		\\World Pose: ${Str.inspect(has_text(selected, "pos 4.0, 2.0, 1.0 rot 0.0, 0.0, 0.0, 1.0"))}
+		\\Leaves: ${Str.inspect(has_text(selected, "HouseA Group prefab/house_a Prefab Window Draw"))}
+		\\Outline: ${Str.inspect(scene.post.len())}
+		\\Draws: ${Str.inspect(outlined)}
+	expected =
+		\\Heading: True
+		\\Position: True
+		\\Rotation: True
+		\\Scale: True
+		\\World Pose: True
+		\\Leaves: True
+		\\Outline: 1
+		\\Draws: ${Str.inspect(expected_draws)}
+	actual == expected
+}
+
+## Opening the source changes the document and camera, clears selection and offers a return.
+expect {
+	selected = click(opened, "HouseA")?
+	source = click(selected, "Open source Prefab")?
+	scene = view(source)
+	back = click(source, "Back to village")?
+	placed = scene.nodes.keep_oks(
+		|node| match node {
+			Prefab(p) if p.changes.is_empty() => Ok(p.prefab)
+			_ => Err(Other)
+		},
+	)
+	direction = Vec3.normalize(Vec3.sub(scene.camera.eye, scene.camera.target))
+	expected_direction = Vec3.normalize({ x: 10.0, y: 6.0, z: 13.0 })
+	actual =
+		\\Source: ${Str.inspect(has_text(source, "house_a Source Prefab 2 nodes"))}
+		\\Old selection: ${Str.inspect(has_text(source, "HouseA"))}
+		\\Unmodified Prefabs: ${Str.inspect(placed)}
+		\\Camera: ${Str.inspect(Vec3.length(Vec3.sub(direction, expected_direction)) < 0.001)}
+		\\Back to village: ${Str.inspect(view(back) == view(opened))}
+	expected =
+		\\Source: True
+		\\Old selection: False
+		\\Unmodified Prefabs: [23]
+		\\Camera: True
+		\\Back to village: True
+	actual == expected
+}
+
+## A Prefab that does not load leaves a message instead of a blank window.
+expect {
+	missing = loaded(init(config).model, "editor", [])
+	has_text(missing, "Cannot open prefab/village in examples/village")
+}
+
+## A refused start shows its reason, loads nothing and ignores the save keys.
+expect {
+	start = init({ ..config, args: ["examples/village", "prefab/inn"] })
+	next = send(start.model, save_keys)
+	{ loads: start.commands, sends: next.commands, shown: has_text(next.model, "no Prefab named prefab/inn") } == { loads: [], sends: [], shown: True }
+}
+
+## Another project opens with its own names in the menus and in the save.
+expect {
+	yard_config = { ..config, args: ["/games/orchard", "prefab/yard"], assets: [icons, "prefab/house_a", "prefab/yard"] }
+	yard = assets.map(|entry| if (entry.name == village) { ..entry, name: "prefab/yard" } else entry)
+	open = loaded(init(yard_config).model, "editor", yard)
+	moved = click(tap(click(open, "HouseA")?, [move_mode]), "+0.5")?
+	menu = click(moved, "Prefab")?
+	saves = send(moved, save_keys).commands.keep_oks(
+		|command| match command {
+			SavePrefab({ prefab, .. }) => Ok(prefab)
+			_ => Err(Other)
+		},
+	)
+	actual =
+		\\Assets: ${launch(yard_config).assets}
+		\\Project: ${Str.inspect(has_text(open, "games/orchard"))}
+		\\Menu: ${Str.inspect(has_text(menu, "Save yard Open prefab/house_a"))}
+		\\Village: ${Str.inspect(has_text(menu, "village"))}
+		\\Saves: ${Str.inspect(saves)}
+	actual ==
+		\\Assets: /games/orchard/assets
+		\\Project: True
+		\\Menu: True
+		\\Village: False
+		\\Saves: ["prefab/yard"]
+}
+
+## A small Prefab gets a nearer camera on its middle than one that fills the wide view.
+expect {
+	at = |x| { ..wall, path: [x.to_u64_wrap()], pos: { x, y: 0.0, z: 2.0 } }
+	seen = |xs| overview(assets.map(|entry| if (entry.name == village) { ..entry, content: Prefab(xs.map(at)) } else entry), village)
+	small = seen([4.0, 10.0])
+	large = seen([0.0, 90.0])
+	distance = |camera| Vec3.length(Vec3.sub(camera.eye, camera.target))
+	{ target: small.target, nearer: distance(small) < distance(large) } == { target: { x: 7.0, y: 0.0, z: 2.0 }, nearer: True }
+}
+
+## Moving HouseA changes its local value, wall, window and box in the very next Scene.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	scene = view(moved)
+	xs = village_changes(scene).keep_oks(
+		|change| match change {
+			Replace(path, Group(_, [Draw(d)])) => Ok({ path, x: d.pos.x })
+			Replace(path, Collider(c)) => Ok({ path, x: c.pos.x })
+			_ => Err(Other)
+		},
+	)
+	{ position: has_text(moved, "POSITION x 4.5 y 2.0 z 1.0"), xs } == {
+		position: True,
+		xs: [
+			{
+				path: [
+					11,
+					22,
+					33,
+				],
+				x: 5.5,
+			},
+			{
+				path: [
+					11,
+					22,
+					66,
+				],
+				x: 8.5,
+			},
+			{ path: [11, 55], x: 5.5 },
+		],
+	}
+}
+
+## Six yaw steps turn local +X toward -Z. The wall, window and box turn together.
+expect {
+	var $current = with_house_a(rotate_mode)?
+	for _ in (0.U64).until(6) {
+		$current = click($current, "+15 deg yaw")?
+	}
+	scene = view($current)
+	# Read the transformed coordinates to a thousandth of a unit.
+	thousandths = |value| (value * 1000.0 + 0.5).div_floor_by(1.0).to_i32_wrap()
+	pose = |node| {
+		x: thousandths(node.pos.x),
+		z: thousandths(node.pos.z),
+		yaw_component: thousandths(node.rot.y),
+	}
+	turned = village_changes(scene).keep_oks(
+		|change| match change {
+			Replace(_, Group(_, [Draw(d)])) => Ok(Leaf(pose(d)))
+			Replace(_, Collider(c)) => Ok(Bounds(pose(c)))
+			_ => Err(Other)
+		},
+	)
+	draw = Leaf({
+		x: 4000,
+		z: 0,
+		yaw_component: 707,
+	})
+	{ displayed: has_text($current, "rot 0.0, 0.707, 0.0, 0.707"), turned } == {
+		displayed: True,
+		turned: [
+			draw,
+			Bounds({
+				x: 5000,
+				z: -3000,
+				yaw_component: 707,
+			}),
+			draw,
+		],
+	}
+}
+
+## Scaling survives a selection change. HouseA loses its outline but keeps its placement.
+expect {
+	scaled = click(with_house_a(scale_mode)?, "+0.125")?
+	switched = click(scaled, "HouseB")?
+	sizes = village_changes(view(switched)).keep_oks(
+		|change| match change {
+			Replace([11, ..], Draw(d)) => Ok(d.scale.x)
+			Replace([11, ..], Collider({ shape: Box(half), .. })) => Ok(half.x)
+			_ => Err(Other)
+		},
+	)
+	{ displayed: has_text(scaled, "SCALE x 1.125 y 1.125 z 1.125"), sizes } == {
+		displayed: True,
+		sizes: [
+			1.125,
+			1.125,
+			1.125,
+		],
+	}
+}
+
+## Inspecting the shared house shows the original and keeps unsaved village edits on return.
+expect {
+	selected = with_house_a(move_mode)?
+	moved = click_nth(selected, { text: "-0.5", index: 2 })?
+	source = click(moved, "Open source Prefab")?
+	original = click(selected, "Open source Prefab")?
+	back = click(source, "Back to village")?
+	reselected = click(back, "HouseA")?
+	{ source: view(source).nodes, village: view(reselected).nodes } == {
+		source: view(original).nodes,
+		village: view(moved).nodes,
+	}
+}
+
+## Opposite position steps restore the original placement on every axis.
+expect {
+	selected = with_house_a(move_mode)?
+	walk = |from, { x, y, z }| click_nth(click_nth(click_nth(from, { text: x, index: 0 })?, { text: y, index: 1 })?, { text: z, index: 2 })
+	offset = walk(selected, { x: "-0.5", y: "+0.5", z: "-0.5" })?
+	restored = walk(offset, { x: "+0.5", y: "-0.5", z: "+0.5" })?
+	{ offset: has_text(offset, "POSITION x 3.5 y 2.5 z 0.5"), restored: view(restored).nodes == view(selected).nodes } == { offset: True, restored: True }
+}
+
+## Local steps follow the turned axis lines. World steps follow the village.
+expect {
+	var $turned = with_house_a(rotate_mode)?
+	for _ in (0.U64).until(6) {
+		$turned = click($turned, "+15 deg yaw")?
+	}
+	local = tap($turned, [move_mode])
+	world = click(local, "Local")?
+	x_line = |model| view(model).debug.lines.find_first(|line| line.depth == OnTop).map_ok(|line| Vec3.normalize(Vec3.sub(line.to, line.from))) ?? Vec3.zero
+	near = |found, wanted| Vec3.length(Vec3.sub(found, wanted)) < 0.001
+	actual =
+		\\Local step: ${Str.inspect(has_text(click(local, "+0.5")?, "POSITION x 4.0 y 2.0 z 0.5"))}
+		\\Local line: ${Str.inspect(near(x_line(local), { x: 0.0, y: 0.0, z: -1.0 }))}
+		\\World step: ${Str.inspect(has_text(click(world, "+0.5")?, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\World line: ${Str.inspect(near(x_line(world), { x: 1.0, y: 0.0, z: 0.0 }))}
+	actual ==
+		\\Local step: True
+		\\Local line: True
+		\\World step: True
+		\\World line: True
+}
+
+## Each Edit mode offers only its own steps. Select offers none.
+expect {
+	selected = click(opened, "HouseA")?
+	steps = [
+		10,
+		move_mode,
+		rotate_mode,
+		scale_mode,
+	].map(
+		|mode| labels(view(tap(selected, [mode])).ui, 0).map(|item| item.text).keep_if(|text| text.starts_with("+")),
+	)
+	steps == [
+		[],
+		["+0.5", "+0.5", "+0.5"],
+		["+15 deg yaw"],
+		["+0.125"],
+	]
+}
+
+## A menu opens from its title. Its items work, and any other press closes it.
+expect {
+	menu = click(opened, "Prefab")?
+	source = click(menu, "Open prefab/house_a")?
+	back = click(click(source, "Prefab")?, "Back to village")?
+	is_open = |model, item| click(model, item).is_ok()
+	actual =
+		\\Opens: ${Str.inspect(is_open(menu, "Open prefab/house_a"))}
+		\\Source: ${Str.inspect(has_text(source, "house_a Source Prefab"))}
+		\\No View menu in a source: ${Str.inspect(!is_open(source, "View"))}
+		\\Back: ${Str.inspect(view(back) == view(opened))}
+		\\Same title closes: ${Str.inspect(is_open(click(menu, "Prefab")?, "Open prefab/house_a"))}
+		\\Another title switches: ${Str.inspect(is_open(click(menu, "View")?, "Grid 2"))}
+		\\Press outside closes: ${Str.inspect(is_open(tap(menu, []), "Open prefab/house_a"))}
+	actual ==
+		\\Opens: True
+		\\Source: True
+		\\No View menu in a source: True
+		\\Back: True
+		\\Same title closes: False
+		\\Another title switches: True
+		\\Press outside closes: False
+}
+
+## Escape closes an open menu.
+expect {
+	menu = click(opened, "View")?
+	closed = send(menu, { ..still, pressed: [Key.code(Escape)] }).model
+	view(closed) == view(opened)
+}
+
+## Framing aims at the edited house and the same button returns to the village.
+expect {
+	selected = click(opened, "HouseA")?
+	close = click(selected, "Frame Group")?
+	back = click(close, "Whole village")?
+	distance = |model| {
+		camera_now = view(model).camera
+		Vec3.length(Vec3.sub(camera_now.eye, camera_now.target))
+	}
+	distance(close) < distance(selected) and view(back).camera == view(selected).camera
+}
+
+## Shrinking a Group stops before a box could collapse.
+expect {
+	var $current = with_house_a(scale_mode)?
+	for _ in (0.U64).until(8) {
+		$current = click($current, "-0.125")?
+	}
+	has_text($current, "SCALE x 0.125 y 0.125 z 0.125")
+}
+
+## HouseA starts at (4, 2, 1). At spacing 2 the halfway Z rounds up.
+expect {
+	selected = with_house_a(move_mode)?
+	grid = click(click(selected, "View")?, "Grid 2")?
+	snapped = click(grid, "Snap 2")?
+	again = click(snapped, "Snap 2")?
+	expected = click_nth(click_nth(selected, { text: "+0.5", index: 2 })?, { text: "+0.5", index: 2 })?
+	markers = view(grid).nodes.keep_oks(
+		|node| match node {
+			Draw(d) if d.id == 3 => Ok(d.pos)
+			_ => Err(Other)
+		},
+	)
+	changes = village_changes(view(snapped))
+	window = changes.keep_oks(
+		|change| match change {
+			Replace([11, 55], Group(_, [Draw(d)])) => Ok(d.pos.z)
+			_ => Err(Other)
+		},
+	)
+	expected_pos = {
+		x: 4.0.F32,
+		y: 2.0.F32,
+		z: 2.0.F32,
+	}
+	displayed = has_text(snapped, "POSITION x 4.0 y 2.0 z 2.0")
+	actual =
+		\\Marker: ${Str.inspect(markers == [expected_pos])}
+		\\Properties: ${Str.inspect(displayed)}
+		\\Window: ${Str.inspect(window == [2.0])}
+		\\Matches property edits: ${Str.inspect(changes == village_changes(view(expected)))}
+		\\Repeat: ${Str.inspect(view(again) == view(snapped))}
+	actual ==
+		\\Marker: True
+		\\Properties: True
+		\\Window: True
+		\\Matches property edits: True
+		\\Repeat: True
+}
+
+## At ground level the guide clears the paving and Snap keeps the Group at Y zero.
+expect {
+	var $current = with_house_a(move_mode)?
+	for _ in (0.U64).until(4) {
+		$current = click_nth($current, { text: "-0.5", index: 1 })?
+	}
+	offset = click($current, "-0.5")?
+	snapped = click(offset, "Snap 1")?
+	scene = view(offset)
+	markers = scene.nodes.keep_oks(
+		|node| match node {
+			Draw(d) if d.id == 3 => Ok(d.pos.y)
+			_ => Err(Other)
+		},
+	)
+	grid = scene.debug.lines.keep_if(|line| line.depth == Tested and line.from.y > 0.0)
+	actual =
+		\\Marker: ${Str.inspect(markers)}
+		\\Grid lines: ${Str.inspect(grid.len())}
+		\\Position: ${Str.inspect(has_text(snapped, "POSITION x 4.0 y 0.0 z 1.0"))}
+	actual ==
+		\\Marker: [0.25]
+		\\Grid lines: 10
+		\\Position: True
+}
+
+saved_file : List({ id : U64, pos : Vec3.Vec3 }) -> Manifest
+saved_file = |moves| assets.map(
+	|entry| match entry.content {
+		Prefab(nodes) if entry.name == village => {
+			..entry,
+			content: Prefab(
+				nodes.map(
+					|node| match moves.find_first(|move| node.path == [move.id]) {
+						Ok({ pos, .. }) => { ..node, pos }
+						Err(_) => node
+					},
+				),
+			),
+		}
+		_ => entry
+	},
+)
+
+# The app's Commands never come from `click`, so a save goes through the keys.
+save_keys : Vocabulary.Input
+save_keys = { ..still, held: [Key.code(LeftSuper), Key.code(S)], pressed: [Key.code(S)] }
+
+send : Model, Vocabulary.Input -> { model : Model, commands : List(Command) }
+send = |model, input| step(model, input, QueryResults.empty, 0.01)
+
+answered : Vocabulary.Input, [Saved, Failed(Vocabulary.SaveError)] -> Vocabulary.Input
+answered = |input, result| { ..input, saves: [{ prefab: village, result }] }
+
+moved_a : Vec3.Vec3
+moved_a = { x: 4.5, y: 2.0, z: 1.0 }
+
+moved_b : Vec3.Vec3
+moved_b = { x: 9.0, y: 0.0, z: 9.0 }
+
+## Save is in the menu only while an edit is unsaved. It sends the changed field of the changed Group alone.
+expect {
+	selected = with_house_a(move_mode)?
+	moved = click(selected, "+0.5")?
+	menu = click(moved, "Prefab")?
+	item = labels(view(menu).ui, 0).find_first(|label| label.text == "Save village") ? |_| NotFound
+	saved = tap_with(menu, { input: press, over: [item.id] })
+	sent = [SavePrefab({ prefab: village, groups: [{ id: 11, pos: Set(moved_a), rot: Keep, scale: Keep }] })]
+	actual =
+		\\Before an edit: ${Str.inspect(has_text(click(selected, "Prefab")?, "Save village"))}
+		\\Mark: ${Str.inspect([selected, moved].map(|model| has_text(model, "Unsaved")))}
+		\\Menu: ${Str.inspect(saved.commands == sent)}
+		\\Command S: ${Str.inspect(send(moved, save_keys).commands == sent)}
+		\\Control S: ${Str.inspect(send(moved, { ..save_keys, held: [Key.code(LeftControl), Key.code(S)] }).commands == sent)}
+		\\S alone: ${Str.inspect(send(moved, { ..save_keys, held: [Key.code(S)] }).commands.len())}
+		\\Nothing to save: ${Str.inspect(send(selected, save_keys).commands.len())}
+	actual ==
+		\\Before an edit: False
+		\\Mark: [False, True]
+		\\Menu: True
+		\\Command S: True
+		\\Control S: True
+		\\S alone: 0
+		\\Nothing to save: 0
+}
+
+## After a save the mark says Saved. An edit in the step that gets the result stays unsaved.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	pending = send(moved, save_keys).model
+	saved = send(pending, answered(still, Saved)).model
+	plus = labels(view(pending).ui, 0).find_first(|label| label.text == "+0.5") ? |_| NotFound
+	edited = tap_with(pending, { input: answered(press, Saved), over: [plus.id] }).model
+	again = send(edited, save_keys).commands
+	actual =
+		\\Saved: ${Str.inspect(has_text(saved, "Saved") and !has_text(saved, "Unsaved"))}
+		\\Edited: ${Str.inspect(has_text(edited, "Unsaved") and !has_text(edited, "Saved"))}
+		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, groups: [{ id: 11, pos: Set({ ..moved_a, x: 5.0 }), rot: Keep, scale: Keep }] })])}
+	actual ==
+		\\Saved: True
+		\\Edited: True
+		\\Next save: True
+}
+
+## A failed save names its reason and keeps the edit. The next edit clears the reason, and a selection does not.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	failed = send(send(moved, save_keys).model, answered(still, Failed(WriteFailed("/work/assets/prefabs/village.json: Permission denied")))).model
+	reason = "Not saved. village.json: Permission denied"
+	actual =
+		\\Reason: ${Str.inspect(has_text(failed, reason) and has_text(failed, "Unsaved"))}
+		\\Edit: ${Str.inspect(has_text(failed, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\After a selection: ${Str.inspect(has_text(click(failed, "HouseB")?, reason))}
+		\\After an edit: ${Str.inspect(has_text(click(failed, "+0.5")?, reason))}
+		\\After the next save: ${Str.inspect(has_text(send(failed, save_keys).model, reason))}
+		\\Same Command: ${Str.inspect(send(failed, save_keys).commands == send(moved, save_keys).commands)}
+	actual ==
+		\\Reason: True
+		\\Edit: True
+		\\After a selection: True
+		\\After an edit: False
+		\\After the next save: False
+		\\Same Command: True
+}
+
+## The new tree can come before or after the result. Both keep the selection, Edit mode, framing and open menu.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	open = click(click(moved, "Frame Group")?, "View")?
+	pending = send(open, save_keys).model
+	file = saved_file([{ id: 11, pos: moved_a }])
+	before = send(loaded(pending, "editor", file), answered(still, Saved)).model
+	after = loaded(send(pending, answered(still, Saved)).model, "editor", file)
+	actual =
+		\\Same view: ${Str.inspect(view(before) == view(after))}
+		\\Camera: ${Str.inspect(view(before).camera == view(open).camera)}
+		\\Menu and mode: ${Str.inspect(has_text(before, "Grid 2") and has_text(before, "+0.5"))}
+		\\Placement: ${Str.inspect(has_text(before, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\Saved: ${Str.inspect(has_text(before, "Saved") and !has_text(before, "Unsaved"))}
+		\\Reopened: ${Str.inspect(has_text(click(loaded(init(config).model, "editor", file), "HouseA")?, "POSITION x 4.5 y 2.0 z 1.0"))}
+	actual ==
+		\\Same view: True
+		\\Camera: True
+		\\Menu and mode: True
+		\\Placement: True
+		\\Saved: True
+		\\Reopened: True
+}
+
+## A new tree brings an agent's placement of HouseB and keeps the unsaved edit of HouseA, also while a source is open.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	source = click(moved, "Open source Prefab")?
+	file = saved_file([{ id: 44, pos: moved_b }])
+	back = click(loaded(source, "editor", file), "Back to village")?
+	seen = [loaded(moved, "editor", file), back].map(
+		|model| {
+			house_b = click(model, "HouseB")
+			house_a = click(model, "HouseA")
+			lists = |found, text| found.map_ok(|each| has_text(each, text)) ?? False
+			lists(house_b, "POSITION x 9.0 y 0.0 z 9.0") and lists(house_a, "POSITION x 4.5 y 2.0 z 1.0")
+		},
+	)
+	sent = send(back, save_keys).commands
+	only_a = sent.join_map(
+		|command| match command {
+			SavePrefab({ groups, .. }) => groups.map(|group| group.id)
+			_ => []
+		},
+	)
+	{ seen, source: has_text(loaded(source, "editor", file), "house_a Source Prefab"), only_a } == { seen: [True, True], source: True, only_a: [11] }
+}
+
+saves_of : List({ id : U64, pos : Vec3.Vec3 }) -> List(Command)
+saves_of = |moves| [SavePrefab({ prefab: village, groups: moves.map(|{ id, pos }| { id, pos: Set(pos), rot: Keep, scale: Keep }) })]
+
+# The file after someone removed HouseA from it.
+without_a : Manifest -> Manifest
+without_a = |manifest| manifest.map(
+	|entry| match entry.content {
+		Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.drop_if(|node| node.path.starts_with([11]))) }
+		_ => entry
+	},
+)
+
+no_group : Vocabulary.Input
+no_group = answered(still, Failed(UnknownGroup(11)))
+
+lost_a = "The edit of HouseA had no Group to go to"
+
+## A save goes on without a Group that the file lost. The bar names it, and the Tree shows the file.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	both = click(click(moved, "HouseB")?, "+0.5")?
+	b_pos = { x: 4.5, y: 2.0, z: 1.0 }
+	file = without_a(saved_file([{ id: 44, pos: b_pos }]))
+	sent = send(both, save_keys)
+	again = send(sent.model, no_group)
+	before = send(loaded(again.model, "editor", file), answered(still, Saved)).model
+	after = loaded(send(again.model, answered(still, Saved)).model, "editor", file)
+	edited = click(before, "+0.5")?
+	actual =
+		\\First: ${Str.inspect(sent.commands == saves_of([{ id: 44, pos: b_pos }, { id: 11, pos: moved_a }]))}
+		\\Second: ${Str.inspect(again.commands == saves_of([{ id: 44, pos: b_pos }]))}
+		\\Same view: ${Str.inspect(view(before) == view(after))}
+		\\Lost: ${Str.inspect(has_text(before, lost_a))}
+		\\Saved: ${Str.inspect(has_text(before, "Saved") and !has_text(before, "Unsaved"))}
+		\\HouseA in the Tree: ${Str.inspect(click(before, "HouseA").is_ok())}
+		\\HouseB: ${Str.inspect(has_text(before, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\Lost after an edit: ${Str.inspect(has_text(edited, lost_a))}
+		\\Lost after the next save: ${Str.inspect(has_text(send(edited, save_keys).model, lost_a))}
+	actual ==
+		\\First: True
+		\\Second: True
+		\\Same view: True
+		\\Lost: True
+		\\Saved: True
+		\\HouseA in the Tree: False
+		\\HouseB: True
+		\\Lost after an edit: True
+		\\Lost after the next save: False
+}
+
+## If the lost Group had the only edit, the Editor reads the file again and does not say Saved.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	again = send(send(moved, save_keys).model, no_group)
+	seen = loaded(send(again.model, answered(still, Saved)).model, "editor", without_a(assets))
+	{ commands: again.commands, lost: has_text(seen, lost_a), saved: has_text(seen, "Saved") } == { commands: saves_of([]), lost: True, saved: False }
+}
+
+## A lost Group keeps its edit while the second save fails.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	again = send(send(moved, save_keys).model, no_group).model
+	failed = send(again, answered(still, Failed(WriteFailed("disk full")))).model
+	{ reason: has_text(failed, "Not saved. disk full"), edit: has_text(failed, "POSITION x 4.5 y 2.0 z 1.0"), next: send(failed, save_keys).commands } == { reason: True, edit: True, next: saves_of([{ id: 11, pos: moved_a }]) }
+}

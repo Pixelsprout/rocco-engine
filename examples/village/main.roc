@@ -646,6 +646,21 @@ expect {
 ## The smoke rises from the chimney in House A's Prefab.
 expect ready_test_model.layout.chimney == Ok({ pos: { x: -6.0, y: 5.0, z: 2.0 }, rot: Quat.identity, scale: unit })
 
+## A placement saved on House A's Group moves its Prefab, window, chimney and
+## walking box together. A turn of 90 degrees takes (x, z) to (z, -x).
+expect {
+	turn = { x: 0.0, y: 0.70710677, z: 0.0, w: 0.70710677 }
+	village = read_village(village_manifest_with({ pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: turn, scale: V.scale(unit, 0.5) }))
+	layout = village.layout
+	is_at = |pos, wanted| V.length(V.sub(pos, wanted)) < 0.0001
+	house = layout.placements.find_first(|placement| placement.group == 10)?
+	window = village.prepared.source.find_first(|placement| placement.group == 10)?.draw
+	chimney = layout.chimney?
+	box = layout.boxes.find_first(|each| is_at(each.pos, { x: 1.5, y: 1.5, z: 3.2 }))?
+	walks = [{ x: 1.5, y: 1.7, z: 4.9 }, { x: 3.0, y: 1.7, z: 3.2 }, { x: -6.4, y: 1.7, z: 1.0 }].map(|point| blocked(layout.boxes, point))
+	is_at(house.pos, { x: 1.0, y: 0.0, z: 0.0 }) and is_at(house.scale, V.scale(unit, 0.5)) and is_at(window.pos, { x: 0.5, y: 0.0, z: 4.2 }) and is_at(window.scale, V.scale(unit, 0.5)) and is_at(chimney.pos, { x: 2.0, y: 2.5, z: 3.0 }) and is_at(box.half, { x: 1.5, y: 1.5, z: 1.0 }) and walks == [Bool.True, Bool.False, Bool.False]
+}
+
 ## With shadow casting off, a Change stops each static Draw casting.
 expect {
 	model = { ..ready_test_model, vegetation: Vegetation.configure(ready_test_model.vegetation, "casting") }
@@ -762,7 +777,11 @@ fake_info = |{ path, mesh, kind }| {
 # A cut-down village: a tree, a plant and a window of its own, a house of
 # static parts with a box, and the static props with a box.
 village_manifest : Vocabulary.Manifest
-village_manifest = [
+village_manifest = village_manifest_with({ pos: V.zero, rot: Quat.identity, scale: unit })
+
+# The same village with a placement on House A's Group.
+village_manifest_with : { pos : Vec3, rot : Vocabulary.Quat, scale : Vec3 } -> Vocabulary.Manifest
+village_manifest_with = |{ pos, rot, scale }| [
 	{
 		..plain_entry,
 		name: "prefab/village",
@@ -773,7 +792,7 @@ village_manifest = [
 			fake_node({ path: [3], name: "prefab/village_static", kind: Prefab("prefab/village_static"), pos: V.zero }),
 			fake_node({ path: [4], name: "Trees/CommonTree_12", kind: fake_draw("mesh/CommonTree_1"), pos: { x: 5.0, y: 0.0, z: 2.0 } }),
 			fake_node({ path: [5], name: "Foliage/Grass_Common_Short2", kind: fake_draw("mesh/Grass_Common_Short"), pos: { x: -3.0, y: 0.0, z: 4.0 } }),
-			{ ..fake_node({ path: [6], name: "HouseA", kind: Group, pos: V.zero }), properties: [{ name: "group", value: I64(10) }] },
+			{ ..fake_node({ path: [6], name: "HouseA", kind: Group, pos }), rot, scale, properties: [{ name: "group", value: I64(10) }] },
 			fake_node({ path: [6, 7], name: "prefab/house_a", kind: Prefab("prefab/house_a"), pos: V.zero }),
 			fake_node({ path: [6, 8], name: "HouseA/Window_Wide_Round12", kind: fake_draw("mesh/Window_Wide_Round1"), pos: { x: -8.4, y: 0.0, z: -1.0 } }),
 		]),

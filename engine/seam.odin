@@ -14,7 +14,7 @@ Game_Calls :: struct {
 	drop_model: proc(model: rawptr),
 }
 
-// Runs Quit. The Seam runs Load and Unload itself, because they change the
+// Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they change the
 // Packs that the upload pass reads.
 Command_Runner :: #type proc(command: Command)
 
@@ -37,9 +37,13 @@ Seam :: struct {
 	prefabs:        Prefab_Cache,
 	expand_buffers: [2]Prefab_Buffers,
 	expand_slot:    int,
+	// The kinds of typed id with bit 63 that a debug build has logged.
+	reserved_logged: Id_Kinds,
 	// The next step takes these. They answer curr's queries.
 	results: Query_Results,
 	search:  Query_Search,
+	// The next step takes these, one for each SavePrefab of the last step.
+	saves:   Roc_List(Prefab_Save),
 }
 
 // The first Game call. ADR 0007 puts launch before init, so the host holds
@@ -106,6 +110,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	span := span_open()
 
 	input := Input {
+		saves    = s.saves,
 		held     = roc_list_from_slice(step_input.held),
 		pressed  = roc_list_from_slice(step_input.pressed),
 		mouse    = {dx = step_input.mouse.x, dy = step_input.mouse.y},
@@ -126,6 +131,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	result := s.calls.step(s.model, input, s.results, dt)
 	s.model = result.model
 	s.results = {}
+	s.saves = {}
 	span = span_close(spans, .Step, span)
 	stepped := time.tick_now()
 	if commands_json != nil {
@@ -234,12 +240,15 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 @(private = "file")
 seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool, plays: []Play_Command) {
 	pending := make([dynamic]Play_Command, context.temp_allocator)
+	saves := make([dynamic]Prefab_Save, context.temp_allocator)
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
 			seam_request(s, &command.payload.load)
 		case .Unload:
 			pack_unload(s.packs, roc_str_string(&command.payload.unload))
+		case .SavePrefab:
+			append(&saves, seam_save_prefab(s, &command.payload.save_prefab))
 		case .Quit:
 			quit = true
 			s.run_command(command)
@@ -255,6 +264,7 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 		system.eprintln(line)
 	}
 	roc_list_decref(commands)
+	s.saves = roc_list_from_slice(saves[:])
 	return quit, pending[:]
 }
 
@@ -276,6 +286,50 @@ seam_request :: proc(s: ^Seam, load: ^Load_Command) {
 		assets[i] = roc_str_string(&name)
 	}
 	pack_request(s.packs, roc_str_string(&load.pack), assets)
+}
+
+@(private = "file")
+seam_save_vec3 :: proc(field: Save_Prefab_Vec3) -> Maybe([3]f32) {
+	return vec3_array(field.payload.set) if field.tag == .Set else nil
+}
+
+@(private = "file")
+seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
+	groups := save.groups.elements[:save.groups.length]
+	placements := make([]Prefab_Placement, len(groups), context.temp_allocator)
+	for g, i in groups {
+		p := Prefab_Placement{id = g.id, pos = seam_save_vec3(g.pos), scale = seam_save_vec3(g.scale)}
+		if g.rot.tag == .Set {
+			rot := g.rot.payload.set
+			p.rot = [4]f32{rot.x, rot.y, rot.z, rot.w}
+		}
+		placements[i] = p
+	}
+	name := roc_str_string(&save.prefab)
+	out := Prefab_Save{prefab = roc_str_from_slice(name), result = {tag = .Failed}}
+	failed := &out.result.payload.failed
+	switch err in prefab_save(s.packs, name, placements) {
+	case nil:
+		out.result.tag = .Saved
+	case Prefab_Save_Not_Loaded:
+		failed.tag = .NotLoaded
+	case Prefab_Save_Unknown_Group:
+		failed^ = {payload = {unknown_group = u64(err)}}
+		failed.tag = .UnknownGroup
+	case Prefab_Save_Not_Finite:
+		failed^ = {payload = {not_finite = u64(err)}}
+		failed.tag = .NotFinite
+	case Prefab_Save_Bad_Prefab:
+		failed^ = {payload = {bad_prefab = roc_str_from_slice(string(err))}}
+		failed.tag = .BadPrefab
+	case Prefab_Save_Not_Supported:
+		failed^ = {payload = {not_supported = roc_str_from_slice(string(err))}}
+		failed.tag = .NotSupported
+	case Prefab_Save_Write_Failed:
+		failed^ = {payload = {write_failed = roc_str_from_slice(string(err))}}
+		failed.tag = .WriteFailed
+	}
+	return out
 }
 
 // loaded consumes the box, the pack name and the manifest, as step does.
@@ -446,7 +500,11 @@ seam_expand :: proc(s: ^Seam) {
 @(private = "file")
 seam_view :: proc(s: ^Seam) -> Scene {
 	roc_incref_box(s.model)
-	return s.calls.view(s.model)
+	scene := s.calls.view(s.model)
+	when ODIN_DEBUG {
+		reserved_ids_check(&s.reserved_logged, scene.nodes.elements[:scene.nodes.length], scene.ui.elements[:scene.ui.length])
+	}
+	return scene
 }
 
 seam_shutdown :: proc(s: ^Seam) {
@@ -455,6 +513,7 @@ seam_shutdown :: proc(s: ^Seam) {
 	}
 	roc_decref(s.curr)
 	roc_decref(s.results)
+	roc_list_decref(s.saves)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

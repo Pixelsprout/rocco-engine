@@ -196,3 +196,13 @@ expect {
 		prefab: { ..village, groups: [{ ..house_a, rot: Quat.identity, scale: Vec3.one }, house_b] },
 	}
 }
+
+## Reloading the Prefab shows its new placements and keeps the selected Group, but not one that is gone.
+expect {
+	selected = start.step(select_a).model
+	newer = { ..village, groups: [house_b, { ..house_a, pos: moved }] }
+	{ kept: selected.reload(newer).view().preview, gone: selected.reload({ ..village, groups: [house_b] }).view().properties } == {
+		kept: { prefab: newer, selection: Selected(house_a.path) },
+		gone: NoSelection,
+	}
+}

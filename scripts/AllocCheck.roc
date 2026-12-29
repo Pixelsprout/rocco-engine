@@ -54,7 +54,7 @@ expectations = [
 	{ game: "cards", dev_allocs: 2, speed_allocs: 2, reallocs: 1 },
 	{ game: "entity-game", dev_allocs: 42, speed_allocs: 33, reallocs: 0 },
 	{ game: "pong", dev_allocs: 6, speed_allocs: 6, reallocs: 1 },
-	{ game: "tutorial/10-animation", dev_allocs: 11, speed_allocs: 10, reallocs: 4 },
+	{ game: "tutorial/10-animation", dev_allocs: 12, speed_allocs: 11, reallocs: 4 },
 ]
 
 # A bare numeric literal would be a Dec, which prints as "240.0".
@@ -379,7 +379,7 @@ expect {
 	expected =
 		\\runs: 8
 		\\first: Ok({ binary: "cards_alloc_dev.bin", game: "cards", label: "cards --opt=dev", opt: Dev, want: { allocs: 2, reallocs: 1 } })
-		\\last: Ok({ binary: "10-animation_alloc_speed.bin", game: "tutorial/10-animation", label: "tutorial/10-animation --opt=speed", opt: Speed, want: { allocs: 10, reallocs: 4 } })
+		\\last: Ok({ binary: "10-animation_alloc_speed.bin", game: "tutorial/10-animation", label: "tutorial/10-animation --opt=speed", opt: Speed, want: { allocs: 11, reallocs: 4 } })
 	actual == expected
 }
 

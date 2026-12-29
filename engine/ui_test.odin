@@ -191,11 +191,11 @@ test_ui_text_draws_one_glyph_quad_per_visible_character_from_the_baseline :: pro
 	baseline := f32(45)
 	testing.expect_value(t, a.kind, Ui_Quad_Kind.Glyph)
 	expect_rect_near(t, a.rect, {10 - 5, baseline - 23, 26, 28})
-	expect_rect_near(t, a.uv, {230.0 / 256, 64.0 / 287, 1, 92.0 / 287})
+	expect_rect_near(t, a.uv, {230.0 / 256, 64.0 / FONT_ATLAS_HEIGHT, 1, 92.0 / FONT_ATLAS_HEIGHT})
 	testing.expect_value(t, a.color, [4]f32{1, 0, 0, 1})
 	space := f32(7.225806)
 	expect_rect_near(t, b.rect, {10 + 16.154839 + space - 4, baseline - 23, 24, 28})
-	expect_rect_near(t, b.uv, {0, 94.0 / 287, 24.0 / 256, 122.0 / 287})
+	expect_rect_near(t, b.uv, {0, 94.0 / FONT_ATLAS_HEIGHT, 24.0 / 256, 122.0 / FONT_ATLAS_HEIGHT})
 }
 
 @(test)
@@ -214,6 +214,101 @@ test_ui_text_size_scales_by_the_dpi :: proc(t: ^testing.T) {
 		return
 	}
 	expect_rect_near(t, f.rec.ui_quads[0].rect, {-5, 25 - 23, 26, 28})
+}
+
+@(test)
+test_ui_text_measures_and_draws_in_its_font :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	mono := ui_text("iW", 32)
+	mono.payload.text.font = .JetBrainsMono
+	panel := ui_default_panel()
+	panel.background = RED
+	elements := []Element{ui_panel_of(panel, mono)}
+	scene := scene_ui(elements)
+	frame_fixture_draw(&f, scene, scene, 0)
+
+	if !testing.expect_value(t, len(f.rec.ui_quads), 3) {
+		return
+	}
+	expect_rect_near(t, f.rec.ui_quads[0].rect, {0, 0, 2 * 14.545455, 32})
+	w := FONT_GLYPHS[.JetBrainsMono]['W' - FONT_FIRST]
+	expect_rect_near(t, f.rec.ui_quads[2].rect, {14.545455 + f32(w.bearing.x), 25 + f32(w.bearing.y), f32(w.rect.z), f32(w.rect.w)})
+	testing.expect_value(t, f.rec.ui_quads[2].uv.y, f32(w.rect.y) / FONT_ATLAS_HEIGHT)
+}
+
+@(test)
+test_ui_border_draws_over_the_children_inside_the_panel :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	f.window = {size = {1920, 1080}, dpi = 2}
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	card := ui_rect(100, 50)
+	card.radius = 14
+	card.border = {width = 1, color = {g = 1, a = 0.5}}
+	elements := []Element{ui_panel_of(card, ui_panel_of(ui_rect(10, 10)))}
+	scene := scene_ui(elements)
+	frame_fixture_draw(&f, scene, scene, 0)
+
+	if !testing.expect_value(t, len(f.rec.ui_quads), 3) {
+		return
+	}
+	// The border takes no room, so the child stays in the corner.
+	testing.expect_value(t, f.rec.ui_quads[1].rect, [4]f32{0, 0, 20, 20})
+	border := f.rec.ui_quads[2]
+	testing.expect_value(t, border.kind, Ui_Quad_Kind.Border)
+	testing.expect_value(t, border.rect, [4]f32{0, 0, 200, 100})
+	testing.expect_value(t, border.radius, 28)
+	testing.expect_value(t, border.border, 2)
+	testing.expect_value(t, border.color, [4]f32{0, 1, 0, 0.5})
+	corner := ui_quad_vertices(border)[0]
+	testing.expect_value(t, corner.local, [2]f32{-100, -50})
+	testing.expect_value(t, corner.shape, [4]f32{100, 50, 28, f32(Ui_Quad_Kind.Border)})
+	testing.expect_value(t, corner.uv, [2]f32{2, 2})
+}
+
+@(test)
+test_ui_border_with_no_width_or_no_alpha_draws_nothing :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	flat, unseen := ui_rect(10, 10), ui_rect(10, 10)
+	flat.border = {color = RED}
+	unseen.border = {width = 2}
+	elements := []Element{ui_panel_of(flat), ui_panel_of(unseen)}
+	quads := ui_frame(f.ui, elements, f.window)
+	testing.expect_value(t, len(quads), 2)
+	for quad in quads {
+		testing.expect_value(t, quad.kind, Ui_Quad_Kind.Rect)
+	}
+}
+
+@(test)
+test_ui_border_of_a_clipped_child_is_cut_with_it :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	child := ui_rect(100, 100)
+	child.border = {width = 1, color = RED}
+	elements := []Element{ui_panel_of(ui_clip(ui_rect(40, 30)), ui_panel_of(child))}
+	quads := ui_frame(f.ui, elements, f.window)
+	border := quads[len(quads) - 1]
+	testing.expect_value(t, border.kind, Ui_Quad_Kind.Border)
+	testing.expect(t, border.clipped)
+	testing.expect_value(t, border.clip, [4]f32{0, 0, 40, 30})
 }
 
 // The expected metrics are the A, B and space entries of engine/font_baked.odin at the bake size.
@@ -299,7 +394,7 @@ test_ui_draws_a_character_outside_ascii_as_a_question_mark_and_logs_it_once :: p
 	if !testing.expect_value(t, len(f.rec.ui_quads), 1) {
 		return
 	}
-	expect_rect_near(t, f.rec.ui_quads[0].uv, {178.0 / 256, 64.0 / 287, 200.0 / 256, 93.0 / 287})
+	expect_rect_near(t, f.rec.ui_quads[0].uv, {178.0 / 256, 64.0 / FONT_ATLAS_HEIGHT, 200.0 / 256, 93.0 / FONT_ATLAS_HEIGHT})
 	testing.expect_value(t, f.ui.repairs_logged, bit_set[Ui_Repair]{.Bad_Char})
 }
 

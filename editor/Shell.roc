@@ -46,6 +46,17 @@ Shell :: {
 		}
 	}
 
+	## Put a newer copy of the open Prefab in its place. The Mods keep their
+	## Models, and the selection stays while its Group is still there.
+	reload : Shell, Editor.Prefab -> Shell
+	reload = |shell, prefab| {
+		selection = match shell.context.selection {
+			Selected(path) if Editor.resolve(prefab, path).is_ok() => Selected(path)
+			_ => NoSelection
+		}
+		{ ..shell, context: { prefab, selection } }
+	}
+
 	view : Shell -> View
 	view = |shell| {
 		tree: shell.tree.view(shell.context),
