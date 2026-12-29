@@ -20,6 +20,8 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 	none = { count: 0, clear: Scene.empty.environment.clear, entries: [] }
 
 	## Loads what the Pane shows, the chosen Prefab first, and unloads the rest.
+	## `list` has the Prefabs whose picture is in the view, because the host draws
+	## no other one.
 	## `drawn` is `QueryResults.ui.drawn`. A new `clear` colour makes each picture
 	## again. Nothing new loads while `is_busy`.
 	step : Pictures, { chosen : List(Wanted), list : List(Wanted), clear : Rgb, drawn : List(U64), is_busy : Bool } -> { pictures : Pictures, commands : List(Command) }
@@ -51,7 +53,7 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 			|entry| match entry.pack {
 				NoPack => False
 				Loading(_) => True
-				Loaded(_) => !entry.is_fresh and !entry.is_broken()
+				Loaded(_) => entry.is_drawing() and list.any(|each| each.name == entry.name)
 			},
 		)
 		needs_pack = |entry| entry.pack == NoPack and is_wanted(entry) and (!entry.is_fresh or (is_chosen(entry) and !entry.is_broken()))
@@ -299,6 +301,12 @@ expect {
 	busy = Pictures.none.step({ ..shows(tree, []), is_busy: True })
 	gone = second.pictures.step(shows(tree, [tree, yard]))
 	(busy.commands, gone.commands) == ([], [Unload("picture 2"), Load({ pack: "picture 3", assets: ["prefab/yard"] })])
+}
+
+## The host draws no picture outside the view, so a chosen Prefab in another row holds up no picture.
+expect {
+	out = first.pictures.loaded({ pack: "picture 1", manifest: file(tree, Vec3.zero) }).step(shows(tree, [inn]))
+	(out.commands, asks(out.pictures, tree)) == ([Load({ pack: "picture 2", assets: ["prefab/inn"] })], [{ id: 99, update: OnChange }, { id: 1, update: OnChange }])
 }
 
 ## A change of the choice loads the new one for its preview and lets the old one go.

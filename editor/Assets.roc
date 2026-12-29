@@ -125,7 +125,11 @@ Assets :: {
 		lines = lines_of(sections, grid_room(room).width)
 		want = |{ id, asset }| { id: model.ids.first + id, name: asset.name }
 		has_picture = |{ asset, .. }| is_prefab(asset.name) and asset.state != Missing
-		cells = seen_lines(model, { lines, room, spare: 0.0 }).join_map(
+		# The host draws no picture outside the view, and the app waits for each one
+		# that it loads. So a row that shows only its names must not count.
+		offset = offset_of(model, { lines, room })
+		shows_pictures = |{ top, .. }| top + picture_pad + picture.height > offset + 1.0 and top + picture_pad < offset + grid_room(room).height - 1.0
+		cells = lines.keep_if(shows_pictures).join_map(
 			|{ content, .. }| match content {
 				Cells(row) => row.keep_if(has_picture)
 				Caption(_) => []
@@ -996,4 +1000,22 @@ expect {
 	turned = drag([ids.preview])
 	other = send(turned, { x: 0.0, y: 0.0, pressed: [], held: [], over: [], events: [Clicked(106)] })
 	[turned, drag([ids.grid]), other].map(|model| model.wanted(shown).turn) == [{ yaw: 1.0, pitch: 0.5 }, { yaw: 0.0, pitch: 0.0 }, { yaw: 0.0, pitch: 0.0 }]
+}
+
+## A row that shows only its names needs no picture. The first row ends 164 pixels down, and its pictures end at 118.
+expect {
+	many = List.repeat({}, 100).map_with_index(|_, index| present("prefab/house-${(index + 100).to_str()}"))
+	first_at = |y| {
+		start = play(many, []).model
+		scrolled = {
+			..start,
+			scroll: start.scroll.update({
+				input: { ..still, pointer: { ..still.pointer, wheel: { dx: 0.0, dy: -y / 36.0 } } },
+				results: { ..results, ui: { ..results.ui, over: [ids.grid], scroll: [{ id: ids.grid, view: { width: 688.0, height: 260.0 }, content: { width: 688.0, height: 3500.0 } }] } },
+				focus: Focus.none,
+			}),
+		}
+		scrolled.wanted({ ..shown, assets: many }).list.first().map_ok(|each| each.name)
+	}
+	(first_at(110.0), first_at(125.0)) == (Ok("prefab/house-100"), Ok("prefab/house-104"))
 }
