@@ -234,6 +234,20 @@ expect {
 	[stepped, other].map(shown_degrees) == [Vec3.zero, Vec3.zero]
 }
 
+## A typed name shows in the Tree and in Properties, without the spaces at its ends. A blank one changes nothing.
+expect {
+	selected = start.step(select_a).model
+	named = |text| {
+		view = selected.step({ ..idle, properties: [Name(text)] }).model.view()
+		shown = match view.properties {
+			Group({ group, .. }) => group.name
+			NoSelection => "nothing"
+		}
+		(view.tree.rows.map(|row| row.name), shown)
+	}
+	["  The Inn ", "   ", ""].map(named) == [(["The Inn", "HouseB"], "The Inn"), (["HouseA", "HouseB"], "HouseA"), (["HouseA", "HouseB"], "HouseA")]
+}
+
 ## Reloading the Prefab shows its new placements and keeps the selected Group, but not one that is gone.
 expect {
 	selected = start.step(select_a).model
@@ -314,6 +328,14 @@ laws = {
 			second: Select(house_b.path),
 			expected: { ..laws_start, selection: Selected(house_b.path) },
 			missing: [Select(gone)],
+		},
+		{
+			name: "SetName",
+			current: SetName(path, house_a.name),
+			first: SetName(path, "Inn"),
+			second: SetName(path, " \"Old\" Inn "),
+			expected: with_a({ ..house_a, name: " \"Old\" Inn " }),
+			missing: [SetName(gone, "Inn")],
 		},
 		{
 			name: "SetPosition",

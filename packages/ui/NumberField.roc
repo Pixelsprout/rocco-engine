@@ -1,7 +1,7 @@
 import Button
 import Focus
-import KeyRepeat
 import Seam
+import TextLine
 import Ui
 import Widget
 
@@ -10,100 +10,83 @@ import Widget
 ## most one of them has the edit. The number stays in your Model: `update`
 ## says which field got a new one.
 ##
-## The field takes digits, a minus and a period. It has no selection, copy or
-## paste.
-NumberField :: { edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat }.{
+## It takes the editing keys, the copies and the pastes of a TextField. The
+## person can type digits, a minus and a period, and paste any text.
+NumberField :: { line : TextLine }.{
 
 	## One number. `limit` is what the field accepts: any finite number, or
-	## only one above zero, such as for a size.
-	Field : { id : U64, value : F32, limit : [NoLimit, AboveZero] }
+	## only one above zero, such as for a size. The `label` stands before the
+	## number in its own colour, such as the letter of an axis. `width` is the
+	## width of the box in pixels.
+	Field : { id : U64, value : F32, limit : [NoLimit, AboveZero], label : { str : Str, color : Ui.Rgba }, width : F32 }
 
-	## No field has the edit.
-	idle : NumberField
-	idle = { edit: NoEdit, repeat: KeyRepeat.idle }
+	## No field has the edit. Give it `Config.system`, so the field uses the
+	## person's own keys.
+	new : [MacOS, Windows, Other] -> NumberField
+	new = |system| { line: TextLine.new(system) }
 
 	## True while a field has the edit. Your own keys should wait then.
 	is_editing : NumberField -> Bool
-	is_editing = |number| number.edit != NoEdit
+	is_editing = |number| number.line.is_editing()
 
 	## Give it the events of `Button.update` and `Focus.update`, the focus of
 	## `Focus.update`, and the fields that the last `view` drew. The focus order
 	## holds the id of each field.
 	##
-	## A click on a field, Enter on the focused one and a Tab onto one start an
-	## edit. Enter applies the number and Escape drops it. Tab applies it and
-	## goes on. A press elsewhere applies it too, and so does a focus that moved
-	## away. Set `is_finished` to apply it for a reason of your own, such as the
-	## keys of a save.
+	## A press on a field, Enter on the focused one and a Tab onto one start an
+	## edit with the whole number selected, so the typed number takes its place.
+	## The next press puts the caret at the pointer. Enter applies the number
+	## and Escape drops it. Tab applies it and goes on. A press elsewhere applies
+	## it too, and so does a focus that moved away. Set `is_finished` to apply it
+	## for a reason of your own, such as the keys of a save.
 	##
 	## `applied` holds the new number. It is `Unchanged` if the person typed no
 	## other number. Text that is not a number in the limit never applies: the
 	## edit stays open, and a press elsewhere drops it. An edit ends when its
 	## field leaves `fields`.
-	update : NumberField, { input : { text : Str, held : List(U16), pressed : List(U16), ..input }, events : List(Widget.Event), focus : Focus, fields : List(Field), is_finished : Bool, dt : F32 } -> { number : NumberField, focus : Focus, applied : [Applied({ id : U64, value : F32 }), Unchanged] }
-	update = |number, { input, events, focus, fields, is_finished, dt }| {
-		open = match number.edit {
-			Edit(typing) if fields.any(|field| field.id == typing.id) => Edit(typing)
-			_ => NoEdit
-		}
-		keys = number.repeat.update({ input, keys: if (open == NoEdit) [] else editing_keys, dt })
-		ended = match open {
-			NoEdit => { edit: NoEdit, focus, applied: Unchanged }
-			Edit(typing) => {
-				typed = keys.fired.fold(insert(typing, input.text), press_key)
-				finish(typed, { reason: reason_to_end(typed.id, { input, events, focus, is_finished }), focus })
-			}
-		}
-		# The Enter that ends an edit is also a click on the focused field.
-		started = fields.find_first(
-			|{ id, .. }| {
-				is_tabbed = Seam.is_key_pressed(input, Tab) and ended.focus.is_on(id)
-				(is_tabbed or events.contains(Clicked(id))) and !is_edit_of(open, id)
+	##
+	## Send a `Copy` Command for each text in `copies`. A cut removes its text
+	## when `Input.copies` says that the clipboard has it.
+	update : NumberField, { input : TextLine.Input(_, _), results : TextLine.Results(_, _), events : List(Widget.Event), focus : Focus, fields : List(Field), is_finished : Bool, theme : Ui.Theme, dt : F32 } -> { number : NumberField, focus : Focus, applied : [Applied({ id : U64, value : F32 }), Unchanged], copies : List(Str) }
+	update = |{ line }, { input, results, events, focus, fields, is_finished, theme, dt }| {
+		typed = Str.from_utf8_lossy(input.text.to_utf8().keep_if(|byte| (byte >= '0' and byte <= '9') or byte == '-' or byte == '.'))
+		pastes = input.pastes.map(
+			|paste| match paste {
+				Pasted(text) => Pasted(text.trim())
+				TooLarge => TooLarge
 			},
 		)
-		match (ended.edit, started) {
-			(NoEdit, Ok(field)) => { number: { edit: Edit(start(field)), repeat: keys.repeat }, focus: Focus.on(field.id), applied: ended.applied }
-			_ => { number: { edit: ended.edit, repeat: keys.repeat }, focus: ended.focus, applied: ended.applied }
+		value_of = |id, text| match fields.find_first(|field| field.id == id) {
+			Ok({ limit, .. }) => parse(text, limit)
+			Err(NotFound) => Err(NotInLimit)
 		}
+		next = line.update({
+			input: { ..input, text: typed, pastes },
+			results,
+			events,
+			focus,
+			fields: fields.map(|field| line_of(field, theme)),
+			accepts: |id, text| value_of(id, text).is_ok(),
+			is_finished,
+			theme,
+			dt,
+		})
+		applied = match next.applied {
+			Applied({ id, text, first }) => match value_of(id, text) {
+				Ok(value) if F32.from_str(first) != Ok(value) => Applied({ id, value })
+				_ => Unchanged
+			}
+			Unchanged => Unchanged
+		}
+		{ number: { line: next.line }, focus: next.focus, applied, copies: next.copies }
 	}
 
-	## A box `width` pixels wide, with a `label` in its own colour before the
-	## number, such as the letter of an axis. The field with the edit has a
-	## caret and a border in `theme.accent`, or in `theme.error` with its text
+	## The box of one field. The field with the edit has a border and a
+	## selection in `theme.accent`. Its border and its text have `theme.error`
 	## when the text cannot apply. It shows the part of a long text that is
 	## around the caret.
-	view : NumberField, { field : Field, label : { str : Str, color : Ui.Rgba }, width : F32, buttons : Button, focus : Focus, theme : Ui.Theme } -> Ui.Node
-	view = |number, { field, label, width, buttons, focus, theme }| {
-		text = |str, color| Ui.text_in(theme.fonts.code, { str, size: Body, color })
-		letter = text(label.str, label.color)
-		config = {
-			..Ui.default_panel,
-			id: field.id,
-			width: Fixed(width),
-			pad: theme.pad.field,
-			gap: label_gap,
-			background: theme.field,
-			radius: theme.radius.field,
-			border: theme.border,
-			overflow: Clip,
-		}
-		match number.edit {
-			Edit(typing) if typing.id == field.id => {
-				color = if (parse(text_of(typing), field.limit).is_ok()) theme.text else theme.error
-				border = { width: 2.0, color: if (color == theme.error) theme.error else theme.accent }
-				room = width - theme.pad.field.left - theme.pad.field.right - label_gap - caret_width - Ui.measure_text(letter).width
-				shown = around_caret(typing, (room / Ui.measure_text(text("0", color)).width).to_u64_wrap())
-				caret = Panel({ ..Ui.default_panel, width: Fixed(caret_width), height: Fixed(theme.fonts.code.body), background: color }, [])
-				part = |bytes| if (bytes.is_empty()) [] else [Text(text(Str.from_utf8_lossy(bytes), color))]
-				Panel({ ..config, border }, [Text(letter), Panel(Ui.default_panel, List.join([part(shown.before), [caret], part(shown.after)]))])
-			}
-			_ => {
-				colors = { ..theme, button: theme.field }
-				{ background, .. } = buttons.panel({ id: field.id, width: Fixed(width), theme: colors, focus })
-				Panel({ ..config, background }, [Text(letter), Text(text(show(field.value), theme.text))])
-			}
-		}
-	}
+	view : NumberField, { field : Field, buttons : Button, focus : Focus, theme : Ui.Theme } -> Ui.Node
+	view = |{ line }, { field, buttons, focus, theme }| line.view({ field: line_of(field, theme), is_bad: |text| parse(text, field.limit).is_err(), buttons, focus, theme })
 
 	## The text of a number in a field: to a thousandth, with at least one
 	## decimal place.
@@ -118,53 +101,11 @@ NumberField :: { edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat }.{
 	is_eq : _
 }
 
-# The text as the characters before and after the caret. They are all ASCII,
-# so one byte is one character.
-Typing : { id : U64, limit : [NoLimit, AboveZero], first : Str, before : List(U8), after : List(U8) }
-
-label_gap : F32
-label_gap = 7.0
-
-caret_width : F32
-caret_width = 2.0
-
-editing_keys : List(U16)
-editing_keys = [Backspace, Delete, Left, Right].map(Seam.key_code)
-
-start : NumberField.Field -> Typing
-start = |{ id, value, limit }| {
-	first = NumberField.show(value)
-	{ id, limit, first, before: first.to_utf8(), after: [] }
+line_of : NumberField.Field, Ui.Theme -> TextLine.Field
+line_of = |{ id, value, label, width, .. }, theme| {
+	font = theme.fonts.code
+	{ id, text: NumberField.show(value), width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
 }
-
-is_edit_of : [NoEdit, Edit(Typing)], U64 -> Bool
-is_edit_of = |edit, id| match edit {
-	Edit(typing) => typing.id == id
-	NoEdit => False
-}
-
-insert : Typing, Str -> Typing
-insert = |typing, text| {
-	typed = text.to_utf8().keep_if(|byte| (byte >= '0' and byte <= '9') or byte == '-' or byte == '.')
-	{ ..typing, before: typing.before.concat(typed) }
-}
-
-press_key : Typing, U16 -> Typing
-press_key = |typing, code| {
-	{ before, after, .. } = typing
-	if code == Seam.key_code(Backspace) {
-		{ ..typing, before: before.drop_last(1) }
-	} else if code == Seam.key_code(Delete) {
-		{ ..typing, after: after.drop_first(1) }
-	} else if code == Seam.key_code(Left) {
-		{ ..typing, before: before.drop_last(1), after: before.take_last(1).concat(after) }
-	} else {
-		{ ..typing, before: before.concat(after.take_first(1)), after: after.drop_first(1) }
-	}
-}
-
-text_of : Typing -> Str
-text_of = |typing| Str.from_utf8_lossy(typing.before.concat(typing.after))
 
 parse : Str, [NoLimit, AboveZero] -> Try(F32, [NotInLimit])
 parse = |text, limit| match F32.from_str(text) {
@@ -176,67 +117,20 @@ parse = |text, limit| match F32.from_str(text) {
 largest : F32
 largest = 3.4028235e38
 
-# `Leave` ends the edit for sure. `Apply` keeps it open if its text is bad.
-reason_to_end : U64, { input : { pressed : List(U16), ..input }, events : List(Widget.Event), focus : Focus, is_finished : Bool } -> [Stay, Cancel, Leave, Apply]
-reason_to_end = |id, { input, events, focus, is_finished }| {
-	is_pressed = |key| Seam.is_key_pressed(input, key)
-	is_pressed_elsewhere = events.any(
-		|event| match event {
-			Pressed(target) => target != Over(id)
-			Clicked(_) => False
-		},
-	)
-	if is_pressed(Escape) {
-		Cancel
-	} else if is_pressed_elsewhere {
-		Leave
-	} else if is_finished or [Enter, KpEnter, Tab].any(is_pressed) {
-		Apply
-	} else if focus.is_on(id) {
-		Stay
-	} else {
-		Leave
-	}
-}
-
-finish : Typing, { reason : [Stay, Cancel, Leave, Apply], focus : Focus } -> { edit : [NoEdit, Edit(Typing)], focus : Focus, applied : [Applied({ id : U64, value : F32 }), Unchanged] }
-finish = |typing, { reason, focus }| {
-	own = Focus.on(typing.id)
-	text = text_of(typing)
-	result =
-		if text == typing.first {
-			Ok(Unchanged)
-		} else {
-			parse(text, typing.limit).map_ok(|value| if (F32.from_str(typing.first) == Ok(value)) Unchanged else Applied({ id: typing.id, value }))
-		}
-	match (reason, result) {
-		(Stay, _) => { edit: Edit(typing), focus, applied: Unchanged }
-		(Cancel, _) => { edit: NoEdit, focus: own, applied: Unchanged }
-		(Leave, _) => { edit: NoEdit, focus: if (focus == own) Focus.none else focus, applied: result ?? Unchanged }
-		(Apply, Ok(applied)) => { edit: NoEdit, focus, applied }
-		(Apply, Err(NotInLimit)) => { edit: Edit(typing), focus: own, applied: Unchanged }
-	}
-}
-
-# At most `count` characters: up to the caret, then as many as fit after it.
-around_caret : Typing, U64 -> { before : List(U8), after : List(U8) }
-around_caret = |{ before, after, .. }, count| {
-	shown = before.take_last(count)
-	{ before: shown, after: after.take_first(count - shown.len()) }
-}
-
 fields : List(NumberField.Field)
-fields = [{ id: 1, value: 4.0, limit: NoLimit }, { id: 2, value: 0.5, limit: AboveZero }, { id: 3, value: -2.0, limit: NoLimit }]
+fields = [(1, 4.0, NoLimit), (2, 0.5, AboveZero), (3, -2.0, NoLimit)].map(
+	|(id, value, limit)| { id, value, limit, label: { str: "x", color: Ui.dark.success }, width: 86.0 },
+)
 
 State : { number : NumberField, focus : Focus, applied : List({ id : U64, value : F32 }) }
 
 begin : State
-begin = { number: NumberField.idle, focus: Focus.none, applied: [] }
+begin = { number: NumberField.new(Other), focus: Focus.none, applied: [] }
 
 send : State, { input : Seam.TestInput, events : List(Widget.Event), is_finished : Bool, dt : F32 } -> State
 send = |state, { input, events, is_finished, dt }| {
 	keys = state.focus.update({ input, order: [1, 2, 3, 9] })
-	next = state.number.update({ input, events: events.concat(keys.events), focus: keys.focus, fields, is_finished, dt })
+	next = state.number.update({ input, results: { ui: { corner: { x: 0.0, y: 0.0 } } }, events: events.concat(keys.events), focus: keys.focus, fields, is_finished, theme: Ui.dark, dt })
 	applied = match next.applied {
 		Applied(new) => state.applied.append(new)
 		Unchanged => state.applied
@@ -254,80 +148,101 @@ type_text = |state, text| send(state, { input: { ..Seam.input, text }, events: [
 press : State, List(Seam.Key) -> State
 press = |state, keys| keys.fold(state, |before, key| send(before, { input: { ..Seam.input, pressed: [Seam.key_code(key)] }, events: [], is_finished: False, dt: 0.01 }))
 
-# The text of the field with the edit, with a bar at the caret.
+# The text of the field with the edit: `[` is the anchor and `|` the caret.
 shown : State -> Str
-shown = |state| match state.number.edit {
-	Edit({ id, before, after, .. }) => "${id.to_str()}: ${Str.from_utf8_lossy(before)}|${Str.from_utf8_lossy(after)}"
-	NoEdit => "no edit"
+shown = |state| state.number.line.inspect()
+
+# A click, then the caret after the number.
+edit : State, U64 -> State
+edit = |state, id| press(click(state, id), [End])
+
+## A click, Enter and a Tab select the whole number, so the typed one takes its place.
+expect {
+	opened = [click(begin, 1), press(begin, [Tab]), press({ ..begin, focus: Focus.on(1) }, [Enter])]
+	(opened.map(shown), opened.map(|state| press(type_text(state, "7.5"), [Enter]).applied)) == (List.repeat("1: [4.0|", 3), List.repeat([{ id: 1, value: 7.5 }], 3))
 }
 
-## A click starts an edit with the caret at the end. The arrows, Backspace and Delete move and remove around it.
+## A paste goes in as a whole. One that is no number shows as an error and does not apply.
 expect {
-	first = click(begin, 1)
+	paste = |text| send(click(begin, 1), { input: { ..Seam.input, pastes: [Pasted(text)] }, events: [], is_finished: False, dt: 0.01 })
+	bad = press(paste("3 m"), [Enter])
+	(press(paste(" 12.5\n"), [Enter]).applied, shown(bad), bad.applied) == ([{ id: 1, value: 12.5 }], "1: 3 m|", [])
+}
+
+## A copy gives the text of the number.
+expect {
+	held = [Seam.key_code(LeftControl)]
+	field = fields.first() ?? crash "fields: there are three"
+	NumberField.new(Windows).update({ input: Seam.input, results: { ui: { corner: { x: 0.0, y: 0.0 } } }, events: [Clicked(1)], focus: Focus.on(1), fields: [field], is_finished: False, theme: Ui.dark, dt: 0.01 }).number.update({ input: { ..Seam.input, held, pressed: [Seam.key_code(C)] }, results: { ui: { corner: { x: 0.0, y: 0.0 } } }, events: [], focus: Focus.on(1), fields: [field], is_finished: False, theme: Ui.dark, dt: 0.01 }).copies == ["4.0"]
+}
+
+## The arrows, Backspace and Delete move and remove around the caret.
+expect {
+	first = edit(begin, 1)
 	seen = [first, press(first, [Left]), press(first, [Left, Backspace]), press(first, [Left, Left, Delete]), press(first, [Right, Left, Left, Left, Left, Right])]
 	seen.map(shown) == ["1: 4.0|", "1: 4.|0", "1: 4|0", "1: 4|0", "1: 4|.0"]
 }
 
 ## Typed characters go in at the caret. Only digits, a minus and a period do.
-expect shown(type_text(press(type_text(press(click(begin, 1), [Backspace]), "2a, 5"), [Left, Left, Left, Left]), "-")) == "1: -|4.25"
+expect shown(type_text(press(type_text(press(edit(begin, 1), [Backspace]), "2a, 5"), [Left, Left, Left, Left]), "-")) == "1: -|4.25"
 
 ## Enter applies the number once, ends the edit and keeps the focus. Enter again starts the next edit.
 expect {
-	done = press(type_text(click(begin, 1), "5"), [Enter])
+	done = press(type_text(edit(begin, 1), "5"), [Enter])
 	again = press(done, [Enter])
-	(done.applied, shown(done), done.focus, shown(again), again.applied.len()) == ([{ id: 1, value: 4.05 }], "no edit", Focus.on(1), "1: 4.0|", 1)
+	(done.applied, shown(done), done.focus, shown(again), again.applied.len()) == ([{ id: 1, value: 4.05 }], "no edit", Focus.on(1), "1: [4.0|", 1)
 }
 
 ## The Enter key of the number pad applies too.
-expect press(type_text(click(begin, 1), "5"), [KpEnter]).applied == [{ id: 1, value: 4.05 }]
+expect press(type_text(edit(begin, 1), "5"), [KpEnter]).applied == [{ id: 1, value: 4.05 }]
 
 ## Escape ends the edit and applies nothing.
 expect {
-	done = press(type_text(click(begin, 1), "5"), [Escape])
+	done = press(type_text(edit(begin, 1), "5"), [Escape])
 	(done.applied, shown(done)) == ([], "no edit")
 }
 
 ## Tab applies and starts an edit of the next field. Shift-Tab goes back.
 expect {
-	next = press(type_text(click(begin, 1), "5"), [Tab])
+	next = press(type_text(edit(begin, 1), "5"), [Tab])
 	back = send(next, { input: { ..Seam.input, held: [Seam.key_code(LeftShift)], pressed: [Seam.key_code(Tab)] }, events: [], is_finished: False, dt: 0.01 })
-	(next.applied, shown(next), shown(back), shown(press(next, [Tab, Tab]))) == ([{ id: 1, value: 4.05 }], "2: 0.5|", "1: 4.0|", "no edit")
+	(next.applied, shown(next), shown(back), shown(press(next, [Tab, Tab]))) == ([{ id: 1, value: 4.05 }], "2: [0.5|", "1: [4.0|", "no edit")
 }
 
 ## A press elsewhere applies and lets the focus go. A click on another field moves the edit there.
 expect {
-	typed = type_text(click(begin, 1), "5")
+	typed = type_text(edit(begin, 1), "5")
 	away = send(typed, { input: Seam.input, events: [Pressed(Nowhere)], is_finished: False, dt: 0.01 })
 	other = click(typed, 3)
 	new = [{ id: 1, value: 4.05 }]
-	(away.applied, shown(away), away.focus, other.applied, shown(other)) == (new, "no edit", Focus.none, new, "3: -2.0|")
+	(away.applied, shown(away), away.focus, other.applied, shown(other)) == (new, "no edit", Focus.none, new, "3: [-2.0|")
 }
 
-## A click on the field with the edit and Space keep the edit.
+## Space and a click on the field with the edit keep the edit. The click puts the caret at the pointer, and a double click selects the number.
 expect {
-	typed = type_text(click(begin, 1), "5")
-	[click(typed, 1), press(typed, [Space])].map(shown) == ["1: 4.05|", "1: 4.05|"]
+	typed = send(type_text(edit(begin, 1), "5"), { input: Seam.input, events: [], is_finished: False, dt: 1.0 })
+	[press(typed, [Space]), click(typed, 1), click(click(typed, 1), 1)].map(shown) == ["1: 4.05|", "1: |4.05", "1: [4.05|"]
 }
 
 ## A focus that another widget took applies the number and stays there.
 expect {
-	typed = type_text(click(begin, 1), "5")
+	typed = type_text(edit(begin, 1), "5")
 	taken = send({ ..typed, focus: Focus.on(9) }, { input: Seam.input, events: [], is_finished: False, dt: 0.01 })
 	(taken.applied, shown(taken), taken.focus) == ([{ id: 1, value: 4.05 }], "no edit", Focus.on(9))
 }
 
 ## The app can finish an edit. The characters of the same step count.
 expect {
-	saved = send(click(begin, 1), { input: { ..Seam.input, text: "5" }, events: [], is_finished: True, dt: 0.01 })
+	saved = send(edit(begin, 1), { input: { ..Seam.input, text: "5" }, events: [], is_finished: True, dt: 0.01 })
 	(saved.applied, shown(saved)) == ([{ id: 1, value: 4.05 }], "no edit")
 }
 
 ## An edit that changes nothing, or writes the same number in another way, applies nothing.
-expect [press(click(begin, 1), [Enter]), press(type_text(click(begin, 1), "0"), [Tab]), click(press(type_text(click(begin, 1), "5"), [Backspace]), 9)].map(|state| state.applied) == [[], [], []]
+expect [press(edit(begin, 1), [Enter]), press(type_text(edit(begin, 1), "0"), [Tab]), click(press(type_text(edit(begin, 1), "5"), [Backspace]), 9)].map(|state| state.applied) == [[], [], []]
 
 ## Text that is not a finite number in the limit never applies. Enter and Tab keep the edit, and a press elsewhere drops it.
 expect {
-	empty = |id| press(click(begin, id), [Backspace, Backspace, Backspace, Backspace])
+	empty = |id| press(edit(begin, id), [Backspace, Backspace, Backspace, Backspace])
 	bad = List.join([
 		["", "-", "1.2.3", "1-2", "9999999999999999999999999999999999999999"].map(|text| type_text(empty(1), text)),
 		["0", "-1"].map(|text| type_text(empty(2), text)),
@@ -343,14 +258,14 @@ expect {
 
 ## A period can come first or last, and a typed negative zero is zero.
 expect {
-	typed = |text| press(type_text(press(click(begin, 1), [Backspace, Backspace, Backspace]), text), [Enter]).applied.map(|{ value, .. }| value.to_str())
+	typed = |text| press(type_text(press(edit(begin, 1), [Backspace, Backspace, Backspace]), text), [Enter]).applied.map(|{ value, .. }| value.to_str())
 	[typed(".5"), typed("7."), typed("-0")] == [["0.5"], ["7"], ["0"]]
 }
 
 ## An edit ends with its field.
 expect {
-	typed = type_text(click(begin, 1), "5")
-	gone = typed.number.update({ input: Seam.input, events: [Pressed(Nowhere)], focus: typed.focus, fields: fields.drop_first(1), is_finished: False, dt: 0.01 })
+	typed = type_text(edit(begin, 1), "5")
+	gone = typed.number.update({ input: Seam.input, results: { ui: { corner: { x: 0.0, y: 0.0 } } }, events: [Pressed(Nowhere)], focus: typed.focus, fields: fields.drop_first(1), is_finished: False, theme: Ui.dark, dt: 0.01 })
 	(gone.applied, gone.number.is_editing()) == (Unchanged, False)
 }
 
@@ -358,7 +273,7 @@ expect {
 expect {
 	code = Seam.key_code(Backspace)
 	hold = |state, dt| send(state, { input: { ..Seam.input, held: [code] }, events: [], is_finished: False, dt })
-	down = send(click(begin, 3), { input: { ..Seam.input, held: [code], pressed: [code] }, events: [], is_finished: False, dt: 0.01 })
+	down = send(edit(begin, 3), { input: { ..Seam.input, held: [code], pressed: [code] }, events: [], is_finished: False, dt: 0.01 })
 	waiting = hold(down, 0.3)
 	repeated = hold(waiting, 0.2)
 	([down, waiting, repeated, hold(repeated, 0.05)].map(shown), shown(hold(press(repeated, [Escape]), 1.0))) == (["3: -2.|", "3: -2.|", "3: -2|", "3: -|"], "no edit")
@@ -367,12 +282,13 @@ expect {
 ## A number shows at least one decimal place and at most three, also when it is large.
 expect [4.0, -0.5, 1.125, 0.70710677, 12345.678, -0.0001, 1000000.0].map(NumberField.show) == ["4.0", "-0.5", "1.125", "0.707", "12345.678", "0.0", "1000000.0"]
 
-# What a field of 86 pixels draws: its border, its background and its strings, with a bar for the caret.
+# What a field draws: its border, its background, the colour of its text and its strings, with a bar for the caret.
 drawn : State, U64 -> { border : Ui.Rgba, background : Ui.Rgba, text : Str }
 drawn = |state, id| {
 	field = fields.find_first(|each| each.id == id) ?? crash "drawn: no such field"
-	node = state.number.view({ field, label: { str: "x", color: Ui.dark.success }, width: 86.0, buttons: Button.idle, focus: state.focus, theme: Ui.dark })
-	text = node.build({ panel: |_, children| if (children.is_empty()) "|" else Str.join_with(children, ""), text: |each| each.str })
+	node = state.number.view({ field, buttons: Button.idle, focus: state.focus, theme: Ui.dark })
+	bars = [Ui.dark.text, Ui.dark.error]
+	text = node.build({ panel: |config, children| if (children.is_empty() and bars.contains(config.background)) "|" else Str.join_with(children, ""), text: |each| each.str })
 	match node {
 		Panel(config, _) => { border: config.border.color, background: config.background, text }
 		Text(_) => crash "drawn: a field is a Panel"
@@ -382,7 +298,7 @@ drawn = |state, id| {
 ## The field with the edit has the accent, a bad text the error colour, and the focus without an edit its own fill.
 expect {
 	{ accent, error, border, field, focus, .. } = Ui.dark
-	open = click(begin, 1)
+	open = edit(begin, 1)
 	actual = [drawn(open, 1), drawn(open, 3), drawn(type_text(open, "-"), 1), drawn(press(open, [Enter]), 1)]
 	actual == [
 		{ border: accent, background: field, text: "x4.0|" },
@@ -394,6 +310,7 @@ expect {
 
 ## A long text shows the characters before the caret, or the ones after it when the caret is at the start.
 expect {
-	long = type_text(click(begin, 1), "123456789")
-	[long, press(long, List.repeat(Left, 12))].map(|state| drawn(state, 1).text) == ["x456789|", "x|4.0123"]
+	long = type_text(edit(begin, 1), "123456789")
+	{ at_end, at_start } = { at_end: drawn(long, 1).text, at_start: drawn(press(long, [Home]), 1).text }
+	(at_end.ends_with("56789|"), at_end.contains("4.0"), at_start.starts_with("x|4.0123")) == (True, False, True)
 }

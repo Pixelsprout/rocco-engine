@@ -22,18 +22,23 @@ Card := [].{
 
 	## A title with one line of details under it, and a dot between two details.
 	heading : Ui.Theme, { title : Str, details : List(Str) } -> Ui.Node
-	heading = |theme, { title, details }| {
+	heading = |theme, { title, details: strs }| Widget.column(
+		4.0,
+		[Text(Ui.text_in(theme.fonts.text, { str: title, size: Title, color: theme.text })), details(theme, strs)],
+	)
+
+	## The line of details on its own, such as under a TextField that takes the
+	## place of the title.
+	details : Ui.Theme, List(Str) -> Ui.Node
+	details = |theme, strs| {
 		dot = Widget.block({ size: 3.0, radius: 1.5, color: theme.detail_text })
-		parts = details.map_with_index(
+		parts = strs.map_with_index(
 			|detail, index| {
 				text = Text(Ui.text_in(theme.fonts.code, { str: detail, size: Small, color: theme.detail_text }))
 				if (index == 0) [text] else [dot, text]
 			},
 		)
-		Widget.column(
-			4.0,
-			[Text(Ui.text_in(theme.fonts.text, { str: title, size: Title, color: theme.text })), Widget.row(6.0, parts.join())],
-		)
+		Widget.row(6.0, parts.join())
 	}
 
 	## A caption in upper case with `children` under it, `gap` apart.

@@ -36,6 +36,7 @@ import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest]
 
 Model : {
+	system : [MacOS, Windows, Other],
 	project : Panes.Project,
 	shell : Shell,
 	placement : Placement,
@@ -72,11 +73,11 @@ launch = |config| {
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| match Start.read(config) {
 	Open(project) => {
-		model: { ..open_prefab({ manifest: [], theme: Editor.dark, project }, Root), preview: Loading },
+		model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project }, Root), preview: Loading },
 		commands: [Load({ pack: "editor", assets: [project.root, icons, "shader/EditorOutline"] })],
 	}
 	Refused(message) => {
-		model: { ..open_prefab({ manifest: [], theme: Editor.dark, project: { folder: "", root: "" } }, Root), preview: Refused(message) },
+		model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project: { folder: "", root: "" } }, Root), preview: Refused(message) },
 		commands: [],
 	}
 }
@@ -86,7 +87,7 @@ icons = "image/editor_icons"
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| match model.preview {
 	Ready(_) => reload(model, manifest)
-	_ => open_prefab({ manifest, project: model.project, theme: theme_of(model) }, Root)
+	_ => open_prefab({ system: model.system, manifest, project: model.project, theme: theme_of(model) }, Root)
 }
 
 # `loaded` runs again after each save. The new tree can also hold a
@@ -126,8 +127,8 @@ root_prefab = |model| match model.document {
 
 Destination : [Root, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
 
-open_prefab : { manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
-open_prefab = |{ manifest, project, theme }, destination| {
+open_prefab : { system : [MacOS, Windows, Other], manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
+open_prefab = |{ system, manifest, project, theme }, destination| {
 	{ prefab, document } = match destination {
 		Root => {
 			prefab: authored_prefab(manifest, project.root),
@@ -141,6 +142,7 @@ open_prefab = |{ manifest, project, theme }, destination| {
 	}
 	shell = Shell.init({ prefab, theme })
 	{
+		system,
 		project,
 		shell,
 		placement: Placement.init({}).model,
@@ -151,7 +153,7 @@ open_prefab = |{ manifest, project, theme }, destination| {
 		},
 		manifest,
 		controls: Panes.start,
-		widgets: Panes.idle,
+		widgets: Panes.new(system),
 		window: { width: 1440.0, height: 900.0 },
 		changes: Preview.changes(manifest, shell.view().preview),
 		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
@@ -261,11 +263,11 @@ apply = |model, action| {
 	# The next document starts with its own camera and Tree position, in Panes
 	# of the same size.
 	open = |destination| {
-		..open_prefab({ manifest: model.manifest, project: model.project, theme: theme_of(model) }, destination),
+		..open_prefab({ system: model.system, manifest: model.manifest, project: model.project, theme: theme_of(model) }, destination),
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
-		widgets: { ..Panes.idle, split: model.widgets.split },
+		widgets: { ..Panes.new(model.system), split: model.widgets.split },
 		controls: { ..controls, framing: Whole },
 	}
 	match action {
@@ -280,10 +282,11 @@ apply = |model, action| {
 	}
 }
 
+# AltGr is Ctrl and Alt on Windows, so it types a character and saves nothing.
 is_save_shortcut : Vocabulary.Input -> Bool
 is_save_shortcut = |input| {
-	modifiers = [Key.code(LeftControl), Key.code(RightControl), Key.code(LeftSuper), Key.code(RightSuper)]
-	input.pressed.contains(Key.code(S)) and modifiers.any(|key| input.held.contains(key))
+	is_held = |keys| keys.any(|key| input.held.contains(Key.code(key)))
+	input.pressed.contains(Key.code(S)) and is_held([LeftControl, RightControl, LeftSuper, RightSuper]) and !is_held([LeftAlt, RightAlt])
 }
 
 # Resolve each click against the view that supplied the hit. Only the
@@ -292,8 +295,8 @@ step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model,
 step = |model, input, results, dt| {
 	is_saving = is_save_shortcut(input)
 	before = pane_context(model)
-	{ widgets, events, tree, typed } = Panes.update({ context: before, widgets: model.widgets, input, results, is_saving, dt })
-	# The press that ends the edit of a number can also click a step button or
+	{ widgets, events, tree, typed, commands: copies } = Panes.update({ context: before, widgets: model.widgets, input, results, is_saving, dt })
+	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
 	entered = model.shell.step({ tree: [], properties: typed })
 	context = if (typed.is_empty()) before else pane_context({ ..model, shell: entered.model })
@@ -324,9 +327,9 @@ step = |model, input, results, dt| {
 	acted = Panes.actions(context, events).fold(updated, apply)
 	if Panes.is_save_click(context, events) or is_saving {
 		{ saves, commands } = acted.saves.send(root_prefab(acted))
-		{ model: { ..acted, saves }, commands: received.commands.concat(commands) }
+		{ model: { ..acted, saves }, commands: List.join([received.commands, commands, copies]) }
 	} else {
-		{ model: acted, commands: received.commands }
+		{ model: acted, commands: received.commands.concat(copies) }
 	}
 }
 
@@ -1174,7 +1177,7 @@ expect {
 	menu = click(moved, "Prefab")?
 	item = labels(view(menu).ui, 0).find_first(|label| label.text == "Save village") ? |_| NotFound
 	saved = tap_with(menu, { input: press, over: [item.id] })
-	sent = [SavePrefab({ prefab: village, groups: [{ id: 11, pos: Set(moved_a), rot: Keep, scale: Keep }] })]
+	sent = [SavePrefab({ prefab: village, groups: [{ id: 11, name: Keep, pos: Set(moved_a), rot: Keep, scale: Keep }] })]
 	actual =
 		\\Before an edit: ${Str.inspect(has_text(click(selected, "Prefab")?, "Save village"))}
 		\\Mark: ${Str.inspect([selected, moved].map(|model| has_text(model, "Unsaved")))}
@@ -1204,7 +1207,7 @@ expect {
 	actual =
 		\\Saved: ${Str.inspect(has_text(saved, "Saved") and !has_text(saved, "Unsaved"))}
 		\\Edited: ${Str.inspect(has_text(edited, "Unsaved") and !has_text(edited, "Saved"))}
-		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, groups: [{ id: 11, pos: Set({ ..moved_a, x: 5.0 }), rot: Keep, scale: Keep }] })])}
+		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, groups: [{ id: 11, name: Keep, pos: Set({ ..moved_a, x: 5.0 }), rot: Keep, scale: Keep }] })])}
 	actual ==
 		\\Saved: True
 		\\Edited: True
@@ -1281,7 +1284,7 @@ expect {
 }
 
 saves_of : List({ id : U64, pos : Vec3.Vec3 }) -> List(Command)
-saves_of = |moves| [SavePrefab({ prefab: village, groups: moves.map(|{ id, pos }| { id, pos: Set(pos), rot: Keep, scale: Keep }) })]
+saves_of = |moves| [SavePrefab({ prefab: village, groups: moves.map(|{ id, pos }| { id, name: Keep, pos: Set(pos), rot: Keep, scale: Keep }) })]
 
 # The file after someone removed HouseA from it.
 without_a : Manifest -> Manifest
@@ -1378,7 +1381,7 @@ file_after = |commands| {
 				content: Prefab(
 					nodes.map(
 						|node| match groups.find_first(|group| node.path == [group.id]) {
-							Ok({ pos, rot, scale, .. }) => { ..node, pos: set(pos, node.pos), rot: set(rot, node.rot), scale: set(scale, node.scale) }
+							Ok({ name, pos, rot, scale, .. }) => { ..node, name: set(name, node.name), pos: set(pos, node.pos), rot: set(rot, node.rot), scale: set(scale, node.scale) }
 							Err(_) => node
 						},
 					),
@@ -1398,7 +1401,7 @@ expect {
 	actual =
 		\\While typing: ${Str.inspect(village_changes(view(typing)) == village_changes(view(click(opened, "HouseA")?)))}
 		\\Enter: ${Str.inspect(has_text(x, "POSITION x -8.25 y 2.0 z 1.0"))}
-		\\Tab: ${Str.inspect(has_text(z, "POSITION x -8.25 y 3.0 z 1.05"))}
+		\\Tab: ${Str.inspect(has_text(z, "POSITION x -8.25 y 3.0 z 5.0"))}
 		\\Save: ${Str.inspect(send(x, save_keys).commands == saves_of([{ id: 11, pos: { x: -8.25, y: 2.0, z: 1.0 } }]))}
 	actual ==
 		\\While typing: True
@@ -1479,7 +1482,81 @@ expect {
 
 ## The arrow keys, Enter and Space of an edit move no selection and open no menu.
 expect {
-	typing = click_nth(click(opened, "HouseA")?, { text: "x", index: 0 })?
+	typing = press_key(click_nth(click(opened, "HouseA")?, { text: "x", index: 0 })?, End)
 	after = [Up, Down, Space, Left, Right].fold(typing, press_key)
 	view(after) == view(typing)
+}
+
+# Clicks the name in the Properties card. HouseA is also a row of the Tree,
+# which comes first.
+click_name : Model, Str -> Try(Model, [NotFound])
+click_name = |model, name| click_nth(model, { text: name, index: 1 })
+
+# Clicks the name twice, which selects its one word, and types another.
+rename : Model, { from : Str, to : Str } -> Try(Model, [NotFound])
+rename = |model, { from, to }| Ok(send(click_name(click_name(model, from)?, from)?, { ..still, text: to }).model)
+
+set_name : Str -> List(Command)
+set_name = |name| [SavePrefab({ prefab: village, groups: [{ id: 11, name: Set(name), pos: Keep, rot: Keep, scale: Keep }] })]
+
+## A typed name shows in the Tree when Enter applies it. The save sends the name alone, and the next start shows it.
+expect {
+	typing = rename(click(opened, "HouseA")?, { from: "HouseA", to: "The \"Old\" Inn " })?
+	done = press_key(typing, Enter)
+	saved = send(done, save_keys).commands
+	again = loaded(init(config).model, "editor", file_after(saved))
+	name = "The \"Old\" Inn"
+	actual =
+		\\Tree: ${Str.inspect(has_text(typing, "HouseA Group prefab/house_a") and has_text(done, "${name} Group prefab/house_a"))}
+		\\Mark: ${Str.inspect([typing, done].map(|model| has_text(model, "Unsaved")))}
+		\\Save: ${Str.inspect(saved == set_name(name))}
+		\\Next start: ${Str.inspect(click(again, name).map_ok(|model| has_text(model, "${name} Group [0x000000000000000b]")))}
+	actual ==
+		\\Tree: True
+		\\Mark: [False, True]
+		\\Save: True
+		\\Next start: Ok(True)
+}
+
+## Cmd+S and Ctrl+S apply the name and save it in the same step. Ctrl+Alt+S is AltGr and saves nothing.
+expect {
+	typing = rename(click(opened, "HouseA")?, { from: "HouseA", to: "Inn" })?
+	keys = |held| { ..save_keys, held: held.map(Key.code) }
+	[[LeftSuper, S], [LeftControl, S], [LeftControl, RightAlt, S]].map(|held| send(typing, keys(held)).commands) == [set_name("Inn"), set_name("Inn"), []]
+}
+
+## A blank name and Escape keep the old name. A name typed back has nothing to save.
+expect {
+	selected = click(opened, "HouseA")?
+	named = |text, key| rename(selected, { from: "HouseA", to: text }).map_ok(|model| press_key(model, key))
+	inn = named("Inn", Enter)?
+	back = press_key(rename(inn, { from: "Inn", to: "HouseA" })?, Enter)
+	[named("  ", Enter)?, named("Inn", Escape)?, back].map(|model| (has_text(model, "HouseA Group [0x"), has_text(model, "Unsaved"))) == [(True, False), (True, False), (True, False)]
+}
+
+## Keys of the Tree, the menus and Space do nothing else while the name has the edit.
+expect {
+	typing = click_name(click(opened, "HouseA")?, "HouseA")?
+	after = [Up, Down, Space, Home, End].fold(typing, press_key)
+	seen = |model| (model.shell.view(), model.controls, has_text(model, "Open prefab/house_a"))
+	seen(after) == seen(typing)
+}
+
+## Tab goes from the name to Position x and applies the name. Shift-Tab goes back.
+expect {
+	typing = rename(click(opened, "HouseA")?, { from: "HouseA", to: "Inn" })?
+	x = send(press_key(typing, Tab), { ..still, text: "7" }).model
+	back = send(x, { ..still, held: [Key.code(LeftShift)], pressed: [Key.code(Tab)] }).model
+	done = press_key(send(back, { ..still, text: "Mill" }).model, Enter)
+	has_text(done, "Mill Group [0x000000000000000b] POSITION x 7.0")
+}
+
+## A copy of the name goes to the clipboard, and a cut removes it only after the clipboard has it.
+expect {
+	on_mac = loaded(init({ ..config, system: MacOS }).model, "editor", assets)
+	keys = |key| { ..still, held: [Key.code(LeftSuper)], pressed: [Key.code(key)] }
+	typing = click_name(click_name(click(on_mac, "HouseA")?, "HouseA")?, "HouseA")?
+	cut = send(typing, keys(X))
+	answers = [Copied, Refused].map(|copy| has_text(send(cut.model, { ..still, copies: [copy] }).model, "HouseA Group [0x"))
+	(send(typing, keys(C)).commands, cut.commands, answers) == ([Copy("HouseA")], [Copy("HouseA")], [False, True])
 }

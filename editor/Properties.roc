@@ -8,8 +8,9 @@ import linalg.Vec3
 Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Quat, degrees : Vec3.Vec3 })] }.{
 
 	## `Degrees` is a rotation as the person types it: degrees about y, then
-	## about the turned x, then about the turned z.
-	Edit : [Position(Vec3.Vec3), Rotation(Quat.Quat), Degrees(Vec3.Vec3), Scale(Vec3.Vec3)]
+	## about the turned x, then about the turned z. A `Name` loses the spaces at
+	## its ends, and a blank one changes nothing.
+	Edit : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Degrees(Vec3.Vec3), Scale(Vec3.Vec3)]
 	Input : List(Edit)
 	Step : Editor.Output(Properties, { observed : Editor.Selection })
 
@@ -24,12 +25,13 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 	step = |model, { context, input }| {
 		commands = match context.selection {
 			NoSelection => []
-			Selected(path) => input.map(
+			Selected(path) => input.join_map(
 				|edit| match edit {
-					Position(pos) => SetPosition(path, pos)
-					Rotation(rot) => SetRotation(path, rot)
-					Degrees(degrees) => SetRotation(path, Degrees.to_quat(degrees))
-					Scale(scale) => SetScale(path, scale)
+					Name(text) => if (text.trim() == "") [] else [SetName(path, text.trim())]
+					Position(pos) => [SetPosition(path, pos)]
+					Rotation(rot) => [SetRotation(path, rot)]
+					Degrees(degrees) => [SetRotation(path, Degrees.to_quat(degrees))]
+					Scale(scale) => [SetScale(path, scale)]
 				},
 			)
 		}

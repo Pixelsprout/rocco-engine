@@ -1,4 +1,5 @@
 import Font
+import Pen
 
 # These types copy pf.Vocabulary. Keep them identical, or a PanelConfig or a
 # Text from here stops unifying with the one in an Element.
@@ -289,7 +290,7 @@ Ui := [].{
 	measure_text = |{ str, size, font, .. }| {
 		face = Font.face(font)
 		scale = size / Font.bake_size
-		{ width: pen_width(face, str.to_utf8()) * scale, height: face.line_height * scale }
+		{ width: Pen.width(face, str.to_utf8()) * scale, height: face.line_height * scale }
 	}
 
 	## Cuts one line of `text` to `width` at `size` in the default font and ends
@@ -329,24 +330,24 @@ fit_str = |{ str: text, size, font, .. }, width| {
 	face = Font.face(font)
 	scale = size / Font.bake_size
 	bytes = text.to_utf8()
-	if pen_width(face, bytes) * scale <= width {
+	if Pen.width(face, bytes) * scale <= width {
 		return text
 	}
 	# The pen before byte i has walked the whole prefix of i bytes, so three
 	# dots from it sum the same floats as measure("${prefix}...", size).
-	var $pen = pen_start(face)
+	var $pen = Pen.start(face)
 	var $kept = NoRoom
 	var $index = 0
 	var $prefix_end = Empty
 	for byte in bytes {
 		is_char_start = byte.bitwise_and(0xC0) != 0x80
 		if is_char_start and $prefix_end != Space {
-			dotted = pen_byte(pen_byte(pen_byte($pen, '.'), '.'), '.')
-			if dotted.x * scale <= width {
+			dotted = $pen.byte('.').byte('.').byte('.')
+			if dotted.x() * scale <= width {
 				$kept = Prefix($index)
 			}
 		}
-		$pen = pen_byte($pen, byte)
+		$pen = $pen.byte(byte)
 		$index = $index + 1
 		$prefix_end = if (byte == ' ') Space else Other
 	}
@@ -406,28 +407,6 @@ wrap_lines = |{ str: text, size, font, .. }, width| {
 	$lines
 }
 
-# The pen walks a line the way font_pen_next does in engine/font.odin. x is in
-# pixels at Font.bake_size.
-Pen : { face : Font.Face, x : F32, prev : [LineStart, After(U8)] }
-
-pen_start : Font.Face -> Pen
-pen_start = |face| { face, x: 0.0, prev: LineStart }
-
-# Takes one byte of UTF-8. A character outside the font stands in as '?', so a
-# continuation byte adds nothing. The kern goes before the advance, as in the host.
-pen_byte : Pen, U8 -> Pen
-pen_byte = |pen, byte|
-	if byte.bitwise_and(0xC0) == 0x80 {
-		pen
-	} else {
-		char = if (byte >= Font.first and byte <= Font.last) byte else '?'
-		kerned = match pen.prev {
-			LineStart => pen.x
-			After(prev) => pen.x + kern(pen.face, { first: prev, second: char })
-		}
-		{ ..pen, x: kerned + advance(pen.face, char), prev: After(char) }
-	}
-
 # A Word holds its trailing space, if it has one. A Break is a newline, and
 # start is the byte after it.
 Piece : [Word({ start : U64, len : U64, width : F32 }), Break({ start : U64 })]
@@ -436,7 +415,7 @@ Piece : [Word({ start : U64, len : U64, width : F32 }), Break({ start : U64 })]
 # Each word is measured alone, then the space is added, in Clay's float order.
 split_pieces : { face : Font.Face, bytes : List(U8), scale : F32 } -> { pieces : List(Piece), min_width : F32, preferred : F32 }
 split_pieces = |{ face, bytes, scale }| {
-	space = pen_width(face, [' ']) * scale
+	space = Pen.width(face, [' ']) * scale
 	var $pieces = []
 	var $start = 0
 	var $index = 0
@@ -446,7 +425,7 @@ split_pieces = |{ face, bytes, scale }| {
 	for byte in bytes {
 		if byte == ' ' or byte == '\n' {
 			len = $index - $start
-			width = if (len > 0) pen_width(face, bytes.sublist({ start: $start, len })) * scale else 0.0
+			width = if (len > 0) Pen.width(face, bytes.sublist({ start: $start, len })) * scale else 0.0
 			$min_width = F32.max(width, $min_width)
 			if byte == ' ' {
 				$pieces = $pieces.append(Word({ start: $start, len: len + 1, width: width + space }))
@@ -466,7 +445,7 @@ split_pieces = |{ face, bytes, scale }| {
 	}
 	len = $index - $start
 	if len > 0 {
-		width = pen_width(face, bytes.sublist({ start: $start, len })) * scale
+		width = Pen.width(face, bytes.sublist({ start: $start, len })) * scale
 		$pieces = $pieces.append(Word({ start: $start, len, width }))
 		$line = $line + width
 		$min_width = F32.max(width, $min_width)
@@ -486,21 +465,6 @@ line_text = |bytes, { start, len }, trim| {
 		Ok(line) => line
 		Err(_) => crash "Ui.wrap: a cut at a space or a newline is valid UTF-8"
 	}
-}
-
-pen_width : Font.Face, List(U8) -> F32
-pen_width = |face, bytes| bytes.fold(pen_start(face), pen_byte).x
-
-advance : Font.Face, U8 -> F32
-advance = |face, char| match face.advances.get((char - Font.first).to_u64()) {
-	Ok(found) => found
-	Err(_) => crash "Ui.advance: a font character is inside the table"
-}
-
-kern : Font.Face, { first : U8, second : U8 } -> F32
-kern = |face, { first, second }| match face.kerns.get((first - Font.first).to_u64()) {
-	Ok(row) => row.find_first(|pair| pair.second == second).map_ok(|pair| pair.advance) ?? 0.0
-	Err(_) => crash "Ui.kern: a font character is inside the table"
 }
 
 expect Ui.label("Keys") == { str: "Keys", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words, font: AtkinsonHyperlegible }

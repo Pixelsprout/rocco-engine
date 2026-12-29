@@ -26,7 +26,7 @@ class WritePrefabs(unittest.TestCase):
         return prepare.write_prefabs(self.manifest['placements'], self.manifest['mesh_info'], self.manifest['colliders'])
 
     def files(self):
-        return {path.name: path.read_text() for path in prepare.PREFAB_DIR.glob('*.json')}
+        return {path.name: path.read_text(encoding='utf-8') for path in prepare.PREFAB_DIR.glob('*.json')}
 
     def test_an_edited_house_keeps_its_placement(self):
         village = prepare.PREFAB_DIR / 'village.json'
@@ -55,6 +55,17 @@ class WritePrefabs(unittest.TestCase):
         self.assertEqual(self.files(), before)
         self.assertEqual(digests, self.manifest['prefab_sha256'])
         validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
+
+    def test_a_house_keeps_any_name_that_the_editor_writes(self):
+        village = prepare.PREFAB_DIR / 'village.json'
+        text = village.read_text()
+        for name in (r'The \"Old\" Inn \\ Bar', 'Gasthaus Zur Mühle 宿', 'HouseB', 'prefab/village_static'):
+            with self.subTest(name):
+                village.write_text(text.replace('"name": "HouseA"', f'"name": "{name}"'), encoding='utf-8')
+                before = self.files()
+                self.assertEqual(self.write(), self.manifest['prefab_sha256'])
+                self.assertEqual(self.files(), before)
+                validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
 
     def test_a_group_that_the_source_scene_does_not_have_stops_the_write(self):
         village = prepare.PREFAB_DIR / 'village.json'

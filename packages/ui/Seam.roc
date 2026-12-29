@@ -4,7 +4,7 @@
 # expects in examples/widgets drive Focus with pf.Key codes.
 Seam := [].{
 
-	Key : [Space, Escape, Enter, KpEnter, Tab, Backspace, Delete, Right, Left, Down, Up, PageUp, PageDown, Home, End, LeftShift, RightShift]
+	Key : [Space, Escape, Enter, KpEnter, Tab, Backspace, Delete, Right, Left, Down, Up, PageUp, PageDown, Home, End, LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper, A, C, X]
 
 	MouseButton : [Left, Right, Middle]
 
@@ -27,6 +27,15 @@ Seam := [].{
 		End => 269
 		LeftShift => 340
 		RightShift => 344
+		LeftControl => 341
+		RightControl => 345
+		LeftAlt => 342
+		RightAlt => 346
+		LeftSuper => 343
+		RightSuper => 347
+		A => 65
+		C => 67
+		X => 88
 	}
 
 	button_code : MouseButton -> U8
@@ -51,12 +60,12 @@ Seam := [].{
 	is_button_released : { pointer : { released : List(U8), ..pointer }, ..input }, MouseButton -> Bool
 	is_button_released = |frame, button| frame.pointer.released.contains(button_code(button))
 
-	TestInput : { text : Str, held : List(U16), pressed : List(U16), pointer : { x : F32, y : F32, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	TestInput : { text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List([Copied, Refused, TooLarge]), held : List(U16), pressed : List(U16), pointer : { x : F32, y : F32, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	TestResults : { ui : { over : List(U64), scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
 
 	input : TestInput
-	input = { text: "", held: [], pressed: [], pointer: { x: 0.0, y: 0.0, held: [], pressed: [], released: [], wheel: { dx: 0.0, dy: 0.0 } } }
+	input = { text: "", pastes: [], copies: [], held: [], pressed: [], pointer: { x: 0.0, y: 0.0, held: [], pressed: [], released: [], wheel: { dx: 0.0, dy: 0.0 } } }
 
 	results : TestResults
 	results = { ui: { over: [], scroll: [] } }

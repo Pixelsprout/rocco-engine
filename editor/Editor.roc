@@ -82,7 +82,7 @@ Editor := [].{
 
 	## Each of these sets one value of the Context. `SetTheme` carries the whole
 	## UI theme, so every Mod draws with it from the next view on.
-	Command : [Select(Path), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme)]
+	Command : [Select(Path), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme)]
 	Output(model, extra) : {
 		model : model,
 		commands : List(Command),

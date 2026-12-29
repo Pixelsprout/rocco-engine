@@ -14,7 +14,7 @@ Saves :: {
 
 	## The fields of one Group that the person changed, as `SavePrefab` takes
 	## them. `Keep` leaves what the file holds.
-	Edit : { id : U64, pos : [Keep, Set(Vec3.Vec3)], rot : [Keep, Set(Quat.Quat)], scale : [Keep, Set(Vec3.Vec3)] }
+	Edit : { id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3.Vec3)], rot : [Keep, Set(Quat.Quat)], scale : [Keep, Set(Vec3.Vec3)] }
 
 	View : { is_unsaved : Bool, result : [NoResult, Saved, NotSaved(Str)], lost : List(Str) }
 
@@ -94,11 +94,12 @@ unsaved = |saves, groups| groups.keep_oks(
 		old = find(saves.file, id)?
 		edit = {
 			id,
+			name: if (mine.name == old.name) Keep else Set(mine.name),
 			pos: if (mine.pos == old.pos) Keep else Set(mine.pos),
 			rot: if (mine.rot == old.rot) Keep else Set(mine.rot),
 			scale: if (mine.scale == old.scale) Keep else Set(mine.scale),
 		}
-		if (edit == { id, pos: Keep, rot: Keep, scale: Keep }) Err(NotFound) else Ok(edit)
+		if (edit == { id, name: Keep, pos: Keep, rot: Keep, scale: Keep }) Err(NotFound) else Ok(edit)
 	},
 )
 
@@ -107,6 +108,7 @@ with_edits = |groups, edits| groups.map(
 	|group| match edits.find_first(|edit| edit.id == local_id(group.path)) {
 		Ok(edit) => {
 			..group,
+			name: value(edit.name, group.name),
 			pos: value(edit.pos, group.pos),
 			rot: value(edit.rot, group.rot),
 			scale: value(edit.scale, group.scale),
@@ -164,10 +166,11 @@ turned = { ..house, rot: Quat.from_yaw(1.0), scale: { x: 2.0, y: 2.0, z: 2.0 } }
 expect {
 	yard = |group| { name: "prefab/yard", groups: [group] }
 	saves = Saves.start([house])
-	sent = [moved, turned, house].map(|group| saves.send(yard(group)).commands)
+	sent = [moved, turned, { ..house, name: "Inn" }, house].map(|group| saves.send(yard(group)).commands)
 	expected = [
-		[SavePrefab({ prefab: "prefab/yard", groups: [{ id: 9, pos: Set(moved.pos), rot: Keep, scale: Keep }] })],
-		[SavePrefab({ prefab: "prefab/yard", groups: [{ id: 9, pos: Keep, rot: Set(turned.rot), scale: Set(turned.scale) }] })],
+		[SavePrefab({ prefab: "prefab/yard", groups: [{ id: 9, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep }] })],
+		[SavePrefab({ prefab: "prefab/yard", groups: [{ id: 9, name: Keep, pos: Keep, rot: Set(turned.rot), scale: Set(turned.scale) }] })],
+		[SavePrefab({ prefab: "prefab/yard", groups: [{ id: 9, name: Set("Inn"), pos: Keep, rot: Keep, scale: Keep }] })],
 		[],
 	]
 	sent == expected
@@ -178,6 +181,13 @@ expect {
 	theirs = { ..turned, pos: { x: 0.0, y: 0.0, z: 3.0 } }
 	merged = Saves.start([house]).reload({ file: [theirs], open: [moved] })
 	{ groups: merged.groups, is_unsaved: merged.saves.view(merged.groups).is_unsaved } == { groups: [{ ..turned, pos: moved.pos }], is_unsaved: True }
+}
+
+## A rename keeps a placement that an agent wrote, and a move keeps an agent's name.
+expect {
+	named = { ..house, name: "Inn" }
+	merge = |{ file, open }| Saves.start([house]).reload({ file: [file], open: [open] }).groups
+	[merge({ file: moved, open: named }), merge({ file: named, open: moved })] == [[{ ..moved, name: "Inn" }], [{ ..moved, name: "Inn" }]]
 }
 
 ## Each error names what to correct.

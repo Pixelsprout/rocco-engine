@@ -94,6 +94,7 @@ apply = |context, command| {
 			Ok(_) => { ..context, selection: Selected(path) }
 			Err(NotFound) => context
 		}
+		SetName(path, name) => edit(path, |group| { ..group, name })
 		SetPosition(path, pos) => edit(path, |group| { ..group, pos })
 		SetRotation(path, rot) => edit(path, |group| { ..group, rot })
 		SetScale(path, scale) => edit(path, |group| { ..group, scale })
