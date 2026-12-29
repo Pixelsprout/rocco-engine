@@ -18,10 +18,10 @@ Panes := [].{
 
 	# The Tree instance owns these ids. A reordered row keeps its hit target.
 	row_id : Editor.Path -> U64
-	row_id = |path| Prefab.node_id(1, path)
+	row_id = |path| panel_id(1, path)
 
 	open_id : Editor.Path -> U64
-	open_id = |path| Prefab.node_id(2, path)
+	open_id = |path| panel_id(2, path)
 
 	back_id : U64
 	back_id = 1
@@ -115,6 +115,10 @@ Panes := [].{
 	}
 }
 
+# Bit 63 is only for placed Prefab nodes, so a Panel id leaves it clear.
+panel_id : U64, Editor.Path -> U64
+panel_id = |key, path| Prefab.node_id(key, path).bitwise_and(0x7FFFFFFFFFFFFFFF)
+
 Control : { id : U64, title : Str, edit : Properties.Edit }
 
 Field : { label : Str, value : Str, rows : List(List(Control)) }
@@ -126,12 +130,12 @@ fields = |group| {
 	move = |step| step * 0.5
 	pair = |{ key, title, adjust }| [
 		{
-			id: Prefab.node_id(key * 2, group.path),
+			id: panel_id(key * 2, group.path),
 			title: "${title} -",
 			edit: adjust(-1.0),
 		},
 		{
-			id: Prefab.node_id(key * 2 + 1, group.path),
+			id: panel_id(key * 2 + 1, group.path),
 			title: "${title} +",
 			edit: adjust(1.0),
 		},

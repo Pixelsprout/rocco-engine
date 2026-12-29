@@ -22,10 +22,14 @@ Joint_Log_Key :: struct {
 }
 
 // An Attach the walk met. tree_walk_attached walks its children after the
-// rest of the tree, so the Draw it names is already placed.
+// rest of the tree, so the Draw it names is already placed. id and the counts
+// are set after that walk.
 Attach_Pending :: struct {
-	attach:   ^Attach,
-	selected: bool,
+	attach:      ^Attach,
+	selected:    bool,
+	id:          Parent_Id,
+	zero_draws:  u64,
+	zero_groups: u64,
 }
 
 // What scene_attach_joint searches: the Scene as the game wrote it, with no
@@ -65,6 +69,14 @@ tree_walk_attached :: proc(walk: ^Tree_Walk) {
 			selected = pending.selected,
 			world    = POSE_IDENTITY,
 		}
+		// Attaches to one Joint have one parent id, so their children share the
+		// count behind the Position key.
+		#reverse for &earlier in walk.attaches[:i] {
+			if earlier.id == id {
+				parent.zero_draws, parent.zero_groups = earlier.zero_draws, earlier.zero_groups
+				break
+			}
+		}
 		if walk.joint_pose == nil {
 			parent.unpaired = true
 			parent.no_world = true
@@ -77,6 +89,9 @@ tree_walk_attached :: proc(walk: ^Tree_Walk) {
 		}
 		parent.scene_world = parent.world
 		tree_walk(walk, attach_children(pending.attach), &parent)
+		// The walk can append to attaches, so index it again.
+		done := &walk.attaches[i]
+		done.id, done.zero_draws, done.zero_groups = id, parent.zero_draws, parent.zero_groups
 	}
 	clear(&walk.attaches)
 }
