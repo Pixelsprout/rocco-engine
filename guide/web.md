@@ -253,6 +253,8 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   a click, so a late `Copy` gives `Refused`. See
   [Copy and cut](input.md#copy-and-cut). In Safari, a paste may not reach the
   game: in a test with WebKit, the browser sent no paste to the canvas.
+- **Typed text.** The browser's key events carry one 16-bit unit, so an emoji
+  from the keyboard does not reach `Input.text`. A pasted emoji does.
 - **Environment.** A page has no environment variables. Its URL query is its
   command line: `Config.args` holds the decoded text between each `&`, in
   order, so `index.html?msaa=1&grass=0` gives `["msaa=1", "grass=0"]`. The

@@ -81,6 +81,9 @@ to the system clipboard.
   the key is within a frame or two.
 - In a WebKit test, no paste event came while the canvas had the focus. Paste
   in Safari is thus not proven.
+- A browser key event carries only half of a character outside the Basic
+  Multilingual Plane, such as an emoji. The host drops the half. A paste keeps
+  such characters.
 - X11 sends no composed character for a dead key, because sokol opens no
   input method. On X11 the copied text goes away when the game exits.
 - Input methods, such as those for Japanese, are out of scope.
