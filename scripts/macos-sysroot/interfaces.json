@@ -2193,6 +2193,18 @@
           ]
         },
         {
+          "name": "_getcwd",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getcwd.3.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T21:03:58+00:00",
+              "response_sha256": "b94e9dcb34476b096eae956452bc2450e477294f0f837338e35368914c0700b2"
+            }
+          ]
+        },
+        {
           "name": "_getenv",
           "sources": [
             {
@@ -2313,6 +2325,18 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-09-09T10:07:05.406385+00:00",
               "response_sha256": "d52e9bd80d329d75c3185a748828959e182578dedf5a28b562ac67374dc225c2"
+            }
+          ]
+        },
+        {
+          "name": "_lstat",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/lstat.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T21:14:11+00:00",
+              "response_sha256": "53dc2b8df2e62135ba2b57aa5afc013a7cc29d772dcac3855a92e0887f4b14d1"
             }
           ]
         },
@@ -3110,6 +3134,18 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-09-09T10:07:23.848192+00:00",
               "response_sha256": "e202a44a3014e191396f7f82c0ac8058d196fa20ba28398171d7bd274b4abae7"
+            }
+          ]
+        },
+        {
+          "name": "_realpath",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/realpath.3.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T21:14:12+00:00",
+              "response_sha256": "d6a5299de86797e5b0d91801c500c4998e1c193df5bdb07d3b80bbebb35304f7"
             }
           ]
         },

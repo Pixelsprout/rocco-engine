@@ -23,6 +23,7 @@ import MakeMacosSysroot
 import MakeWindowsImportLibs
 import PageShot
 import PrePush
+import Project
 import Release
 import RocLint
 import RocPatches
@@ -51,6 +52,7 @@ Tool : [
 	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
 	PageShot(PageShot.Options),
 	PrePush(PrePush.Options),
+	Project(Project.Options),
 	Release(Release.Options),
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
@@ -85,6 +87,7 @@ usage =
 	\\                       Write or check the x64win import libraries.
 	\\  page-shot            Open a web build in Chrome, print its console and save a screenshot.
 	\\  pre-push             Run the checks that catch CI failures before a push.
+	\\  project              Make a new game from the Editor's Template, or check the Template.
 	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
@@ -153,6 +156,10 @@ parse = |args| match args {
 		Ok(options) => Ok(PrePush(options))
 		Err(Usage) => Err(Usage(PrePush.usage))
 	}
+	["project", .. as rest] => match Project.parse(rest) {
+		Ok(options) => Ok(Project(options))
+		Err(Usage) => Err(Usage(Project.usage))
+	}
 	["release", .. as rest] => match Release.parse(rest) {
 		Ok(options) => Ok(Release(options))
 		Err(Usage) => Err(Usage(Release.usage))
@@ -220,6 +227,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(PageShot(options)) => PageShot.run!(options)
 	Ok(PrePush(options)) => PrePush.run!(options)
+	Ok(Project(options)) => Project.run!(options)
 	Ok(Release(options)) => Release.run!(options)
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)

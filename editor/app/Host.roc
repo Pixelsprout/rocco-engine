@@ -1,4 +1,5 @@
 import Launcher
+import NewProject
 import pf.Input
 import pf.Vocabulary exposing [Command]
 
@@ -17,6 +18,12 @@ Host := [].{
 			},
 		),
 		restart_failures(input).map(|reason| NotOpened(reason)),
+		input.projects.map(
+			|{ folder, result }| match result {
+				Made => Made(folder)
+				Failed(error) => NotMade({ folder, failure: failure_of(error) })
+			},
+		),
 		input.folders.map(|{ path, result }| Folder({ path, found: found(result) })),
 	])
 
@@ -25,6 +32,7 @@ Host := [].{
 		Check(path) => CheckFolder(path)
 		Open({ folder, last: Prefab(name) }) => Restart([folder, name])
 		Open({ folder, last: NoPrefab }) => Restart([folder])
+		Make(order) => MakeProject(order)
 		Save(saved) => SaveValue(saved)
 		Remove(key) => RemoveValue(key)
 		Copy(text) => Copy(text)
@@ -60,6 +68,20 @@ found = |check| match check {
 	Failed(Unreadable(why)) => Unreadable(why)
 }
 
+failure_of : Vocabulary.ProjectError -> NewProject.Failure
+failure_of = |error| match error {
+	NoParent => NoParent
+	NotEmpty => NotEmpty
+	NoEngine => NoEngine
+	NoPath => NoPath
+	BadFolder => Other("The system cannot use this folder name. Use another name.")
+	BadName => Other("A project cannot have this name. Use another one.")
+	NoTemplate => Other("This Editor has no Template for a new project. Its assets folder is not whole.")
+	NotSupported => Other("This system cannot make a folder.")
+	WriteFailed({ why, left: "" }) => Other("The system did not make the project: ${why}. Nothing changed.")
+	WriteFailed({ why, left }) => Other("The system did not make the project: ${why}. Remove ${left}, which holds a part of it.")
+}
+
 value_reason : Vocabulary.ValueError -> Str
 value_reason = |error| match error {
 	BadKey => "The key is not valid."
@@ -81,4 +103,15 @@ expect {
 		values: [{ key: "theme", result: Saved }, { key: "k", result: Removed }, { key: "theme", result: Failed(WriteFailed("C:\\Store\\value-theme: permission denied")) }],
 	}
 	Host.answers(input) == [Removed("k"), NotSaved("permission denied"), NotOpened("No file"), Folder({ path: "/a", found: Project }), Folder({ path: "/b", found: NoAssets }), Folder({ path: "/c", found: Unreadable("Access denied") })]
+}
+
+## A new project comes back made, or with what the person can change. A part that stays has its path in the reason.
+expect {
+	results = [Made, Failed(NotEmpty), Failed(WriteFailed({ why: "disk full", left: "" })), Failed(WriteFailed({ why: "disk full", left: "/g/.rocco-new-1" }))]
+	Host.answers({ ..Input.empty, projects: results.map(|result| { folder: "/g/a", result }) }) == [
+		Made("/g/a"),
+		NotMade({ folder: "/g/a", failure: NotEmpty }),
+		NotMade({ folder: "/g/a", failure: Other("The system did not make the project: disk full. Nothing changed.") }),
+		NotMade({ folder: "/g/a", failure: Other("The system did not make the project: disk full. Remove /g/.rocco-new-1, which holds a part of it.") }),
+	]
 }

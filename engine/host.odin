@@ -1,6 +1,7 @@
 package engine
 
 import "core:mem"
+import "core:strings"
 
 // What a run reads from its environment before the build.
 Host_Options :: struct {
@@ -11,6 +12,7 @@ Host_Options :: struct {
 	args:              []string,
 	store:             Store_Place,
 	started:           Start_Time,
+	folder:            string,
 	spans_csv:         string,
 	capture_csv:       string,
 	debug_camera:      bool,
@@ -56,6 +58,8 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	}
 
 	perm := s.mem.perm_allocator
+	// The options live in the temp allocator.
+	s.seam.assets_dir = strings.clone(options.assets_dir, perm)
 	capacity := s.launch.capacity
 	span_sink_init(&s.spans, options.spans_csv, options.exit_after_frames, context.allocator)
 	capture_sink_init(&s.capture, options.capture_csv, options.exit_after_frames, context.allocator)
@@ -141,5 +145,5 @@ asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Im
 // names the Store.
 @(private = "file")
 host_config :: proc(s: ^State, options: Host_Options, saved: []Saved_Value) -> Config {
-	return config_make(options.seed, s.packs.on_disk, options.args, person_system(), saved, options.started)
+	return config_make(options.seed, s.packs.on_disk, options.args, person_system(), saved, options.started, options.folder)
 }

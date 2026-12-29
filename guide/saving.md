@@ -1,6 +1,6 @@
 ---
 title: Saving and restarting
-summary: Keep settings and scores between runs, tell when the game started, start it again with new Args, and ask what a folder is.
+summary: Keep settings and scores between runs, tell when and where the game started, start it again with new Args, ask what a folder is, and make a new project.
 order: 11
 ---
 
@@ -104,6 +104,16 @@ your steps. Both numbers are 0 with the Bridge, in Lockstep and in Headless, so
 a test plays the same every day. Set `ROCCO_START_TIME=1700000000,-300` to pick
 the time and the offset yourself.
 
+## The start folder
+
+`Config.folder` is the folder that the player started the game in, as an
+absolute path. A relative path in `config.args` starts there. If you save such a
+path, save it together with this folder, because the next run can start in
+another place.
+
+It is `""` on a web page, with the Bridge, in Lockstep and in Headless. Set
+`ROCCO_START_FOLDER` to pick it yourself.
+
 ## Restart
 
 `Restart(args)` stops the game as `Quit` does, and starts the same game again
@@ -147,4 +157,28 @@ one step. A network drive can take a long time to answer, so the host looks in
 the background, and each answer comes in the first step after it is known. Show
 the folder as unknown until then.
 
+## Make a new project
+
+A tool such as the Editor can make a new game. Put a small game, with its
+`main.roc`, in the folder `assets/template` of the tool. Then return this from
+`step`:
+
+```roc
+MakeProject({ folder: "/home/pip/games/orchard-run", name: "Orchard Run", engine: Released })
+```
+
+The host copies the Template to `folder`: the `.roc` files, `README.md` and the
+`assets` folder. In the `.roc` files and the README, it puts the name where the
+Template has `project_name` in double braces. With `Released`, the header keeps
+its URLs.
+With `Local("/home/pip/rocco-engine")`, the URLs become relative paths to that
+copy of the engine.
+
+The folder must be new or empty, and the folder around it must exist. The host
+never writes over a file. If something goes wrong, it takes away what it wrote.
+The next step gets the result in `Input.projects`, with the `folder` that you
+sent and `Made` or a reason such as `Failed(NotEmpty)` or `Failed(BadName)`. See
+[ProjectError] for all of them.
+
+[ProjectError]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.ProjectError
 [Launch]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Launch

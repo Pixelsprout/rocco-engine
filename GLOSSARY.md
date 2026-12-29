@@ -176,7 +176,8 @@ _Avoid_: breaking change, API change
 What the host gives `launch` and `init`: the Seed, the Args and the asset
 names found on disk. The names from the Launch's second assets folder and the
 Saved values are only in the one that `init` gets. `started` is the time of
-the start, and 0 in a Lockstep, Headless or Bridge run.
+the start, and 0 in a Lockstep, Headless or Bridge run. `folder` is the folder
+of the start, and empty in those runs.
 _Avoid_: settings, options, init args, environment
 
 **Launch**:
@@ -681,6 +682,11 @@ _Avoid_: relaunch, reload, exec
 The question of a `CheckFolder` Command: what the folder at one path is. Its
 answer in `Input.folders` names no file.
 _Avoid_: directory listing, folder scan, stat
+
+**Template**:
+The small game in an app's `assets/template` folder. A `MakeProject` Command
+copies it into a new project's folder. See ADR 0076.
+_Avoid_: starter, scaffold, boilerplate, example
 
 **Load**:
 The Command that starts loading a Pack's assets. The host calls `loaded` in a

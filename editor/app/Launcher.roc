@@ -1,5 +1,6 @@
 import Bar
 import Gallery
+import NewProject
 import Opened
 import PanelId
 import ProjectPath
@@ -20,8 +21,8 @@ import ui.Ui
 import ui.Widget
 
 ## The first screen of the Editor with no start arguments: the projects that the
-## person opened before, a search over them and a form for the path of another
-## one. It touches no disk. `update` and `receive` give Requests, and the app
+## person opened before, a search over them, a form for the path of another one
+## and a form for a new one. It touches no disk. `update` and `receive` give Requests, and the app
 ## gives the Answers to `receive`.
 Launcher :: {
 	system : Widget.System,
@@ -34,9 +35,11 @@ Launcher :: {
 	selected : Str,
 	# The project that a clear of the search goes back to.
 	kept : Str,
-	form : [NoForm, Form(Str)],
+	form : [NoForm, Form(Str), New(NewProject.Form)],
+	# The folder that the Editor started in.
+	folder : Str,
 	refusal : Refusal,
-	opening : [Idle, Asking({ path : Str, from : Asker }), Opening(Str)],
+	opening : [Idle, Asking({ path : Str, from : Asker }), Making(NewProject.Order), Opening(Str)],
 	failure : [NoFailure, NotSaved(Str), NotOpened(Str)],
 	widgets : Widgets,
 	tap : [NoTap, Tap({ path : Str, wait : F32 })],
@@ -49,21 +52,23 @@ Launcher :: {
 
 	## - `Check`: look at the folder at a whole path and answer with `Folder`.
 	## - `Open`: start the Editor again with this project.
+	## - `Make`: make a new project and answer with `Made` or `NotMade`.
 	## - `Save`: keep a value in the Store.
 	## - `Remove`: remove the value of a key from the Store.
 	## - `Copy`: put a text on the clipboard.
-	Request : [Check(Str), Open({ folder : Str, last : [NoPrefab, Prefab(Str)] }), Save(Recents.Saved), Remove(Str), Copy(Str)]
+	Request : [Check(Str), Open({ folder : Str, last : [NoPrefab, Prefab(Str)] }), Make(NewProject.Order), Save(Recents.Saved), Remove(Str), Copy(Str)]
 
-	## `path` is the one of the `Check`, and the Str of `Removed` is the key. The
-	## Str of the others says why.
-	Answer : [Folder({ path : Str, found : Found }), Removed(Str), NotSaved(Str), NotOpened(Str)]
+	## `path` is the one of the `Check`, and `folder` is the one of the `Make`.
+	## The Str of `Removed` is the key. The Str of the others says why.
+	Answer : [Folder({ path : Str, found : Found }), Made(Str), NotMade({ folder : Str, failure : NewProject.Failure }), Removed(Str), NotSaved(Str), NotOpened(Str)]
 
 	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, search : TextField, path : TextField, repeat : KeyRepeat, shortcut : Shortcut }
 
 	Asker : [Cards, Query, PathForm]
 
-	## Why a typed path does not open.
-	Refusal : [NoRefusal, NoPath, NoHome, NotFull, At(Str, Found)]
+	## Why a typed path does not open, or why a form makes no project. `Wrong`
+	## has the path of the project that is there already.
+	Refusal : [NoRefusal, NoPath, NoHome, NotFull, At(Str, Found), Wrong({ says : Str, taken : [NoFolder, Files(Str), Project(Str)] })]
 
 	Card : { id : U64, path : Str, last : [NoPrefab, Prefab(Str)], opened : { short : Str, long : Str }, found : Found }
 
@@ -76,7 +81,7 @@ Launcher :: {
 		menus : List(MenuBar.Menu),
 		widgets : Widgets,
 		problems : List(Str),
-		opening : [Idle, Asking, Opening(Str)],
+		opening : [Idle, Asking, Making, Opening(Str)],
 		query : Str,
 		search : TextField.Field,
 		total : U64,
@@ -84,13 +89,14 @@ Launcher :: {
 		cards : List(Card),
 		page : { index : U64, count : U64 },
 		chosen : [NoCard, Chosen(Card)],
-		form : [NoForm, Form(TextField.Field)],
+		form : [NoForm, Form(TextField.Field), New({ name : TextField.Field, parent : TextField.Field, engine : [Released, Local(TextField.Field)], folder : Str })],
 		refusal : Refusal,
 	}
 
-	## `saved` holds the values of the Store.
-	init : { system : Widget.System, clock : Opened.Clock, saved : List(Recents.Saved), window : Gallery.Window } -> Launcher
-	init = |{ system, clock, saved, window }| {
+	## `saved` holds the values of the Store, and `folder` is the one that the
+	## Editor started in, or "".
+	init : { folder : Str, system : Widget.System, clock : Opened.Clock, saved : List(Recents.Saved), window : Gallery.Window } -> Launcher
+	init = |{ folder, system, clock, saved, window }| {
 		recents = Recents.read(saved)
 		first = recents.projects().first().map_ok(|project| project.path) ?? ""
 		launcher = {
@@ -104,6 +110,7 @@ Launcher :: {
 			selected: first,
 			kept: first,
 			form: NoForm,
+			folder,
 			refusal: NoRefusal,
 			opening: Idle,
 			failure: NoFailure,
@@ -155,6 +162,7 @@ Launcher :: {
 			opening: match launcher.opening {
 				Idle => Idle
 				Asking(_) => Asking
+				Making(_) => Making
 				Opening(path) => Opening(path)
 			},
 			query,
@@ -167,9 +175,18 @@ Launcher :: {
 				Ok(card) => Chosen(card)
 				Err(_) => NoCard
 			},
-			form: match path_fields(launcher).first() {
-				Ok(field) => Form(field)
-				Err(_) => NoForm
+			form: match (launcher.form, form_fields(launcher)) {
+				(New(form), [name, parent, ..]) => New({
+					name,
+					parent,
+					engine: match form.engine {
+						Released => Released
+						Local => Local(copy_field(launcher, form))
+					},
+					folder: NewProject.preview(form, system),
+				})
+				(Form(_), [field, ..]) => Form(field)
+				_ => NoForm
 			},
 			refusal: launcher.refusal,
 		}
@@ -192,6 +209,8 @@ Action : [
 	OpenChosen,
 	OpenQuery,
 	OpenForm(Str),
+	OpenNew,
+	Choose([Released, Local]),
 	CloseForm,
 	Submit,
 	OpenFolder(Str),
@@ -231,12 +250,37 @@ act = |launcher, action| {
 		OpenQuery => open_text(calm, { text: calm.query, from: Query })
 		OpenForm(text) => {
 			# A second ask for the form keeps what the person typed.
-			form = if (text == "" and calm.form != NoForm) calm.form else Form(text)
+			form = match calm.form {
+				Form(old) if text == "" => Form(old)
+				_ => Form(text)
+			}
 			on(end_edits({ ..calm, form }), PanelId.launcher.path)
 		}
-		CloseForm => on({ ..calm, form: NoForm }, PanelId.launcher.cards)
+		OpenNew => {
+			newest = calm.recents.projects().first().map_ok(|project| Project(project.path)) ?? NoProject
+			form = match calm.form {
+				New(old) => old
+				_ => NewProject.start({ folder: calm.folder, newest })
+			}
+			on(end_edits({ ..calm, form: New(form) }), PanelId.launcher.name)
+		}
+		Choose(engine) => match calm.form {
+			New(form) => { ..calm, form: New({ ..form, engine }) }
+			_ => calm
+		}
+		CloseForm => {
+			home = match calm.form {
+				Form(_) if calm.recents.projects().is_empty() => PanelId.launcher.open_form
+				_ => PanelId.launcher.cards
+			}
+			on({ ..calm, form: NoForm }, home)
+		}
 		Submit => match calm.form {
 			Form(text) => open_text(calm, { text, from: PathForm })
+			New(form) => match NewProject.order(form, calm.system) {
+				Ok(order) => send({ ..calm, opening: Making(order) }, Make(order))
+				Err(wrong) => refuse(calm, { wrong, taken: NoFolder })
+			}
 			NoForm => calm
 		}
 		OpenFolder(path) => ask(
@@ -244,8 +288,8 @@ act = |launcher, action| {
 			{
 				path,
 				from: match calm.form {
-					Form(_) => PathForm
 					NoForm => Query
+					_ => PathForm
 				},
 			},
 		)
@@ -322,6 +366,17 @@ open_text = |launcher, { text, from }| match ProjectPath.read(text, launcher.sys
 ask : Launcher, { path : Str, from : Launcher.Asker } -> Launcher
 ask = |launcher, asked| send({ ..launcher, opening: Asking(asked) }, Check(asked.path))
 
+# The edit of the field at fault selects its whole text.
+refuse : Launcher, { wrong : NewProject.Wrong, taken : [NoFolder, Files(Str), Project(Str)] } -> Launcher
+refuse = |launcher, { wrong: { at, says }, taken }| {
+	id = match at {
+		Name => PanelId.launcher.name
+		Parent => PanelId.launcher.parent
+		Copy => PanelId.launcher.copy
+	}
+	on(end_edits({ ..launcher, opening: Idle, refusal: Wrong({ says, taken }) }), id)
+}
+
 take : Launcher, Launcher.Answer -> Launcher
 take = |launcher, answer| match answer {
 	NotSaved(reason) => {
@@ -333,6 +388,18 @@ take = |launcher, answer| match answer {
 	}
 	Removed(key) => removed(launcher, key)
 	NotOpened(reason) => { ..launcher, opening: Idle, failure: NotOpened(reason) }
+	Made(folder) => match launcher.opening {
+		Making(order) if order.folder == folder => send({ ..launcher, opening: Opening(folder) }, Open({ folder, last: Prefab(first_prefab) }))
+		_ => launcher
+	}
+	NotMade({ folder, failure }) => match launcher.opening {
+		Making(order) if order.folder == folder => {
+			wrong = NewProject.wrong(order, failure)
+			# The answer says if the folder is a project that can open.
+			if (failure == NotEmpty) send(refuse(launcher, { wrong, taken: Files(folder) }), Check(folder)) else refuse(launcher, { wrong, taken: NoFolder })
+		}
+		_ => launcher
+	}
 	Folder({ path, found }) => {
 		folders = launcher.folders.drop_if(|folder| folder.path == path).append({ path, state: Found(found) })
 		known = { ..launcher, folders }
@@ -349,10 +416,17 @@ take = |launcher, answer| match answer {
 					_ => { ..idle, refusal: At(path, found) }
 				}
 			}
-			_ => known
+			_ => match launcher.refusal {
+				Wrong({ says, taken: Files(taken) }) if taken == path and found == Project => { ..known, refusal: Wrong({ says, taken: Project(path) }) }
+				_ => known
+			}
 		}
 	}
 }
+
+# The Prefab that the Template starts with.
+first_prefab : Str
+first_prefab = "prefab/start"
 
 # The card stays until the Store removed its key, so a failure loses nothing.
 # The next match takes the place of the chosen one.
@@ -462,6 +536,9 @@ button_actions = |event, view| {
 		(ids.clear, Search("")),
 		(ids.clear_query, Search("")),
 		(ids.open_form, OpenForm("")),
+		(ids.new_form, OpenNew),
+		(ids.released, Choose(Released)),
+		(ids.local, Choose(Local)),
 		(ids.previous, Go(PageBack)),
 		(ids.next, Go(PageForward)),
 		(ids.open, OpenChosen),
@@ -473,6 +550,7 @@ button_actions = |event, view| {
 	]
 	holder = match view.refusal {
 		At(path, NoAssets) => [(ids.holder, OpenFolder(ProjectPath.parent(path)))]
+		Wrong({ taken: Project(path), .. }) => [(ids.holder, OpenFolder(path))]
 		_ => []
 	}
 	bindings.concat(holder).keep_oks(|(id, action)| if (event == Clicked(id)) Ok(action) else Err(Idle))
@@ -484,7 +562,7 @@ key_actions = |{ view, input, fired }| {
 	is_on = |id| view.widgets.focus.is_on(id)
 	is_pressed = |key| input.pressed.contains(Key.code(key))
 	is_modified = [LeftSuper, RightSuper, LeftControl, RightControl, LeftAlt, RightAlt].any(|key| input.held.contains(Key.code(key)))
-	is_writing = is_on(PanelId.launcher.search) or is_on(PanelId.launcher.path)
+	is_writing = is_on(PanelId.launcher.search) or form_ids.any(is_on)
 	gone = ways.keep_if(|{ code, .. }| fired.contains(code)).map(|{ way, .. }| way)
 	pasted = input.pastes.keep_oks(
 		|paste| match paste {
@@ -510,13 +588,19 @@ key_actions = |{ view, input, fired }| {
 		) else []
 	} else if !pasted.is_empty() {
 		text = Str.join_with(pasted, " ")
-		if (view.total == 0 or view.form != NoForm) [OpenForm(text)] else [Search(text)]
+		match view.form {
+			New(_) => []
+			Form(_) => [OpenForm(text)]
+			NoForm => if (view.total == 0) [OpenForm(text)] else [Search(text)]
+		}
 	} else if is_modified {
 		[]
 	} else if is_pressed(Slash) and view.total > 0 {
 		[FocusSearch]
 	} else if is_pressed(O) {
 		[OpenForm("")]
+	} else if is_pressed(N) {
+		[OpenNew]
 	} else if is_on(PanelId.launcher.cards) {
 		if (is_pressed(Delete) or is_pressed(Backspace)) [Remove] else gone.map(|way| Go(way))
 	} else {
@@ -528,7 +612,7 @@ key_actions = |{ view, input, fired }| {
 enter : Launcher, Focus -> Launcher
 enter = |launcher, focus| {
 	is_on = |id| focus.is_on(id)
-	if is_on(PanelId.launcher.path) {
+	if form_ids.any(is_on) {
 		act(launcher, Submit)
 	} else if is_on(PanelId.launcher.search) and matching(launcher).is_empty() {
 		if (ProjectPath.is_like(launcher.query)) act(launcher, OpenQuery) else launcher
@@ -539,7 +623,7 @@ enter = |launcher, focus| {
 	}
 }
 
-# The two fields. A field with the focus always has its edit open, so the keys
+# The search and the fields of a form. A field with the focus always has its edit open, so the keys
 # that would end the edit do not reach it.
 write : { launcher : Launcher, events : List(Widget.Event) }, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> Launcher
 write = |{ launcher, events }, { input, results, dt }| {
@@ -554,19 +638,24 @@ write = |{ launcher, events }, { input, results, dt }| {
 	# Without the projects there is no search to write in.
 	searches = if (launcher.recents.projects().is_empty()) [] else [search_field(launcher)]
 	search = change(widgets.search, { focus: widgets.focus, id: PanelId.launcher.search, fields: searches, theme: Launcher.search_theme(ui) })
-	paths = path_fields(launcher)
-	path = change(widgets.path, { focus: search.focus, id: PanelId.launcher.path, fields: paths, theme: ui })
+	fields = form_fields(launcher)
+	id = fields.find_first(|field| widgets.focus.is_on(field.id)).map_ok(|field| field.id) ?? PanelId.launcher.path
+	path = change(widgets.path, { focus: search.focus, id, fields, theme: ui })
 	next = { ..launcher, widgets: { ..widgets, search: search.text, path: path.text, focus: path.focus } }
 	copied = search.copies.concat(path.copies).fold(next, |all, text| send(all, Copy(text)))
 	query = searches.first().map_ok(|field| search.text.current(field)) ?? launcher.query
 	searched = if (query == launcher.query) copied else search_for({ ..copied, refusal: NoRefusal, opening: Idle }, query)
-	match (searched.form, paths) {
-		(Form(old), [field]) => {
-			text = path.text.current(field)
-			if (text == old) searched else { ..searched, form: Form(text), refusal: NoRefusal, opening: Idle }
-		}
-		_ => searched
+	# A Tab ends the edit in the step of the last character.
+	text_of = |field| match path.applied {
+		Applied({ id: ended, text }) if ended == field.id => text
+		_ => path.text.current(field)
 	}
+	form = match (searched.form, fields) {
+		(Form(_), [field, ..]) => Form(text_of(field))
+		(New(old), [name, parent, .. as rest]) => New({ ..old, name: text_of(name), parent: text_of(parent), copy: rest.first().map_ok(text_of) ?? old.copy })
+		(same, _) => same
+	}
+	if (form == searched.form) searched else { ..searched, form, refusal: NoRefusal, opening: Idle }
 }
 
 # A Panel that is gone cannot keep the focus. The cards get it, or the one button
@@ -578,7 +667,7 @@ settle = |launcher| {
 	if order.any(|id| launcher.widgets.focus.is_on(id)) {
 		launcher
 	} else {
-		homes = [PanelId.launcher.cards, PanelId.launcher.open_query, PanelId.launcher.clear_query, PanelId.launcher.open_form]
+		homes = [PanelId.launcher.cards, PanelId.launcher.open_query, PanelId.launcher.clear_query, PanelId.launcher.new_form, PanelId.launcher.name]
 		on(launcher, homes.find_first(|id| order.contains(id)) ?? PanelId.launcher.path)
 	}
 }
@@ -588,16 +677,15 @@ focus_order = |view| {
 	ids = PanelId.launcher
 	when = |is_shown, id| if (is_shown) [id] else []
 	is_below = view.layout.side == Below
+	holder = match view.refusal {
+		At(path, NoAssets) => when(ProjectPath.name(path) == "assets", ids.holder)
+		Wrong({ taken: Project(_), .. }) => [ids.holder]
+		_ => []
+	}
 	form = match view.form {
 		NoForm => []
-		Form(_) => List.join([
-			[ids.path],
-			match view.refusal {
-				At(path, NoAssets) => when(ProjectPath.name(path) == "assets", ids.holder)
-				_ => []
-			},
-			[ids.submit, ids.back],
-		])
+		Form(_) => List.join([[ids.path], holder, [ids.submit, ids.back]])
+		New({ engine, .. }) => List.join([[ids.name, ids.parent, ids.released, ids.local], when(engine != Released, ids.copy), holder, [ids.submit, ids.back]])
 	}
 	side = if view.form != NoForm {
 		form
@@ -608,12 +696,12 @@ focus_order = |view| {
 		}
 	}
 	main = if view.total == 0 {
-		[ids.open_form]
+		[ids.new_form, ids.open_form]
 	} else {
 		List.join([
 			[ids.search],
 			when(view.query != "", ids.clear),
-			[ids.open_form],
+			[ids.new_form, ids.open_form],
 			when(view.count > 0, ids.cards),
 			when(view.count == 0 and ProjectPath.is_like(view.query), ids.open_query),
 			when(view.count == 0, ids.clear_query),
@@ -663,25 +751,43 @@ search_field = |{ query, window, theme, .. }| {
 		placeholder: "Search by name or folder",
 		width: match head {
 			Tight => width
-			# The rest of the row holds the count and the Open project button.
-			Wide => (width - title - 250.0).min(460.0)
+			# The rest of the row holds the count and the two buttons.
+			Wide => (width - title - 365.0).min(460.0)
 		},
 	}
 }
 
-# The side card with a border and its padding, or the form in place of the cards.
-path_fields : Launcher -> List(TextField.Field)
-path_fields = |{ form, window, theme, .. }| match form {
+form_ids : List(U64)
+form_ids = [PanelId.launcher.path, PanelId.launcher.name, PanelId.launcher.parent, PanelId.launcher.copy]
+
+# The fields of the open form, in the order that they show.
+form_fields : Launcher -> List(TextField.Field)
+form_fields = |launcher| match launcher.form {
 	NoForm => []
-	Form(text) => {
-		{ width, side, .. } = Gallery.layout(window)
-		card = match side {
-			Beside => Gallery.side_width
-			Below => width.min(520.0)
-		}
-		{ left, right, .. } = theme.ui.pad.card
-		[{ id: PanelId.launcher.path, text, placeholder: "Paste or type a path", width: card - left - right }]
+	Form(text) => [form_field(launcher, { id: PanelId.launcher.path, text, placeholder: "Paste or type a path" })]
+	New(form) => List.join([
+		[
+			form_field(launcher, { id: PanelId.launcher.name, text: form.name, placeholder: "Such as Paper Boats" }),
+			form_field(launcher, { id: PanelId.launcher.parent, text: form.parent, placeholder: "The folder that gets the new one" }),
+		],
+		if (form.engine == Local) [copy_field(launcher, form)] else [],
+	])
+}
+
+copy_field : Launcher, NewProject.Form -> TextField.Field
+copy_field = |launcher, { copy, .. }| form_field(launcher, { id: PanelId.launcher.copy, text: copy, placeholder: "The folder of the engine copy" })
+
+# As wide as the side card without its padding, or as the form in place of the
+# cards.
+form_field : Launcher, { id : U64, text : Str, placeholder : Str } -> TextField.Field
+form_field = |{ window, theme, .. }, { id, text, placeholder }| {
+	{ width, side, .. } = Gallery.layout(window)
+	card = match side {
+		Beside => Gallery.side_width
+		Below => width.min(520.0)
 	}
+	{ left, right, .. } = theme.ui.pad.card
+	{ id, text, placeholder, width: card - left - right }
 }
 
 # The tests: a person at a launcher with a disk that answers.
@@ -698,7 +804,7 @@ numbered : U64 -> List(Str)
 numbered = |count| List.from_iter((1.U64).to(count)).map(|number| "/home/pip/games/project-${number.to_str()}")
 
 begin : List(Str) -> Launcher
-begin = |paths| Launcher.init({ system: MacOS, clock: { unix_seconds: 1200, utc_offset_minutes: 0 }, saved: saved(paths), window: { width: 1440.0, height: 900.0 } })
+begin = |paths| Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 1200, utc_offset_minutes: 0 }, saved: saved(paths), window: { width: 1440.0, height: 900.0 } })
 
 still : Vocabulary.Input
 still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }
@@ -904,7 +1010,7 @@ expect {
 	typed = after(two, [Click(ids.open_form), Type("/ho")])
 	text = |launcher| match launcher.shown().form {
 		Form(field) => field.text
-		NoForm => "closed"
+		_ => "closed"
 	}
 	[after(typed, [Click(ids.open_form)]), after(typed, [Keys([Escape])]), after(typed, [Click(ids.back)]), after(typed, [Click(PanelId.card(1))])].map(text) == ["/ho", "closed", "closed", "closed"]
 }
@@ -945,29 +1051,35 @@ expect {
 	(seen(empty), is_focused(empty, ids.clear_query), seen(after(empty, [Keys([Enter])]))) == ({ chosen: "", page: 1, count: 0 }, True, { chosen: "two", page: 1, count: 1 })
 }
 
-## With no projects, the first run offers the form and has no search.
+## With no projects, the first run offers the two forms and has no search.
 expect {
 	first = begin([])
 	typed = after(first, [Keys([Slash]), With(LeftControl, F), Paste("/home/pip/new")])
-	form = after(first, [Keys([Enter])])
+	form = after(first, [Keys([Tab]), Keys([Enter])])
 	left = after(begin([village]), [Keys([Delete])])
-	(is_focused(first, ids.open_form), typed.shown().query, typed.shown().form != NoForm, form.shown().form != NoForm, is_focused(form, ids.path), left.shown().total, is_focused(left, ids.open_form)) == (True, "", True, True, True, 0, True)
+	(is_focused(first, ids.new_form), typed.shown().query, typed.shown().form != NoForm, form.shown().form != NoForm, is_focused(form, ids.path), left.shown().total, is_focused(left, ids.new_form)) == (True, "", True, True, True, 0, True)
+}
+
+## With no projects, a form that closes gives the focus back to its button.
+expect {
+	left = |keys| after(begin([]), List.join([keys, [Keys([Enter]), Keys([Escape])]]))
+	(is_focused(left([]), ids.new_form), is_focused(left([Keys([Tab])]), ids.open_form)) == (True, True)
 }
 
 ## Tab goes through the bar, the search, the cards and the side card. A Tab on the search lets the person write.
 expect {
 	order = focus_order(two.shown())
-	tabbed = after(two, [With(LeftShift, Tab), With(LeftShift, Tab)])
-	narrow = Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]), window: { width: 800.0, height: 900.0 } })
+	tabbed = after(two, List.repeat(With(LeftShift, Tab), 3))
+	narrow = Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]), window: { width: 800.0, height: 900.0 } })
 	form = focus_order({ ..narrow.shown(), form: Form({ id: ids.path, text: "", placeholder: "", width: 100.0 }) })
-	(order, seen(after(tabbed, [Type("tide")])).chosen, form) == ([PanelId.menus.view, ids.search, ids.open_form, ids.cards, ids.open, ids.remove], "tidepool", [PanelId.menus.view, ids.path, ids.submit, ids.back])
+	(order, seen(after(tabbed, [Type("tide")])).chosen, form) == ([PanelId.menus.view, ids.search, ids.new_form, ids.open_form, ids.cards, ids.open, ids.remove], "tidepool", [PanelId.menus.view, ids.path, ids.submit, ids.back])
 }
 
 ## The View menu changes the UI theme and saves it. An unknown saved theme is dark, and stays saved.
 expect {
 	switched = play(two, [Click(PanelId.menus.view), Click(PanelId.theme)])
 	back = play(switched.launcher, [Click(PanelId.menus.view), Click(PanelId.theme)])
-	loaded = ["light", "dark", "", "solarized"].map(|theme| Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [{ key: "theme", value: theme }], window: { width: 1440.0, height: 900.0 } }).shown().theme == Editor.light)
+	loaded = ["light", "dark", "", "solarized"].map(|theme| Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [{ key: "theme", value: theme }], window: { width: 1440.0, height: 900.0 } }).shown().theme == Editor.light)
 	(switched.launcher.shown().theme == Editor.light, switched.requests, back.requests, loaded) == (True, [Save({ key: "theme", value: "light" })], [Save({ key: "theme", value: "dark" })], [True, False, False, False])
 }
 
@@ -980,7 +1092,7 @@ expect {
 
 ## The bar says how many saved projects a newer Editor wrote or do not read. The other ones show.
 expect {
-	holding = |values| Launcher.init({ system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]).concat(values.map(|value| { key: "project-${value}", value })), window: { width: 1440.0, height: 900.0 } }).shown()
+	holding = |values| Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]).concat(values.map(|value| { key: "project-${value}", value })), window: { width: 1440.0, height: 900.0 } }).shown()
 	newer = holding(["rocco-project 2\nx"])
 	broken = holding(["x", "y"])
 	(newer.total, newer.problems, broken.total, broken.problems) == (
@@ -1009,3 +1121,87 @@ expect {
 
 ## A copy in a field goes to the clipboard.
 expect play(two, [Keys([Slash]), Type("vill"), With(LeftSuper, A), With(LeftSuper, C)]).requests == [Copy("vill")]
+
+orchard : NewProject.Order
+orchard = { folder: "/home/pip/games/orchard-run", name: "Orchard Run", engine: Released }
+
+# A person who typed a name in the New project form of a launcher with two projects.
+named : Launcher
+named = after(two, [Keys([N]), Type("Orchard Run")])
+
+new_form : Launcher -> Try({ name : Str, parent : Str, copy : Str, folder : Str }, [Closed])
+new_form = |launcher| match launcher.shown().form {
+	New({ name, parent, engine, folder }) => {
+		copy = match engine {
+			Local(field) => field.text
+			Released => "released"
+		}
+		Ok({ name: name.text, parent: parent.text, copy, folder })
+	}
+	_ => Err(Closed)
+}
+
+## The New project form shows the folder while the person types. Make asks the host once, and the project opens with its first Prefab.
+expect {
+	asked = play(named, [Keys([Enter])])
+	made = asked.launcher.receive([Made(orchard.folder)])
+	late = after(asked.launcher, [Keys([Escape])]).receive([Made(orchard.folder)])
+	(new_form(named), asked.requests, made.requests, made.launcher.shown().opening, late.requests) == (
+		Ok({ name: "Orchard Run", parent: "/home/pip/games", copy: "released", folder: "/home/pip/games/orchard-run" }),
+		[Make(orchard)],
+		[Open({ folder: orchard.folder, last: Prefab("prefab/start") })],
+		Opening(orchard.folder),
+		[],
+	)
+}
+
+## Tab goes through the fields, the packages and the buttons. A local engine has its own field, which keeps its text.
+expect {
+	local = after(named, [Keys([Tab]), Type("/work"), Click(ids.local), Click(ids.copy), Type("/home/pip/rocco"), Keys([Tab])])
+	made = play(local, [Click(ids.submit)])
+	switched = after(local, [Click(ids.released)])
+	(focus_order(local.shown()).drop_first(5), new_form(local), made.requests, new_form(switched).map_ok(|form| form.copy), new_form(after(switched, [Click(ids.local)])).map_ok(|form| form.copy)) == (
+		[ids.name, ids.parent, ids.released, ids.local, ids.copy, ids.submit, ids.back],
+		Ok({ name: "Orchard Run", parent: "/work", copy: "/home/pip/rocco", folder: "/work/orchard-run" }),
+		[Make({ folder: "/work/orchard-run", name: "Orchard Run", engine: Local("/home/pip/rocco") })],
+		Ok("released"),
+		Ok("/home/pip/rocco"),
+	)
+}
+
+## A form with a mistake asks nothing. The field at fault gets the focus with its text selected, and the next character clears the refusal.
+expect {
+	empty = play(two, [Keys([N]), Keys([Enter])])
+	parent = play(named, [Keys([Tab]), Type("games"), Keys([Tab]), Click(ids.submit)])
+	typed = after(parent.launcher, [Type("/g")])
+	(empty.requests, is_focused(empty.launcher, ids.name), parent.requests, is_focused(parent.launcher, ids.parent), parent.launcher.shown().refusal != NoRefusal, new_form(typed).map_ok(|form| form.parent), typed.shown().refusal) == ([], True, [], True, True, Ok("/g"), NoRefusal)
+}
+
+## A folder with files keeps the form with the reason. If a project is there, the form offers to open it.
+expect {
+	refused = after(named, [Keys([Enter])]).receive([NotMade({ folder: orchard.folder, failure: NotEmpty })])
+	files = refused.launcher.receive([Folder({ path: orchard.folder, found: NoAssets })]).launcher
+	project = refused.launcher.receive([Folder({ path: orchard.folder, found: Project })]).launcher
+	opened = answered(project, { turns: [Click(ids.holder)], places: [(orchard.folder, Project)] })
+	says = "/home/pip/games/orchard-run has files in it. Nothing changed. Use another name or parent folder."
+	(refused.requests, files.shown().refusal, project.shown().refusal, is_focused(project, ids.name), focus_order(files.shown()).contains(ids.holder), opened.requests) == (
+		[Check(orchard.folder)],
+		Wrong({ says, taken: Files(orchard.folder) }),
+		Wrong({ says, taken: Project(orchard.folder) }),
+		True,
+		False,
+		[Open({ folder: orchard.folder, last: NoPrefab })],
+	)
+}
+
+## The forms take the place of each other. A second N keeps the text, and Escape, Back and a click on a card close the form.
+expect {
+	closed = [[Keys([Escape])], [Click(ids.back)], [Click(PanelId.card(1))], [Click(ids.open_form)]].map(|turns| new_form(after(named, turns)))
+	(closed, new_form(after(named, [Click(ids.new_form)])) == new_form(named), after(named, [Click(ids.open_form)]).shown().form != NoForm) == (List.repeat(Err(Closed), 4), True, True)
+}
+
+## The first parent folder is the one that the Editor started in.
+expect {
+	started = Launcher.init({ folder: "/work", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [], window: { width: 1440.0, height: 900.0 } })
+	new_form(after(started, [Keys([Enter])])).map_ok(|form| form.parent) == Ok("/work")
+}

@@ -42,6 +42,9 @@ RUN_PREFIX="$RUN" roc scripts/tools.roc bridge-check build/bridge-check/bridge-c
 # The web job takes the same frame in Chrome, and the web-pixels job compares them.
 $RUN roc scripts/tools.roc screenshot pong build/bridge-check/pong-native.png 60
 
+echo "== project check"
+roc scripts/tools.roc project check
+
 echo "== host check"
 roc scripts/tools.roc host-check
 

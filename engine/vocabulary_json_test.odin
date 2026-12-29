@@ -78,16 +78,16 @@ test_json_writes_the_store_and_restart_commands :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	commands := roc_list_from_slice([]Command{fake_save_value("a \"b\"", "1\n"), fake_remove_value("a"), fake_restart(), fake_restart("p/q", ""), fake_check_folder("/a b")})
+	commands := roc_list_from_slice([]Command{fake_save_value("a \"b\"", "1\n"), fake_remove_value("a"), fake_restart(), fake_restart("p/q", ""), fake_check_folder("/a b"), fake_make_project("/a b", "A", "/e"), fake_make_project("/a", "A")})
 	defer roc_list_decref(commands)
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_commands(&b, commands)
-	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","value":"1\n"}},{"RemoveValue":"a"},{"Restart":[]},{"Restart":["p/q",""]},{"CheckFolder":"/a b"}`)
+	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","value":"1\n"}},{"RemoveValue":"a"},{"Restart":[]},{"Restart":["p/q",""]},{"CheckFolder":"/a b"},{"MakeProject":{"folder":"/a b","name":"A","engine":{"Local":"/e"}}},{"MakeProject":{"folder":"/a","name":"A","engine":"Released"}}`)
 
 	strings.builder_reset(&b)
 	json_write_commands(&b, commands, hide_private = true)
-	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","bytes":2}},{"RemoveValue":"a"},{"Restart":{"args":0}},{"Restart":{"args":2}},{"CheckFolder":{"bytes":4}}`)
+	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","bytes":2}},{"RemoveValue":"a"},{"Restart":{"args":0}},{"Restart":{"args":2}},{"CheckFolder":{"bytes":4}},{"MakeProject":{"folder":{"bytes":4},"name":{"bytes":1},"engine":{"Local":{"bytes":2}}}},{"MakeProject":{"folder":{"bytes":2},"name":{"bytes":1},"engine":"Released"}}`)
 }
 
 @(test)

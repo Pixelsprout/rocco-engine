@@ -16,8 +16,8 @@ Game_Calls :: struct {
 
 // Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
 // change the Packs that the upload pass reads. It also runs Copy, SaveValue,
-// RemoveValue, Restart and CheckFolder, because a later step gets the result
-// of each. A Restart that can start gives the runner a Quit.
+// RemoveValue, Restart, CheckFolder and MakeProject, because a later step gets
+// the result of each. A Restart that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
 
 Clipboard_Put :: #type proc(text: string) -> bool
@@ -60,6 +60,10 @@ Seam :: struct {
 	store:   ^Store,
 	restart: ^Restart,
 	folders: Folder_Checks,
+	// The next step takes these, one for each MakeProject of the last step.
+	projects: Roc_List(Project_Entry),
+	// The app's own assets folder, which holds its Template.
+	assets_dir: string,
 	// nil when the run has no clipboard, as during init.
 	put_clipboard: Clipboard_Put,
 }
@@ -134,6 +138,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		values   = s.values,
 		restarts = s.restarts,
 		folders  = seam_folder_entries(folder_checks_take(&s.folders)),
+		projects = s.projects,
 		text     = roc_str_from_slice(step_input.text),
 		pastes   = seam_pastes(step_input.pastes),
 		held     = roc_list_from_slice(step_input.held),
@@ -160,6 +165,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	s.copies = {}
 	s.values = {}
 	s.restarts = {}
+	s.projects = {}
 	span = span_close(spans, .Step, span)
 	stepped := time.tick_now()
 	if commands_json != nil {
@@ -289,6 +295,7 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	copies := make([dynamic]Copy_Result, context.temp_allocator)
 	values := make([dynamic]Value_Entry, context.temp_allocator)
 	restarts := make([dynamic]Restart_Failure, context.temp_allocator)
+	projects := make([dynamic]Project_Entry, context.temp_allocator)
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
@@ -317,6 +324,8 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 			}
 		case .CheckFolder:
 			folder_checks_send(&s.folders, roc_str_string(&command.payload.check_folder))
+		case .MakeProject:
+			append(&projects, seam_make_project(s, &command.payload.make_project))
 		case .Quit:
 			quit = true
 			if s.restart != nil { restart_drop(s.restart) }
@@ -337,6 +346,7 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	s.copies = roc_list_from_slice(copies[:])
 	s.values = roc_list_from_slice(values[:])
 	s.restarts = roc_list_from_slice(restarts[:])
+	s.projects = roc_list_from_slice(projects[:])
 	return quit, pending[:]
 }
 
@@ -400,6 +410,43 @@ seam_folder_entries :: proc(answers: []Folder_Answer) -> Roc_List(Folder_Entry) 
 		}
 	}
 	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_make_project :: proc(s: ^Seam, make_project: ^Make_Project_Command) -> Project_Entry {
+	order := Project_Order {
+		folder = roc_str_string(&make_project.folder),
+		name   = roc_str_string(&make_project.name),
+	}
+	if make_project.engine.tag == .Local {
+		order.engine = roc_str_string(&make_project.engine.payload.local)
+	}
+	entry := Project_Entry{folder = roc_str_from_slice(order.folder), result = {tag = .Failed}}
+	failed := &entry.result.payload.failed
+	answer := project_make(s.assets_dir, order)
+	switch answer.problem {
+	case .None:
+		entry.result.tag = .Made
+	case .Bad_Folder:
+		failed.tag = .BadFolder
+	case .Bad_Name:
+		failed.tag = .BadName
+	case .No_Engine:
+		failed.tag = .NoEngine
+	case .No_Parent:
+		failed.tag = .NoParent
+	case .No_Path:
+		failed.tag = .NoPath
+	case .No_Template:
+		failed.tag = .NoTemplate
+	case .Not_Empty:
+		failed.tag = .NotEmpty
+	case .Not_Supported:
+		failed.tag = .NotSupported
+	case .Write_Failed:
+		failed^ = {tag = .WriteFailed, payload = {write_failed = {why = roc_str_from_slice(answer.why), left = roc_str_from_slice(answer.left)}}}
+	}
+	return entry
 }
 
 @(private = "file")
@@ -677,6 +724,7 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_list_decref(s.copies)
 	roc_list_decref(s.values)
 	roc_list_decref(s.restarts)
+	roc_list_decref(s.projects)
 	folder_checks_close(&s.folders)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)

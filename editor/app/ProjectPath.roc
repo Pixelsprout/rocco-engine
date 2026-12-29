@@ -21,6 +21,50 @@ ProjectPath := [].{
 		}
 	}
 
+	## The whole path of one that starts at the folder `from`, such as the start
+	## argument `examples/village`. A `..` after a name is `NotFull`, because the
+	## name can be a link to another place.
+	whole : Str, { from : Str, system : Widget.System } -> Try(Str, [Empty, NoHome, NotFull])
+	whole = |text, { from, system }| match read(text, system) {
+		Err(NotFull) => {
+			path = clean(text)
+			is_windows = system == Windows
+			# Windows reads \a and C:a from the current drive.
+			is_drive = is_windows and (path.starts_with("\\") or path.starts_with("/") or path.contains(":"))
+			names = (if (is_windows) parts(path) else path.split_on("/")).drop_if(|part| part == "" or part == ".")
+			ups = names.take_first(names.find_first_index(|part| part != "..") ?? names.len())
+			rest = names.drop_first(ups.len())
+			if from == "" or is_drive or rest.contains("..") {
+				Err(NotFull)
+			} else {
+				top = ups.fold(from, |folder, _| parent(folder))
+				Ok(rest.fold(drop_end(top), |folder, part| inside(folder, { name: part, system })))
+			}
+		}
+		done => done
+	}
+
+	## The path of a file or a folder in a folder.
+	inside : Str, { name : Str, system : Widget.System } -> Str
+	inside = |folder, { name: part, system }| {
+		separator = if (system == Windows) "\\" else "/"
+		if (folder.ends_with(separator)) "${folder}${part}" else "${folder}${separator}${part}"
+	}
+
+	## Why `read` refused a text.
+	advice : [NoHome, NotFull], Widget.System -> Str
+	advice = |wrong, system| {
+		example = match system {
+			MacOS => "/Users/pip/games/village"
+			Windows => "C:\\games\\village"
+			Other => "/home/pip/games/village"
+		}
+		match wrong {
+			NoHome => "Type the whole path, such as ${example}. The Editor does not know the folder that ~ stands for."
+			NotFull => "Type the whole path, such as ${example}."
+		}
+	}
+
 	## True for a text that a person means as a path and not as words to search
 	## for, on any system.
 	is_like : Str -> Bool
@@ -147,6 +191,22 @@ expect {
 expect {
 	seen = ["", " \"\" ", "~/village", "games/village", "C:\\games"].map(|text| ProjectPath.read(text, MacOS))
 	(seen, ProjectPath.read("/home/pip", Windows)) == ([Err(Empty), Err(Empty), Err(NoHome), Err(NotFull), Err(NotFull)], Err(NotFull))
+}
+
+## A relative path starts at the folder of the start. A full one stays as it is.
+expect {
+	from = |folder, system| |text| ProjectPath.whole(text, { from: folder, system })
+	texts = ["examples/village", "./examples//village/", ".", "..", "../../other", "../../../../..", "/games/orchard"]
+	texts.map(from("/home/pip/rocco", MacOS)) == [Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco"), Ok("/home/pip"), Ok("/home/other"), Ok("/"), Ok("/games/orchard")]
+		and ["games", "../games"].map(from("/", Other)) == [Ok("/games"), Ok("/games")]
+		and ["examples/village", "..\\orchard", "a\\b", "D:\\games"].map(from("C:\\rocco", Windows)) == [Ok("C:\\rocco\\examples\\village"), Ok("C:\\orchard"), Ok("C:\\rocco\\a\\b"), Ok("D:\\games")]
+}
+
+## A path stays without a whole one when no folder is known, after a link, or on another drive of Windows.
+expect {
+	windows = ["\\games", "/games", "D:games"].map(|text| ProjectPath.whole(text, { from: "C:\\rocco", system: Windows }))
+	others = [("games", ""), ("a/../b", "/home/pip")].map(|(text, from)| ProjectPath.whole(text, { from, system: MacOS }))
+	List.join([windows, others]) == List.repeat(Err(NotFull), 5) and ProjectPath.whole("~/games", { from: "/home/pip", system: MacOS }) == Err(NoHome)
 }
 
 ## A search text is a path only by its start.

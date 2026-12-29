@@ -8,6 +8,8 @@ import pf.Vocabulary exposing [Element]
 import ui.Button
 import ui.Card
 import ui.Focus
+import ui.Tabs
+import ui.TextField
 import ui.Ui
 import ui.Widget
 
@@ -67,7 +69,7 @@ content = |shown| {
 			[Panel({ ..column, height: Ui.grow, gap: 6.0, child_align: { x: Center, y: Center } }, words)]
 		}
 		_ => match (shown.layout.side, shown.form) {
-			(Below, Form(_)) => [Panel({ ..column, child_align: { x: Center, y: Start } }, [Panel({ ..Card.panel(ui), width: Fit({ min: shown.layout.width.min(520.0), max: 0.0 }) }, form(shown))])]
+			(Below, Form(_)) | (Below, New(_)) => [Panel({ ..column, child_align: { x: Center, y: Start } }, [Panel({ ..Card.panel(ui), width: Fit({ min: shown.layout.width.min(520.0), max: 0.0 }) }, form(shown))])]
 			(Below, _) => [main(shown)]
 			(Beside, _) => [main(shown), Panel({ ..Card.panel(ui), width: Fixed(Gallery.side_width) }, side(shown))]
 		}
@@ -126,11 +128,14 @@ head = |shown| {
 	box = Panel(Ui.default_panel, if (query == "") [input] else [input, clear])
 	name = Panel({ ..Ui.default_panel, pad: { left: 0.0, right: 12.0, top: 0.0, bottom: 0.0 } }, [Text(title(ui, "Projects"))])
 	amount = Text(code(ui, counted))
-	open = button(shown, { id: ids.open_form, label: if (layout.head == Tight) "Open" else "Open project", look: Raised })
+	forms = [
+		button(shown, { id: ids.new_form, label: if (layout.head == Tight) "New" else "New project", look: Raised }),
+		button(shown, { id: ids.open_form, label: if (layout.head == Tight) "Open" else "Open project", look: Raised }),
+	]
 	row = |nodes| Panel({ ..Ui.default_panel, width: Ui.grow, height: Fixed(Gallery.row_height), gap: 8.0, child_align: { x: Start, y: Center } }, nodes)
 	match layout.head {
-		Wide => row([name, box, amount, space, open])
-		Tight => Panel({ ..column, gap: 8.0 }, [row([name, amount, space, open]), box])
+		Wide => row([name, box, amount, space].concat(forms))
+		Tight => Panel({ ..column, gap: 8.0 }, [row([name, amount, space].concat(forms)), box])
 	}
 }
 
@@ -226,17 +231,32 @@ no_match = |shown| {
 }
 
 open_label : Launcher.View, Str -> Str
-open_label = |{ opening, .. }, label| if (opening == Asking) "Opening ..." else label
+open_label = |{ opening, .. }, label| match opening {
+	Asking => "Opening ..."
+	Making => "Making ..."
+	_ => label
+}
 
-# The one card of the first run.
+# The two cards of the first run.
 first_run : Launcher.View -> Ui.Node
 first_run = |shown| {
-	{ theme: { ui, .. }, layout, widgets: { buttons, focus, .. }, .. } = shown
+	is_tight = shown.layout.head == Tight
+	width = if (is_tight) shown.layout.width else ((shown.layout.width - Gallery.gap) / 2.0).min(420.0)
+	cards_of = [
+		first_card(shown, { id: ids.new_form, width, name: "New project", says: "Make a folder with a game that runs and one starting Prefab." }),
+		first_card(shown, { id: ids.open_form, width, name: "Open project", says: "Paste the path of a folder that you have." }),
+	]
+	Panel({ ..Ui.default_panel, direction: if (is_tight) Col else Row, gap: Gallery.gap }, cards_of)
+}
+
+first_card : Launcher.View, { id : U64, width : F32, name : Str, says : Str } -> Ui.Node
+first_card = |shown, { id, width, name, says }| {
+	{ theme: { ui, .. }, widgets: { buttons, focus, .. }, .. } = shown
 	theme = { ..ui, button: ui.surface, radius: { ..ui.radius, button: ui.radius.card } }
-	config = buttons.panel({ id: ids.open_form, width: Fixed(layout.width.min(520.0)), theme, focus })
+	config = buttons.panel({ id, width: Fixed(width), theme, focus })
 	Panel(
-		{ ..config, height: Fixed(220.0), direction: Col, pad: Ui.pad_all(24.0), gap: 8.0, child_align: { x: Start, y: End }, border: ui.border },
-		[Text(title(ui, "Open project")), Text({ ..body(ui, { str: "Paste the path of a folder that you have.", color: ui.detail_text }), wrap: Words })],
+		{ ..config, height: Fixed(if (shown.layout.head == Tight) 160.0 else 220.0), direction: Col, pad: Ui.pad_all(24.0), gap: 8.0, child_align: { x: Start, y: End }, border: ui.border },
+		[Text(title(ui, name)), Text({ ..body(ui, { str: says, color: ui.detail_text }), wrap: Words })],
 	)
 }
 
@@ -316,6 +336,7 @@ strip = |shown| {
 form : Launcher.View -> List(Ui.Node)
 form = |shown| match shown.form {
 	NoForm => []
+	New(fields) => new_form(shown, fields)
 	Form(field) => {
 		{ theme: { ui, .. }, widgets: { path, buttons, focus, .. }, .. } = shown
 		refused = refusal(shown, field.width)
@@ -338,20 +359,46 @@ form = |shown| match shown.form {
 	}
 }
 
+new_form : Launcher.View, { name : TextField.Field, parent : TextField.Field, engine : [Released, Local(TextField.Field)], folder : Str } -> List(Ui.Node)
+new_form = |shown, { name, parent, engine, folder }| {
+	{ theme: { ui, .. }, widgets: { path, buttons, focus, .. }, .. } = shown
+	input = |field| path.view({ field, buttons, focus, theme: ui })
+	part = |str, nodes| Card.section({ theme: ui, title: str, gap: ui.gap.parts }, nodes)
+	{ selected, below } = match engine {
+		Released => { selected: ids.released, below: Text({ ..small(ui, "The last release, by URL. Roc loads it at the first build."), wrap: Words }) }
+		Local(field) => { selected: ids.local, below: input(field) }
+	}
+	tabs = Tabs.new({ tabs: [{ id: ids.released, label: "Released" }, { id: ids.local, label: "Local copy" }], selected })
+	List.join([
+		[
+			Text(title(ui, "New project")),
+			part("Name", [input(name)]),
+			part("Parent folder", [input(parent)]),
+			part("New folder", Lines.of(code(ui, folder), name.width)),
+			part("Engine packages", [tabs.view({ buttons, focus, theme: ui }), below]),
+		],
+		refusal(shown, name.width),
+		[
+			Widget.row(
+				8.0,
+				[
+					button(shown, { id: ids.submit, label: open_label(shown, "Make project"), look: Active }),
+					button(shown, { id: ids.back, label: "Back", look: Flat }),
+				],
+			),
+		],
+	])
+}
+
 refusal : Launcher.View, F32 -> List(Ui.Node)
 refusal = |shown, room| {
 	{ theme: { ui, .. }, system, refusal: refused, .. } = shown
-	example = match system {
-		MacOS => "/Users/pip/games/village"
-		Windows => "C:\\games\\village"
-		Other => "/home/pip/games/village"
-	}
 	says = |words| [Panel({ ..Ui.default_panel, direction: Col }, Lines.of(body(ui, { str: words, color: ui.error }), room))]
 	match refused {
 		NoRefusal => []
 		NoPath => says("Type or paste the path of a project folder.")
-		NoHome => says("Type the whole path, such as ${example}. The Editor does not know the folder that ~ stands for.")
-		NotFull => says("Type the whole path, such as ${example}.")
+		NoHome => says(ProjectPath.advice(NoHome, system))
+		NotFull => says(ProjectPath.advice(NotFull, system))
 		At(path, Missing) => says("There is no folder at ${path}.")
 		At(path, NoAssets) if ProjectPath.name(path) == "assets" => {
 			label = Ui.fit_text(body(ui, { str: "Open ${ProjectPath.name(ProjectPath.parent(path))}", color: ui.text }), room - 24.0).str
@@ -360,6 +407,8 @@ refusal = |shown, room| {
 		At(path, NoAssets) => says("${path} has no assets folder in it, so it is not a project.")
 		At(path, Unreadable(reason)) => says("The Editor cannot look at ${path}. ${reason}")
 		At(_, Project) => []
+		Wrong({ says: words, taken: Project(_) }) => says(words).append(Panel(Ui.default_panel, [button(shown, { id: ids.holder, label: "Open that project", look: Raised })]))
+		Wrong({ says: words, .. }) => says(words)
 	}
 }
 

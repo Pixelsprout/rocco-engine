@@ -124,6 +124,9 @@ jobs:
       - name: Probe full-density village canopy on Metal
         run: ROCCO_RENDER_DIAGNOSTICS=1 roc examples/village/checks/scene_effects.roc build/bridge-check/village-canopy --hosted-compat --canopy-only
 
+      - name: Make a project from the Template and build it
+        run: roc scripts/tools.roc project check
+
       - name: Screenshot pong on Metal
         run: roc scripts/tools.roc screenshot pong build/bridge-check/pong-metal.png 60
 
@@ -319,6 +322,9 @@ jobs:
 
       - name: Run the Bridge check
         run: roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png
+
+      - name: Make a project from the Template and build it
+        run: roc scripts/tools.roc project check
 
       - name: Screenshot pong on D3D11
         run: roc scripts/tools.roc screenshot pong build/bridge-check/pong-d3d11.png 60

@@ -261,8 +261,8 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   size for the whole site, often to about 5 million characters, and a private
   window forgets everything. If the browser refuses a value, the game gets
   `WriteFailed`. See [Saving and restarting](saving.md).
-- **Restart and folders.** A `Restart` gives `NotSupported`, and so does a
-  `CheckFolder`.
+- **Restart and folders.** A `Restart` gives `NotSupported`, and so do
+  `CheckFolder` and `MakeProject`.
 - **Environment.** A page has no environment variables. Its URL query is its
   command line: `Config.args` holds the decoded text between each `&`, in
   order, so `index.html?msaa=1&grass=0` gives `["msaa=1", "grass=0"]`. The

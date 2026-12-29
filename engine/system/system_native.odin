@@ -20,12 +20,19 @@ error_string :: os.error_string
 exit :: os.exit
 ext :: os.ext
 file_size :: os.file_size
+get_absolute_path :: os.get_absolute_path
 get_env :: os.get_env
+get_relative_path :: os.get_relative_path
+get_working_directory :: os.get_working_directory
 is_absolute_path :: os.is_absolute_path
+is_file :: os.is_file
 lookup_env :: os.lookup_env
+lstat :: os.lstat
+make_directory :: os.make_directory
 open :: os.open
 read :: os.read
 read_all_directory_by_path :: os.read_all_directory_by_path
+remove :: os.remove
 split_path :: os.split_path
 stem :: os.stem
 write :: os.write
@@ -74,6 +81,15 @@ replace_file :: proc(path: string, data: []byte) -> Error {
 	if err != nil {
 		_ = os.remove(temp)
 	}
+	return err
+}
+
+// Refuses a path that exists, also a link.
+write_new_file :: proc(path: string, data: []byte) -> Error {
+	file := os.open(path, {.Write, .Create, .Excl}, os.perm(0o644)) or_return
+	_, err := os.write(file, data)
+	if err == nil { err = os.sync(file) }
+	if close_err := os.close(file); err == nil { err = close_err }
 	return err
 }
 

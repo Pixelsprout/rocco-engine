@@ -88,6 +88,21 @@ on each machine.
   value.
 - On the web, both come from the browser.
 
+### The folder of the start
+
+- An Arg can be a relative path, such as `editor.bin examples/village`. To save
+  such a path, a game must know where it starts. For this, `Config.folder` holds
+  the working directory of the start as an absolute path.
+- `launch` and `init` get the same value, and it does not change in the run. A
+  Restart keeps the working directory, so the new run gets the same one.
+- A Lockstep, Headless or Bridge run gets `""`, so the steps do not depend on
+  the place of the start. `ROCCO_START_FOLDER` sets it in every run. The host
+  stops on a value that is not an absolute path. The variable changes only what
+  the game sees, and not where the host opens a relative path.
+- A web page gets `""`. So does a run whose folder the system cannot name, or
+  has a name that is not UTF-8.
+- A replay log holds the Config, and thus this path.
+
 ## Considered options
 
 - One file for all values. Rejected: one bad byte loses every value, and two
@@ -107,6 +122,9 @@ on each machine.
   in each run. A game adds its steps to the start.
 - The name of the zone. Rejected: a game would need the zone tables to use it.
   The offset is that of the start, so another date can be an hour off.
+
+- The host makes each path in the Args whole. Rejected: the host does not know
+  which Arg is a path.
 
 ## Consequences
 
