@@ -1,5 +1,5 @@
 package
-	[Editor, Properties, Shell, Tree]
+	[Assets, Editor, Properties, Shell, Tree]
 	{
 		linalg: "../packages/linalg/main.roc",
 		ui: "../packages/ui/main.roc",
@@ -287,6 +287,12 @@ expect {
 
 ## A new copy of the Prefab keeps the UI theme.
 expect write(start, [SetTheme(paper)]).reload({ ..village, groups: [house_b] }).model.view().preview.theme == paper
+
+## OpenPrefab reaches the app and changes nothing in the Shell. It has no undo.
+expect {
+	next = start.step(select_a).model.step_with({ input: idle, extra: [OpenPrefab("prefab/inn")], gesture: New })
+	(next.commands, next.model.view() == selected_a, next.model.history().undo) == ([OpenPrefab("prefab/inn")], True, Nothing)
+}
 
 write : Shell, List(Editor.Command) -> Shell
 write = |shell, commands| shell.step_with({ input: idle, extra: commands, gesture: New }).model

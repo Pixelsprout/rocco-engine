@@ -6,6 +6,7 @@ import PropertiesCard
 import Saves
 import ScenePane
 import SideCard
+import editor.Assets
 import editor.Editor
 import editor.Properties
 import editor.Shell
@@ -18,6 +19,7 @@ import ui.Card
 import ui.Focus
 import ui.MenuBar
 import ui.NumberField
+import ui.Scroll
 import ui.Split
 import ui.Tabs
 import ui.TextField
@@ -29,7 +31,7 @@ import ui.Widget
 ## Panel by its PanelId, so no route depends on the place or the order.
 Panes := [].{
 
-	## `Root` is the Prefab that the Editor started with. `Source` is one that it
+	## `Root` is the open Prefab, which the person edits. `Source` is one that it
 	## places. The parent keeps the edits of the Root and their undo meanwhile.
 	Document : [Root, Source({ node_count : U64, parent : Shell })]
 
@@ -39,15 +41,23 @@ Panes := [].{
 	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, framing : Framing }
 
 	## The state of the widgets. `focus` moves along the menu titles, the Tree
-	## and the fields of the Properties card, `name` first. `split` has the handle between the
-	## Tree and the Scene pane.
-	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, tree : TreeView, split : Split }
+	## and the fields of the Properties card, `name` first, and then the Assets
+	## Pane. `card` scrolls the Properties card. `split` has the handle between the
+	## Tree and the Scene pane, and `scene_split` the one between the Scene pane
+	## and the Assets Pane.
+	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, card : Scroll, tree : TreeView, split : Split, scene_split : Split, assets : Assets }
 
-	## What the start arguments name: the project folder and the Root.
+	## What the Scene pane has: the open Prefab, or words that say why there is
+	## none.
+	Stage : [Shows, Says(Str)]
+
+	## The project folder and the Root. With no open Prefab, the Root is "".
 	Project : { folder : Str, root : Str }
 
 	Context : {
 		project : Project,
+		stage : Stage,
+		assets : List(Editor.Asset),
 		shell : Shell.View,
 		document : Document,
 		controls : Controls,
@@ -81,14 +91,33 @@ Panes := [].{
 		tree: TreeView.new({ id: PanelId.tree, thumb: PanelId.tree_thumb }),
 		# The first Tree column is 291 of the 1440 pixels of the first window.
 		split: Split.new({ handle: PanelId.split, axis: Row, ratio: 291.0 / (1440.0 - Split.handle_size), min: { first: 207.0, second: 540.0 } }),
+		# The Scene pane has 560 of the 900 pixels of the first window. At its
+		# least size it still has room for the mode rail and the capsule.
+		scene_split: Split.new({ handle: PanelId.scene_split, axis: Col, ratio: 587.0 / (856.0 - Split.handle_size), min: { first: 267.0, second: 150.0 } }),
+		card: SideCard.new({}),
+		assets: Assets.init({ system, ids: PanelId.assets }).model,
 	}
 
+	## The widgets for another Prefab. The sizes of the Panes and the Assets Pane
+	## with its focus stay.
+	renew : Widgets, { system : Widget.System, assets : List(Editor.Asset) } -> Widgets
+	renew = |{ split, scene_split, assets: browser, focus, buttons, .. }, { system, assets }| {
+		is_kept = browser.focus_order(assets).any(|id| focus.is_on(id))
+		{ ..new(system), split, scene_split, assets: browser, buttons, focus: if (is_kept) focus else Focus.none }
+	}
+
+	## Puts the focus on the grid of the Assets Pane, for a project with no open
+	## Prefab.
+	on_assets : Widgets -> Widgets
+	on_assets = |widgets| { ..widgets, focus: Focus.on(PanelId.assets.grid) }
+
 	## Gives the clicks of the pointer and the keys, the Group that the person
-	## picked in the Tree and the name or the number that they typed. The context
+	## picked in the Tree, the name or the number that they typed and what the
+	## Assets Mod asks for. The context
 	## is the one that the last `view` drew. `is_saving` ends the edit of a field,
 	## so the save holds it.
-	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : List([Click(Editor.Path)]), typed : Properties.Input, commands : List(Command) }
-	update = |{ context, widgets: { buttons, focus, menu, name, number, tree, split }, input, results, is_saving, dt }| {
+	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : List([Click(Editor.Path)]), typed : Properties.Input, asked : List(Editor.Command), commands : List(Command) }
+	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree, split, scene_split, assets }, input, results, is_saving, dt }| {
 		shown = menus(context)
 		theme = theme_of(context)
 		{ names, values } = match context.shell.properties {
@@ -96,10 +125,15 @@ Panes := [].{
 			Group(shown_group) => { names: [PropertiesCard.name_field(shown_group.group, theme.ui)], values: PropertiesCard.axis_fields(shown_group, theme) }
 		}
 		fields = values.map(|value| value.field)
+		{ rows, selected } = tree_rows(context)
 		# An open menu uses the arrows, so Tab does not start an edit under it.
-		tabbed = if (menu.is_open()) [] else names.map(|field| field.id).concat(fields.map(|field| field.id))
+		tabbed = if (menu.is_open()) [] else List.join([
+			names.map(|field| field.id),
+			fields.map(|field| field.id),
+			assets.focus_order(context.assets),
+		])
 		pointer = buttons.update({ input, results })
-		keys = focus.update({ input, order: List.join([menu.focus_order(shown), [PanelId.tree], tabbed]) })
+		keys = focus.update({ input, order: List.join([menu.focus_order(shown), if (rows.is_empty()) [] else [PanelId.tree], tabbed]) })
 		events = pointer.events.concat(keys.events)
 		# A bad number keeps the focus at a Tab, so the name must see it after that.
 		entered = number.update({ input, results, events, focus: keys.focus, fields, is_finished: is_saving, theme: theme.ui, dt })
@@ -115,18 +149,40 @@ Panes := [].{
 			},
 		])
 		opened = menu.update({ input, events, focus: named.focus, menus: shown })
-		{ rows, selected } = tree_rows(context)
 		moved = tree.update({ rows, selected, input, results, events, focus: opened.focus, dt })
 		picked = match moved.selection {
 			Selected(id) => context.shell.tree.rows.find_first(|row| PanelId.of(row.path, Row) == id).map_ok(|row| [Click(row.path)]) ?? []
 			Unchanged => []
 		}
+		splits = { split: split.update({ input, results, size: input.window.width }), scene_split: scene_split.update({ input, results, size: input.window.height - Bar.height }) }
+		browsed = assets.step({
+			context: context.shell.preview,
+			shown: { assets: context.assets, room: assets_room(splits, input.window) },
+			input,
+			results,
+			events,
+			focus: moved.focus,
+			dt,
+		})
+		scrolled = card.update({ input, results, focus: Focus.none })
+		entered_part = if browsed.focus == focus {
+			Err(NotFound)
+		} else if names.any(|field| browsed.focus.is_on(field.id)) {
+			Ok(Name)
+		} else {
+			values.find_first(|value| browsed.focus.is_on(value.field.id)).map_ok(|value| Section(value.kind))
+		}
+		seen_card = match entered_part {
+			Ok(part) => scrolled.reveal(PropertiesCard.place(part, { mode: context.controls.mode, ui: theme.ui }))
+			Err(_) => scrolled
+		}
 		{
-			widgets: { buttons: pointer.buttons, focus: moved.focus, menu: opened.bar, name: named.text, number: entered.number, tree: moved.tree, split: split.update({ input, results, size: input.window.width }) },
+			widgets: { buttons: pointer.buttons, focus: browsed.focus, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree: moved.tree, split: splits.split, scene_split: splits.scene_split, assets: browsed.model },
 			events,
 			tree: picked,
 			typed,
-			commands: entered.copies.concat(named.copies).map(|text| Copy(text)),
+			asked: browsed.commands,
+			commands: List.join([entered.copies, named.copies, browsed.copies]).map(|text| Copy(text)),
 		}
 	}
 
@@ -163,8 +219,16 @@ Panes := [].{
 	}
 
 	## `over` floats over the bar, such as a question.
-	view : Context, { widgets : Widgets, icons : U32, width : F32, over : List(Ui.Node) } -> List(Element)
-	view = |context, { widgets, icons, width, over }| {
+	view : Context, { widgets : Widgets, icons : U32, window : ScenePane.Window, over : List(Ui.Node) } -> List(Element)
+	view = |context, { widgets, icons, window, over }| {
+		ui = theme_of(context).ui
+		scenes = widgets.scene_split.view({
+			first: scene_pane(context, { widgets, icons, window }),
+			second: assets_pane(context, { widgets, window }),
+			size: window.height - Bar.height,
+			buttons: widgets.buttons,
+			theme: ui,
+		})
 		root : Ui.Node
 		root = Panel(
 			{
@@ -180,27 +244,43 @@ Panes := [].{
 					[
 						widgets.split.view({
 							first: tree_pane(context, widgets),
-							second: scene_pane(context, { widgets, icons }),
-							size: width,
+							second: scenes,
+							size: window.width,
 							buttons: widgets.buttons,
-							theme: theme_of(context).ui,
+							theme: ui,
 						}),
 					],
 				),
 				# The last floating Panel is on top, so an open menu covers the Panes.
-				menu_bar(context, { widgets, icons, width }),
+				menu_bar(context, { widgets, icons, width: window.width }),
 			].concat(over),
 		)
 		[root.build({ panel: |config, children| Panel(config, children), text: |text| Text(text) })]
 	}
 
-	## The left edge of the Scene pane in a window of `width` pixels.
-	scene_left : Widgets, F32 -> F32
-	scene_left = |{ split, .. }, width| width - split.sizes(width).second + inner_margin
+	## The left and the bottom edge of the Scene pane in the window.
+	scene_edges : Widgets, ScenePane.Window -> { left : F32, bottom : F32 }
+	scene_edges = |{ split, scene_split, .. }, { width, height }| {
+		left: width - split.sizes(width).second + inner_margin,
+		bottom: Bar.height + scene_split.sizes(height - Bar.height).first - inner_margin,
+	}
 }
 
-# The handle of the Split is in the middle of the margin between the
-# Tree and the Scene pane. Each Pane draws the rest of that margin.
+# The inside of the card that holds the Assets Pane.
+assets_room : { split : Split, scene_split : Split, ..widgets }, ScenePane.Window -> { width : F32, height : F32 }
+assets_room = |{ split, scene_split, .. }, { width, height }| {
+	around = inner_margin + ScenePane.margin + pane_pad * 2.0
+	{
+		width: (split.sizes(width).second - around).max(0.0),
+		height: (scene_split.sizes(height - Bar.height).second - around).max(0.0),
+	}
+}
+
+pane_pad : F32
+pane_pad = 8.0
+
+# The handle of a Split is in the middle of the margin between two Panes. Each
+# Pane draws the rest of that margin.
 inner_margin : F32
 inner_margin = (ScenePane.margin - Split.handle_size) / 2.0
 
@@ -299,6 +379,7 @@ menus = |context| {
 			items: List.join([
 				match context.document {
 					Source(_) => []
+					Root if context.stage != Shows => []
 					Root => context.placement.grids.map(|{ id, title, state }| { id, label: title, mark: if (state == Highlighted) Marked else NoMark })
 				},
 				[Bar.theme_item(theme_of(context))],
@@ -373,10 +454,14 @@ tree_pane : Panes.Context, Panes.Widgets -> Ui.Node
 tree_pane = |context, { buttons, focus, tree, .. }| {
 	ui = theme_of(context).ui
 	{ rows, selected } = tree_rows(context)
-	prefab = Panel(
-		{ ..Ui.default_panel, pad: { ..horizontal(8.0), top: 12.0, bottom: 6.0 } },
-		[Card.caption(ui, context.shell.preview.prefab.name)],
-	)
+	titled = { ..Ui.default_panel, pad: { ..horizontal(8.0), top: 12.0, bottom: 6.0 } }
+	content = match context.stage {
+		Shows => [Panel(titled, [Card.caption(ui, context.shell.preview.prefab.name)]), tree.view({ rows, selected, buttons, theme: ui })]
+		Says(_) => {
+			words = Ui.text_in(ui.fonts.text, { str: "No Prefab is open. Its Groups show here.", size: Small, color: ui.detail_text })
+			[Panel({ ..titled, width: Ui.grow }, [Text({ ..words, wrap: Words })])]
+		}
+	}
 	Panel(
 		{
 			..Ui.default_panel,
@@ -391,10 +476,10 @@ tree_pane = |context, { buttons, focus, tree, .. }| {
 					..Card.panel(ui),
 					width: Ui.grow,
 					height: Ui.grow,
-					pad: Ui.pad_all(8.0),
+					pad: Ui.pad_all(pane_pad),
 					gap: ui.gap.items,
 				},
-				[tree_tabs.view({ buttons, focus, theme: ui }), prefab, tree.view({ rows, selected, buttons, theme: ui })],
+				[tree_tabs.view({ buttons, focus, theme: ui })].concat(content),
 			),
 		],
 	)
@@ -403,14 +488,17 @@ tree_pane = |context, { buttons, focus, tree, .. }| {
 tree_tabs : Tabs
 tree_tabs = Tabs.new({ tabs: [{ id: PanelId.tree_tab, label: "Tree" }], selected: PanelId.tree_tab })
 
-# The Groups, and under the selected one the nodes that it holds. Only a Group
-# takes a click, so the other rows have no id.
+# The Groups, and under the selected one the nodes that it holds. A Prefab
+# without a Group shows its nodes. Only a Group takes a click, so the other rows
+# have no id.
 tree_rows : Panes.Context -> { rows : List(TreeView.Row), selected : [NoSelection, Selected(U64)] }
 tree_rows = |context| {
 	theme = theme_of(context)
 	tree = context.shell.tree
+	nodes = { rows: context.roots.map(|leaf| leaf_row(leaf, { theme, depth: 0 })), selected: NoSelection }
 	match context.document {
-		Source(_) => { rows: context.roots.map(|leaf| leaf_row(leaf, { theme, depth: 0 })), selected: NoSelection }
+		_ if tree.rows.is_empty() => nodes
+		Source(_) => nodes
 		Root => {
 			rows: tree.rows.join_map(
 				|row| {
@@ -455,27 +543,33 @@ in_parent = |config, { at, offset }| {
 
 # Two borders cover the Scene around the Scene pane. The inner one rounds the
 # pane's corners, and the square one covers what its outer corners leave open.
-# Strips cover the rest of the margin on the three sides without the handle.
-scene_pane : Panes.Context, { widgets : Panes.Widgets, icons : U32 } -> Ui.Node
-scene_pane = |context, { widgets, icons }| {
+# Strips cover the rest of the margin on the two sides without a handle.
+scene_pane : Panes.Context, { widgets : Panes.Widgets, icons : U32, window : ScenePane.Window } -> Ui.Node
+scene_pane = |context, { widgets, icons, window }| {
 	{ buttons, .. } = widgets
 	ui = theme_of(context).ui
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
 	border = { width: inner_margin, color: ui.window }
+	room = card_room(widgets, window)
 	floats = match context.document {
-		Source({ node_count, .. }) => [source_card(context, { node_count, buttons })]
+		_ if context.stage != Shows => []
+		Source({ node_count, .. }) => [source_card(context, { node_count, room, widgets })]
 		Root => [mode_rail(context.controls.mode, { ui, buttons, icons })].concat(
 			match context.shell.properties {
 				NoSelection => []
 				Group(shown) => {
 					{ mode, axes, .. } = context.controls
-					card = PropertiesCard.view(shown, { prefab: context.shell.preview.prefab, facts: facts_of(context, shown.group.path), mode, axes, theme: theme_of(context), widgets })
+					card = PropertiesCard.view(shown, { prefab: context.shell.preview.prefab, facts: facts_of(context, shown.group.path), mode, axes, theme: theme_of(context), room, widgets })
 					[card, capsule(context, buttons)]
 				}
 			},
 		)
 	}
-	surface = Panel({ ..fill, radius: ui.radius.card, border: ui.border }, floats)
+	words = match context.stage {
+		Shows => []
+		Says(str) => [Text({ ..Ui.text_in(ui.fonts.text, { str, size: Body, color: ui.text }), wrap: Words })]
+	}
+	surface = Panel({ ..fill, radius: ui.radius.card, border: ui.border, pad: Ui.pad_all(ScenePane.margin), child_align: { x: Center, y: Center } }, words.concat(floats))
 	rounded = Panel(
 		{
 			..fill,
@@ -487,7 +581,28 @@ scene_pane = |context, { widgets, icons }| {
 	)
 	strip = Panel({ ..fill, height: Fixed(ScenePane.margin - inner_margin), background: ui.window }, [])
 	side = Panel({ ..fill, width: Fixed(ScenePane.margin - inner_margin), background: ui.window }, [])
-	Panel({ ..fill, direction: Col }, [strip, Panel(fill, [Panel({ ..fill, border }, [rounded]), side]), strip])
+	Panel({ ..fill, direction: Col }, [strip, Panel(fill, [Panel({ ..fill, border }, [rounded]), side])])
+}
+
+# The most height of the card in the Scene pane. In a narrow Pane it ends above
+# the capsule, which is at the same bottom edge.
+card_room : Panes.Widgets, ScenePane.Window -> F32
+card_room = |widgets, window| {
+	{ left, bottom } = Panes.scene_edges(widgets, window)
+	is_narrow = window.width - ScenePane.margin - left < 640.0
+	bottom - Bar.height - ScenePane.margin - 32.0 - (if (is_narrow) 52.0 else 0.0)
+}
+
+assets_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
+assets_pane = |context, { widgets, window }| {
+	theme = theme_of(context)
+	shown = { assets: context.assets, room: assets_room(widgets, window) }
+	pane = widgets.assets.pane({ shown, theme, buttons: widgets.buttons, focus: widgets.focus })
+	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
+	Panel(
+		{ ..fill, background: theme.ui.window, pad: { left: inner_margin, right: ScenePane.margin, top: inner_margin, bottom: ScenePane.margin } },
+		[Panel({ ..Card.panel(theme.ui), width: Ui.grow, height: Ui.grow, pad: Ui.pad_all(pane_pad) }, [pane])],
+	)
 }
 
 mode_rail : PropertiesCard.Mode, { ui : Ui.Theme, buttons : Button, icons : U32 } -> Ui.Node
@@ -533,11 +648,10 @@ capsule = |context, buttons| {
 	)
 }
 
-source_card : Panes.Context, { node_count : U64, buttons : Button } -> Ui.Node
-source_card = |context, { node_count, buttons }| {
+source_card : Panes.Context, { node_count : U64, room : F32, widgets : Panes.Widgets } -> Ui.Node
+source_card = |context, { node_count, room, widgets }| {
 	ui = theme_of(context).ui
 	SideCard.view(
-		ui,
 		[
 			Card.heading(
 				ui,
@@ -546,7 +660,8 @@ source_card = |context, { node_count, buttons }| {
 					details: ["Source Prefab", "${node_count.to_str()} nodes"],
 				},
 			),
-			SideCard.button(buttons, { ui, id: PanelId.source_back, title: Ui.text_in(ui.fonts.text, { str: "Back to ${root_name(context)}", size: Body, color: ui.text }) }),
+			SideCard.button(widgets.buttons, { ui, id: PanelId.source_back, title: Ui.text_in(ui.fonts.text, { str: "Back to ${root_name(context)}", size: Body, color: ui.text }) }),
 		],
+		{ ui, scroll: widgets.card, room },
 	)
 }

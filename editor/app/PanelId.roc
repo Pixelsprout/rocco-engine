@@ -1,3 +1,4 @@
+import editor.Assets
 import editor.Editor
 import pf.Prefab
 
@@ -56,22 +57,28 @@ PanelId := [].{
 	split : U64
 	split = 63
 
-	## The list of a project with no open Prefab.
-	prefabs : { list : U64, thumb : U64, open : U64 }
-	prefabs = { list: 64, thumb: 65, open: 66 }
+	## The handle between the Scene pane and the Assets Pane.
+	scene_split : U64
+	scene_split = 64
+
+	## The ids of the Assets Mod. No screen shows its assets beside a `card`.
+	assets : Assets.Ids
+	assets = { filter: 65, clear: 66, open: 67, grid: 68, thumb: 69, first: 1000 }
+
+	## The card at the right edge of the Scene pane.
+	side_card : U64
+	side_card = 70
+
+	side_card_thumb : U64
+	side_card_thumb = 71
 
 	## The launcher shows no project, so its cards need no Path.
 	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64 }
 	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93 }
 
-	## The id for the card of one project, by its place in the list. No screen
-	## shows it beside a `prefab`.
+	## The id for the card of one project, by its place in the list.
 	card : U64 -> U64
 	card = |place| 1000 + place
-
-	## The id for a row of the list of Prefabs, by its place.
-	prefab : U64 -> U64
-	prefab = |place| 1000 + place
 
 	Axis : [X, Y, Z]
 
@@ -142,9 +149,14 @@ expect {
 		PanelId.tree_thumb,
 		PanelId.tree_tab,
 		PanelId.split,
-		PanelId.prefabs.list,
-		PanelId.prefabs.thumb,
-		PanelId.prefabs.open,
+		PanelId.scene_split,
+		PanelId.assets.filter,
+		PanelId.assets.clear,
+		PanelId.assets.open,
+		PanelId.assets.grid,
+		PanelId.assets.thumb,
+		PanelId.side_card,
+		PanelId.side_card_thumb,
 		PanelId.launcher.search,
 		PanelId.launcher.clear,
 		PanelId.launcher.open_form,

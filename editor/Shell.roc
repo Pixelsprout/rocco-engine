@@ -24,7 +24,8 @@ Shell :: {
 	}
 
 	## The stock Mods report which selection they saw during this step.
-	## Commands are already handled here. Only the Model carries over.
+	## The Shell has applied the Commands, and only the Model carries over. The app
+	## reads `OpenPrefab` from them.
 	Step : {
 		model : Shell,
 		observed : { tree : Editor.Selection, properties : Editor.Selection },
@@ -153,5 +154,6 @@ apply = |context, command| {
 		SetRotation(path, rot) => edit(path, |group| { ..group, rot })
 		SetScale(path, scale) => edit(path, |group| { ..group, scale })
 		SetTheme(theme) => { ..context, theme }
+		OpenPrefab(_) => context
 	}
 }

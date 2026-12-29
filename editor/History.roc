@@ -116,7 +116,7 @@ to_command = |{ path, value }| match value {
 	Scale(scale) => SetScale(path, scale)
 }
 
-# The value now in the field that a Command sets. Selection and UI theme are no
+# The value now in the field that a Command sets. The other Commands change no
 # part of the Prefab, so they have no undo.
 old_of : Editor.Command, Editor.Prefab -> Try(History.Old, [NoUndo, NotFound])
 old_of = |command, prefab| {
@@ -126,6 +126,6 @@ old_of = |command, prefab| {
 		SetPosition(path, _) => old(path, |group| Position(group.pos))
 		SetRotation(path, _) => old(path, |group| Rotation(group.rot))
 		SetScale(path, _) => old(path, |group| Scale(group.scale))
-		Select(_) | SetTheme(_) => Err(NoUndo)
+		Select(_) | SetTheme(_) | OpenPrefab(_) => Err(NoUndo)
 	}
 }

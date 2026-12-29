@@ -89,6 +89,11 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 	view_size : Scroll -> { width : F32, height : F32 }
 	view_size = |scroll| { width: scroll.width, height: scroll.seen }
 
+	## True when the content is higher than the Panel. Before that, a Panel that
+	## seldom scrolls can leave out its `track`.
+	is_long : Scroll -> Bool
+	is_long = |scroll| scroll.content > scroll.seen
+
 	## Scrolls just far enough to show the part of the content from `top` to
 	## `top + height`. A part that shows already moves nothing.
 	reveal : Scroll, { top : F32, height : F32 } -> Scroll
@@ -212,6 +217,9 @@ expect {
 	pressed = thumb_step(tapped, { y: 100.0, left: Press, over: [5] })
 	[tapped, pressed, thumb_step(pressed, { y: 50.0, left: Hold, over: [] })].map(|scroll| scroll.offset()) == [108.0, 108.0, 108.0]
 }
+
+## Only content that is higher than the Panel is long. Before the first sizes it is not.
+expect [log, settle(log, Seam.input, sized(108.0, [])), settle(log, Seam.input, sized(109.0, []))].map(|scroll| scroll.is_long()) == [False, False, True]
 
 ## Content shorter than the view: no scroll, a full thumb, and still stuck.
 expect {

@@ -962,6 +962,10 @@ _Avoid_: Theme alone (the look of a level), skin, style, palette, Look
 One rectangle of the Shell's layout where a Mod can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
+**Assets Pane**:
+The Pane that lists the assets of the Project by kind and opens a Prefab.
+_Avoid_: browser, library, content drawer, file list
+
 **Tool**:
 A Roc package for one editing job, such as browsing files. Its core names
 no Rocco type, so a Mod or another Roc app can use it.
