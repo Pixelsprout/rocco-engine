@@ -102,6 +102,7 @@ host_destroy :: proc(s: ^State) {
 	particles_destroy(&s.particles)
 	frame_render_destroy(&s.frame_render)
 	ui_destroy(&s.ui)
+	input_destroy(&s.input)
 	span_sink_destroy(&s.spans)
 	capture_sink_destroy(&s.capture)
 }

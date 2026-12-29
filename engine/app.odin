@@ -128,8 +128,10 @@ app_desc :: proc(launch: Launch, mode: Run_Mode, allocator: mem.Allocator) -> sa
 		high_dpi = window.high_dpi,
 		fullscreen = window.fullscreen,
 		window_title = strings.clone_to_cstring(roc_str_string(&window.title), allocator),
-		logger = {func = slog.func},
+		logger = {func = app_log},
 		event_cb = event_cb,
+		enable_clipboard = true,
+		clipboard_size = CLIPBOARD_BUFFER,
 		disable_vsync = vsync_off,
 		metal = {disable_display_sync = vsync_off},
 		html5 = {update_document_title = true},
@@ -181,6 +183,7 @@ init_cb :: proc "c" () {
 	}
 	gpu_timing_app_init()
 
+	platform_clipboard_open()
 	err := host_open_window(&g_state, {f32(sapp.width()), f32(sapp.height())})
 	fmt.assertf(err == nil, "the UI did not allocate: %v", err)
 	fmt.assertf(g_state.ui.ctx != nil, "Clay did not initialise")
@@ -215,6 +218,7 @@ frame_cb :: proc "c" () {
 			commit = app_commit,
 			first_frame = platform_first_frame,
 			request_quit = app_request_quit,
+			put_clipboard = clipboard_put,
 		},
 	)
 }
@@ -281,6 +285,13 @@ event_cb :: proc "c" (event: ^sapp.Event) {
 		case .MOUSE_DOWN, .KEY_DOWN, .TOUCHES_BEGAN:
 			audio_open_device(&g_state.audio)
 		}
+	}
+	if event.type == .CLIPBOARD_PASTED {
+		// With devices off, no step gets the paste, so the clipboard stays unread.
+		if !g_state.bridge.on || bridge_devices_on(&g_state.bridge) {
+			clipboard_read(&g_state.input)
+		}
+		return
 	}
 	input_on_event(&g_state.input, event)
 }

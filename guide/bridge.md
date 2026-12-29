@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":14,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":14,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":14,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -184,6 +184,8 @@ that are down for every step. `tap` lists keys pressed and let go before
 the first step. `mouse` is the mouse movement `[dx, dy]` of the first step.
 `gamepads` connects pads, as the [gamepads](#gamepads) section shows.
 `pointer` sets the pointer, as the [pointer](#pointer) section shows.
+`text` types and `paste` pastes, as the [text and paste](#text-and-paste)
+section shows.
 [The Input rules](#the-input-rules) say how the host turns these fields
 into the Input that `step` gets.
 
@@ -296,6 +298,33 @@ pointer fails the request, and no step runs:
 ```
 {"op":"step","pointer":{"x":1,"y":2,"held":["Back"]}}
 {"ok":false,"error":"unknown MouseButton \"Back\" in \"held\""}
+```
+
+### text and paste
+
+`text` is a string that the game gets in `Input.text`, and `paste` is a string
+that it gets in `Input.pastes`. Both arrive in the first step of the request.
+They need no keyboard and no clipboard. bridge-echo Tells what it gets, in a
+Headless run too:
+
+```
+{"op":"step","text":"hé","paste":"two\nlines"}
+{"ok":true,"steps":1,"commands":[{"Tell":{"port":"typed","msg":"hé"}},{"Tell":{"port":"paste","msg":"two\nlines"}}],"loaded":[],"alloc":{"step":1,"allocs":13,"deallocs":10,"reallocs":0,"live":7,"step_us":36.2,"view_us":49.6}}
+```
+
+`text` cannot hold control characters, because a keyboard gives none to the
+game. Put Enter in `tap`. A `paste` can hold line breaks and tabs. A `paste` of
+more than 65,536 bytes gives the game `TooLarge`, and an empty `paste` is a
+paste of no text.
+
+A `Copy` that the game returns shows in the reply as `{"Copy":"text"}`. With
+`devices` off it does not reach the system clipboard, so a test never changes
+what you copied, and the next step gets `Copied`. In a Headless run that is so
+too. bridge-echo copies the last line that it heard on Ctrl+C:
+
+```
+{"op":"step","held":["LeftControl"],"tap":["C"]}
+{"ok":true,"steps":3,"commands":[{"Copy":"heard"}],"loaded":[],"alloc":{"step":3,"allocs":15,"deallocs":15,"reallocs":0,"live":9,"step_us":20.3,"view_us":19.2}}
 ```
 
 ## scene
@@ -556,6 +585,8 @@ give the click Tell, through the same merge as a person's real click:
   physical pixels. A move adds no mouse movement.
 - `{"type":"mouse_down","button":"Left"}` and
   `{"type":"mouse_up","button":"Left"}`, with a name from `pf.MouseButton`.
+- `{"type":"text","text":"hi"}` types, and `{"type":"paste","text":"hi"}`
+  pastes that text. Neither reads the system clipboard.
 
 The host reads every event first. If one is bad, it feeds none. The reply
 gives the count of events. With `devices` off, `inject` fails:
@@ -594,6 +625,7 @@ The host builds the Input of each step from the `step` request:
   position outside the window gives `inside: false`. A request with no
   `pointer` gives a pointer that is not inside, at (0, 0), with no button
   held, unless devices are on.
+- **Text and paste**: the `text` and the `paste`, in the first step only.
 - **Window**: not in the request. A Headless run gets the Launch width and
   height. A windowed run gets the size of its window in logical pixels.
 
@@ -653,6 +685,11 @@ request, step by step:
   buttons merge like keys: Held is the union, and Pressed and Released
   follow from it. A real click between two steps is Pressed and Released
   in the next step.
+
+- **Text and paste**: the request's `text` comes before the text that the
+  person typed, and its `paste` before the person's pastes. A `Copy` from the
+  game reaches the system clipboard, because the person can press its keys.
+  With `devices` off, the host does not read or write the system clipboard.
 
 While the run pauses, the real devices keep what happens. The next step
 takes the real taps and clicks, and the whole mouse movement of the pause.

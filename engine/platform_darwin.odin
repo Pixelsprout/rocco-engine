@@ -16,6 +16,13 @@ platform_command_line :: proc(allocator := context.allocator) -> []string {
 	return os.args
 }
 
+// Only X11 serves the clipboard from the program that copied.
+platform_clipboard_owned :: proc() -> bool {
+	return false
+}
+
+platform_clipboard_open :: proc() {}
+
 // Only the web host tells its page about the first frame.
 platform_first_frame :: proc() {}
 

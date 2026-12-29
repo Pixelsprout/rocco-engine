@@ -138,7 +138,8 @@ Ui := [].{
 		},
 	}
 
-	## The stock light UI theme. Only its colours differ from `dark`.
+	## The stock light UI theme: dark text on white surfaces and a blue accent.
+	## Only its colours differ from `dark`.
 	light : Theme
 	light = {
 		..dark,
@@ -152,9 +153,9 @@ Ui := [].{
 		text: srgb(0x1a1d23),
 		quiet_text: srgb(0x3b414c),
 		detail_text: srgb(0x525966),
-		accent: srgb(0xc47a00),
-		on_accent: srgb(0x120d02),
-		detail_on_accent: srgb(0x1f1600),
+		accent: srgb(0x1f3fd0),
+		on_accent: srgb(0xffffff),
+		detail_on_accent: srgb(0xe3e8ff),
 		error: srgb(0xb3261e),
 		success: srgb(0x2f6b12),
 		border: { ..dark.border, color: srgb(0xbcc3ce) },

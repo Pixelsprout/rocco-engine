@@ -1,6 +1,6 @@
 ---
 title: Input
-summary: Held keys for things that last and pressed keys for things that happen once, key repeat, the mouse movement, the mouse lock, the window size, and how to test input.
+summary: Held keys for things that last and pressed keys for things that happen once, key repeat, typed text, copy and paste, the mouse movement, the mouse lock, the window size, and how to test input.
 order: 6
 ---
 
@@ -91,7 +91,7 @@ When the window loses focus, the host releases each held key.
 ## Repeat a held key
 
 Hold Backspace in a text editor and it deletes one character, waits, then
-deletes many. The host does not send these repeats, because only your game
+deletes many. `pressed` does not hold these repeats, because only your game
 knows which keys should repeat and how fast. When you want them, use
 [`KeyRepeat`][KeyRepeat] from the [ui package](ui.md#a-first-ui). It fits
 the editing keys of a field, a slider that moves in small steps, or a list
@@ -121,6 +121,87 @@ that moves smoothly while the key is down, such as a walk. Use `Key.pressed`
 for something that should happen once, such as a jump or a menu that opens.
 The times are the same for everyone: `KeyRepeat` does not read the repeat
 speed in the person's system settings.
+
+## Typed text
+
+To let the player type a name, read `Input.text`, not the keys. It holds the
+characters typed since the last step, in order, as one `Str`:
+
+```roc
+name = m.name.concat(input.text)
+```
+
+The system turns the keys into characters. So the text follows the player's
+keyboard layout, Shift and dead keys, and a key that the player holds repeats
+at the speed set in the system. `Input.text` holds no control characters.
+Enter, Backspace, Tab and the arrows stay keys, so read those with
+[`Key.pressed`][Key.pressed]. A character typed with Cmd or Ctrl is a shortcut
+and is left out, but the characters that AltGr gives are there.
+
+`held` and `pressed` still get every key. While a text field has the focus,
+your game should not also read W as "walk".
+
+As with presses, the first step of a frame gets the text. If a frame runs no
+step, the next step gets it. The Text element of the UI draws only the ASCII
+characters 32 to 126 and draws `?` for the others, but `Input.text` can hold
+any character.
+
+The host has no support for an input method, the window that a system opens to
+write Japanese or Chinese. On Linux a dead key does not combine with the next
+letter: an acute accent and then E give `´e`, not `é`.
+
+## Paste
+
+When the player pastes, with Cmd+V on macOS or Ctrl+V elsewhere, the next step
+gets the text in `Input.pastes`:
+
+```roc
+pasted = input.pastes.map(|paste| match paste {
+	Pasted(text) => text
+	TooLarge => ""
+})
+```
+
+There is one entry for each paste, in order. `TooLarge` stands for text of
+more than 65,536 bytes of UTF-8. The host never cuts a paste, so tell the
+player that it did not fit.
+
+The text arrives as the clipboard has it, with its line breaks and tabs. A
+field with one line has to replace them. A clipboard that holds no text, such
+as an image, gives no entry.
+
+A paste is the only way to get clipboard text. The game cannot ask for it,
+because the clipboard can hold something private. For the same reason, do not
+write a paste to a Log.
+
+## Copy and cut
+
+To copy, return the `Copy` Command from `step` with the text. The host binds no
+key to it, so the game decides when to copy:
+
+```roc
+commands = if copy_pressed { [Copy(selected)] } else { [] }
+```
+
+Cmd is `LeftSuper` or `RightSuper` in [Key], and Ctrl is `LeftControl` or
+`RightControl`.
+
+The next step gets one entry in `Input.copies` for each `Copy`, in order:
+
+- `Copied`: the text is on the clipboard.
+- `Refused`: the system did not take the text. A Headless run refuses unless
+  a [Bridge](bridge.md) drives it. So does a `Copy` from `init`, or text with a
+  zero byte.
+- `TooLarge`: the text has more than 65,536 bytes of UTF-8.
+
+To cut, send the `Copy` first and delete the text when `Copied` arrives. If the
+copy fails, the player loses nothing.
+
+On the web, a browser lets a page copy only for a short time after a key press
+or a click: about a second in Safari and a few seconds in Chrome and Firefox.
+A `Copy` from the step that sees the key works. A `Copy` after a long wait
+gives `Refused`. See [Web builds](web.md#differences) for paste in
+Safari. On Linux the copied text goes away when the game exits.
 
 ## The mouse
 

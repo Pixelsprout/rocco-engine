@@ -14,9 +14,12 @@ Game_Calls :: struct {
 	drop_model: proc(model: rawptr),
 }
 
-// Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they change the
-// Packs that the upload pass reads.
+// Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
+// change the Packs that the upload pass reads, and Copy, because the next step
+// gets its result.
 Command_Runner :: #type proc(command: Command)
+
+Clipboard_Put :: #type proc(text: string) -> bool
 
 Seam :: struct {
 	calls:       Game_Calls,
@@ -44,6 +47,10 @@ Seam :: struct {
 	search:  Query_Search,
 	// The next step takes these, one for each SavePrefab of the last step.
 	saves:   Roc_List(Prefab_Save),
+	// The next step takes these, one for each Copy of the last step.
+	copies:  Roc_List(Copy_Result),
+	// nil when the run has no clipboard, as during init.
+	put_clipboard: Clipboard_Put,
 }
 
 // The first Game call. ADR 0007 puts launch before init, so the host holds
@@ -103,14 +110,18 @@ seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^
 
 // The Spans split the work finer than step_time and view_time, which the
 // alloc report keeps. With commands_json, it appends the step's Commands
-// there, because the host frees them after it runs them. quit is true when
-// the game returned Quit.
-seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil) -> (step_time, view_time: time.Duration, quit: bool) {
+// there, because the host frees them after it runs them. With hide_copies, a
+// Copy gives its size there and not its text. quit is true when the game
+// returned Quit.
+seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil, hide_copies := false) -> (step_time, view_time: time.Duration, quit: bool) {
 	start := time.tick_now()
 	span := span_open()
 
 	input := Input {
 		saves    = s.saves,
+		copies   = s.copies,
+		text     = roc_str_from_slice(step_input.text),
+		pastes   = seam_pastes(step_input.pastes),
 		held     = roc_list_from_slice(step_input.held),
 		pressed  = roc_list_from_slice(step_input.pressed),
 		mouse    = {dx = step_input.mouse.x, dy = step_input.mouse.y},
@@ -132,10 +143,11 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	s.model = result.model
 	s.results = {}
 	s.saves = {}
+	s.copies = {}
 	span = span_close(spans, .Step, span)
 	stepped := time.tick_now()
 	if commands_json != nil {
-		json_write_commands(commands_json, result.commands)
+		json_write_commands(commands_json, result.commands, hide_copies)
 	}
 	plays: []Play_Command
 	quit, plays = seam_run_commands(s, result.commands)
@@ -184,6 +196,20 @@ seam_gamepads :: proc(step_pads: []Step_Gamepad) -> Roc_List(Gamepad) {
 		}
 	}
 	return roc_list_from_slice(pads[:len(step_pads)])
+}
+
+@(private = "file")
+seam_pastes :: proc(pastes: []Paste) -> Roc_List(Paste_Entry) {
+	entries := make([]Paste_Entry, len(pastes), context.temp_allocator)
+	for paste, i in pastes {
+		switch p in paste {
+		case string:
+			entries[i] = {tag = .Pasted, payload = {pasted = roc_str_from_slice(p)}}
+		case Paste_Too_Large:
+			entries[i] = {tag = .TooLarge}
+		}
+	}
+	return roc_list_from_slice(entries)
 }
 
 // Before the first step there is one Scene, and it pairs with itself. Each
@@ -241,6 +267,7 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool, plays: []Play_Command) {
 	pending := make([dynamic]Play_Command, context.temp_allocator)
 	saves := make([dynamic]Prefab_Save, context.temp_allocator)
+	copies := make([dynamic]Copy_Result, context.temp_allocator)
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
@@ -249,6 +276,8 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 			pack_unload(s.packs, roc_str_string(&command.payload.unload))
 		case .SavePrefab:
 			append(&saves, seam_save_prefab(s, &command.payload.save_prefab))
+		case .Copy:
+			append(&copies, seam_copy(s, roc_str_string(&command.payload.copy)))
 		case .Quit:
 			quit = true
 			s.run_command(command)
@@ -265,7 +294,20 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	}
 	roc_list_decref(commands)
 	s.saves = roc_list_from_slice(saves[:])
+	s.copies = roc_list_from_slice(copies[:])
 	return quit, pending[:]
+}
+
+// The system's strings end at a zero byte, so text that holds one would be cut.
+@(private = "file")
+seam_copy :: proc(s: ^Seam, text: string) -> Copy_Result {
+	if len(text) > CLIPBOARD_LIMIT {
+		return .TooLarge
+	}
+	if s.put_clipboard == nil || strings.contains_rune(text, 0) || !s.put_clipboard(text) {
+		return .Refused
+	}
+	return .Copied
 }
 
 // A device mixes a voice as soon as it starts, so the Listener moves to the
@@ -514,6 +556,7 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_decref(s.curr)
 	roc_decref(s.results)
 	roc_list_decref(s.saves)
+	roc_list_decref(s.copies)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

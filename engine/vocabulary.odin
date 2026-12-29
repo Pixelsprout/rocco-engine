@@ -32,6 +32,8 @@ Prefab_Save :: Roc_Step_Arg1_Saves
 Prefab_Save_Result :: Roc_Step_Arg1_Saves_Result
 Prefab_Save_Failure :: Roc_Step_Arg1_Saves_Result_Failed
 Prefab_Save_Failure_Tag :: Roc_Step_Arg1_Saves_Result_Failed_Tag
+Paste_Entry :: Roc_Step_Arg1_Pastes
+Copy_Result :: Roc_Step_Arg1_Copies
 Place :: Roc_Init_Commands_Play_At
 Place_Tag :: Roc_Init_Commands_Play_At_Tag
 Place_At :: Roc_Init_Commands_Play_At_At
