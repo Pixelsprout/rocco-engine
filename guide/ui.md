@@ -186,8 +186,8 @@ modules are plain Roc, and you give every id.
 of one UI, so keep one in your Model. Its `update` reads the pointer and
 `results.ui.over`, and gives `Pressed` and `Clicked` events. A button
 clicks when the left button goes up over the Panel it went down on.
-`Button.view` draws one button with the idle, hover, down or focus colour
-of the `Widget.Look`. It is a UI button, not the button of a gamepad.
+`Button.view` draws one button with the `button`, `hover`, `pressed` or
+`focus` colour of the UI theme. It is a UI button, not the button of a gamepad.
 
 `Focus` is the Panel that the keys act on. Give its `update` the ids that
 take the focus, in Tab order. Tab and Shift-Tab move it, and Enter or
@@ -255,12 +255,12 @@ Build the whole widget panel as a Node, then call `element` on it:
 view : Model -> Vocabulary.Scene
 view = |model| {
 	{ buttons, focus, .. } = model
-	add = buttons.view({ id: add_id, label: "Add line", width: Fixed(160.0), look, focus })
-	filter = model.filter.view({ buttons, focus, width: Fixed(160.0), look })
-	details = model.details.view({ buttons, focus, label: "Details", width: Fixed(420.0), look, body: [Widget.label(look, body_text)] })
-	rows = model.lines.map(|line| Widget.label(look, Ui.fit(line, { size: 18.0, width: 404.0 })))
-	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), look })
-	level = Widget.label(look, "Level ${model.level.to_str()}")
+	add = buttons.view({ id: add_id, label: "Add line", width: Fixed(160.0), theme, focus })
+	filter = model.filter.view({ buttons, focus, width: Fixed(160.0), theme })
+	details = model.details.view({ buttons, focus, label: "Details", width: Fixed(420.0), theme, body: [Widget.label(theme, body_text)] })
+	rows = model.lines.map(|line| Widget.label(theme, Ui.fit(line, { size: 18.0, width: 404.0 })))
+	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), theme })
+	level = Widget.label(theme, "Level ${model.level.to_str()}")
 	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
 	ui = if (model.sheet == 0) [element(panel)] else [element(panel), images(model)]
 	{ ..Scene.empty, ui }
@@ -283,6 +283,55 @@ while a person holds it, and the example's level follows the Left and Right
 arrows with it. See [Repeat a held key](input.md#repeat-a-held-key).
 
 The widgets have no text input and no kinetic scrolling.
+
+## UI themes
+
+A UI theme is a record that names each colour, size and font of an interface
+by its role, such as `surface`, `text`, `accent` or `error`. Every widget
+takes one as `theme`. The ui package has two, [`Ui.dark`][Ui.dark] and
+[`Ui.light`][Ui.light], and [`Ui.Theme`][Ui.Theme] says what each role is for.
+
+To make your own, update a stock one and change only the roles that you
+need. The rest keep their stock values, also when a later version of the
+package adds a role. The widgets example has its own colours, a smaller
+button radius and the default font:
+
+<!-- region: examples/widgets/main.roc#widgets-theme -->
+```roc
+# The stock dark UI theme in the example's own colours and font.
+theme : Ui.Theme
+theme = {
+	..Ui.dark,
+	surface: { r: 0.08, g: 0.09, b: 0.12, a: 0.95 },
+	button: { r: 0.22, g: 0.24, b: 0.3, a: 1.0 },
+	hover: { r: 0.25, g: 0.45, b: 0.75, a: 1.0 },
+	pressed: { r: 0.1, g: 0.2, b: 0.4, a: 1.0 },
+	focus: { r: 0.55, g: 0.4, b: 0.15, a: 1.0 },
+	text: { r: 0.95, g: 0.95, b: 0.95, a: 1.0 },
+	border: { ..Ui.dark.border, color: { r: 0.22, g: 0.24, b: 0.3, a: 1.0 } },
+	radius: { ..Ui.dark.radius, button: 4.0 },
+	pad: { ..Ui.dark.pad, button: Ui.pad_all(7.0) },
+	fonts: { ..Ui.dark.fonts, text: { ..Ui.dark.fonts.text, face: AtkinsonHyperlegible, body: 18.0 } },
+}
+```
+<!-- endregion -->
+
+- [`Ui.srgb`][Ui.srgb] turns the hex value of a design into an `Rgba`, whose
+  channels are linear: `accent: Ui.srgb(0xf5a524)`.
+- `pad`, `radius`, `gap` and `fonts` are records inside the record, so
+  update each one from the stock theme too, as the example does.
+- [`Ui.contrast`][Ui.contrast] gives the contrast of two colours. Text needs
+  at least 4.5 on its background, so a test can check your theme:
+  `expect Ui.contrast(theme.text, theme.surface) >= 4.5`.
+
+A theme is a plain value. A game with one theme can keep it as a constant.
+To let the player switch, keep the theme in your Model, change it in `step`
+and pass it to each `view`. Your own Panels can read the same roles:
+
+```roc
+card : Ui.Theme -> Ui.PanelConfig
+card = |theme| { ..Ui.default_panel, background: theme.surface, pad: theme.pad.card, radius: theme.radius.card, border: theme.border }
+```
 
 ## The layout rules
 
@@ -407,11 +456,11 @@ images : Model -> Element
 images = |model| {
 	sheet = { ..Image.default, id: model.sheet, filter: Nearest }
 	square = { ..Ui.default_panel, width: Fixed(48.0), height: Fixed(48.0), radius: 6.0 }
-	icon_button = { ..model.buttons.panel({ id: icon_id, width: Fixed(48.0), look, focus: model.focus }), height: Fixed(48.0), image: Show({ ..sheet, region: frame(0) }, Fit) }
+	icon_button = { ..model.buttons.panel({ id: icon_id, width: Fixed(48.0), theme, focus: model.focus }), height: Fixed(48.0), image: Show({ ..sheet, region: frame(0) }, Fit) }
 	heart = { ..square, image: Show({ ..sheet, region: frame(1), tint: { r: 0.9, g: 0.2, b: 0.3, a: 1.0 } }, Stretch) }
-	whole = { ..square, background: look.idle, image: Show(sheet, Fit) }
+	whole = { ..square, background: theme.button, image: Show(sheet, Fit) }
 	star = { ..square, image: Show({ ..sheet, region: frame(2) }, Stretch) }
-	row = { ..Ui.panel(RightTop, { x: -16.0, y: 16.0 }), gap: 8.0, background: look.panel }
+	row = { ..Ui.panel(RightTop, { x: -16.0, y: 16.0 }), gap: 8.0, background: theme.surface }
 	Panel(row, [Panel(icon_button, []), Panel(heart, []), Panel(whole, []), Panel(star, [])])
 }
 ```
@@ -527,6 +576,11 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Ui.float_at]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.float_at
 [Ui.panel]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.panel
 [Ui.pad_all]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.pad_all
+[Ui.Theme]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.Theme
+[Ui.dark]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.dark
+[Ui.light]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.light
+[Ui.srgb]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.srgb
+[Ui.contrast]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.contrast
 [Ui.measure]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.measure
 [Ui.fit]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.fit
 [Ui.wrap]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.wrap

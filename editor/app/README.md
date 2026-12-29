@@ -60,6 +60,12 @@ Scene.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 
+**Light theme** in the **View** menu changes the whole Editor to light
+colours, and a second click changes it back. Each start is dark. Every Pane
+reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-passes-it-to-every-mod.md)
+from the Shell's Context. The two stock ones are `dark` and `light` in
+[Editor.roc](../Editor.roc).
+
 ## Save the Prefab
 
 An edit changes only the Editor's preview until you save it. While an edit is

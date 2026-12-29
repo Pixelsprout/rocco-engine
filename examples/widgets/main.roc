@@ -56,17 +56,24 @@ frame = |index| Px({ x: index * 16, y: 0, w: 16, h: 16 })
 jobs : List({ id : U64, label : Str })
 jobs = [{ id: 10, label: "All jobs" }, { id: 11, label: "Ready" }, { id: 12, label: "Claimed" }, { id: 13, label: "Merged" }]
 
-look : Widget.Look
-look = {
-	idle: { r: 0.22, g: 0.24, b: 0.3, a: 1.0 },
+# region: widgets-theme
+# The stock dark UI theme in the example's own colours and font.
+theme : Ui.Theme
+theme = {
+	..Ui.dark,
+	surface: { r: 0.08, g: 0.09, b: 0.12, a: 0.95 },
+	button: { r: 0.22, g: 0.24, b: 0.3, a: 1.0 },
 	hover: { r: 0.25, g: 0.45, b: 0.75, a: 1.0 },
-	down: { r: 0.1, g: 0.2, b: 0.4, a: 1.0 },
+	pressed: { r: 0.1, g: 0.2, b: 0.4, a: 1.0 },
 	focus: { r: 0.55, g: 0.4, b: 0.15, a: 1.0 },
-	panel: { r: 0.08, g: 0.09, b: 0.12, a: 0.95 },
 	text: { r: 0.95, g: 0.95, b: 0.95, a: 1.0 },
-	size: 18.0,
-	pad: 7.0,
+	border: { ..Ui.dark.border, color: { r: 0.22, g: 0.24, b: 0.3, a: 1.0 } },
+	radius: { ..Ui.dark.radius, button: 4.0 },
+	pad: { ..Ui.dark.pad, button: Ui.pad_all(7.0) },
+	fonts: { ..Ui.dark.fonts, text: { ..Ui.dark.fonts.text, face: AtkinsonHyperlegible, body: 18.0 } },
 }
+
+# endregion
 
 body_text : Str
 body_text = "Tab moves the focus. Enter clicks."
@@ -145,12 +152,12 @@ element = |node| node.build({ panel: |config, children| Panel(config, children),
 view : Model -> Vocabulary.Scene
 view = |model| {
 	{ buttons, focus, .. } = model
-	add = buttons.view({ id: add_id, label: "Add line", width: Fixed(160.0), look, focus })
-	filter = model.filter.view({ buttons, focus, width: Fixed(160.0), look })
-	details = model.details.view({ buttons, focus, label: "Details", width: Fixed(420.0), look, body: [Widget.label(look, body_text)] })
-	rows = model.lines.map(|line| Widget.label(look, Ui.fit(line, { size: 18.0, width: 404.0 })))
-	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), look })
-	level = Widget.label(look, "Level ${model.level.to_str()}")
+	add = buttons.view({ id: add_id, label: "Add line", width: Fixed(160.0), theme, focus })
+	filter = model.filter.view({ buttons, focus, width: Fixed(160.0), theme })
+	details = model.details.view({ buttons, focus, label: "Details", width: Fixed(420.0), theme, body: [Widget.label(theme, body_text)] })
+	rows = model.lines.map(|line| Widget.label(theme, Ui.fit(line, { size: 18.0, width: 404.0 })))
+	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), theme })
+	level = Widget.label(theme, "Level ${model.level.to_str()}")
 	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
 	ui = if (model.sheet == 0) [element(panel)] else [element(panel), images(model)]
 	{ ..Scene.empty, ui }
@@ -165,11 +172,11 @@ images : Model -> Element
 images = |model| {
 	sheet = { ..Image.default, id: model.sheet, filter: Nearest }
 	square = { ..Ui.default_panel, width: Fixed(48.0), height: Fixed(48.0), radius: 6.0 }
-	icon_button = { ..model.buttons.panel({ id: icon_id, width: Fixed(48.0), look, focus: model.focus }), height: Fixed(48.0), image: Show({ ..sheet, region: frame(0) }, Fit) }
+	icon_button = { ..model.buttons.panel({ id: icon_id, width: Fixed(48.0), theme, focus: model.focus }), height: Fixed(48.0), image: Show({ ..sheet, region: frame(0) }, Fit) }
 	heart = { ..square, image: Show({ ..sheet, region: frame(1), tint: { r: 0.9, g: 0.2, b: 0.3, a: 1.0 } }, Stretch) }
-	whole = { ..square, background: look.idle, image: Show(sheet, Fit) }
+	whole = { ..square, background: theme.button, image: Show(sheet, Fit) }
 	star = { ..square, image: Show({ ..sheet, region: frame(2) }, Stretch) }
-	row = { ..Ui.panel(RightTop, { x: -16.0, y: 16.0 }), gap: 8.0, background: look.panel }
+	row = { ..Ui.panel(RightTop, { x: -16.0, y: 16.0 }), gap: 8.0, background: theme.surface }
 	Panel(row, [Panel(icon_button, []), Panel(heart, []), Panel(whole, []), Panel(star, [])])
 }
 

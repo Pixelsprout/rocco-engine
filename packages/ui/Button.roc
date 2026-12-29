@@ -34,52 +34,41 @@ Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 		}
 	}
 
-	## The Panel of the button `id`, padded by `look.pad` with its child centred
-	## on the y axis. The height fits the label. The background is `look.down`
-	## while the left button is held over it, `look.hover` while the pointer
-	## is over it, `look.focus` while it has the focus, and `look.idle` else.
-	panel : Button, { id : U64, width : Ui.Sizing, look : Widget.Look, focus : Focus } -> Ui.PanelConfig
-	panel = |buttons, { id, width, look, focus }| {
+	## The Panel of the button `id`, padded by `theme.pad.button` with its
+	## child centred on the y axis. The height fits the label. The background
+	## is `theme.pressed` while the left button is held over it, `theme.hover`
+	## while the pointer is over it, `theme.focus` while it has the focus, and
+	## `theme.button` else.
+	panel : Button, { id : U64, width : Ui.Sizing, theme : Ui.Theme, focus : Focus } -> Ui.PanelConfig
+	panel = |buttons, { id, width, theme, focus }| {
 		is_hovered = buttons.hover == Over(id)
 		background =
 			if is_hovered and buttons.press == Down(Over(id)) {
-				look.down
+				theme.pressed
 			} else if is_hovered {
-				look.hover
+				theme.hover
 			} else if focus.is_on(id) {
-				look.focus
+				theme.focus
 			} else {
-				look.idle
+				theme.button
 			}
 		{
 			..Ui.default_panel,
 			id,
 			width,
-			pad: { left: look.pad, right: look.pad, top: look.pad, bottom: look.pad },
+			pad: theme.pad.button,
 			child_align: { x: Start, y: Center },
-			radius: 4.0,
+			radius: theme.radius.button,
 			background,
 		}
 	}
 
 	## A button Panel that holds one label.
-	view : Button, { id : U64, label : Str, width : Ui.Sizing, look : Widget.Look, focus : Focus } -> Ui.Node
-	view = |buttons, { id, label, width, look, focus }| Panel(buttons.panel({ id, width, look, focus }), [Widget.label(look, label)])
+	view : Button, { id : U64, label : Str, width : Ui.Sizing, theme : Ui.Theme, focus : Focus } -> Ui.Node
+	view = |buttons, { id, label, width, theme, focus }| Panel(buttons.panel({ id, width, theme, focus }), [Widget.label(theme, label)])
 
 	## Two Buttons are equal when their states are equal.
 	is_eq : _
-}
-
-look : Widget.Look
-look = {
-	idle: { r: 0.2, g: 0.2, b: 0.2, a: 1.0 },
-	hover: { r: 0.3, g: 0.3, b: 0.3, a: 1.0 },
-	down: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-	focus: { r: 0.2, g: 0.2, b: 0.5, a: 1.0 },
-	panel: { r: 0.05, g: 0.05, b: 0.05, a: 1.0 },
-	text: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-	size: 18.0,
-	pad: 7.0,
 }
 
 left : { held : List(Seam.MouseButton), pressed : List(Seam.MouseButton), released : List(Seam.MouseButton) } -> Seam.TestInput
@@ -119,22 +108,22 @@ expect Button.idle.update({ input: tap, results: over([11, 3]) }).events == [Pre
 ## The right button does nothing.
 expect Button.idle.update({ input: left({ held: [Right], pressed: [Right], released: [] }), results: over([7]) }).events == []
 
-## The look: down, then hover, then focus, then idle.
+## The background: pressed, then hover, then focus, then idle.
 expect {
 	held = Button.idle.update({ input: press, results: over([7]) }).buttons
 	hovered = Button.idle.update({ input: Seam.input, results: over([7]) }).buttons
 	backgrounds = [
-		held.panel({ id: 7, width: Fixed(160.0), look, focus: Focus.none }),
-		hovered.panel({ id: 7, width: Fixed(160.0), look, focus: Focus.on(7) }),
-		Button.idle.panel({ id: 7, width: Fixed(160.0), look, focus: Focus.on(7) }),
-		Button.idle.panel({ id: 7, width: Fixed(160.0), look, focus: Focus.none }),
+		held.panel({ id: 7, width: Fixed(160.0), theme: Ui.dark, focus: Focus.none }),
+		hovered.panel({ id: 7, width: Fixed(160.0), theme: Ui.dark, focus: Focus.on(7) }),
+		Button.idle.panel({ id: 7, width: Fixed(160.0), theme: Ui.dark, focus: Focus.on(7) }),
+		Button.idle.panel({ id: 7, width: Fixed(160.0), theme: Ui.dark, focus: Focus.none }),
 	].map(|config| config.background)
-	backgrounds == [look.down, look.hover, look.focus, look.idle]
+	backgrounds == [Ui.dark.pressed, Ui.dark.hover, Ui.dark.focus, Ui.dark.button]
 }
 
 ## The view is a tagged Panel that holds one label.
 expect
-	match Button.idle.view({ id: 7, label: "Add line", width: Fixed(160.0), look, focus: Focus.none }) {
+	match Button.idle.view({ id: 7, label: "Add line", width: Fixed(160.0), theme: Ui.dark, focus: Focus.none }) {
 		Panel(config, [Text(text)]) => (config.id, config.width, text.str) == (7, Fixed(160.0), "Add line")
 		_ => Bool.False
 	}

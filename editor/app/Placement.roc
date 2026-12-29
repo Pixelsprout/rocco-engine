@@ -1,5 +1,4 @@
 import ScenePane
-import Theme
 import editor.Editor
 import linalg.Vec3
 import mesh.Mesh
@@ -43,8 +42,8 @@ Placement :: { spacing : F32 }.{
 				{
 					grids: options,
 					snap: Snap({ id: snap_id, title: "Snap ${spacing.to_str()}", state: Normal }),
-					nodes: [marker(center)],
-					lines: grid_lines(center, spacing),
+					nodes: [marker(context.theme, center)],
+					lines: grid_lines(context.theme, { center, spacing }),
 				}
 			}
 		}
@@ -67,9 +66,9 @@ target = |pos, spacing| {
 	{ ..pos, x: nearest(pos.x), z: nearest(pos.z) }
 }
 
-marker : Vec3.Vec3 -> Node
-marker = |pos| Draw({
-	..ScenePane.flat(Theme.accent),
+marker : Editor.Theme, Vec3.Vec3 -> Node
+marker = |theme, pos| Draw({
+	..ScenePane.flat(theme.ui.accent),
 	id: 3,
 	pos,
 	mesh: Mesh.primitive(Sphere),
@@ -78,10 +77,10 @@ marker = |pos| Draw({
 
 # The guide draws a Group's local position, which is its world position only
 # for a Group at the root.
-grid_lines : Vec3.Vec3, F32 -> List(DebugLine)
-grid_lines = |center, spacing| {
+grid_lines : Editor.Theme, { center : Vec3.Vec3, spacing : F32 } -> List(DebugLine)
+grid_lines = |theme, { center, spacing }| {
 	reach = spacing * 2.0
-	line = |from, to| { from, to, color: Theme.in_scene(Theme.dim), depth: Tested }
+	line = |from, to| { from, to, color: ScenePane.in_scene(theme.guide), depth: Tested }
 	[
 		-2.0,
 		-1.0,
@@ -105,7 +104,7 @@ expect {
 	model = Placement.init({}).model
 	prefab = { name: "prefab/village", groups: [] }
 	ignored = |selection| {
-		context = { prefab, selection }
+		context = { prefab, selection, theme: Editor.dark }
 		model.step({ context, input: [Clicked(snap_id)] }).commands.is_empty() and model.view(context).nodes.is_empty()
 	}
 	ignored(NoSelection) and ignored(Selected([11]))

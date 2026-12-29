@@ -30,12 +30,12 @@ Accordion :: { header : U64, shown : [Open, Closed] }.{
 	is_open = |accordion| accordion.shown == Open
 
 	## A column of the header button and, while open, a padded Panel of
-	## `width` in the `panel` colour that holds `body`.
-	view : Accordion, { buttons : Button, focus : Focus, label : Str, width : Ui.Sizing, look : Widget.Look, body : List(Ui.Node) } -> Ui.Node
-	view = |accordion, { buttons, focus, label, width, look, body }| {
-		header = buttons.view({ id: accordion.header, label, width, look, focus })
+	## `width` in the `surface` colour that holds `body`.
+	view : Accordion, { buttons : Button, focus : Focus, label : Str, width : Ui.Sizing, theme : Ui.Theme, body : List(Ui.Node) } -> Ui.Node
+	view = |accordion, { buttons, focus, label, width, theme, body }| {
+		header = buttons.view({ id: accordion.header, label, width, theme, focus })
 		children = match accordion.shown {
-			Open => [header, Panel({ ..Ui.default_panel, width, pad: { left: look.pad, right: look.pad, top: look.pad, bottom: look.pad }, background: look.panel }, body)]
+			Open => [header, Panel({ ..Ui.default_panel, width, pad: theme.pad.button, background: theme.surface }, body)]
 			Closed => [header]
 		}
 		Panel({ ..Ui.default_panel, direction: Col }, children)
@@ -43,18 +43,6 @@ Accordion :: { header : U64, shown : [Open, Closed] }.{
 
 	## Two Accordions are equal when their states are equal.
 	is_eq : _
-}
-
-look : Widget.Look
-look = {
-	idle: { r: 0.2, g: 0.2, b: 0.2, a: 1.0 },
-	hover: { r: 0.3, g: 0.3, b: 0.3, a: 1.0 },
-	down: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-	focus: { r: 0.2, g: 0.2, b: 0.5, a: 1.0 },
-	panel: { r: 0.05, g: 0.05, b: 0.05, a: 1.0 },
-	text: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-	size: 18.0,
-	pad: 7.0,
 }
 
 details = Accordion.new({ header: 4, shown: Closed })
@@ -74,7 +62,7 @@ expect {
 
 ## The view shows the body only while open.
 expect {
-	props = { buttons: Button.idle, focus: Focus.none, label: "Details", width: Fixed(420.0), look, body: [Widget.label(look, "Body")] }
+	props = { buttons: Button.idle, focus: Focus.none, label: "Details", width: Fixed(420.0), theme: Ui.dark, body: [Widget.label(Ui.dark, "Body")] }
 	children = |element| match element {
 		Panel(_, list) => list.len()
 		Text(_) => 0

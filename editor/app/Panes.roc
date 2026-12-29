@@ -1,8 +1,8 @@
 import Groups
+import Parts
 import Placement
 import Saves
 import ScenePane
-import Theme
 import editor.Editor
 import editor.Properties
 import editor.Shell
@@ -88,6 +88,14 @@ Panes := [].{
 		}
 	}
 
+	## The View menu's item turns the light UI theme on and off.
+	theme_commands : Context, List(Widget.Event) -> List(Editor.Command)
+	theme_commands = |context, events| if events.contains(Clicked(theme_id)) {
+		[SetTheme(if (is_light(context)) Editor.dark else Editor.light)]
+	} else {
+		[]
+	}
+
 	tree_clicks : Shell.View, List(Widget.Event) -> List([Click(Editor.Path)])
 	tree_clicks = |shell, events| shell.tree.rows.keep_oks(
 		|row| if (events.contains(Clicked(row_id(row.path)))) Ok(Click(row.path)) else Err(Idle),
@@ -107,15 +115,17 @@ Panes := [].{
 			{
 				..Ui.default_panel,
 				direction: Col,
-				width: Theme.grow,
-				height: Theme.grow,
+				width: Parts.grow,
+				height: Parts.grow,
 			},
 			[
-				menu_bar(context, { buttons, icons, width }),
+				Panel({ ..Ui.default_panel, height: Fixed(ScenePane.bar_height) }, []),
 				Panel(
-					{ ..Ui.default_panel, width: Theme.grow, height: Theme.grow },
+					{ ..Ui.default_panel, width: Parts.grow, height: Parts.grow },
 					[tree_pane(context, { buttons, scroll }), scene_pane(context, { buttons, icons })],
 				),
+				# The last floating Panel is on top, so an open menu covers the Panes.
+				menu_bar(context, { buttons, icons, width }),
 			],
 		),
 	]
@@ -155,6 +165,15 @@ axes_id = 30
 
 frame_id : U64
 frame_id = 31
+
+theme_id : U64
+theme_id = 32
+
+theme_of : Panes.Context -> Editor.Theme
+theme_of = |context| context.shell.preview.theme
+
+is_light : Panes.Context -> Bool
+is_light = |context| theme_of(context) == Editor.light
 
 # `icon` is the left edge of the drawing in editor_icons.png.
 modes : List({ id : U64, mode : Panes.Mode, icon : U32 })
@@ -240,10 +259,13 @@ menus = |context| {
 			id: 21,
 			menu: ViewMenu,
 			title: "View",
-			items: match context.document {
-				Source(_) => []
-				Root => context.placement.grids.map(|{ id, title, state }| { id, title, mark: if (state == Highlighted) Marked else NoMark })
-			},
+			items: List.join([
+				match context.document {
+					Source(_) => []
+					Root => context.placement.grids.map(|{ id, title, state }| { id, title, mark: if (state == Highlighted) Marked else NoMark })
+				},
+				[{ id: theme_id, title: "Light theme", mark: if (is_light(context)) Marked else NoMark }],
+			]),
 		},
 	].keep_if(|menu| !menu.items.is_empty())
 }
@@ -268,65 +290,69 @@ horizontal = |pad| {
 
 menu_bar : Panes.Context, { buttons : Button, icons : U32, width : F32 } -> Element
 menu_bar = |context, { buttons, icons, width }| {
+	theme = theme_of(context)
+	ui = theme.ui
 	titles = menus(context).map(
 		|menu| {
 			is_open = context.controls.menu == Opened(menu.menu)
-			title = Theme.tab(
+			title = Parts.tab(
 				buttons,
 				{
+					ui,
 					id: menu.id,
 					title: menu.title,
-					radius: 8.0,
+					radius: ui.radius.field,
 					state: if (is_open) Tab else Idle,
 				},
 			)
-			Panel(Ui.default_panel, if (is_open) [title, menu_list(menu.items, buttons)] else [title])
+			Panel(Ui.default_panel, if (is_open) [title, menu_list(menu.items, { ui, buttons })] else [title])
 		},
 	)
-	project = Theme.mono(project_label(context.project.folder), { size: Small, color: Theme.dim })
+	project = Parts.mono(project_label(context.project.folder), { ui, size: Small, color: ui.detail_text })
 	path = Panel(in_parent(Ui.default_panel, { at: CenterCenter, offset: { x: 0.0, y: 0.0 } }), [Text(project)])
-	space = Panel({ ..Ui.default_panel, width: Theme.grow }, [])
+	space = Panel({ ..Ui.default_panel, width: Parts.grow }, [])
 	# The centred path takes half its width from the right side.
-	status = save_status(context.saves, (width - Ui.measure_text(project).width) / 2.0 - 32.0)
+	status = save_status(context.saves, { ui, room: (width - Ui.measure_text(project).width) / 2.0 - 32.0 })
 	Panel(
 		{
 			..Ui.default_panel,
 			direction: Col,
-			width: Theme.grow,
+			width: Parts.grow,
 			height: Fixed(ScenePane.bar_height),
-			background: Theme.bar,
+			background: ui.surface,
+			floating: Float({ to: Parent, attach: LeftTop, on: LeftTop, offset: { x: 0.0, y: 0.0 } }),
 		},
 		[
 			Panel(
 				{
 					..Ui.default_panel,
-					width: Theme.grow,
-					height: Theme.grow,
-					gap: 2.0,
+					width: Parts.grow,
+					height: Parts.grow,
+					gap: ui.gap.items,
 					pad: horizontal(12.0),
 					child_align: { x: Start, y: Center },
 				},
-				List.join([[wordmark(icons)], titles, [space, status, path]]),
+				List.join([[path, wordmark(icons, theme.logo)], titles, [space, status]]),
 			),
-			Theme.rule,
+			Parts.rule(ui),
 		],
 	)
 }
 
-save_status : Saves.View, F32 -> Element
-save_status = |{ is_unsaved, result, lost }, room| {
+save_status : Saves.View, { ui : Ui.Theme, room : F32 } -> Element
+save_status = |{ is_unsaved, result, lost }, { ui, room }| {
 	mark = |title, color| {
-		label = Theme.plain(title, { size: Small, color: Theme.text })
+		label = Parts.plain(title, { ui, size: Small, color: ui.text })
 		{
-			parts: [Theme.block({ size: 8.0, radius: 4.0, color }), Text(label)],
+			parts: [Parts.block({ size: 8.0, radius: 4.0, color }), Text(label)],
 			width: 8.0 + status_gap * 2.0 + Ui.measure_text(label).width,
 		}
 	}
 	badge =
 		if is_unsaved {
-			mark("Unsaved", Theme.accent)
+			mark("Unsaved", ui.accent)
 		} else if result == Saved {
-			mark("Saved", Theme.y)
+			mark("Saved", ui.success)
 		} else {
 			{ parts: [], width: 0.0 }
 		}
@@ -341,15 +367,15 @@ save_status = |{ is_unsaved, result, lost }, room| {
 			_ => []
 		},
 	])
-	error = if (problems.is_empty()) [] else [Text(Ui.fit_text(Theme.plain(Str.join_with(problems, " "), { size: Small, color: Theme.x }), room - badge.width))]
+	error = if (problems.is_empty()) [] else [Text(Ui.fit_text(Parts.plain(Str.join_with(problems, " "), { ui, size: Small, color: ui.error }), room - badge.width))]
 	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, error.concat(badge.parts))
 }
 
 status_gap : F32
 status_gap = 8.0
 
-wordmark : U32 -> Element
-wordmark = |icons| Panel(
+wordmark : U32, Ui.Rgba -> Element
+wordmark = |icons, tint| Panel(
 	{ ..Ui.default_panel, width: Fixed(82.0) },
 	[
 		Panel(
@@ -366,7 +392,7 @@ wordmark = |icons| Panel(
 							w: 136,
 							h: 60,
 						},
-						tint: Theme.white,
+						tint,
 					},
 				),
 			},
@@ -386,14 +412,14 @@ sprite = |icons, { region, tint }| if (icons == 0) NoImage else Show(
 	Stretch,
 )
 
-menu_list : List(MenuItem), Button -> Element
-menu_list = |items, buttons| Panel(
+menu_list : List(MenuItem), { ui : Ui.Theme, buttons : Button } -> Element
+menu_list = |items, { ui, buttons }| Panel(
 	{
-		..Theme.surface,
+		..Parts.surface(ui),
 		width: Fixed(220.0),
 		pad: Ui.pad_all(6.0),
-		gap: 2.0,
-		background: Theme.bar,
+		gap: ui.gap.items,
+		background: ui.surface,
 		floating: Float({
 			to: Parent,
 			attach: LeftTop,
@@ -404,19 +430,19 @@ menu_list = |items, buttons| Panel(
 	items.map(
 		|item| Panel(
 			{
-				..Theme.clickable(buttons, { id: item.id, state: Idle }),
-				width: Theme.grow,
+				..Parts.clickable(buttons, { ui, id: item.id, state: Idle }),
+				width: Parts.grow,
 				height: Fixed(32.0),
-				radius: 8.0,
-				pad: horizontal(12.0),
+				radius: ui.radius.field,
+				pad: Parts.beside_label(ui),
 			},
 			[
-				Text(Theme.plain(item.title, { size: Body, color: Theme.text })),
-				Panel({ ..Ui.default_panel, width: Theme.grow }, []),
-				Theme.block({
+				Text(Parts.plain(item.title, { ui, size: Body, color: ui.text })),
+				Panel({ ..Ui.default_panel, width: Parts.grow }, []),
+				Parts.block({
 					size: 8.0,
 					radius: 4.0,
-					color: if (item.mark == Marked) Theme.accent else Theme.clear,
+					color: if (item.mark == Marked) ui.accent else Parts.clear,
 				}),
 			],
 		),
@@ -426,20 +452,23 @@ menu_list = |items, buttons| Panel(
 # The left column hides the Scene, so the Tree splits the window with the Scene pane.
 tree_pane : Panes.Context, { buttons : Button, scroll : F32 } -> Element
 tree_pane = |context, { buttons, scroll }| {
+	theme = theme_of(context)
+	ui = theme.ui
 	tree = context.shell.tree
 	rows = match context.document {
-		Source(_) => context.roots.map(|leaf| leaf_row(leaf, 10.0))
+		Source(_) => context.roots.map(|leaf| leaf_row(leaf, { theme, indent: 10.0 }))
 		Root => tree.rows.join_map(
 			|row| {
 				is_selected = tree.selection == Selected(row.path)
 				indent = 10.0 + 18.0 * (row.path.len().to_f32() - 1.0)
 				leaves = match facts_of(context, row.path) {
-					Ok(facts) if is_selected => facts.leaves.map(|leaf| leaf_row(leaf, indent + 18.0))
+					Ok(facts) if is_selected => facts.leaves.map(|leaf| leaf_row(leaf, { theme, indent: indent + 18.0 }))
 					_ => []
 				}
 				group = group_row(
 					buttons,
 					{
+						theme,
 						id: row_id(row.path),
 						name: row.name,
 						indent,
@@ -454,25 +483,25 @@ tree_pane = |context, { buttons, scroll }| {
 		{
 			..Ui.default_panel,
 			height: Fixed(32.0),
-			background: Theme.hover,
-			radius: 8.0,
-			pad: horizontal(12.0),
+			background: ui.hover,
+			radius: ui.radius.field,
+			pad: Parts.beside_label(ui),
 			child_align: { x: Start, y: Center },
 		},
-		[Text(Theme.plain("Tree", { size: Body, color: Theme.text }))],
+		[Text(Parts.plain("Tree", { ui, size: Body, color: ui.text }))],
 	)
 	prefab = Panel(
 		{ ..Ui.default_panel, pad: { ..horizontal(8.0), top: 12.0, bottom: 6.0 } },
-		[Theme.section(context.shell.preview.prefab.name)],
+		[Parts.section(ui, context.shell.preview.prefab.name)],
 	)
 	list = Panel(
 		{
 			..Ui.default_panel,
 			id: Panes.tree_id,
 			direction: Col,
-			gap: 2.0,
-			width: Theme.grow,
-			height: Theme.grow,
+			gap: ui.gap.items,
+			width: Parts.grow,
+			height: Parts.grow,
 			overflow: Scroll({ x: 0.0, y: -scroll }),
 		},
 		rows,
@@ -482,18 +511,18 @@ tree_pane = |context, { buttons, scroll }| {
 			..Ui.default_panel,
 			# The frame of the Scene pane draws the last margin.
 			width: Fixed(ScenePane.left - ScenePane.margin),
-			height: Theme.grow,
-			background: Theme.window,
+			height: Parts.grow,
+			background: ui.window,
 			pad: { ..Ui.pad_all(ScenePane.margin), right: 0.0 },
 		},
 		[
 			Panel(
 				{
-					..Theme.surface,
-					width: Theme.grow,
-					height: Theme.grow,
+					..Parts.surface(ui),
+					width: Parts.grow,
+					height: Parts.grow,
 					pad: Ui.pad_all(tree_pad),
-					gap: 2.0,
+					gap: ui.gap.items,
 				},
 				[title, prefab, list],
 			),
@@ -501,48 +530,56 @@ tree_pane = |context, { buttons, scroll }| {
 	)
 }
 
-group_row : Button, { id : U64, name : Str, indent : F32, state : [Active, Tab, Idle] } -> Element
-group_row = |buttons, { id, name, indent, state }| {
+group_row : Button, { theme : Editor.Theme, id : U64, name : Str, indent : F32, state : [Active, Tab, Idle] } -> Element
+group_row = |buttons, { theme, id, name, indent, state }| {
+	{ ui, nodes, .. } = theme
 	is_active = state == Active
 	Panel(
-		row_config(Theme.clickable(buttons, { id, state }), indent),
-		row_parts({
-			name,
-			kind: "Group",
-			square: if (is_active) Theme.on_accent else Theme.accent,
-			text: if (is_active) Theme.on_accent else Theme.text,
-			dim: if (is_active) Theme.dim_on_accent else Theme.dim,
-			indent,
-		}),
+		row_config(Parts.clickable(buttons, { ui, id, state }), indent),
+		row_parts(
+			ui,
+			{
+				name,
+				kind: "Group",
+				square: if (is_active) ui.on_accent else nodes.group,
+				text: if (is_active) ui.on_accent else ui.text,
+				detail: if (is_active) ui.detail_on_accent else ui.detail_text,
+				indent,
+			},
+		),
 	)
 }
 
-leaf_row : Groups.Leaf, F32 -> Element
-leaf_row = |leaf, indent| {
+leaf_row : Groups.Leaf, { theme : Editor.Theme, indent : F32 } -> Element
+leaf_row = |leaf, { theme, indent }| {
+	{ ui, nodes, .. } = theme
 	{ kind, square } = match leaf.kind {
-		Draw => { kind: "Draw", square: Theme.z }
-		Collider => { kind: "Collider", square: Theme.y }
-		Prefab => { kind: "Prefab", square: Theme.accent }
-		Group => { kind: "Group", square: Theme.accent }
-		Other(name) => { kind: name, square: Theme.dim }
+		Draw => { kind: "Draw", square: nodes.draw }
+		Collider => { kind: "Collider", square: nodes.collider }
+		Prefab => { kind: "Prefab", square: nodes.prefab }
+		Group => { kind: "Group", square: nodes.group }
+		Other(name) => { kind: name, square: nodes.other }
 	}
 	Panel(
 		row_config(Ui.default_panel, indent),
-		row_parts({
-			name: leaf.name,
-			kind,
-			square,
-			text: Theme.row_text,
-			dim: Theme.dim,
-			indent,
-		}),
+		row_parts(
+			ui,
+			{
+				name: leaf.name,
+				kind,
+				square,
+				text: ui.quiet_text,
+				detail: ui.detail_text,
+				indent,
+			},
+		),
 	)
 }
 
 row_config : Ui.PanelConfig, F32 -> Ui.PanelConfig
 row_config = |config, indent| {
 	..config,
-	width: Theme.grow,
+	width: Parts.grow,
 	height: Fixed(Panes.row_height),
 	gap: row_gap,
 	pad: { ..horizontal(row_pad), left: indent },
@@ -565,13 +602,13 @@ row_gap = 10.0
 row_square : F32
 row_square = 8.0
 
-row_parts : { name : Str, kind : Str, square : Ui.Rgba, text : Ui.Rgba, dim : Ui.Rgba, indent : F32 } -> List(Element)
-row_parts = |{ name, kind, square, text, dim, indent }| {
-	tail = Theme.mono(kind, { size: Small, color: dim })
+row_parts : Ui.Theme, { name : Str, kind : Str, square : Ui.Rgba, text : Ui.Rgba, detail : Ui.Rgba, indent : F32 } -> List(Element)
+row_parts = |ui, { name, kind, square, text, detail, indent }| {
+	tail = Parts.mono(kind, { ui, size: Small, color: detail })
 	room = row_width - indent - row_pad - row_square - row_gap * 2.0 - Ui.measure_text(tail).width - 2.0
 	[
-		Theme.block({ size: row_square, radius: 2.0, color: square }),
-		Panel({ ..Ui.default_panel, width: Theme.grow }, [Text(Ui.fit_text(Theme.plain(name, { size: Body, color: text }), room))]),
+		Parts.block({ size: row_square, radius: 2.0, color: square }),
+		Panel({ ..Ui.default_panel, width: Parts.grow }, [Text(Ui.fit_text(Parts.plain(name, { ui, size: Body, color: text }), room))]),
 		Text(tail),
 	]
 }
@@ -591,23 +628,24 @@ in_parent = |config, { at, offset }| {
 # the pane's corners, and the square one covers what its outer corners leave open.
 scene_pane : Panes.Context, { buttons : Button, icons : U32 } -> Element
 scene_pane = |context, { buttons, icons }| {
-	fill = { ..Ui.default_panel, width: Theme.grow, height: Theme.grow }
-	border = { width: ScenePane.margin, color: Theme.window }
+	ui = theme_of(context).ui
+	fill = { ..Ui.default_panel, width: Parts.grow, height: Parts.grow }
+	border = { width: ScenePane.margin, color: ui.window }
 	floats = match context.document {
 		Source({ node_count, .. }) => [source_card(context, { node_count, buttons })]
-		Root => [mode_rail(context.controls.mode, { buttons, icons })].concat(
+		Root => [mode_rail(context.controls.mode, { ui, buttons, icons })].concat(
 			match context.shell.properties {
 				NoSelection => []
 				Group(group) => [properties_card(context, { group, buttons }), capsule(context, buttons)]
 			},
 		)
 	}
-	surface = Panel({ ..fill, radius: Theme.surface.radius, border: Theme.surface.border }, floats)
+	surface = Panel({ ..fill, radius: ui.radius.card, border: ui.border }, floats)
 	rounded = Panel(
 		{
 			..fill,
 			pad: Ui.pad_all(ScenePane.margin),
-			radius: Theme.surface.radius + ScenePane.margin,
+			radius: ui.radius.card + ScenePane.margin,
 			border,
 		},
 		[surface],
@@ -615,12 +653,12 @@ scene_pane = |context, { buttons, icons }| {
 	Panel({ ..fill, border }, [rounded])
 }
 
-mode_rail : Panes.Mode, { buttons : Button, icons : U32 } -> Element
-mode_rail = |active, { buttons, icons }| Panel(
+mode_rail : Panes.Mode, { ui : Ui.Theme, buttons : Button, icons : U32 } -> Element
+mode_rail = |active, { ui, buttons, icons }| Panel(
 	{
-		..in_parent(Theme.surface, { at: LeftTop, offset: { x: 16.0, y: 16.0 } }),
+		..in_parent(Parts.surface(ui), { at: LeftTop, offset: { x: 16.0, y: 16.0 } }),
 		pad: Ui.pad_all(6.0),
-		gap: 2.0,
+		gap: ui.gap.items,
 	},
 	modes.map(
 		|{ id, mode, icon }| {
@@ -634,15 +672,15 @@ mode_rail = |active, { buttons, icons }| Panel(
 						w: 36,
 						h: 36,
 					},
-					tint: if (is_active) Theme.on_accent else Theme.text,
+					tint: if (is_active) ui.on_accent else ui.text,
 				},
 			)
 			Panel(
 				{
-					..Theme.clickable(buttons, { id, state: if (is_active) Active else Idle }),
+					..Parts.clickable(buttons, { ui, id, state: if (is_active) Active else Idle }),
 					width: Fixed(32.0),
 					height: Fixed(32.0),
-					child_align: Theme.centered,
+					child_align: Parts.centered,
 				},
 				[Panel({ ..Ui.default_panel, width: Fixed(18.0), height: Fixed(18.0), image }, [])],
 			)
@@ -652,9 +690,11 @@ mode_rail = |active, { buttons, icons }| Panel(
 
 capsule : Panes.Context, Button -> Element
 capsule = |context, buttons| {
-	button = |id, title| Theme.tab(
+	ui = theme_of(context).ui
+	button = |id, title| Parts.tab(
 		buttons,
 		{
+			ui,
 			id,
 			title,
 			radius: 16.0,
@@ -667,10 +707,10 @@ capsule = |context, buttons| {
 	}
 	Panel(
 		{
-			..in_parent(Theme.surface, { at: LeftBottom, offset: { x: 16.0, y: -16.0 } }),
+			..in_parent(Parts.surface(ui), { at: LeftBottom, offset: { x: 16.0, y: -16.0 } }),
 			direction: Row,
 			pad: Ui.pad_all(4.0),
-			gap: 2.0,
+			gap: ui.gap.items,
 			radius: 16.0,
 		},
 		List.join([
@@ -681,63 +721,73 @@ capsule = |context, buttons| {
 	)
 }
 
-card : List(Element) -> Element
-card = |children| Panel(
+card : Ui.Theme, List(Element) -> Element
+card = |ui, children| Panel(
 	{
-		..in_parent(Theme.surface, { at: RightTop, offset: { x: -16.0, y: 16.0 } }),
+		..in_parent(Parts.surface(ui), { at: RightTop, offset: { x: -16.0, y: 16.0 } }),
 		width: Fixed(300.0),
-		pad: Ui.pad_all(16.0),
+		pad: ui.pad.card,
 		gap: 12.0,
 	},
 	children,
 )
 
-heading : { title : Str, kind : Str, detail : Str } -> Element
-heading = |{ title, kind, detail }| Theme.column(
+heading : Ui.Theme, { title : Str, kind : Str, detail : Str } -> Element
+heading = |ui, { title, kind, detail }| Parts.column(
 	4.0,
 	[
-		Text(Theme.plain(title, { size: Title, color: Theme.text })),
-		Theme.row(
+		Text(Parts.plain(title, { ui, size: Title, color: ui.text })),
+		Parts.row(
 			6.0,
 			[
-				Text(Theme.mono(kind, { size: Small, color: Theme.dim })),
-				Theme.block({ size: 3.0, radius: 1.5, color: Theme.dim }),
-				Text(Theme.mono(detail, { size: Small, color: Theme.dim })),
+				Text(Parts.mono(kind, { ui, size: Small, color: ui.detail_text })),
+				Parts.block({ size: 3.0, radius: 1.5, color: ui.detail_text }),
+				Text(Parts.mono(detail, { ui, size: Small, color: ui.detail_text })),
 			],
 		),
 	],
 )
 
-below_rule : F32, List(Element) -> Element
-below_rule = |gap, children| Theme.column(10.0, [Theme.rule, Theme.column(gap, children)])
+below_rule : { ui : Ui.Theme, gap : F32 }, List(Element) -> Element
+below_rule = |{ ui, gap }, children| Parts.column(10.0, [Parts.rule(ui), Parts.column(gap, children)])
 
 # A button that fills its row, for the cards.
-wide_button : Button, { id : U64, title : Ui.Text } -> Element
-wide_button = |buttons, { id, title }| Panel(
+wide_button : Button, { ui : Ui.Theme, id : U64, title : Ui.Text } -> Element
+wide_button = |buttons, { ui, id, title }| Panel(
 	{
-		..Theme.clickable(buttons, { id, state: Tab }),
-		width: Theme.grow,
+		..Parts.clickable(buttons, { ui, id, state: Tab }),
+		width: Parts.grow,
 		height: Fixed(28.0),
-		radius: 8.0,
-		child_align: Theme.centered,
+		radius: ui.radius.field,
+		child_align: Parts.centered,
 	},
 	[Text(title)],
 )
 
 source_card : Panes.Context, { node_count : U64, buttons : Button } -> Element
-source_card = |context, { node_count, buttons }| card([
-	heading({
-		title: context.shell.preview.prefab.name.drop_prefix("prefab/"),
-		kind: "Source Prefab",
-		detail: "${node_count.to_str()} nodes",
-	}),
-	wide_button(buttons, { id: back_id, title: Theme.plain("Back to ${root_name(context)}", { size: Body, color: Theme.text }) }),
-])
+source_card = |context, { node_count, buttons }| {
+	ui = theme_of(context).ui
+	card(
+		ui,
+		[
+			heading(
+				ui,
+				{
+					title: context.shell.preview.prefab.name.drop_prefix("prefab/"),
+					kind: "Source Prefab",
+					detail: "${node_count.to_str()} nodes",
+				},
+			),
+			wide_button(buttons, { ui, id: back_id, title: Parts.plain("Back to ${root_name(context)}", { ui, size: Body, color: ui.text }) }),
+		],
+	)
+}
 
 properties_card : Panes.Context, { group : Editor.Group, buttons : Button } -> Element
 properties_card = |context, { group, buttons }| {
+	{ ui, axes, .. } = theme_of(context)
 	pose = Groups.world(context.shell.preview.prefab, group.path)
-	line = |str| Text(Theme.mono(str, { size: Small, color: Theme.dim }))
+	line = |str| Text(Parts.mono(str, { ui, size: Small, color: ui.detail_text }))
 	sections = match facts_of(context, group.path) {
 		Err(NotFound) => []
 		Ok(facts) => List.join([
@@ -745,42 +795,46 @@ properties_card = |context, { group, buttons }| {
 				NoSource => []
 				Source(name) => [
 					below_rule(
-						6.0,
+						{ ui, gap: 6.0 },
 						[
-							Theme.section("Prefab"),
-							Panel(Theme.field, [Text(Theme.mono(name, { size: Body, color: Theme.text }))]),
-							wide_button(buttons, { id: source_id(group.path), title: Theme.plain("Open source Prefab", { size: Body, color: Theme.text }) }),
+							Parts.section(ui, "Prefab"),
+							Panel(Parts.field(ui), [Text(Parts.mono(name, { ui, size: Body, color: ui.text }))]),
+							wide_button(buttons, { ui, id: source_id(group.path), title: Parts.plain("Open source Prefab", { ui, size: Body, color: ui.text }) }),
 						],
 					),
 				]
 			},
-			if (facts.draws == 0) [] else [below_rule(4.0, [Theme.section("Draw"), line("${facts.draws.to_str()} Draws")])],
+			if (facts.draws == 0) [] else [below_rule({ ui, gap: 4.0 }, [Parts.section(ui, "Draw"), line("${facts.draws.to_str()} Draws")])],
 			match facts.box {
 				NoBox => []
 				Box(size) => {
 					world = Vec3.mul(size, pose.scale)
 					box = "Box ${decimal(world.x)} x ${decimal(world.y)} x ${decimal(world.z)}"
-					[below_rule(4.0, [Theme.section("Collider"), line(box)])]
+					[below_rule({ ui, gap: 4.0 }, [Parts.section(ui, "Collider"), line(box)])]
 				}
 			},
 		])
 	}
 	step_row = |mode| step_rows(context, { group, mode, buttons })
 	card(
+		ui,
 		List.join([
 			[
-				heading({
-					title: group.name,
-					kind: "Group",
-					detail: "[${Str.join_with(group.path.map(hex), ", ")}]",
-				}),
-				property("Position", { value: group.pos, below: step_row(Move) }),
-				property("Rotation", { value: { x: group.rot.x, y: group.rot.y, z: group.rot.z }, below: step_row(Rotate) }),
-				property("Scale", { value: group.scale, below: step_row(Scale) }),
+				heading(
+					ui,
+					{
+						title: group.name,
+						kind: "Group",
+						detail: "[${Str.join_with(group.path.map(hex), ", ")}]",
+					},
+				),
+				property("Position", { ui, axes, value: group.pos, below: step_row(Move) }),
+				property("Rotation", { ui, axes, value: { x: group.rot.x, y: group.rot.y, z: group.rot.z }, below: step_row(Rotate) }),
+				property("Scale", { ui, axes, value: group.scale, below: step_row(Scale) }),
 				below_rule(
-					4.0,
+					{ ui, gap: 4.0 },
 					[
-						Theme.section("World Pose"),
+						Parts.section(ui, "World Pose"),
 						line("pos ${decimal(pose.pos.x)}, ${decimal(pose.pos.y)}, ${decimal(pose.pos.z)}"),
 						line("rot ${decimal(pose.rot.x)}, ${decimal(pose.rot.y)}, ${decimal(pose.rot.z)}, ${decimal(pose.rot.w)}"),
 					],
@@ -791,17 +845,17 @@ properties_card = |context, { group, buttons }| {
 	)
 }
 
-property : Str, { value : Vec3.Vec3, below : List(Element) } -> Element
-property = |title, { value, below }| {
+property : Str, { ui : Ui.Theme, axes : { x : Ui.Rgba, y : Ui.Rgba, z : Ui.Rgba }, value : Vec3.Vec3, below : List(Element) } -> Element
+property = |title, { ui, axes, value, below }| {
 	axis = |name, color, amount| Panel(
-		{ ..Theme.field, gap: 7.0, overflow: Clip },
-		[Text(Theme.mono(name, { size: Body, color })), Text(Theme.mono(decimal(amount), { size: Body, color: Theme.text }))],
+		{ ..Parts.field(ui), gap: 7.0, overflow: Clip },
+		[Text(Parts.mono(name, { ui, size: Body, color })), Text(Parts.mono(decimal(amount), { ui, size: Body, color: ui.text }))],
 	)
-	fields = Theme.row(
-		6.0,
-		[axis("x", Theme.x, value.x), axis("y", Theme.y, value.y), axis("z", Theme.z, value.z)],
+	fields = Parts.row(
+		ui.gap.parts,
+		[axis("x", axes.x, value.x), axis("y", axes.y, value.y), axis("z", axes.z, value.z)],
 	)
-	Theme.column(6.0, [Theme.section(title), fields].concat(below))
+	Parts.column(ui.gap.parts, [Parts.section(ui, title), fields].concat(below))
 }
 
 # One pair of buttons for each axis, below that axis.
@@ -811,8 +865,9 @@ step_rows = |context, { group, mode, buttons }| {
 	if found.is_empty() {
 		return []
 	}
-	button = |step| wide_button(buttons, { id: step.id, title: Theme.mono(step.title, { size: Small, color: Theme.text }) })
-	[Theme.row(6.0, found.chunks_of(2).map(|pair| Theme.row(4.0, pair.map(button))))]
+	ui = theme_of(context).ui
+	button = |step| wide_button(buttons, { ui, id: step.id, title: Parts.mono(step.title, { ui, size: Small, color: ui.text }) })
+	[Parts.row(ui.gap.parts, found.chunks_of(2).map(|pair| Parts.row(4.0, pair.map(button))))]
 }
 
 Step : { id : U64, title : Str, edit : Properties.Edit }

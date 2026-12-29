@@ -11,11 +11,11 @@ import EditorOutline
 import Groups
 import Placement
 import Panes
+import Parts
 import Preview
 import Saves
 import ScenePane
 import Start
-import Theme
 import editor.Editor
 import editor.Shell
 import linalg.Vec3
@@ -76,11 +76,11 @@ launch = |config| {
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| match Start.read(config) {
 	Open(project) => {
-		model: { ..open_prefab({ manifest: [], project }, Root), preview: Loading },
+		model: { ..open_prefab({ manifest: [], theme: Editor.dark, project }, Root), preview: Loading },
 		commands: [Load({ pack: "editor", assets: [project.root, icons, "shader/EditorOutline"] })],
 	}
 	Refused(message) => {
-		model: { ..open_prefab({ manifest: [], project: { folder: "", root: "" } }, Root), preview: Refused(message) },
+		model: { ..open_prefab({ manifest: [], theme: Editor.dark, project: { folder: "", root: "" } }, Root), preview: Refused(message) },
 		commands: [],
 	}
 }
@@ -90,7 +90,7 @@ icons = "image/editor_icons"
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| match model.preview {
 	Ready(_) => reload(model, manifest)
-	_ => open_prefab({ manifest, project: model.project }, Root)
+	_ => open_prefab({ manifest, project: model.project, theme: theme_of(model) }, Root)
 }
 
 # `loaded` runs again after each save. The new tree can also hold a
@@ -130,8 +130,8 @@ root_prefab = |model| match model.document {
 
 Destination : [Root, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
 
-open_prefab : { manifest : Manifest, project : Panes.Project }, Destination -> Model
-open_prefab = |{ manifest, project }, destination| {
+open_prefab : { manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
+open_prefab = |{ manifest, project, theme }, destination| {
 	{ prefab, document } = match destination {
 		Root => {
 			prefab: authored_prefab(manifest, project.root),
@@ -143,7 +143,7 @@ open_prefab = |{ manifest, project }, destination| {
 		}
 		Back(parent) => { prefab: parent, document: Root }
 	}
-	shell = Shell.init(prefab)
+	shell = Shell.init({ prefab, theme })
 	{
 		project,
 		shell,
@@ -262,12 +262,15 @@ pane_context = |model| {
 	}
 }
 
+theme_of : Model -> Editor.Theme
+theme_of = |model| model.shell.view().preview.theme
+
 apply : Model, Panes.Action -> Model
 apply = |model, action| {
 	controls = model.controls
 	# The next document starts with its own camera and Tree position.
 	open = |destination| {
-		..open_prefab({ manifest: model.manifest, project: model.project }, destination),
+		..open_prefab({ manifest: model.manifest, project: model.project, theme: theme_of(model) }, destination),
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
@@ -307,7 +310,7 @@ step = |model, input, results, _dt| {
 			tree: Panes.tree_clicks(context.shell, pointer.events),
 			properties: Panes.edits(context, pointer.events),
 		},
-		extra: placement.commands,
+		extra: placement.commands.concat(Panes.theme_commands(context, pointer.events)),
 	})
 	menu = Panes.menu_after(
 		context,
@@ -340,20 +343,18 @@ step = |model, input, results, _dt| {
 	}
 }
 
-notice : Str -> Vocabulary.Scene
-notice = |message| {
+notice : Ui.Theme, Str -> Vocabulary.Scene
+notice = |ui, message| {
 	card = {
-		..Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }),
+		..Parts.surface(ui),
 		width: Fit({ min: 0.0, max: 1200.0 }),
-		pad: Ui.pad_all(16.0),
-		background: Theme.surface.background,
-		border: Theme.surface.border,
-		radius: Theme.surface.radius,
+		pad: ui.pad.card,
+		floating: Ui.float_at(CenterCenter, { x: 0.0, y: 0.0 }).floating,
 	}
 	{
 		..Scene.empty,
-		environment: { ..Scene.empty.environment, clear: Theme.rgb(Theme.window) },
-		ui: [Panel(card, [Text(Theme.plain(message, { size: Body, color: Theme.text }))])],
+		environment: { ..Scene.empty.environment, clear: ScenePane.rgb(ui.window) },
+		ui: [Panel(card, [Text(Parts.plain(message, { ui, size: Body, color: ui.text }))])],
 	}
 }
 
@@ -366,10 +367,11 @@ display = |color| {
 
 view : Model -> Vocabulary.Scene
 view = |model| {
+	theme = theme_of(model)
 	id = match model.preview {
-		Loading => return notice("Loading ${model.project.root} ...")
-		Missing => return notice("Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
-		Refused(message) => return notice(message)
+		Loading => return notice(theme.ui, "Loading ${model.project.root} ...")
+		Missing => return notice(theme.ui, "Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
+		Refused(message) => return notice(theme.ui, message)
 		Ready(found) => found
 	}
 	context = pane_context(model)
@@ -380,7 +382,7 @@ view = |model| {
 	}
 	axis_lines = match context.shell.properties {
 		NoSelection => []
-		Group(group) => ScenePane.axis_lines(Groups.world(context.shell.preview.prefab, group.path), model.controls.axes)
+		Group(group) => ScenePane.axis_lines(Groups.world(context.shell.preview.prefab, group.path), { theme, space: model.controls.axes })
 	}
 	base = match model.controls.framing {
 		Whole => model.camera
@@ -391,10 +393,10 @@ view = |model| {
 		camera: ScenePane.frame(base, model.window),
 		environment: {
 			..Scene.empty.environment,
-			clear: Theme.rgb(Theme.in_scene(Theme.stage)),
+			clear: ScenePane.rgb(ScenePane.in_scene(theme.scene)),
 			tone_map: Neutral,
 		},
-		post: if (context.shell.properties == NoSelection) [] else [Post.after_tone_map(EditorOutline.draw("editor", { outline: display(Theme.accent) }))],
+		post: if (context.shell.properties == NoSelection) [] else [Post.after_tone_map(EditorOutline.draw("editor", { outline: display(theme.outline) }))],
 		debug: { ..Debug.off, lines: guide.lines.concat(axis_lines) },
 		ui: Panes.view(
 			context,
@@ -406,7 +408,7 @@ view = |model| {
 			},
 		),
 		nodes: List.join([
-			ScenePane.ground,
+			ScenePane.ground(theme),
 			[
 				Light(
 					Light.ambient({
@@ -568,7 +570,8 @@ click = |model, text| click_nth(model, { text, index: 0 })
 # The three Move pairs have the same labels, in x, y, z order.
 click_nth : Model, { text : Str, index : U64 } -> Try(Model, [NotFound])
 click_nth = |model, { text, index }| {
-	found = labels(view(model).ui, 0).keep_if(|item| item.id != 0 and item.text == text)
+	# The Tree's list has an id for its scroll, and a click on it does nothing.
+	found = labels(view(model).ui, 0).keep_if(|item| item.id != 0 and item.id != Panes.tree_id and item.text == text)
 	button = found.get(index) ? |_| NotFound
 	Ok(tap(model, [button.id]))
 }
@@ -903,7 +906,7 @@ expect {
 	actual =
 		\\Opens: ${Str.inspect(is_open(menu, "Open prefab/house_a"))}
 		\\Source: ${Str.inspect(has_text(source, "house_a Source Prefab"))}
-		\\No View menu in a source: ${Str.inspect(!is_open(source, "View"))}
+		\\No grids in a source: ${Str.inspect(is_open(click(source, "View")?, "Light theme") and !is_open(click(source, "View")?, "Grid 2"))}
 		\\Back: ${Str.inspect(view(back) == view(opened))}
 		\\Same title closes: ${Str.inspect(is_open(click(menu, "Prefab")?, "Open prefab/house_a"))}
 		\\Another title switches: ${Str.inspect(is_open(click(menu, "View")?, "Grid 2"))}
@@ -911,7 +914,7 @@ expect {
 	actual ==
 		\\Opens: True
 		\\Source: True
-		\\No View menu in a source: True
+		\\No grids in a source: True
 		\\Back: True
 		\\Same title closes: False
 		\\Another title switches: True
@@ -923,6 +926,89 @@ expect {
 	menu = click(opened, "View")?
 	closed = send(menu, { ..still, pressed: [Key.code(Escape)] }).model
 	view(closed) == view(opened)
+}
+
+# Every floating Panel, in the order that the host draws them.
+floats : List(Vocabulary.Element) -> List(Vocabulary.Element)
+floats = |elements| elements.join_map(
+	|el| match el {
+		Text(_) => []
+		Panel({ floating: NoFloat, .. }, children) => floats(children)
+		Panel(_, children) => [el].concat(floats(children))
+	},
+)
+
+## An open menu is the last floating Panel, so nothing draws over it.
+expect {
+	selected = with_house_a(move_mode)?
+	last = |title| Ok(labels(floats(view(click(selected, title)?).ui).take_last(1), 0).map(|item| item.text))
+	{ prefab: last("Prefab")?.first() == Ok("Open prefab/house_a"), view: last("View")? } == {
+		prefab: True,
+		view: ["Grid 0.5", "Grid 1", "Grid 2", "Light theme"],
+	}
+}
+
+# Every colour in the UI that shows, once for each place that has it.
+ui_colors : List(Vocabulary.Element) -> List(Ui.Rgba)
+ui_colors = |elements| elements.join_map(
+	|el| match el {
+		Text(text) => [text.color]
+		Panel({ background, border, image, .. }, children) => List.join([
+			[background],
+			if (border.width > 0.0) [border.color] else [],
+			match image {
+				Show({ tint, .. }, _) => [tint]
+				NoImage => []
+			},
+			ui_colors(children),
+		])
+	},
+)
+
+## One click changes every Pane, the Placement Mod, the outline and the axis lines in the same step. A second one changes them back.
+expect {
+	selected = with_house_a(move_mode)?
+	light = click(click(selected, "View")?, "Light theme")?
+	dark = click(click(light, "View")?, "Light theme")?
+	seen = |model| {
+		scene = view(model)
+		{
+			ui: ui_colors(scene.ui),
+			clear: scene.environment.clear,
+			post: scene.post,
+			lines: scene.debug.lines.map(|line| line.color),
+			glows: scene.nodes.keep_oks(
+				|node| match node {
+					Draw(d) => Ok(d.glow)
+					_ => Err(Other)
+				},
+			),
+		}
+	}
+	(a, b) = (seen(selected), seen(light))
+	differ = |before, after| before.map2(after, |x, y| x != y or x == Parts.clear).all(|changed| changed) and before.len() == after.len()
+	actual =
+		\\UI: ${Str.inspect(differ(a.ui, b.ui))}
+		\\Background: ${Str.inspect(a.clear != b.clear)}
+		\\Outline: ${Str.inspect(a.post != b.post)}
+		\\Lines: ${Str.inspect(differ(a.lines, b.lines))}
+		\\Draws: ${Str.inspect(a.glows.map2(b.glows, |x, y| x != y).all(|changed| changed))}
+		\\Back: ${Str.inspect(view(dark) == view(selected))}
+	actual ==
+		\\UI: True
+		\\Background: True
+		\\Outline: True
+		\\Lines: True
+		\\Draws: True
+		\\Back: True
+}
+
+## The UI theme stays when a source opens, on the way back and when the Prefab loads again.
+expect {
+	light = click(click(opened, "View")?, "Light theme")?
+	source = click(click(light, "HouseA")?, "Open source Prefab")?
+	models = [light, source, click(source, "Back to village")?, loaded(light, "editor", assets), loaded(source, "editor", assets)]
+	models.map(theme_of) == models.map(|_| Editor.light)
 }
 
 ## Framing aims at the edited house and the same button returns to the village.

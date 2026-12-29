@@ -1,11 +1,12 @@
 import Groups
-import Theme
+import editor.Editor
 import linalg.Quat
 import linalg.Vec3
 import mesh.Mesh
 import pf.Draw
 import pf.Material
 import pf.Vocabulary exposing [Camera, DebugLine, Node]
+import ui.Ui
 
 ## The Pane between the Tree and the right edge. The Scene fills the whole
 ## window, so the camera aims past the Tree's column.
@@ -47,29 +48,30 @@ ScenePane := [].{
 
 	## Three lines from the Group's pivot. `Local` lines turn with the Group.
 	## They are also the directions of the Move steps.
-	axis_lines : Groups.Pose, Axes -> List(DebugLine)
-	axis_lines = |pose, space| {
+	axis_lines : Groups.Pose, { theme : Editor.Theme, space : Axes } -> List(DebugLine)
+	axis_lines = |pose, { theme, space }| {
+		{ axes, .. } = theme
 		rot = if (space == Local) pose.rot else Quat.identity
 		axis = |dir, color| {
 			from: pose.pos,
 			to: Vec3.add(pose.pos, Quat.rotate(Vec3.scale(dir, axis_length), rot)),
-			color: Theme.in_scene(color),
+			color: in_scene(color),
 			depth: OnTop,
 		}
 		[
-			axis({ x: 1.0, y: 0.0, z: 0.0 }, Theme.x),
-			axis({ x: 0.0, y: 1.0, z: 0.0 }, Theme.y),
-			axis({ x: 0.0, y: 0.0, z: 1.0 }, Theme.z),
+			axis({ x: 1.0, y: 0.0, z: 0.0 }, axes.x),
+			axis({ x: 0.0, y: 1.0, z: 0.0 }, axes.y),
+			axis({ x: 0.0, y: 0.0, z: 1.0 }, axes.z),
 		]
 	}
 
-	## The dark floor and its lines, one every 4 units. The lines are Draws,
+	## The floor and its lines, one every 4 units. The lines are Draws,
 	## since a debug line would cross the see-through leaves above it.
-	ground : List(Node)
-	ground = {
+	ground : Editor.Theme -> List(Node)
+	ground = |theme| {
 		edge = ground_size / 2.0
 		floor = Draw({
-			..flat(Theme.ground),
+			..flat(theme.ground),
 			id: 1,
 			mesh: Mesh.primitive(Plane),
 			pos: { x: 0.0, y: -0.04, z: 0.0 },
@@ -79,7 +81,7 @@ ScenePane := [].{
 			[floor],
 			|nodes, index| {
 				at = index.to_f32() * 4.0 - edge
-				line = flat(Theme.ground_line)
+				line = flat(theme.grid)
 				nodes
 					.append(Draw({ ..line, id: 100 + index * 2, pos: { x: at, y: -0.03, z: 0.0 }, scale: { x: 0.06, y: 0.01, z: ground_size } }))
 					.append(Draw({ ..line, id: 101 + index * 2, pos: { x: 0.0, y: -0.03, z: at }, scale: { x: ground_size, y: 0.01, z: 0.06 } }))
@@ -88,15 +90,32 @@ ScenePane := [].{
 	}
 
 	## A Draw that shows one colour in any light.
-	flat : { r : F32, g : F32, b : F32, a : F32 } -> Vocabulary.Draw
+	flat : Ui.Rgba -> Vocabulary.Draw
 	flat = |color| {
 		..Draw.default,
 		mesh: Mesh.primitive(Cube),
 		tint: { r: 0.0, g: 0.0, b: 0.0 },
-		glow: Theme.rgb(Theme.in_scene(color)),
+		glow: rgb(in_scene(color)),
 		material: { ..Material.default, properties: [Unlit(True)] },
 		casts_shadow: False,
 	}
+
+	## The colour to give the 3D view so that the Neutral tone map shows
+	## `color`. That curve darkens a colour by up to 0.04 at its low end.
+	in_scene : Ui.Rgba -> Ui.Rgba
+	in_scene = |color| {
+		low = color.r.min(color.g).min(color.b)
+		lift = if (low < 0.04) 0.4 * low.sqrt() - low else 0.04
+		{
+			..color,
+			r: color.r + lift,
+			g: color.g + lift,
+			b: color.b + lift,
+		}
+	}
+
+	rgb : Ui.Rgba -> Vocabulary.Rgb
+	rgb = |{ r, g, b, .. }| { r, g, b }
 }
 
 axis_length : F32

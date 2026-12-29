@@ -54,6 +54,137 @@ Ui := [].{
 	## `size` is the height of a line in every font. See `Vocabulary.Text`.
 	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None], font : TextFont }
 
+	## One font of a UI theme, with the height in pixels of a line of each kind
+	## of text. A font has its own heights, because two faces can look unequal
+	## at the same height.
+	ThemeFont : { face : TextFont, small : F32, body : F32, title : F32 }
+
+	## A UI theme: the colours, sizes and fonts of an interface, each named by
+	## its role. Every widget takes one. Start from `dark` or `light` and
+	## change what you need, such as `{ ..Ui.dark, accent: Ui.srgb(0x4da3ff) }`.
+	##
+	## - `window`: the window behind every Panel.
+	## - `surface`: a bar, a card, a menu, the body of an Accordion and a Scroll
+	##   Panel.
+	## - `field`: the box of a value inside a card.
+	## - `button`: a button at rest. `hover` is a button under the pointer or
+	##   one that is open, `pressed` one that is held down and `focus` one that
+	##   the keys act on.
+	## - `text`: every label. `quiet_text` is the text of a row that takes no
+	##   click. `detail_text` is a caption or a secondary value.
+	## - `accent`: the fill of the active item. `on_accent` is the text on it,
+	##   and `detail_on_accent` the detail text on it.
+	## - `error` and `success`: what went wrong and what went well.
+	## - `border`: the line around a card and a field, and the colour of a
+	##   scrollbar's thumb.
+	## - `radius` and `pad`: the corners of a card, a button and a field, and
+	##   the space inside them.
+	## - `gap`: the space between the `items` of a list, and between the
+	##   `parts` of one thing, such as a caption and its field.
+	## - `fonts`: `text` for labels, and `code` for numbers, paths and ids.
+	Theme : {
+		window : Rgba,
+		surface : Rgba,
+		field : Rgba,
+		button : Rgba,
+		hover : Rgba,
+		pressed : Rgba,
+		focus : Rgba,
+		text : Rgba,
+		quiet_text : Rgba,
+		detail_text : Rgba,
+		accent : Rgba,
+		on_accent : Rgba,
+		detail_on_accent : Rgba,
+		error : Rgba,
+		success : Rgba,
+		border : Border,
+		radius : { card : F32, button : F32, field : F32 },
+		pad : { card : Padding, button : Padding, field : Padding },
+		gap : { items : F32, parts : F32 },
+		fonts : { text : ThemeFont, code : ThemeFont },
+	}
+
+	## The stock dark UI theme: light text on near-black surfaces and an amber
+	## accent.
+	dark : Theme
+	dark = {
+		window: srgb(0x07080a),
+		surface: srgb(0x16181d),
+		field: srgb(0x101114),
+		button: srgb(0x20232a),
+		hover: srgb(0x2a2d35),
+		pressed: srgb(0x383c47),
+		focus: srgb(0x4a3510),
+		text: srgb(0xeceef2),
+		quiet_text: srgb(0xc9cdd6),
+		detail_text: srgb(0xa3a9b6),
+		accent: srgb(0xf5a524),
+		on_accent: srgb(0x17130a),
+		detail_on_accent: srgb(0x3d2c06),
+		error: srgb(0xff7a6b),
+		success: srgb(0xb6e36a),
+		border: { width: 1.0, color: srgb(0x383c47) },
+		radius: { card: 14.0, button: 10.0, field: 8.0 },
+		pad: {
+			card: pad_all(16.0),
+			button: { left: 12.0, right: 12.0, top: 7.0, bottom: 8.0 },
+			field: { left: 8.0, right: 8.0, top: 6.0, bottom: 6.0 },
+		},
+		gap: { items: 2.0, parts: 6.0 },
+		fonts: {
+			text: { face: SpaceGrotesk, small: 14.0, body: 17.0, title: 26.0 },
+			code: { face: JetBrainsMono, small: 15.0, body: 17.0, title: 26.0 },
+		},
+	}
+
+	## The stock light UI theme. Only its colours differ from `dark`.
+	light : Theme
+	light = {
+		..dark,
+		window: srgb(0xd5d9e0),
+		surface: srgb(0xffffff),
+		field: srgb(0xf0f2f5),
+		button: srgb(0xe9ecf1),
+		hover: srgb(0xdde1e9),
+		pressed: srgb(0xc9cfda),
+		focus: srgb(0xf6dfb2),
+		text: srgb(0x1a1d23),
+		quiet_text: srgb(0x3b414c),
+		detail_text: srgb(0x525966),
+		accent: srgb(0xc47a00),
+		on_accent: srgb(0x120d02),
+		detail_on_accent: srgb(0x1f1600),
+		error: srgb(0xb3261e),
+		success: srgb(0x2f6b12),
+		border: { ..dark.border, color: srgb(0xbcc3ce) },
+	}
+
+	## The colour of a design's sRGB hex value, such as `Ui.srgb(0xf5a524)`.
+	## It is opaque. The channels of an `Rgba` are linear, so `0xbc` gives
+	## about 0.5.
+	srgb : U32 -> Rgba
+	srgb = |hex| {
+		linear = |byte| {
+			value = byte.to_f32() / 255.0
+			if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+		}
+		{
+			r: linear(hex // 0x10000),
+			g: linear(hex // 0x100 % 0x100),
+			b: linear(hex % 0x100),
+			a: 1.0,
+		}
+	}
+
+	## The WCAG contrast of two opaque colours, from 1 to 21. Text needs 4.5 on
+	## its background, and a mark needs 3. Test your own UI theme with it.
+	contrast : Rgba, Rgba -> F32
+	contrast = |a, b| {
+		luminance = |{ r, g, b: blue, .. }| 0.2126 * r + 0.7152 * g + 0.0722 * blue + 0.05
+		F32.max(luminance(a), luminance(b)) / F32.min(luminance(a), luminance(b))
+	}
+
 	## A UI tree that a package can build. It has the shape of the
 	## Vocabulary's `Element`, which only the platform and the game can name.
 	## The widget modules return a Node. Turn it into an Element in your game
@@ -377,6 +508,32 @@ expect Ui.panel(LeftTop, { x: 16.0, y: 16.0 }) == {
 }
 
 expect Ui.pad_all(4.0) == { left: 4.0, right: 4.0, top: 4.0, bottom: 4.0 }
+
+## Mid grey 0xbc is half as bright as white. Black and white keep their ends.
+expect {
+	grey = Ui.srgb(0xbc00ff)
+	(grey.r - 0.5).abs() < 0.005 and grey.g == 0.0 and grey.b == 1.0
+}
+
+## Black on white has the highest contrast, and the order does not matter.
+expect {
+	(black, white) = (Ui.srgb(0), Ui.srgb(0xffffff))
+	Ui.contrast(black, white) == Ui.contrast(white, black) and (Ui.contrast(black, white) - 21.0).abs() < 0.01
+}
+
+## Text reads on every surface that it can lie on, in both stock UI themes.
+expect {
+	[Ui.dark, Ui.light].all(
+		|theme| {
+			surfaces = [theme.surface, theme.field, theme.button, theme.hover]
+			texts = [theme.text, theme.quiet_text, theme.detail_text, theme.error, theme.success]
+			texts.all(|text| surfaces.all(|surface| Ui.contrast(text, surface) >= 4.5))
+				and [theme.pressed, theme.focus].all(|surface| Ui.contrast(theme.text, surface) >= 4.5)
+				and [theme.on_accent, theme.detail_on_accent].all(|text| Ui.contrast(text, theme.accent) >= 4.5)
+				and Ui.contrast(theme.accent, theme.surface) >= 3.0
+		},
+	)
+}
 
 ## One glyph at the bake size measures its advance and one line height.
 expect Ui.measure("A", 32.0) == { width: 16.154839, height: 32.0 }

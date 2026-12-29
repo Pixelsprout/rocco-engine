@@ -98,19 +98,20 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content
 	is_stuck = |scroll| scroll.stick == Stuck
 
 	## A Row of `width` and `height`: the Scroll Panel that holds `rows`, then a
-	## track 8 pixels wide that holds the thumb. The thumb is `look.down`
-	## while dragged, else `look.idle`, and never less than 16 pixels high.
-	view : Scroll, { rows : List(Ui.Node), width : Ui.Sizing, height : Ui.Sizing, look : Widget.Look } -> Ui.Node
-	view = |scroll, { rows, width, height, look }| {
+	## track 8 pixels wide that holds the thumb. The thumb is
+	## `theme.detail_text` while dragged, else the colour of `theme.border`, and
+	## never less than 16 pixels high.
+	view : Scroll, { rows : List(Ui.Node), width : Ui.Sizing, height : Ui.Sizing, theme : Ui.Theme } -> Ui.Node
+	view = |scroll, { rows, width, height, theme }| {
 		sizes = bar(scroll)
 		grow = Grow({ min: 0.0, max: 0.0 })
 		thumb_color = match scroll.drag {
-			Dragging(_) => look.down
-			Idle => look.idle
+			Dragging(_) => theme.detail_text
+			Idle => theme.border.color
 		}
 		thumb = Panel({ ..Ui.default_panel, id: scroll.thumb, width: Fixed(8.0), height: Fixed(sizes.height), radius: 4.0, background: thumb_color }, [])
-		track = Panel({ ..Ui.default_panel, width: Fixed(8.0), height: grow, direction: Col, pad: { left: 0.0, right: 0.0, top: sizes.top, bottom: 0.0 }, background: look.panel }, [thumb])
-		rows_panel = Panel({ ..Ui.default_panel, id: scroll.id, width: grow, height: grow, direction: Col, background: look.panel, overflow: Scroll({ x: 0.0, y: -scroll.offset }) }, rows)
+		track = Panel({ ..Ui.default_panel, width: Fixed(8.0), height: grow, direction: Col, pad: { left: 0.0, right: 0.0, top: sizes.top, bottom: 0.0 }, background: theme.surface }, [thumb])
+		rows_panel = Panel({ ..Ui.default_panel, id: scroll.id, width: grow, height: grow, direction: Col, background: theme.surface, overflow: Scroll({ x: 0.0, y: -scroll.offset }) }, rows)
 		Panel({ ..Ui.default_panel, width, height }, [rows_panel, track])
 	}
 
@@ -127,21 +128,9 @@ bar = |scroll| {
 	{ height, top, travel, max }
 }
 
-look : Widget.Look
-look = {
-	idle: { r: 0.2, g: 0.2, b: 0.2, a: 1.0 },
-	hover: { r: 0.3, g: 0.3, b: 0.3, a: 1.0 },
-	down: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-	focus: { r: 0.2, g: 0.2, b: 0.5, a: 1.0 },
-	panel: { r: 0.05, g: 0.05, b: 0.05, a: 1.0 },
-	text: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-	size: 18.0,
-	pad: 7.0,
-}
-
 thumb_height : Scroll -> Ui.Sizing
 thumb_height = |scroll|
-	match scroll.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), look }) {
+	match scroll.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), theme: Ui.dark }) {
 		Panel(_, [_, Panel(_, [Panel(thumb, [])])]) => thumb.height
 		_ => crash "thumb_height: the view has no thumb"
 	}
@@ -223,7 +212,7 @@ expect settle(bottom, Seam.input, Seam.results).offset() == 108.0
 ## The view: the Scroll offset, the track padding and the tagged thumb.
 expect {
 	half = settle(bottom, wheel(3.0), sized(216.0, [5]))
-	match half.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), look }) {
+	match half.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), theme: Ui.dark }) {
 		Panel(_, [Panel(rows_panel, []), Panel(track, [Panel(thumb, [])])]) => (rows_panel.id, rows_panel.overflow, track.pad.top, thumb.id) == (5, Scroll({ x: 0.0, y: -54.0 }), 27.0, 6)
 		_ => Bool.False
 	}
