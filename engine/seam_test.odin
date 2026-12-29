@@ -200,11 +200,20 @@ Fake_Game :: struct {
 	loaded_order:     [FAKE_STEPS_MAX]string,
 	loaded_order_len: int,
 	loaded_out:       rawptr,
+	saves:            []Fake_Save,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
 	images:           Image_Table,
 	audio:            Audio,
 	packs:            Packs,
+}
+
+// failed is nil for a save that worked.
+Fake_Save :: struct {
+	prefab: string,
+	failed: Maybe(Prefab_Save_Failure_Tag),
+	group:  u64,
+	reason: string,
 }
 
 // Guarded by the Roc heap test lock. Call fake_seam_init after roc_heap_test_begin.
@@ -322,6 +331,21 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	fake_ptr.pressed_len = copy(fake_ptr.pressed[:], ptr.pressed.elements[:ptr.pressed.length])
 	fake_ptr.released_len = copy(fake_ptr.released[:], ptr.released.elements[:ptr.released.length])
 	fake_ptr.wheel = {ptr.wheel.dx, ptr.wheel.dy}
+	g_fake.saves = make([]Fake_Save, input.saves.length, context.temp_allocator)
+	for &save, i in input.saves.elements[:input.saves.length] {
+		failed := &save.result.payload.failed
+		fake := &g_fake.saves[i]
+		fake.prefab = strings.clone(roc_str_string(&save.prefab), context.temp_allocator)
+		if save.result.tag == .Saved { continue }
+		fake.failed = failed.tag
+		#partial switch failed.tag {
+		case .UnknownGroup: fake.group = failed.payload.unknown_group
+		case .NotFinite: fake.group = failed.payload.not_finite
+		case .BadPrefab: fake.reason = strings.clone(roc_str_string(&failed.payload.bad_prefab), context.temp_allocator)
+		case .NotSupported: fake.reason = strings.clone(roc_str_string(&failed.payload.not_supported), context.temp_allocator)
+		case .WriteFailed: fake.reason = strings.clone(roc_str_string(&failed.payload.write_failed), context.temp_allocator)
+		}
+	}
 	roc_decref(input)
 	g_fake.contacts_len = copy(g_fake.contacts[:], results.contacts.elements[:results.contacts.length])
 	g_fake.rays_len = copy(g_fake.rays[:], results.rays.elements[:results.rays.length])

@@ -867,6 +867,11 @@ A game's alteration to one node of a placed Prefab for one step: replace it
 or hide it.
 _Avoid_: override, patch, edit, variant
 
+**Save**:
+Writing the placement of Groups into the source file of a loaded Prefab. The
+Packs that hold the Prefab then load again. See ADR 0067.
+_Avoid_: export, commit, write back, bake
+
 **Import setting**:
 A choice about how the host reads one source asset, kept in a sidecar file.
 See ADR 0044.

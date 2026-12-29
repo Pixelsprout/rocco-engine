@@ -510,6 +510,9 @@ jobs:
       - name: Test the authoring proof
         run: python3 -m unittest discover -s examples/authoring -p test_proof.py
 
+      - name: Test the village Prefab converter
+        run: python3 examples/village/source/test_prefabs.py
+
       - name: Install Roc
         run: |
           release=$(sed -n 's/^ARG ROC_RELEASE=//p' scripts/linux/Dockerfile)

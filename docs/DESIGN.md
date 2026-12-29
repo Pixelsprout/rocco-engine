@@ -163,10 +163,10 @@ purpose.
 | `Config` | a seed; the asset names found on disk, with no ids; the Args | how many pickups a round has; an id |
 | `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities | anything that changes after the window opens |
 | `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values; for a World, its nodes and the column and row of each square with content | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
-| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel | a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
+| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel; the result of each `SavePrefab` of the last step | a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
 | `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
 | `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
-| `List(Command)` | what the host does once after this step: `Quit`, `Load`, `Unload`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
+| `List(Command)` | what the host does once after this step: `Quit`, `Load`, `Unload`, `SavePrefab`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
 
 Key codes are sokol's: `SPACE = 32`, `A = 65`, `W = 87`. Games name them with
 `pf.Key`, for example `Key.held(input, W)`. `Input` still carries `U16` codes.
@@ -622,7 +622,11 @@ The game sends `Unload(pack)` when it is done with a pack. Packs are
 independent. Any number can be loaded at once, and each unloads by name in
 any order. An asset named by two loaded packs loads once and keeps one id.
 Each asset counts the packs that hold it and unloads when the count is zero.
-A pack keeps only its name and its asset list.
+A pack keeps only its name, the names its `Load` asked for and its asset list.
+
+A `SavePrefab` changes the placement of Groups in a Prefab file. The host
+puts the new Prefab in the slot of the old one, so its id stays, and loads
+each pack that holds it again. See ADR 0067.
 
 A swap is `Load(new)`, then `loaded`, then `Unload(old)` from a later step.
 The new ids exist before the old ones go, so no frame draws a stale id.

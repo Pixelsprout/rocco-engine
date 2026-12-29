@@ -42,6 +42,8 @@ Pending_Load :: struct {
 	pack:   string,
 	assets: []string,
 	wait:   Load_Wait,
+	// A loaded Pack loads again after a save. It stays loaded meanwhile.
+	reload: bool,
 }
 
 // A Load the upload pass finished, for its loaded call. The names live in the
@@ -90,6 +92,8 @@ Packs :: struct {
 	on_disk:        []string,
 	sound_files:    map[string]string,
 	loaded:         map[string][]Held_Asset,
+	// The names each loaded Pack's Load asked for.
+	asked:          map[string][]string,
 	// The loading Packs, oldest first. The upload pass finishes them in order.
 	pending:        [dynamic]Pending_Load,
 	shader_requests: map[string][]string,
@@ -115,6 +119,9 @@ Packs :: struct {
 	worlds:         [dynamic]World,
 	chunks:         [dynamic]Chunk_Slot,
 	world_revision: u64,
+	// Changes when a save replaces a Prefab and when its Packs loaded again,
+	// so no expansion from before stays in use.
+	prefab_revision: u64,
 	// A bad Chunk name and a nested World log once by name. An Unload of a
 	// World whose Chunk Packs stay logs once by World name, and so does a
 	// World whose heightfield gives no Heightfield tiles.
@@ -200,6 +207,7 @@ packs_init :: proc(p: ^Packs, assets_dir: string, allocator: mem.Allocator) {
 		on_disk        = slice.concatenate([][]string{scatter_names, lod_names, mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator),
 		sound_files    = sound_files,
 		loaded         = make(map[string][]Held_Asset, allocator),
+		asked          = make(map[string][]string, allocator),
 		pending        = make([dynamic]Pending_Load, allocator),
 		shader_requests = make(map[string][]string, allocator),
 		logged_packs   = make(map[string]struct {}, allocator),
@@ -243,6 +251,11 @@ packs_destroy :: proc(p: ^Packs) {
 		delete(names, p.allocator); delete(pack, p.allocator)
 	}
 	delete(p.shader_requests)
+	for pack, names in p.asked {
+		pack_names_delete(p, names)
+		delete(pack, p.allocator)
+	}
+	delete(p.asked)
 	for &asset in p.scatters { scatter_asset_destroy(p,&asset) }; delete(p.scatters); delete(p.scatter_cells)
 	shader_table_destroy(&p.shaders)
 	delete(p.shader_dir, p.allocator)
@@ -304,12 +317,54 @@ pack_request :: proc(p: ^Packs, pack: string, assets: []string) -> (ok: bool) {
 		pack_log_repeat(p, &p.logged_loading, pack, "pack %q is loading; ignoring the Load")
 		return false
 	}
-	names := make([]string, len(assets), p.allocator)
-	for name, i in assets {
-		names[i] = strings.clone(name, p.allocator)
-	}
-	append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = names})
+	append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = pack_names_clone(p, assets)})
 	return true
+}
+
+pack_any_holds :: proc(p: ^Packs, asset: Held_Asset) -> bool {
+	for _, held in p.loaded {
+		if slice.contains(held, asset) { return true }
+	}
+	return false
+}
+
+// Queues each loaded Pack that holds the saved Prefab, so its loaded runs
+// again. With other names in the Prefab, a Load that already walked it
+// starts again.
+pack_reload_holders :: proc(p: ^Packs, name: string, id: u32, same_names: bool) {
+	if !same_names {
+		for &load in p.pending {
+			if name in load.wait.seen {
+				pack_load_wait_free(p, &load)
+			}
+		}
+	}
+	holders := make([dynamic]string, context.temp_allocator)
+	for pack, held in p.loaded {
+		if slice.contains(held, Held_Asset{.Prefab, id}) && pack_pending_index(p, pack) < 0 {
+			append(&holders, pack)
+		}
+	}
+	// A map has no fixed order, and Lockstep needs one.
+	slice.sort(holders[:])
+	for pack in holders {
+		append(&p.pending, Pending_Load{pack = strings.clone(pack, p.allocator), assets = pack_names_clone(p, p.asked[pack]), reload = true})
+	}
+}
+
+// Loads a loaded Pack again. The old refs go last, so an asset in both
+// closures keeps its id.
+pack_load_again :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allocator) -> []Manifest_Line {
+	name, held, _ := pack_take(p, pack)
+	pack_forget_names(p, pack)
+	lines, _ := pack_load(p, pack, assets, allocator)
+	for asset in held {
+		pack_asset_release(p, asset)
+	}
+	delete(name, p.allocator)
+	delete(held, p.allocator)
+	p.prefab_revision += 1
+	return lines
 }
 
 // Loads each named asset that is not loaded yet, and every asset a named
@@ -384,6 +439,8 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 	if p.shader_requests == nil { p.shader_requests = make(map[string][]string, p.allocator) }
 	p.shader_requests[strings.clone(pack, p.allocator)] = l.requests[:]
 	if len(l.requests) > 0 { p.shader_revision_set = false }
+	if p.asked == nil { p.asked = make(map[string][]string, p.allocator) }
+	p.asked[strings.clone(pack, p.allocator)] = pack_names_clone(p, assets)
 	return l.lines[:], true
 }
 
@@ -450,10 +507,11 @@ pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
 // ok = false.
 pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	if i := pack_pending_index(p, pack); i >= 0 {
+		reload := p.pending[i].reload
 		pack_load_wait_free(p, &p.pending[i])
 		pending_load_delete(p, &p.pending[i])
 		ordered_remove(&p.pending, i)
-		return true
+		if !reload { return true }
 	}
 	name, held, found := pack_take(p, pack)
 	if !found {
@@ -466,17 +524,41 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	for asset in held {
 		pack_asset_release(p, asset)
 	}
-	for request_pack, names in p.shader_requests {
-		if request_pack != pack { continue }
-		delete_key(&p.shader_requests, request_pack)
-		for asset_name in names { delete(asset_name, p.allocator) }
-		if len(names) > 0 { p.shader_revision_set = false }
-		delete(names, p.allocator); delete(request_pack, p.allocator)
-		break
-	}
+	pack_forget_names(p, pack)
 	delete(name, p.allocator)
 	delete(held, p.allocator)
 	return true
+}
+
+// Drops the Shader and Load names of a Pack that leaves loaded.
+@(private = "file")
+pack_forget_names :: proc(p: ^Packs, pack: string) {
+	if pack in p.shader_requests {
+		request_pack, names := delete_key(&p.shader_requests, pack)
+		if len(names) > 0 { p.shader_revision_set = false }
+		pack_names_delete(p, names)
+		delete(request_pack, p.allocator)
+	}
+	if pack in p.asked {
+		asked_pack, names := delete_key(&p.asked, pack)
+		pack_names_delete(p, names)
+		delete(asked_pack, p.allocator)
+	}
+}
+
+@(private = "file")
+pack_names_clone :: proc(p: ^Packs, names: []string) -> []string {
+	out := make([]string, len(names), p.allocator)
+	for name, i in names {
+		out[i] = strings.clone(name, p.allocator)
+	}
+	return out
+}
+
+@(private = "file")
+pack_names_delete :: proc(p: ^Packs, names: []string) {
+	for name in names { delete(name, p.allocator) }
+	delete(names, p.allocator)
 }
 
 // Drops one ref, and unloads the asset when no Pack holds it.

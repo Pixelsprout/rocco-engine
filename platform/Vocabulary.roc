@@ -169,8 +169,8 @@ Vocabulary := [].{
 	##   the node's own. A root node has one id. The parent is the node whose
 	##   path is one shorter and a prefix.
 	## - `name`, `tags`, `properties`: what the author gave the node.
-	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw
-	##   and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
+	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw,
+	##   Group and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
 	## - `kind`: what the node is. A nested Prefab stays unexpanded here. Its
 	##   own Manifest entry holds its nodes.
 	PrefabNode : { path : List(U64), name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
@@ -229,9 +229,23 @@ Vocabulary := [].{
 	##   rules of the keys. Use `MouseButton` to name them. `wheel` is the
 	##   scroll since the previous step, in the units that the OS gives. Your
 	##   game scales it. `mouse` stays for mouse look.
+	## - `saves`: the result of each `SavePrefab` that the previous step sent,
+	##   in the order sent.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+
+	## Why a `SavePrefab` did not save. The Prefab file did not change, and
+	## `loaded` does not follow. A `Str` says what went wrong.
+	##
+	## - `BadPrefab`: the file on disk cannot be read as a Prefab.
+	## - `NotFinite`: the Group with this id has a NaN or an infinite number.
+	## - `NotLoaded`: no loaded Pack holds a Prefab of that name.
+	## - `NotSupported`: a web page cannot save, and the host does not save a
+	##   World.
+	## - `UnknownGroup`: the Prefab has no Group with this id.
+	## - `WriteFailed`: the host could not write the file.
+	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownGroup(U64), WriteFailed(Str)]
 
 	## One connected gamepad at one step. Use `GamepadButton` to name the buttons.
 	##
@@ -684,6 +698,12 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
+	## - `SavePrefab`: write the Pose of each named Group into the file of a
+	##   loaded Prefab, such as `prefab/village`. `id` is the Group's local id,
+	##   the last id of its Path, and the Pose is local to its parent. The rest
+	##   of the file keeps its text. The next step gets the result in
+	##   `Input.saves`. After a save the host reads the Prefab again and calls
+	##   `loaded` again for each Pack that holds it. The Prefab keeps its id.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -694,7 +714,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : Vec3, rot : Quat, scale : Vec3 }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

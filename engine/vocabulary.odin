@@ -25,6 +25,12 @@ Command :: Roc_Init_Commands
 Load_Command :: Roc_Init_Commands_Load
 Play_Command :: Roc_Init_Commands_Play
 Tell_Command :: Roc_Init_Commands_Tell
+Save_Prefab_Command :: Roc_Init_Commands_SavePrefab
+Save_Prefab_Group :: Roc_Init_Commands_SavePrefab_Groups
+Prefab_Save :: Roc_Step_Arg1_Saves
+Prefab_Save_Result :: Roc_Step_Arg1_Saves_Result
+Prefab_Save_Failure :: Roc_Step_Arg1_Saves_Result_Failed
+Prefab_Save_Failure_Tag :: Roc_Step_Arg1_Saves_Result_Failed_Tag
 Place :: Roc_Init_Commands_Play_At
 Place_Tag :: Roc_Init_Commands_Play_At_Tag
 Place_At :: Roc_Init_Commands_Play_At_At

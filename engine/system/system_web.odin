@@ -15,6 +15,8 @@ import "base:runtime"
 // against emscripten's libc.
 foreign import env "env.o"
 
+CAN_REPLACE_FILES :: false
+
 STDOUT :: 1
 STDERR :: 2
 SEEK_SET :: 0
@@ -205,6 +207,10 @@ read_entire_file :: proc(path: string, allocator: runtime.Allocator) -> (bytes: 
 }
 
 write_entire_file :: proc(path: string, data: []byte) -> Error {
+	return Web_Error.Unsupported
+}
+
+replace_file :: proc(path: string, data: []byte) -> Error {
 	return Web_Error.Unsupported
 }
 

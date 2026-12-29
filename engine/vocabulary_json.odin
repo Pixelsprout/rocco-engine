@@ -38,6 +38,14 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command) {
 		strings.write_string(b, `{"Unload":`)
 		json_write_roc_str(b, &command.payload.unload)
 		strings.write_byte(b, '}')
+	case .SavePrefab:
+		save := &command.payload.save_prefab
+		json_key(b, "SavePrefab", first = true)
+		json_key(b, "prefab", first = true)
+		json_write_roc_str(b, &save.prefab)
+		json_key(b, "groups")
+		json_write_list(b, save.groups, json_write_save_group)
+		strings.write_string(b, "}}")
 	case .Log:
 		strings.write_string(b, `{"Log":`)
 		json_write_roc_str(b, &command.payload.log)
@@ -70,6 +78,18 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command) {
 		json_write_roc_str(b, &tell.msg)
 		strings.write_string(b, "}}")
 	}
+}
+
+json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
+	json_key(b, "id", first = true)
+	strings.write_u64(b, group.id)
+	json_key(b, "pos")
+	json_write_vec3(b, group.pos)
+	json_key(b, "rot")
+	json_write_quat(b, group.rot)
+	json_key(b, "scale")
+	json_write_vec3(b, group.scale)
+	strings.write_byte(b, '}')
 }
 
 // b holds the elements of a JSON array with no brackets, so the Commands of

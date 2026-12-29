@@ -1,0 +1,319 @@
+#+test
+package engine
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+
+PREFAB_SAVE_HOUSE :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "House {\"id\"}", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
+    {"id": "0000000000000002", "name": "Window", "pos": [0.10000000000000001, 2, 3], "draw": {"mesh": "mesh/x"}}
+  ]},
+	{ "name": "Shed",
+	  "group": {},
+	  "id": "00000000000000AB",
+	  "pos": [
+	    1.50,
+	    -2.0,
+	    3e0
+	  ], "rot": [0, 0, 0, 1] }
+]}
+`
+
+// The street places the yard, and the yard's Group holds a cube at x = 1.
+PREFAB_SAVE_YARD :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "House", "group": {}, "children": [
+    {"id": "0000000000000002", "name": "Cube", "pos": [1, 0, 0], "draw": {"mesh": "mesh/x"}}
+  ]}
+]}`
+PREFAB_SAVE_YARD_SAVED :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "House", "pos": [5, 0, 0], "scale": [2, 2, 2], "group": {}, "children": [
+    {"id": "0000000000000002", "name": "Cube", "pos": [1, 0, 0], "draw": {"mesh": "mesh/x"}}
+  ]}
+]}`
+PREFAB_SAVE_STREET :: `{"rocco_prefab": 1, "nodes": [{"id": "0000000000000003", "name": "Yard", "prefab": "prefab/yard"}]}`
+PREFAB_SAVE_WORLD :: `{"rocco_prefab": 1, "chunks": {"size": 8}, "nodes": [{"id": "0000000000000001", "name": "House", "group": {}}]}`
+
+prefab_save_dir :: proc(t: ^testing.T) -> string {
+	files := make(map[string]string, context.temp_allocator)
+	files["prefabs/yard.json"] = PREFAB_SAVE_YARD
+	files["prefabs/street.json"] = PREFAB_SAVE_STREET
+	files["prefabs/world.json"] = PREFAB_SAVE_WORLD
+	return prefab_test_dir(t, files)
+}
+
+prefab_save_file :: proc(dir, name: string) -> string {
+	bytes, _ := os.read_entire_file(fmt.tprintf("%v/prefabs/%v", dir, name), context.temp_allocator)
+	return string(bytes)
+}
+
+// Moves the Group to x = 5 at twice its size, with no turn.
+fake_save :: proc(prefab: string, group: u64 = 1, x: f32 = 5) -> Command {
+	groups := []Save_Prefab_Group{{id = group, pos = {x = x}, rot = {w = 1}, scale = {2, 2, 2}}}
+	command := Command{tag = .SavePrefab}
+	command.payload.save_prefab = {prefab = roc_str_from_slice(prefab), groups = roc_list_from_slice(groups)}
+	return command
+}
+
+expect_prefab_save_text :: proc(t: ^testing.T, placements: []Prefab_Placement, want: string, loc := #caller_location) {
+	got, err := prefab_save_text(PREFAB_SAVE_HOUSE, placements)
+	testing.expect_value(t, err, nil, loc)
+	testing.expect_value(t, got, want, loc)
+}
+
+@(test)
+test_prefab_save_changes_only_the_numbers_that_differ :: proc(t: ^testing.T) {
+	expect_prefab_save_text(
+		t,
+		{{id = 0xab, pos = {1.5, -2, 0.25}, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}},
+		`{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "House {\"id\"}", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
+    {"id": "0000000000000002", "name": "Window", "pos": [0.10000000000000001, 2, 3], "draw": {"mesh": "mesh/x"}}
+  ]},
+	{ "name": "Shed",
+	  "group": {},
+	  "id": "00000000000000AB",
+	  "pos": [
+	    1.50,
+	    -2.0,
+	    0.25
+	  ], "rot": [0, 0, 0, 1] }
+]}
+`,
+	)
+}
+
+@(test)
+test_prefab_save_adds_the_fields_a_group_does_not_have :: proc(t: ^testing.T) {
+	expect_prefab_save_text(
+		t,
+		{
+			{id = 1, pos = {-0.5, 0, 1}, rot = {0, 0.6, 0, 0.8}, scale = {1.125, 1.125, 1.125}},
+			{id = 0xab, pos = {1.5, -2, 3}, rot = {0, 0, 0, 1}, scale = {2, 1, 1}},
+		},
+		`{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "House {\"id\"}", "properties": [{"name": "group", "i64": 10}], "pos": [-0.5, 0, 1], "rot": [0, 0.6, 0, 0.8], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
+    {"id": "0000000000000002", "name": "Window", "pos": [0.10000000000000001, 2, 3], "draw": {"mesh": "mesh/x"}}
+  ]},
+	{ "name": "Shed",
+	  "group": {},
+	  "id": "00000000000000AB",
+	  "pos": [
+	    1.50,
+	    -2.0,
+	    3e0
+	  ], "rot": [0, 0, 0, 1], "scale": [2, 1, 1] }
+]}
+`,
+	)
+}
+
+@(test)
+test_prefab_save_of_the_same_placement_keeps_every_byte :: proc(t: ^testing.T) {
+	expect_prefab_save_text(
+		t,
+		{{id = 1, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}, {id = 0xab, pos = {1.5, -2, 3}, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}},
+		PREFAB_SAVE_HOUSE,
+	)
+}
+
+@(test)
+test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
+	good := Prefab_Placement{id = 1, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}
+	unknown, draw, nan, infinite := good, good, good, good
+	unknown.id = 9
+	draw.id = 2
+	zero: f32
+	nan.scale.y = zero / zero
+	infinite.pos.x = 1 / zero
+	cases := []struct {
+		text:      string,
+		placement: Prefab_Placement,
+		want:      Prefab_Save_Error,
+	} {
+		{PREFAB_SAVE_HOUSE, unknown, Prefab_Save_Unknown_Group(9)},
+		{PREFAB_SAVE_HOUSE, draw, Prefab_Save_Unknown_Group(2)},
+		{PREFAB_SAVE_HOUSE, nan, Prefab_Save_Not_Finite(1)},
+		{PREFAB_SAVE_HOUSE, infinite, Prefab_Save_Not_Finite(1)},
+		{`{"rocco_prefab": 2, "nodes": []}`, good, Prefab_Save_Bad_Prefab("rocco_prefab must be 1")},
+	}
+	for c in cases {
+		text, err := prefab_save_text(c.text, {c.placement})
+		testing.expect_value(t, err, c.want)
+		testing.expect_value(t, text, "")
+	}
+}
+
+@(test)
+test_a_saved_group_reads_back_with_its_placement :: proc(t: ^testing.T) {
+	want := Prefab_Placement{id = 1, pos = {-0.1, 1e-7, 1e20}, rot = {0, 0.13052619, 0, 0.9914449}, scale = {1.125, 2, 3}}
+	text, err := prefab_save_text(PREFAB_SAVE_HOUSE, {want})
+	testing.expect_value(t, err, nil)
+	asset, reason := prefab_file_parse(text)
+	defer prefab_asset_destroy(asset)
+	testing.expect_value(t, reason, "")
+	if len(asset.nodes) == 0 { return }
+	got := asset.nodes[0]
+	testing.expect_value(t, Prefab_Placement{got.id, got.pos, got.rot, got.scale}, want)
+}
+
+@(test)
+test_a_save_writes_the_file_and_calls_loaded_again_with_the_same_id :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/street"), fake_load("b", "mesh/z")})
+	defer fake_seam_shutdown(&s)
+	before := g_fake.loaded_order_len
+	street, _ := prefab_table_find(&g_fake.packs.prefabs, "prefab/street")
+	yard, _ := prefab_table_find(&g_fake.packs.prefabs, "prefab/yard")
+	mesh, _ := mesh_table_find(&g_fake.meshes, "mesh/x")
+
+	lines := fake_step_with(&s, fake_save("prefab/yard"))
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), PREFAB_SAVE_YARD_SAVED)
+	testing.expect(t, !os.exists(fmt.tprintf("%v/prefabs/yard.json.tmp", dir)))
+	testing.expect_value(t, g_fake.loaded_order_len, before + 1)
+	testing.expect_value(t, g_fake.loaded_pack, "a")
+	testing.expect_value(t, len(lines), 3)
+	if len(lines) != 3 { return }
+	testing.expect_value(t, lines[0], Manifest_Line{"prefab/street", street})
+	testing.expect_value(t, lines[1], Manifest_Line{"prefab/yard", yard})
+	testing.expect_value(t, lines[2], Manifest_Line{"mesh/x", mesh})
+	house := g_fake.loaded_prefabs[1][0]
+	testing.expect_value(t, house.pos, Vec3{x = 5})
+	testing.expect_value(t, house.scale, Vec3{2, 2, 2})
+
+	// Unloading the Pack leaves nothing behind.
+	fake_step_with(&s)
+	testing.expect_value(t, len(g_fake.saves), 1)
+	testing.expect_value(t, g_fake.saves[0], Fake_Save{prefab = "prefab/yard"})
+	fake_step_with(&s, fake_unload("a"))
+	testing.expect_value(t, len(g_fake.saves), 0)
+	testing.expect(t, !prefab_test_live(yard) && !prefab_test_live(street))
+	_, live := mesh_lookup(&g_fake.meshes, mesh)
+	testing.expect(t, !live)
+}
+
+@(test)
+test_a_save_moves_the_nodes_of_every_placement_in_the_same_step :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/street")})
+	defer fake_seam_shutdown(&s)
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+	buffers: Prefab_Buffers
+	prefab_buffers_init(&buffers, context.allocator)
+	defer prefab_buffers_destroy(&buffers)
+	street, _ := prefab_table_find(&g_fake.packs.prefabs, "prefab/street")
+	cube :: proc(street: u32, cache: ^Prefab_Cache, buffers: ^Prefab_Buffers) -> Draw {
+		nodes := [1]Node{{tag = .Prefab, payload = {prefab = {id = 7, prefab = street, rot = {w = 1}, scale = {1, 1, 1}}}}}
+		out := prefab_expand({elements = raw_data(nodes[:]), length = 1}, &g_fake.packs, cache, buffers)
+		return out.elements[0].payload.group._1.elements[0].payload.draw
+	}
+	testing.expect_value(t, cube(street, &cache, &buffers).pos, Vec3{x = 1})
+
+	g_fake.next_commands = {fake_save("prefab/yard")}
+	seam_step(&s, {}, 1.0 / 60)
+	testing.expect_value(t, cube(street, &cache, &buffers).pos, Vec3{x = 7})
+	testing.expect_value(t, cube(street, &cache, &buffers).scale, Vec3{2, 2, 2})
+}
+
+@(test)
+test_a_save_loads_an_asset_that_another_author_added_to_the_file :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+
+	edited, _ := strings.replace_all(PREFAB_SAVE_YARD, "mesh/x", "mesh/z", context.temp_allocator)
+	testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/prefabs/yard.json", dir), edited), nil)
+	lines := fake_step_with(&s, fake_save("prefab/yard"))
+	testing.expect_value(t, len(lines), 2)
+	if len(lines) != 2 { return }
+	testing.expect_value(t, lines[1].name, "mesh/z")
+	testing.expect(t, !fake_draws_fallback(lines[1].id))
+	_, old := mesh_table_find(&g_fake.meshes, "mesh/x")
+	testing.expect(t, !old)
+}
+
+@(test)
+test_an_unload_after_a_save_cancels_the_second_loaded :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+	yard := g_fake.loaded_manifest[0].id
+	loadeds := g_fake.loadeds
+
+	fake_step_with(&s, fake_save("prefab/yard"), fake_save("prefab/yard", x = 6), fake_unload("a"))
+	testing.expect_value(t, g_fake.loadeds, loadeds)
+	testing.expect(t, !prefab_test_live(yard))
+	fake_step_with(&s)
+	testing.expect_value(t, len(g_fake.saves), 2)
+}
+
+@(test)
+test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard", "prefab/world")})
+	defer fake_seam_shutdown(&s)
+	loadeds := g_fake.loadeds
+	zero: f32
+	path := fmt.tprintf("%v/prefabs/yard.json", dir)
+
+	fake_step_with(
+		&s,
+		fake_save("prefab/yard", group = 9),
+		fake_save("prefab/yard", x = zero / zero),
+		fake_save("prefab/street"),
+		fake_save("prefab/../prefabs/yard"),
+		fake_save("prefab/world"),
+	)
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), PREFAB_SAVE_YARD)
+	testing.expect_value(t, prefab_save_file(dir, "street.json"), PREFAB_SAVE_STREET)
+	testing.expect_value(t, prefab_save_file(dir, "world.json"), PREFAB_SAVE_WORLD)
+
+	// A folder where the temporary file goes stops the write.
+	testing.expect_value(t, os.make_directory(fmt.tprintf("%v.tmp", path)), nil)
+	fake_step_with(&s, fake_save("prefab/yard"))
+	want := []Fake_Save {
+		{prefab = "prefab/yard", failed = .UnknownGroup, group = 9},
+		{prefab = "prefab/yard", failed = .NotFinite, group = 1},
+		{prefab = "prefab/street", failed = .NotLoaded},
+		{prefab = "prefab/../prefabs/yard", failed = .NotLoaded},
+		{prefab = "prefab/world", failed = .NotSupported, reason = "prefab/world is a World"},
+	}
+	testing.expect_value(t, len(g_fake.saves), len(want))
+	for save, i in g_fake.saves {
+		testing.expect_value(t, save, want[i])
+	}
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), PREFAB_SAVE_YARD)
+
+	testing.expect_value(t, os.write_entire_file(path, "{"), nil)
+	fake_step_with(&s, fake_save("prefab/yard"))
+	testing.expect_value(t, len(g_fake.saves), 1)
+	testing.expect_value(t, g_fake.saves[0].failed, Prefab_Save_Failure_Tag.WriteFailed)
+	testing.expect(t, strings.contains(g_fake.saves[0].reason, "yard.json"))
+	fake_step_with(&s)
+	testing.expect_value(t, g_fake.saves[0].failed, Prefab_Save_Failure_Tag.BadPrefab)
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), "{")
+	testing.expect_value(t, g_fake.loadeds, loadeds)
+}

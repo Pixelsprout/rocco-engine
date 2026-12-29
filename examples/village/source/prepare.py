@@ -149,16 +149,27 @@ LIT_WINDOWS = ('Window_Thin_Round1', 'Window_Wide_Round1')
 BUILDINGS = {10: ('HouseA', 'house_a'), 20: ('HouseB', 'house_b'), 30: ('HouseC', 'house_c'), 40: ('HouseD', 'house_d')}
 PREFAB_DIR = OUT / 'assets/prefabs'
 
-def old_prefab_ids():
-    """Each node id in the Prefabs on disk, by node name."""
-    ids = {}
+POSE_FIELDS = ('pos', 'rot', 'scale')
+
+def old_prefab_nodes():
+    """Each node in the Prefabs on disk, by node name."""
+    old = {}
     def walk(nodes):
         for node in nodes:
-            ids[node['name']] = node['id']
+            old[node['name']] = node
             walk(node.get('children', []))
     for path in PREFAB_DIR.glob('*.json'):
         walk(json.loads(path.read_text())['nodes'])
-    return ids
+    return old
+
+def generated_digest(text):
+    """The sha256 of a Prefab file without its authored Group placements."""
+    def strip(node):
+        out = {k: v for k, v in node.items() if not ('group' in node and k in POSE_FIELDS)}
+        if 'children' in node:
+            out['children'] = [strip(child) for child in node['children']]
+        return out
+    return hashlib.sha256(prefab_text([strip(node) for node in json.loads(text)['nodes']]).encode()).hexdigest()
 
 def prefab_text(nodes):
     """One node on each line; a Group's children follow it, indented."""
@@ -180,12 +191,18 @@ def prefab_text(nodes):
     return '{"rocco_prefab": 1, "nodes": [\n' + '\n'.join(siblings(nodes, 1)) + '\n]}\n'
 
 def write_prefabs(rows, info, boxes):
-    """Write village.json and the Prefabs it places. Return each file's sha256."""
-    old = old_prefab_ids()
-    taken = set(old.values())
+    """Write village.json and the Prefabs it places. Return each file's generated_digest.
+
+    The Prefab files own the placement of their Groups, which the Editor or a
+    person can edit, so each Group keeps the pos, rot and scale it has there."""
+    old = old_prefab_nodes()
+    taken = {node['id'] for node in old.values()}
+    def placement(name):
+        kept = old.get(name, {})
+        return {field: kept[field] for field in POSE_FIELDS if 'group' in kept and field in kept}
     def node_id(name):
         if name in old:
-            return old[name]
+            return old[name]['id']
         while True:
             fresh = f'{random.getrandbits(64):016x}'
             if fresh not in taken:
@@ -218,14 +235,14 @@ def write_prefabs(rows, info, boxes):
     for group, (name, stem) in BUILDINGS.items():
         files[stem] = [draw(row) for row in rows if row['group'] == group and not shaded(row)] + [collider(box) for box in boxes if box['id'] == group]
         children = [node('prefab/' + stem, prefab='prefab/' + stem)] + [draw(row) for row in rows if row['group'] == group and shaded(row)]
-        village.append(node(name, properties=[{'name': 'group', 'i64': group}], group={}, children=children))
+        village.append(node(name, properties=[{'name': 'group', 'i64': group}], **placement(name), group={}, children=children))
     files['village'] = village
     PREFAB_DIR.mkdir(exist_ok=True)
     digests = {}
     for stem, nodes in sorted(files.items()):
         path = PREFAB_DIR / f'{stem}.json'
         path.write_text(prefab_text(nodes))
-        digests[f'{stem}.json'] = hashlib.sha256(path.read_bytes()).hexdigest()
+        digests[f'{stem}.json'] = generated_digest(path.read_text())
     return digests
 
 def write_field(field_rows):

@@ -133,6 +133,12 @@ Read [the preparation instructions](source/README-FOLIAGE.md) before regeneratin
 The converter preserves original PNG payloads, decoded JPEG pixels, mesh units, material names, colours, and tangents.
 It keeps placement outside the mesh vertices.
 
+`assets/prefabs/village.json` owns the placement of HouseA to HouseD.
+Edit the `pos`, `rot` and `scale` of a house Group there, or save it from an editing tool.
+The converter keeps those three fields and writes every other placement from the source scene.
+Run `python3 examples/village/source/validate.py` after an edit.
+Run `python3 examples/village/source/test_prefabs.py` after a change to the converter.
+
 ## Credits and terms
 
 Quaternius created the models and textures under CC0 1.0.

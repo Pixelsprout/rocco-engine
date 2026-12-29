@@ -191,6 +191,8 @@ runs the tests of the bench scripts.
 `python3 -m unittest discover -s examples/authoring -p test_proof.py` checks
 that only a clean CI artifact can claim the published gate of the external
 authoring proof.
+`python3 examples/village/source/test_prefabs.py` checks that the village
+converter keeps the placement of each house Group.
 
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
