@@ -335,42 +335,79 @@ Roc_Init_Commands_SavePrefab :: struct {
 
 Roc_Init_Commands_SavePrefab_Groups :: struct {
 	id: u64,
-	pos: Roc_Init_Commands_Play_At_At_Pos,
+	pos: Roc_Init_Commands_SavePrefab_Groups_Pos,
 	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
-	scale: Roc_Init_Commands_Play_At_At_Pos,
+	scale: Roc_Init_Commands_SavePrefab_Groups_Pos,
 }
 
-#assert(size_of(Roc_Init_Commands_SavePrefab_Groups) == 48)
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups) == 64)
 #assert(align_of(Roc_Init_Commands_SavePrefab_Groups) == 8)
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, id) == 0)
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.id)) == 8)
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, pos) == 8)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.pos)) == 12)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, rot) == 20)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.rot)) == 16)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, scale) == 36)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.scale)) == 12)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.pos)) == 16)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, rot) == 24)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.rot)) == 20)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, scale) == 44)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.scale)) == 16)
 
-Roc_Init_Commands_SavePrefab_Groups_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Groups_Pos_Tag :: enum u8 {
+	Keep = 0,
+	Set = 1,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Pos_Payload :: struct #raw_union {
+	set: Roc_Init_Commands_Play_At_At_Pos,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Pos :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Groups_Pos_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Groups_Pos_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups_Pos) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Groups_Pos) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Pos, tag) == 12)
+
+Roc_Init_Commands_SavePrefab_Groups_Pos_Set :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Groups_Rot_Tag :: enum u8 {
+	Keep = 0,
+	Set = 1,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Rot_Payload :: struct #raw_union {
+	set: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
+}
+
 Roc_Init_Commands_SavePrefab_Groups_Rot :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Groups_Rot_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Groups_Rot_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups_Rot) == 20)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Groups_Rot) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot, tag) == 16)
+
+Roc_Init_Commands_SavePrefab_Groups_Rot_Set :: struct {
 	w: f32,
 	x: f32,
 	y: f32,
 	z: f32,
 }
 
-#assert(size_of(Roc_Init_Commands_SavePrefab_Groups_Rot) == 16)
-#assert(align_of(Roc_Init_Commands_SavePrefab_Groups_Rot) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot, w) == 0)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot{}.w)) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot, x) == 4)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot{}.x)) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot, y) == 8)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot{}.y)) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot, z) == 12)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot{}.z)) == 4)
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set, w) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set{}.w)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set, x) == 4)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set{}.x)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set, y) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set{}.y)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set, z) == 12)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups_Rot_Set{}.z)) == 4)
 
-Roc_Init_Commands_SavePrefab_Groups_Scale :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Groups_Scale :: Roc_Init_Commands_SavePrefab_Groups_Pos
+Roc_Init_Commands_SavePrefab_Groups_Scale_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Init_Commands_Tell :: struct {
 	msg: Roc_Str,
 	port: Roc_Str,
@@ -556,7 +593,7 @@ Roc_Loaded_Arg2_Content_Prefab :: struct {
 	properties: Roc_List(Roc_Loaded_Arg2_Content_Prefab_Properties),
 	tags: Roc_List(Roc_Str),
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	scale: Roc_Init_Commands_Play_At_At_Pos,
 }
 
@@ -842,7 +879,7 @@ Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba :: struct {
 
 Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_Prefab_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_Loaded_Arg2_Content_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_Loaded_Arg2_Content_Prefab_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_World :: struct {
 	grid: Roc_Loaded_Arg2_Content_World_Grid,
@@ -917,7 +954,7 @@ Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value :: Roc_Loaded_Arg2_Content_
 Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Rgba :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_World_Nodes_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_World_Nodes_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_Loaded_Arg2_Content_World_Nodes_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_Loaded_Arg2_Content_World_Nodes_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Clips :: struct {
 	name: Roc_Str,
@@ -1326,9 +1363,12 @@ Roc_Step_Commands_Play_At_At :: Roc_Init_Commands_Play_At_At
 Roc_Step_Commands_Play_At_At_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab :: Roc_Init_Commands_SavePrefab
 Roc_Step_Commands_SavePrefab_Groups :: Roc_Init_Commands_SavePrefab_Groups
-Roc_Step_Commands_SavePrefab_Groups_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Groups_Pos :: Roc_Init_Commands_SavePrefab_Groups_Pos
+Roc_Step_Commands_SavePrefab_Groups_Pos_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab_Groups_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_Step_Commands_SavePrefab_Groups_Scale :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Groups_Rot_Set :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_Step_Commands_SavePrefab_Groups_Scale :: Roc_Init_Commands_SavePrefab_Groups_Pos
+Roc_Step_Commands_SavePrefab_Groups_Scale_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_Tell :: Roc_Init_Commands_Tell
 Roc_View :: struct {
 	debug: Roc_View_Debug,
@@ -1502,7 +1542,7 @@ Roc_VocabularyNode_Attach_0 :: struct {
 Roc_VocabularyNode_Collider :: struct {
 	id: u64,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	shape: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider,
 }
 
@@ -1518,7 +1558,7 @@ Roc_VocabularyNode_Collider :: struct {
 #assert(size_of(type_of(Roc_VocabularyNode_Collider{}.shape)) == 16)
 
 Roc_VocabularyNode_Collider_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Collider_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Collider_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Collider_Shape :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider
 Roc_VocabularyNode_Collider_Shape_Box :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Collider_Shape_Capsule :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule
@@ -1533,9 +1573,9 @@ Roc_VocabularyNode_Draw :: struct {
 	mesh: u32,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
 	pose: Roc_VocabularyNode_Draw_Pose,
-	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	scale: Roc_Init_Commands_Play_At_At_Pos,
-	scale_rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	scale_rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	tint: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
 	casts_shadow: bool,
 }
@@ -1716,7 +1756,7 @@ Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Payload :: str
 	scalar: f32,
 	vector2: Roc_Step_Arg1_Gamepads_LeftStick,
 	vector3: Roc_Init_Commands_Play_At_At_Pos,
-	vector4: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	vector4: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 }
 
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value :: struct {
@@ -1730,10 +1770,10 @@ Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value :: struct {
 
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4 :: struct {
-	c0: Roc_Init_Commands_SavePrefab_Groups_Rot,
-	c1: Roc_Init_Commands_SavePrefab_Groups_Rot,
-	c2: Roc_Init_Commands_SavePrefab_Groups_Rot,
-	c3: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	c0: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
+	c1: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
+	c2: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
+	c3: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 }
 
 #assert(size_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4) == 64)
@@ -1747,13 +1787,13 @@ Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4 :: str
 #assert(offset_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4, c3) == 48)
 #assert(size_of(type_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4{}.c3)) == 16)
 
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader :: struct {
 	asset: Roc_Str,
 	pack: Roc_Str,
@@ -1862,13 +1902,13 @@ Roc_VocabularyNode_Draw_Materials_Values_Parameters :: Roc_VocabularyNode_Draw_M
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_Materials_Values_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Draw_Materials_Values_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Draw_Materials_Values_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -1880,13 +1920,13 @@ Roc_VocabularyNode_Draw_ShaderValues_Parameters :: Roc_VocabularyNode_Draw_Mater
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_ShaderValues_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Draw_ShaderValues_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Draw_ShaderValues_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -1916,13 +1956,13 @@ Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters :: Roc
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -1957,9 +1997,9 @@ Roc_VocabularyNode_Draw_Pose :: struct {
 #assert(offset_of(Roc_VocabularyNode_Draw_Pose, time) == 16)
 #assert(size_of(type_of(Roc_VocabularyNode_Draw_Pose{}.time)) == 4)
 
-Roc_VocabularyNode_Draw_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_Scale :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_ScaleRot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Draw_ScaleRot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Draw_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
 Roc_VocabularyNode_Emitter :: struct {
 	id: u64,
@@ -2041,7 +2081,7 @@ Roc_VocabularyNode_Emitter_Blend :: enum u8 {
 Roc_VocabularyNode_Group_0 :: struct {
 	id: u64,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	selected: bool,
 }
 
@@ -2057,7 +2097,7 @@ Roc_VocabularyNode_Group_0 :: struct {
 #assert(size_of(type_of(Roc_VocabularyNode_Group_0{}.selected)) == 1)
 
 Roc_VocabularyNode_Group_0_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Group_0_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Group_0_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Light :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light
 Roc_VocabularyNode_Light_Ambient :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
 Roc_VocabularyNode_Light_Directional :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional
@@ -2071,7 +2111,7 @@ Roc_VocabularyNode_Prefab :: struct {
 	changes: Roc_List(Roc_VocabularyNode_Prefab_Changes),
 	pos: Roc_Init_Commands_Play_At_At_Pos,
 	prefab: u32,
-	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	scale: Roc_Init_Commands_Play_At_At_Pos,
 }
 
@@ -2122,7 +2162,7 @@ Roc_VocabularyNode_Prefab_Changes :: struct {
 #assert(offset_of(Roc_VocabularyNode_Prefab_Changes, tag) == (408 when ROC_POINTER_64 else 272))
 
 Roc_VocabularyNode_Prefab_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Prefab_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Scatter :: struct {
 	id: u64,
@@ -2130,7 +2170,7 @@ Roc_VocabularyNode_Scatter :: struct {
 	shader_values: Roc_List(Roc_VocabularyNode_Draw_Material_Surface_Surface),
 	glow: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
+	rot: Roc_Init_Commands_SavePrefab_Groups_Rot_Set,
 	scatter: u32,
 	tint: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
 	casts_shadow: bool,
@@ -2168,13 +2208,13 @@ Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters :: Roc_Vocabulary
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2189,13 +2229,13 @@ Roc_VocabularyNode_Scatter_ShaderValues_Parameters :: Roc_VocabularyNode_Draw_Ma
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Scatter_ShaderValues_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Scatter_ShaderValues_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Scatter_ShaderValues_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2204,7 +2244,7 @@ Roc_VocabularyNode_Scatter_ShaderValues_Textures_Texture_Image2D :: Roc_Vocabula
 Roc_VocabularyNode_Scatter_ShaderValues_Scope :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Scope
 Roc_VocabularyNode_Scatter_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
 Roc_VocabularyNode_Scatter_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Scatter_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_VocabularyNode_Scatter_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_VocabularyNode_Scatter_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
 Roc_VocabularyNode_Speaker :: struct {
 	id: u64,
@@ -2254,13 +2294,13 @@ Roc_View_Post_Values_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surf
 Roc_View_Post_Values_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_View_Post_Values_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_View_Post_Values_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_View_Post_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_View_Post_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_View_Post_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_View_Post_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_View_Post_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_View_Post_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_View_Post_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_View_Post_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_View_Post_Values_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_View_Post_Values_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_View_Post_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_View_Post_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_View_Post_Values_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_View_Post_Values_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_View_Post_Values_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2371,13 +2411,13 @@ Roc_View_ShaderValues_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Sur
 Roc_View_ShaderValues_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
 Roc_View_ShaderValues_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_View_ShaderValues_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_View_ShaderValues_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_View_ShaderValues_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_View_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot
+Roc_View_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Groups_Rot_Set
 Roc_View_ShaderValues_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_View_ShaderValues_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_View_ShaderValues_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture

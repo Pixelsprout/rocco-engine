@@ -936,6 +936,11 @@ A Roc package for one editing job, such as browsing files. Its core names
 no Rocco type, so a Mod or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
 
+**Edit mode**:
+Which edits the Editor offers for the selected Group: `Select`, `Move`,
+`Rotate` or `Scale`. `Select` offers none.
+_Avoid_: tool (a Roc package), gizmo, edit tool
+
 **Scene pane**:
 A Pane in which the Editor draws the game's Scene with its own camera,
 selection and gizmos.

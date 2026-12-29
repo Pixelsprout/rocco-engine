@@ -51,6 +51,7 @@ exports:
       - '_dup'
       - '_exit'
       - '_exp'
+      - '_fchmod'
       - '_fclose'
       - '_fcntl'
       - '_fdopendir'

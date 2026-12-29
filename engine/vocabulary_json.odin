@@ -96,12 +96,30 @@ json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
 	json_key(b, "id", first = true)
 	strings.write_u64(b, group.id)
 	json_key(b, "pos")
-	json_write_vec3(b, group.pos)
+	json_write_save_vec3(b, group.pos)
 	json_key(b, "rot")
-	json_write_quat(b, group.rot)
+	switch group.rot.tag {
+	case .Keep:
+		json_write_tag(b, group.rot.tag)
+	case .Set:
+		json_key(b, "Set", first = true)
+		json_write_quat(b, group.rot.payload.set)
+		strings.write_byte(b, '}')
+	}
 	json_key(b, "scale")
-	json_write_vec3(b, group.scale)
+	json_write_save_vec3(b, group.scale)
 	strings.write_byte(b, '}')
+}
+
+json_write_save_vec3 :: proc(b: ^strings.Builder, field: Save_Prefab_Vec3) {
+	switch field.tag {
+	case .Keep:
+		json_write_tag(b, field.tag)
+	case .Set:
+		json_key(b, "Set", first = true)
+		json_write_vec3(b, field.payload.set)
+		strings.write_byte(b, '}')
+	}
 }
 
 // b holds the elements of a JSON array with no brackets, so the Commands of

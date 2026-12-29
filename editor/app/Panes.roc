@@ -1,7 +1,7 @@
 import Groups
 import Placement
 import Saves
-import Stage
+import ScenePane
 import Theme
 import editor.Editor
 import editor.Properties
@@ -23,16 +23,16 @@ Panes := [].{
 	## places. The parent keeps the edits of the Root meanwhile.
 	Document : [Root, Source({ node_count : U64, parent : Editor.Prefab })]
 
-	## `Select` shows the values alone. Each other Tool adds its steps to the
-	## Properties card.
-	Tool : [Select, Move, Rotate, Scale]
+	## The Edit mode. `Select` shows the values alone. Each other one adds its
+	## steps to the Properties card.
+	Mode : [Select, Move, Rotate, Scale]
 
 	Menu : [PrefabMenu, ViewMenu]
 
 	Framing : [Whole, OneGroup(Editor.Path, Vec3.Vec3)]
 
 	## What the person has picked in the app's own controls.
-	Controls : { tool : Tool, menu : [Closed, Opened(Menu)], axes : Stage.Axes, framing : Framing }
+	Controls : { mode : Mode, menu : [Closed, Opened(Menu)], axes : ScenePane.Axes, framing : Framing }
 
 	## What the start arguments name: the project folder and the Root.
 	Project : { folder : Str, root : Str }
@@ -48,11 +48,11 @@ Panes := [].{
 		saves : Saves.View,
 	}
 
-	Action : [PickTool(Tool), ToggleMenu(Menu), SetAxes(Stage.Axes), SetFraming(Framing), OpenSource(Str), ReturnToRoot, Save]
+	Action : [PickMode(Mode), ToggleMenu(Menu), SetAxes(ScenePane.Axes), SetFraming(Framing), OpenSource(Str), ReturnToRoot]
 
 	start : Controls
 	start = {
-		tool: Select,
+		mode: Select,
 		menu: Closed,
 		axes: Local,
 		framing: Whole,
@@ -64,6 +64,10 @@ Panes := [].{
 	actions = |context, events| bindings(context).keep_oks(
 		|{ id, action }| if (events.contains(Clicked(id))) Ok(action) else Err(Idle),
 	)
+
+	## Save is apart from the actions, because it changes no control.
+	is_save_click : Context, List(Widget.Event) -> Bool
+	is_save_click = |context, events| context.saves.is_unsaved and events.contains(Clicked(save_id))
 
 	## An open menu closes on an item, on Escape and on a press outside it.
 	## The click on its title comes as an action.
@@ -110,7 +114,7 @@ Panes := [].{
 				menu_bar(context, { buttons, icons, width }),
 				Panel(
 					{ ..Ui.default_panel, width: Theme.grow, height: Theme.grow },
-					[tree_dock(context, { buttons, scroll }), stage(context, { buttons, icons })],
+					[tree_pane(context, { buttons, scroll }), scene_pane(context, { buttons, icons })],
 				),
 			],
 		),
@@ -153,22 +157,21 @@ frame_id : U64
 frame_id = 31
 
 # `icon` is the left edge of the drawing in editor_icons.png.
-tools : List({ id : U64, tool : Panes.Tool, icon : U32 })
-tools = [
-	{ id: 10, tool: Select, icon: 0 },
-	{ id: 11, tool: Move, icon: 40 },
-	{ id: 12, tool: Rotate, icon: 80 },
-	{ id: 13, tool: Scale, icon: 120 },
+modes : List({ id : U64, mode : Panes.Mode, icon : U32 })
+modes = [
+	{ id: 10, mode: Select, icon: 0 },
+	{ id: 11, mode: Move, icon: 40 },
+	{ id: 12, mode: Rotate, icon: 80 },
+	{ id: 13, mode: Scale, icon: 120 },
 ]
 
 bindings : Panes.Context -> List({ id : U64, action : Panes.Action })
 bindings = |context| {
 	other = if (context.controls.axes == Local) World else Local
 	List.join([
-		tools.map(|{ id, tool, .. }| { id, action: PickTool(tool) }),
+		modes.map(|{ id, mode, .. }| { id, action: PickMode(mode) }),
 		menus(context).map(|{ id, menu, .. }| { id, action: ToggleMenu(menu) }),
 		[{ id: axes_id, action: SetAxes(other) }, { id: frame_id, action: SetFraming(next_framing(context)) }],
-		if (context.saves.is_unsaved) [{ id: save_id, action: Save }] else [],
 		match context.document {
 			Source(_) => [{ id: back_id, action: ReturnToRoot }, { id: menu_back_id, action: ReturnToRoot }]
 			Root => sources(context).join_map(
@@ -210,7 +213,9 @@ sources = |context| context.facts.keep_oks(
 	},
 )
 
-MenuView : { id : U64, menu : Panes.Menu, title : Str, items : List(Placement.Control) }
+MenuItem : { id : U64, title : Str, mark : [Marked, NoMark] }
+
+MenuView : { id : U64, menu : Panes.Menu, title : Str, items : List(MenuItem) }
 
 # A menu with no working item is left out.
 menus : Panes.Context -> List(MenuView)
@@ -222,11 +227,11 @@ menus = |context| {
 			menu: PrefabMenu,
 			title: "Prefab",
 			items: List.join([
-				if (context.saves.is_unsaved) [{ id: save_id, title: "Save ${root}", state: Normal }] else [],
+				if (context.saves.is_unsaved) [{ id: save_id, title: "Save ${root}", mark: NoMark }] else [],
 				match context.document {
-					Source(_) => [{ id: menu_back_id, title: "Back to ${root}", state: Normal }]
+					Source(_) => [{ id: menu_back_id, title: "Back to ${root}", mark: NoMark }]
 					Root => sources(context).map(
-						|{ path, name }| { id: menu_source_id(path), title: "Open ${name}", state: Normal },
+						|{ path, name }| { id: menu_source_id(path), title: "Open ${name}", mark: NoMark },
 					)
 				},
 			]),
@@ -237,7 +242,7 @@ menus = |context| {
 			title: "View",
 			items: match context.document {
 				Source(_) => []
-				Root => context.placement.grids
+				Root => context.placement.grids.map(|{ id, title, state }| { id, title, mark: if (state == Highlighted) Marked else NoMark })
 			},
 		},
 	].keep_if(|menu| !menu.items.is_empty())
@@ -288,7 +293,7 @@ menu_bar = |context, { buttons, icons, width }| {
 			..Ui.default_panel,
 			direction: Col,
 			width: Theme.grow,
-			height: Fixed(Stage.bar_height),
+			height: Fixed(ScenePane.bar_height),
 			background: Theme.bar,
 		},
 		[
@@ -309,7 +314,7 @@ menu_bar = |context, { buttons, icons, width }| {
 }
 
 save_status : Saves.View, F32 -> Element
-save_status = |{ is_unsaved, result }, room| {
+save_status = |{ is_unsaved, result, lost }, room| {
 	mark = |title, color| {
 		label = Theme.plain(title, { size: Small, color: Theme.text })
 		{
@@ -325,10 +330,18 @@ save_status = |{ is_unsaved, result }, room| {
 		} else {
 			{ parts: [], width: 0.0 }
 		}
-	error = match result {
-		NotSaved(reason) => [Text(Ui.fit_text(Theme.plain("Not saved. ${reason}", { size: Small, color: Theme.x }), room - badge.width))]
-		_ => []
-	}
+	problems = List.join([
+		match lost {
+			[] => []
+			[name] => ["The edit of ${name} had no Group to go to."]
+			_ => ["The edits of ${Str.join_with(lost, ", ")} had no Group to go to."]
+		},
+		match result {
+			NotSaved(reason) => ["Not saved. ${reason}"]
+			_ => []
+		},
+	])
+	error = if (problems.is_empty()) [] else [Text(Ui.fit_text(Theme.plain(Str.join_with(problems, " "), { size: Small, color: Theme.x }), room - badge.width))]
 	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, error.concat(badge.parts))
 }
 
@@ -373,7 +386,7 @@ sprite = |icons, { region, tint }| if (icons == 0) NoImage else Show(
 	Stretch,
 )
 
-menu_list : List(Placement.Control), Button -> Element
+menu_list : List(MenuItem), Button -> Element
 menu_list = |items, buttons| Panel(
 	{
 		..Theme.surface,
@@ -403,16 +416,16 @@ menu_list = |items, buttons| Panel(
 				Theme.block({
 					size: 8.0,
 					radius: 4.0,
-					color: if (item.state == Highlighted) Theme.accent else Theme.clear,
+					color: if (item.mark == Marked) Theme.accent else Theme.clear,
 				}),
 			],
 		),
 	),
 )
 
-# The left column hides the Scene, so the Tree splits the window with the Stage.
-tree_dock : Panes.Context, { buttons : Button, scroll : F32 } -> Element
-tree_dock = |context, { buttons, scroll }| {
+# The left column hides the Scene, so the Tree splits the window with the Scene pane.
+tree_pane : Panes.Context, { buttons : Button, scroll : F32 } -> Element
+tree_pane = |context, { buttons, scroll }| {
 	tree = context.shell.tree
 	rows = match context.document {
 		Source(_) => context.roots.map(|leaf| leaf_row(leaf, 10.0))
@@ -467,11 +480,11 @@ tree_dock = |context, { buttons, scroll }| {
 	Panel(
 		{
 			..Ui.default_panel,
-			# The frame of the Stage draws the last margin.
-			width: Fixed(Stage.left - Stage.margin),
+			# The frame of the Scene pane draws the last margin.
+			width: Fixed(ScenePane.left - ScenePane.margin),
 			height: Theme.grow,
 			background: Theme.window,
-			pad: { ..Ui.pad_all(Stage.margin), right: 0.0 },
+			pad: { ..Ui.pad_all(ScenePane.margin), right: 0.0 },
 		},
 		[
 			Panel(
@@ -479,7 +492,7 @@ tree_dock = |context, { buttons, scroll }| {
 					..Theme.surface,
 					width: Theme.grow,
 					height: Theme.grow,
-					pad: Ui.pad_all(8.0),
+					pad: Ui.pad_all(tree_pad),
 					gap: 2.0,
 				},
 				[title, prefab, list],
@@ -531,18 +544,33 @@ row_config = |config, indent| {
 	..config,
 	width: Theme.grow,
 	height: Fixed(Panes.row_height),
-	gap: 10.0,
-	pad: { ..horizontal(10.0), left: indent },
+	gap: row_gap,
+	pad: { ..horizontal(row_pad), left: indent },
 	child_align: { x: Start, y: Center },
 }
+
+tree_pad : F32
+tree_pad = 8.0
+
+# What the margins of the window and the pads of the Tree's card leave.
+row_width : F32
+row_width = ScenePane.left - ScenePane.margin * 2.0 - tree_pad * 2.0
+
+row_pad : F32
+row_pad = 10.0
+
+row_gap : F32
+row_gap = 10.0
+
+row_square : F32
+row_square = 8.0
 
 row_parts : { name : Str, kind : Str, square : Ui.Rgba, text : Ui.Rgba, dim : Ui.Rgba, indent : F32 } -> List(Element)
 row_parts = |{ name, kind, square, text, dim, indent }| {
 	tail = Theme.mono(kind, { size: Small, color: dim })
-	# What the card's 248 leave after the pads, the square of 8 and two gaps.
-	room = 248.0 - indent - 10.0 - 8.0 - 20.0 - Ui.measure_text(tail).width - 2.0
+	room = row_width - indent - row_pad - row_square - row_gap * 2.0 - Ui.measure_text(tail).width - 2.0
 	[
-		Theme.block({ size: 8.0, radius: 2.0, color: square }),
+		Theme.block({ size: row_square, radius: 2.0, color: square }),
 		Panel({ ..Ui.default_panel, width: Theme.grow }, [Text(Ui.fit_text(Theme.plain(name, { size: Body, color: text }), room))]),
 		Text(tail),
 	]
@@ -559,15 +587,15 @@ in_parent = |config, { at, offset }| {
 	}),
 }
 
-# Two thick borders cover the Scene around the Stage. The inner one rounds the
-# Stage's corners, and the square one covers what its outer corners leave open.
-stage : Panes.Context, { buttons : Button, icons : U32 } -> Element
-stage = |context, { buttons, icons }| {
+# Two thick borders cover the Scene around the Scene pane. The inner one rounds
+# the pane's corners, and the square one covers what its outer corners leave open.
+scene_pane : Panes.Context, { buttons : Button, icons : U32 } -> Element
+scene_pane = |context, { buttons, icons }| {
 	fill = { ..Ui.default_panel, width: Theme.grow, height: Theme.grow }
-	border = { width: Stage.margin, color: Theme.window }
+	border = { width: ScenePane.margin, color: Theme.window }
 	floats = match context.document {
 		Source({ node_count, .. }) => [source_card(context, { node_count, buttons })]
-		Root => [tool_rail(context.controls.tool, { buttons, icons })].concat(
+		Root => [mode_rail(context.controls.mode, { buttons, icons })].concat(
 			match context.shell.properties {
 				NoSelection => []
 				Group(group) => [properties_card(context, { group, buttons }), capsule(context, buttons)]
@@ -578,8 +606,8 @@ stage = |context, { buttons, icons }| {
 	rounded = Panel(
 		{
 			..fill,
-			pad: Ui.pad_all(Stage.margin),
-			radius: Theme.surface.radius + Stage.margin,
+			pad: Ui.pad_all(ScenePane.margin),
+			radius: Theme.surface.radius + ScenePane.margin,
 			border,
 		},
 		[surface],
@@ -587,16 +615,16 @@ stage = |context, { buttons, icons }| {
 	Panel({ ..fill, border }, [rounded])
 }
 
-tool_rail : Panes.Tool, { buttons : Button, icons : U32 } -> Element
-tool_rail = |active, { buttons, icons }| Panel(
+mode_rail : Panes.Mode, { buttons : Button, icons : U32 } -> Element
+mode_rail = |active, { buttons, icons }| Panel(
 	{
 		..in_parent(Theme.surface, { at: LeftTop, offset: { x: 16.0, y: 16.0 } }),
 		pad: Ui.pad_all(6.0),
 		gap: 2.0,
 	},
-	tools.map(
-		|{ id, tool, icon }| {
-			is_active = tool == active
+	modes.map(
+		|{ id, mode, icon }| {
+			is_active = mode == active
 			image = sprite(
 				icons,
 				{
@@ -737,7 +765,7 @@ properties_card = |context, { group, buttons }| {
 			},
 		])
 	}
-	step_row = |tool| step_rows(context, { group, tool, buttons })
+	step_row = |mode| step_rows(context, { group, mode, buttons })
 	card(
 		List.join([
 			[
@@ -777,9 +805,9 @@ property = |title, { value, below }| {
 }
 
 # One pair of buttons for each axis, below that axis.
-step_rows : Panes.Context, { group : Editor.Group, tool : Panes.Tool, buttons : Button } -> List(Element)
-step_rows = |context, { group, tool, buttons }| {
-	found = if (context.controls.tool == tool) steps(group, context.controls) else []
+step_rows : Panes.Context, { group : Editor.Group, mode : Panes.Mode, buttons : Button } -> List(Element)
+step_rows = |context, { group, mode, buttons }| {
+	found = if (context.controls.mode == mode) steps(group, context.controls) else []
 	if found.is_empty() {
 		return []
 	}
@@ -791,7 +819,7 @@ Step : { id : U64, title : Str, edit : Properties.Edit }
 
 # Drawing and hit routing use the same Path and edit pair.
 steps : Editor.Group, Panes.Controls -> List(Step)
-steps = |group, { tool, axes, .. }| {
+steps = |group, { mode, axes, .. }| {
 	pair = |{ key, amount, adjust }| [
 		{
 			id: panel_id(key * 2, group.path),
@@ -812,7 +840,7 @@ steps = |group, { tool, axes, .. }| {
 			adjust: |sign| Position(Vec3.add(group.pos, Vec3.scale(along, sign * 0.5))),
 		})
 	}
-	match tool {
+	match mode {
 		Select => []
 		Move => List.join([
 			move(2, { x: 1.0, y: 0.0, z: 0.0 }),
@@ -857,8 +885,11 @@ hex = |id| {
 	"0x${Str.from_utf8_lossy(digits)}"
 }
 
+## An id shows all its 16 digits.
 expect hex(0x9057650765bacd2f) == "0x9057650765bacd2f"
 
+## A number shows at least one decimal place and at most three.
 expect [4.0, -0.5, 1.125, 0.70710677].map(decimal) == ["4.0", "-0.5", "1.125", "0.707"]
 
+## A project shows the last two parts of its path, with either separator.
 expect ["examples/village", "/home/pip/games/village/", "C:\\games\\village", "village"].map(project_label) == ["examples/village", "games/village", "games/village", "village"]

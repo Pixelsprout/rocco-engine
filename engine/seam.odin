@@ -331,11 +331,21 @@ seam_request :: proc(s: ^Seam, load: ^Load_Command) {
 }
 
 @(private = "file")
+seam_save_vec3 :: proc(field: Save_Prefab_Vec3) -> Maybe([3]f32) {
+	return vec3_array(field.payload.set) if field.tag == .Set else nil
+}
+
+@(private = "file")
 seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
 	groups := save.groups.elements[:save.groups.length]
 	placements := make([]Prefab_Placement, len(groups), context.temp_allocator)
 	for g, i in groups {
-		placements[i] = {g.id, vec3_array(g.pos), {g.rot.x, g.rot.y, g.rot.z, g.rot.w}, vec3_array(g.scale)}
+		p := Prefab_Placement{id = g.id, pos = seam_save_vec3(g.pos), scale = seam_save_vec3(g.scale)}
+		if g.rot.tag == .Set {
+			rot := g.rot.payload.set
+			p.rot = [4]f32{rot.x, rot.y, rot.z, rot.w}
+		}
+		placements[i] = p
 	}
 	name := roc_str_string(&save.prefab)
 	out := Prefab_Save{prefab = roc_str_from_slice(name), result = {tag = .Failed}}

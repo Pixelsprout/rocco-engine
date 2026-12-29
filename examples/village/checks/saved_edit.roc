@@ -16,7 +16,7 @@ usage =
 	\\
 	\\Checks that a HouseA placement saved in village.json moves the house in a
 	\\separate village run. It makes the same edit two ways, each in its own
-	\\copy of the Prefab files: with the Editor's tools and Save, and as text
+	\\copy of the Prefab files: with the Editor and its Save, and as text
 	\\with no Editor. Both runs must match, and the house, its ten windows, its
 	\\smoke and its Collider must move together against an unedited run.
 	\\
@@ -437,6 +437,7 @@ parse = |args| match args {
 	_ => Err(Usage(usage))
 }
 
+## The out folder comes first, and any other order gives the usage.
 expect [parse(["/tmp/s"]), parse(["/tmp/s", "--retina-1080"]), parse([]), parse(["--retina-1080"])] == [Ok({ out: "/tmp/s", window: Hosted }), Ok({ out: "/tmp/s", window: Retina1080 }), Err(Usage(usage)), Err(Usage(usage))]
 
 ## The Collider's center lands where the Editor's README says.

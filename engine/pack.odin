@@ -75,6 +75,8 @@ Asset_Folder :: struct {
 	shader_dir:      string,
 	prefab_dir:      string,
 	heightfield_dir: string,
+	scatter_dir:     string,
+	lod_dir:         string,
 	sound_files:     map[string]string,
 }
 
@@ -178,9 +180,11 @@ asset_folder_read :: proc(assets_dir: string, logged_stems: ^map[string]struct {
 	shader_dir := fmt.aprintf("%v/shaders", assets_dir, allocator = allocator)
 	shader_names := shader_names_on_disk(shader_dir, allocator)
 	defer delete(shader_names, allocator)
-	lod_names := lod_names_on_disk(fmt.tprintf("%v/lods", assets_dir), allocator)
+	lod_dir := fmt.aprintf("%v/lods", assets_dir, allocator = allocator)
+	lod_names := lod_names_on_disk(lod_dir, allocator)
  defer delete(lod_names, allocator)
- scatter_names := lod_names_on_disk(fmt.tprintf("%v/scatters", assets_dir), allocator)
+	scatter_dir := fmt.aprintf("%v/scatters", assets_dir, allocator = allocator)
+	scatter_names := lod_names_on_disk(scatter_dir, allocator)
  for &name in scatter_names { old:=name; name=strings.concatenate({"scatter/", strings.trim_prefix(old,"lod/")},allocator); delete(old,allocator) }
  defer delete(scatter_names,allocator)
  mesh_names := mesh_names_on_disk(mesh_dir, allocator)
@@ -206,6 +210,8 @@ asset_folder_read :: proc(assets_dir: string, logged_stems: ^map[string]struct {
 		shader_dir      = shader_dir,
 		prefab_dir      = prefab_dir,
 		heightfield_dir = heightfield_dir,
+		scatter_dir     = scatter_dir,
+		lod_dir         = lod_dir,
 		sound_files     = sound_files,
 	}
 	names = slice.concatenate([][]string{scatter_names, lod_names, mesh_names, sky_names, sound_names, image_names, shader_names, prefab_names, heightfield_names}, allocator)
@@ -214,7 +220,7 @@ asset_folder_read :: proc(assets_dir: string, logged_stems: ^map[string]struct {
 
 @(private = "file")
 asset_folder_destroy :: proc(folder: Asset_Folder, allocator: mem.Allocator) {
-	for dir in ([]string{folder.mesh_dir, folder.sky_dir, folder.sound_dir, folder.image_dir, folder.shader_dir, folder.prefab_dir, folder.heightfield_dir}) {
+	for dir in ([]string{folder.mesh_dir, folder.sky_dir, folder.sound_dir, folder.image_dir, folder.shader_dir, folder.prefab_dir, folder.heightfield_dir, folder.scatter_dir, folder.lod_dir}) {
 		delete(dir, allocator)
 	}
 	for name, file in folder.sound_files {
@@ -300,9 +306,9 @@ pack_dir :: proc(p: ^Packs, kind: Asset_Kind, name: string) -> string {
 folder_dir :: proc(folder: ^Asset_Folder, kind: Asset_Kind) -> string {
 	switch kind {
 	case .Scatter:
-		return fmt.tprintf("%v/scatters", strings.trim_suffix(folder.mesh_dir, "/meshes"))
+		return folder.scatter_dir
 	case .Lod:
-		return fmt.tprintf("%v/lods", strings.trim_suffix(folder.mesh_dir, "/meshes"))
+		return folder.lod_dir
 	case .Mesh:
 		return folder.mesh_dir
 	case .Sky:

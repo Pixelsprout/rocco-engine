@@ -1860,6 +1860,18 @@
           ]
         },
         {
+          "name": "_fchmod",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fchmod.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T07:52:06+00:00",
+              "response_sha256": "885b3eeaea84a58bd09541d7637eb34923001776e66b0478b4949572f2fcb603"
+            }
+          ]
+        },
+        {
           "name": "_fclose",
           "sources": [
             {

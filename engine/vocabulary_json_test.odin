@@ -95,7 +95,7 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	groups := []Save_Prefab_Group{{id = 7, pos = {1, 2.5, 3}, rot = {w = 1}, scale = {1, 1, 2}}}
+	groups := []Save_Prefab_Group{{id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}}
 	command := Command {
 		tag = .SavePrefab,
 		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), groups = roc_list_from_slice(groups)}},
@@ -105,7 +105,7 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 
 	json_write_command(&b, &command)
 
-	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"pos":{"x":1,"y":2.5,"z":3},"rot":{"x":0,"y":0,"z":0,"w":1},"scale":{"x":1,"y":1,"z":2}}]}}`)
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}]}}`)
 }
 
 @(test)

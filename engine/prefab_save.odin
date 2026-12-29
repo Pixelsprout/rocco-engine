@@ -13,12 +13,13 @@ PREFAB_POSE_KEYS := [3]string{"pos", "rot", "scale"}
 @(rodata)
 PREFAB_HEAD_KEYS := [4]string{"id", "name", "tags", "properties"}
 
-// The saved Pose of the Group whose local id is id.
+// The new placement of the Group whose local id is id. The file keeps its
+// own value of a nil field.
 Prefab_Placement :: struct {
 	id:    u64,
-	pos:   [3]f32,
-	rot:   [4]f32,
-	scale: [3]f32,
+	pos:   Maybe([3]f32),
+	rot:   Maybe([4]f32),
+	scale: Maybe([3]f32),
 }
 
 Prefab_Save_Not_Loaded :: struct {}
@@ -117,7 +118,7 @@ prefab_save :: proc(p: ^Packs, name: string, placements: []Prefab_Placement) -> 
 
 // The Prefab file with each placement written into its Group. Only a number
 // that reads back as another f32 changes, and a field is added only when
-// its value is not the default. The last placement of a Group wins. The
+// its value is not the default. The last value of each field wins. The
 // result lives in the temp allocator.
 prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: string, err: Prefab_Save_Error) {
 	asset, reason := prefab_file_parse(text, context.temp_allocator)
@@ -125,14 +126,18 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 		return "", Prefab_Save_Bad_Prefab(reason)
 	}
 	wanted := make(map[u64]Prefab_Placement, context.temp_allocator)
-	for &p in placements {
-		if !prefab_save_finite(p.pos[:]) || !prefab_save_finite(p.rot[:]) || !prefab_save_finite(p.scale[:]) {
+	for p in placements {
+		if !prefab_save_finite(p.pos) || !prefab_save_finite(p.rot) || !prefab_save_finite(p.scale) {
 			return "", Prefab_Save_Not_Finite(p.id)
 		}
 		if !prefab_save_has_group(asset, p.id) {
 			return "", Prefab_Save_Unknown_Group(p.id)
 		}
-		wanted[p.id] = p
+		merged := wanted[p.id]
+		if p.pos != nil { merged.pos = p.pos }
+		if p.rot != nil { merged.rot = p.rot }
+		if p.scale != nil { merged.scale = p.scale }
+		wanted[p.id] = merged
 	}
 
 	s := Node_Scan{tokens = json.make_tokenizer(text, .JSON), found = make(map[u64]Node_Text, context.temp_allocator)}
@@ -142,9 +147,9 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 	for &node in asset.nodes {
 		p := wanted[node.id] or_continue
 		at := s.found[node.id]
-		prefab_save_field(&edits, at, 0, node.pos[:], p.pos[:])
-		prefab_save_field(&edits, at, 1, node.rot[:], p.rot[:])
-		prefab_save_field(&edits, at, 2, node.scale[:], p.scale[:])
+		prefab_save_field(&edits, at, 0, node.pos, p.pos)
+		prefab_save_field(&edits, at, 1, node.rot, p.rot)
+		prefab_save_field(&edits, at, 2, node.scale, p.scale)
 	}
 	// Stable, so new fields at one place keep the order pos, rot, scale.
 	slice.stable_sort_by(edits[:], proc(a, b: Text_Edit) -> bool { return a.start < b.start })
@@ -160,8 +165,8 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 }
 
 @(private = "file")
-prefab_save_finite :: proc(values: []f32) -> bool {
-	for v in values {
+prefab_save_finite :: proc(value: Maybe([$N]f32)) -> bool {
+	for v in value.? or_else {} {
 		if math.is_nan(v) || math.is_inf(v) { return false }
 	}
 	return true
@@ -179,10 +184,12 @@ prefab_save_has_group :: proc(asset: Prefab_Asset, id: u64) -> bool {
 }
 
 @(private = "file")
-prefab_save_field :: proc(edits: ^[dynamic]Text_Edit, at: Node_Text, field: int, old, new: []f32) {
-	if slice.equal(old, new) {
+prefab_save_field :: proc(edits: ^[dynamic]Text_Edit, at: Node_Text, field: int, old: [$N]f32, value: Maybe([N]f32)) {
+	new, is_set := value.?
+	if !is_set || old == new {
 		return
 	}
+	old := old
 	if len(at.numbers[field]) > 0 {
 		for span, i in at.numbers[field] {
 			if old[i] != new[i] {
@@ -191,11 +198,11 @@ prefab_save_field :: proc(edits: ^[dynamic]Text_Edit, at: Node_Text, field: int,
 		}
 		return
 	}
-	numbers := make([]string, len(new), context.temp_allocator)
+	numbers: [N]string
 	for v, i in new {
 		numbers[i] = prefab_save_number(v)
 	}
-	list := strings.join(numbers, ", ", context.temp_allocator)
+	list := strings.join(numbers[:], ", ", context.temp_allocator)
 	append(edits, Text_Edit{at.after, at.after, fmt.tprintf(",%s\"%s\": [%s]", at.gap, PREFAB_POSE_KEYS[field], list)})
 }
 
