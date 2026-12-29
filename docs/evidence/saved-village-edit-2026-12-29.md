@@ -41,7 +41,7 @@ They stay in place, so a lantern can float in front of a moved wall or sink into
 
 ## Machine and commit
 
-Apple M5 (Mac17,2), macOS 27.2.1, Metal. Commit `3d55bb8`. The run came just before that commit, which then added only one line to the usage text.
+Apple M5 (Mac17,2), macOS 27.2.1, Metal. Commit `046cf20`.
 The game ran at 960 by 540 pixels, and the Editor at 1440 by 900 logical pixels.
 
 ## Command
@@ -52,6 +52,6 @@ ROCCO_SHDC="$PWD/build/shader-tools/sokol-shdc" roc scripts/build.roc game edito
 roc examples/village/checks/saved_edit.roc docs/evidence/raw/saved-village-edit
 ```
 
-The run took 7 minutes 38 seconds and exited with 0.
+The run took 7 minutes 19 seconds and exited with 0.
 It wrote [the summary](saved-village-edit-2026-12-29.json) and the screenshots of each run.
 The check works on copies of the Prefab files and gives them to each program with `ROCCO_ASSETS`.
