@@ -179,36 +179,30 @@ prefabs = |manifest| manifest.keep_oks(
 	},
 )
 
-# The Manifest has no mesh sizes. A Collider and the scale of a Draw say how far
-# it reaches, so a mesh that is large by itself can pass the edge.
+# The Manifest has no mesh sizes. So a Draw counts as a mesh of some 4 units that
+# stands on its origin, and one that is much larger can pass the edge.
 subject_of : Manifest, Str -> Subject
 subject_of = |manifest, name| {
 	balls = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
 		|{ pos, scale, node, .. }| {
 			size = scale.x.abs().max(scale.y.abs()).max(scale.z.abs())
 			match node.kind {
-				Draw(_) => Ok({ pos, reach: size })
+				Draw(_) => Ok({ pos: { ..pos, y: pos.y + size * mesh_reach / 2.0 }, reach: size * mesh_reach })
 				Collider(Box(half)) => Ok({ pos, reach: size * half.x.max(half.y).max(half.z) })
 				_ => Err(Other)
 			}
 		},
 	)
-	{ centre, radius } = match balls {
-		[] => { centre: Vec3.zero, radius: 1.0 }
-		[first, ..] => {
-			start = { low: first.pos, high: first.pos }
-			{ low, high } = balls.fold(
-				start,
-				|{ low: l, high: h }, { pos: p, reach: r }| {
-					low: { x: l.x.min(p.x - r), y: l.y.min(p.y - r), z: l.z.min(p.z - r) },
-					high: { x: h.x.max(p.x + r), y: h.y.max(p.y + r), z: h.z.max(p.z + r) },
-				},
-			)
-			{ centre: Vec3.scale(Vec3.add(low, high), 0.5), radius: (Vec3.length(Vec3.sub(high, low)) / 2.0).max(0.01) }
-		}
-	}
+	first = balls.first().map_ok(|ball| ball.pos) ?? Vec3.zero
+	low = balls.fold(first, |l, { pos: p, .. }| { x: l.x.min(p.x), y: l.y.min(p.y), z: l.z.min(p.z) })
+	high = balls.fold(first, |h, { pos: p, .. }| { x: h.x.max(p.x), y: h.y.max(p.y), z: h.z.max(p.z) })
+	centre = Vec3.scale(Vec3.add(low, high), 0.5)
+	radius = balls.fold(0.01, |most, { pos, reach }| most.max(Vec3.length(Vec3.sub(pos, centre)) + reach))
 	{ prefab: Mesh.resolve(manifest, name), centre, radius }
 }
+
+mesh_reach : F32
+mesh_reach = 2.0
 
 at_rest : Pictures.Turn
 at_rest = { yaw: 0.0, pitch: 0.0 }
@@ -377,5 +371,5 @@ expect {
 	still = camera(at_rest)
 	turned = camera({ yaw: 1.0, pitch: 0.2 })
 	reach = |{ eye, target, .. }| Vec3.length(Vec3.sub(eye, target))
-	(still.target, turned.target, reach(still) > 20.0, (reach(still) - reach(turned)).abs() < 0.01, turned.eye.y > still.eye.y) == ({ x: 1.0, y: 1.0, z: 0.0 }, { x: 1.0, y: 1.0, z: 0.0 }, True, True, True)
+	(still.target, turned.target, reach(still) > 20.0, (reach(still) - reach(turned)).abs() < 0.01, turned.eye.y > still.eye.y) == ({ x: 1.0, y: 2.0, z: 0.0 }, { x: 1.0, y: 2.0, z: 0.0 }, True, True, True)
 }
