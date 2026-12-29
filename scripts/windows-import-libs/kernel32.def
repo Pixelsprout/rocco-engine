@@ -7,9 +7,11 @@ AcquireSRWLockShared
 AllocConsole
 AttachConsole
 CloseHandle
+CreateDirectoryW
 CreateEventA
 CreateFileA
 CreateFileW
+CreateProcessW
 CreateSemaphoreA
 CreateThread
 DeleteFileW
@@ -33,6 +35,7 @@ GetFinalPathNameByHandleW
 GetFullPathNameW
 GetLastError
 GetLogicalProcessorInformation
+GetModuleFileNameW
 GetModuleHandleA
 GetModuleHandleW
 GetProcAddress

@@ -18,9 +18,9 @@ json_write_roc_str :: proc(b: ^strings.Builder, s: ^Roc_Str) {
 	json_write_string(b, roc_str_string(s))
 }
 
-// With hide_copies, a Copy gives its size and not its text, which can be
-// private.
-json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_copies := false) {
+// With hide_private, a Copy and a SaveValue give a size and not their text,
+// which can be private.
+json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private := false) {
 	switch command.tag {
 	case .Quit:
 		strings.write_string(b, `"Quit"`)
@@ -42,13 +42,34 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_copies :
 		strings.write_byte(b, '}')
 	case .Copy:
 		json_key(b, "Copy", first = true)
-		if hide_copies {
+		if hide_private {
 			json_key(b, "bytes", first = true)
 			strings.write_int(b, len(roc_str_string(&command.payload.copy)))
 			strings.write_byte(b, '}')
 		} else {
 			json_write_roc_str(b, &command.payload.copy)
 		}
+		strings.write_byte(b, '}')
+	case .SaveValue:
+		save := &command.payload.save_value
+		json_key(b, "SaveValue", first = true)
+		json_key(b, "key", first = true)
+		json_write_roc_str(b, &save.key)
+		if hide_private {
+			json_key(b, "bytes")
+			strings.write_int(b, len(roc_str_string(&save.value)))
+		} else {
+			json_key(b, "value")
+			json_write_roc_str(b, &save.value)
+		}
+		strings.write_string(b, "}}")
+	case .RemoveValue:
+		json_key(b, "RemoveValue", first = true)
+		json_write_roc_str(b, &command.payload.remove_value)
+		strings.write_byte(b, '}')
+	case .Restart:
+		json_key(b, "Restart", first = true)
+		json_write_list(b, command.payload.restart, json_write_roc_str)
 		strings.write_byte(b, '}')
 	case .SavePrefab:
 		save := &command.payload.save_prefab
@@ -133,12 +154,12 @@ json_write_save_vec3 :: proc(b: ^strings.Builder, field: Save_Prefab_Vec3) {
 
 // b holds the elements of a JSON array with no brackets, so the Commands of
 // many steps join into one array.
-json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_copies := false) {
+json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_private := false) {
 	for &command in commands.elements[:commands.length] {
 		if strings.builder_len(b^) > 0 {
 			strings.write_byte(b, ',')
 		}
-		json_write_command(b, &command, hide_copies)
+		json_write_command(b, &command, hide_private)
 	}
 }
 

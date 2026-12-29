@@ -50,6 +50,21 @@ const OUTPUT_GAME = stub(STEP,
   'step = |model, _input, _results, _dt| {\n\tdbg "tick"\n\texpect model != {}\n\t{ model, commands: [] }\n}');
 const CRASH_GAME = stub("view = |_model| Scene.empty", 'view = |_model| crash "boom"');
 const QUIT_GAME = stub(STEP, "step = |model, _input, _results, _dt| { model, commands: [Quit] }");
+// Saves values and asks for a Restart in its first step. dbg gives what init and
+// the next step get.
+const STORE_GAME = [
+  ['title: "Pip" } }', 'title: "Pip" }, store: "tour-test" }'],
+  ["Model : {}", "Model : { steps : U64 }"],
+  ["init = |_config| { model: {}, commands: [] }",
+    'init = |config| {\n\tdbg ("init", config.saved)\n\t{ model: { steps: 0 }, commands: [] }\n}'],
+  [STEP, `step = |model, input, _results, _dt| {
+\tif model.steps == 1 {
+\t\tdbg ("step", input.values, input.restarts)
+\t}
+\tcommands = if (model.steps == 0) [SaveValue({ key: "é/k", value: "\\u(FEFF)a\\nb" }), SaveValue({ key: "gone", value: "" }), RemoveValue("gone"), SaveValue({ key: "", value: "" }), Restart(["again"])] else []
+\t{ model: { steps: model.steps + 1 }, commands }
+}`],
+].reduce((source, [from, to]) => edit(source, from, to), chapter("00-start"));
 // Model holds a function, so the image has an erased callable.
 const FUNCTION_GAME = stub("Model : {}", "Model : { f : F32 -> F32 }")
   .replace("{ model: {}, commands: [] }", "{ model: { f: |x| x + 1.0 }, commands: [] }");
@@ -225,6 +240,7 @@ before(async () => {
   serveImage("crash", await lower(CRASH_GAME));
   serveImage("start", await lower(chapter("00-start")));
   serveImage("quit", await lower(QUIT_GAME));
+  serveImage("store", await lower(STORE_GAME));
   const fn = await lower(FUNCTION_GAME);
   assert.ok(fn.identity.erasedCallables > 0, "FUNCTION_GAME should have an erased callable");
   serveImage("function", fn);
@@ -321,6 +337,29 @@ test("dbg and failed expect lines arrive as tour:dbg and tour:expect", async () 
   assert.equal(typeof dbg.text, "string");
   assert.match(dbg.text, /tick/);
   assert.equal(typeof all.find((m) => m.type === "tour:expect").text, "string");
+});
+
+test("localStorage keeps the saved values for the next run of the page", async () => {
+  const dbg = async (word) => {
+    const found = await until(`received.find((m) => m.type === "tour:dbg" && m.text.includes('"${word}"'))`, 60000);
+    assert.ok(found, `no dbg of ${word}; got ${JSON.stringify(await received())}; exceptions: ${exceptions()}`);
+    return found.text;
+  };
+  const stored = () => cdp.evaluate('Object.entries(localStorage).filter(([name]) => name.startsWith("rocco/"))');
+  await open("parent.html");
+  await cdp.evaluate('localStorage.clear(); localStorage.setItem("rocco/tour-test-2/k", "another Store")');
+
+  await open("parent.html?image=/store.rocs");
+  assert.match(await dbg("init"), /\("init", \[\]\)/);
+  const step = await dbg("step");
+  assert.match(step, /Saved.*Saved.*Removed.*Failed\(BadKey\)/s);
+  assert.match(step, /\[NotSupported\]/);
+  assert.deepEqual((await stored()).sort(), [["rocco/tour-test-2/k", "another Store"], ["rocco/tour-test/é/k", "\uFEFFa\nb"]]);
+
+  await open("parent.html?image=/store.rocs");
+  const again = await dbg("init");
+  assert.match(again, /é\/k/);
+  assert.doesNotMatch(again, /gone|another/);
 });
 
 test("a crashing game posts tour:crash with the crash message", async () => {

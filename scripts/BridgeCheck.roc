@@ -18,7 +18,9 @@ BridgeCheck := [].{
 		\\screenshots. Each game must already be linked for this machine.
 		\\
 		\\  bridge-echo           tells, ui.over, ui.scroll, picks, typed text, a paste,
-		\\                        a copy, and a real click injected with devices on
+		\\                        a copy, and a real click injected with devices on.
+		\\                        A second run saves values in a folder of the check
+		\\                        and restarts with new Args, which reads both back
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -137,6 +139,7 @@ drive_games! = |{ shot, tmp }| {
 	log_dir = tmp.display()
 	io = BridgeIo.checks
 	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
+	check_restart!({ io, suffix, log_dir })?
 	Checks.run_game!(io, { game: "tutorial/03-moving", suffix, log_dir, drive!: |bridge| drive_moving!(bridge, shot) })?
 	Checks.run_game!(io, { game: "tutorial/08-sound", suffix, log_dir, drive!: drive_sound! })?
 	Checks.run_game!(io, { game: "tutorial/09-gamepad", suffix, log_dir, drive!: drive_gamepad! })?
@@ -154,7 +157,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 15
+protocol = 16
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -571,6 +574,107 @@ drive_echo! = |bridge| {
 	drive_echo_devices!(bridge)?
 	_ = send!(bridge, Quit)?
 	Ok({})
+}
+
+# An Arg that is empty, or has a space, a quote or a backslash at its end,
+# breaks a command line that does not quote it.
+restart_args : List(Str)
+restart_args = ["", "two words", "say \"hi\"", "C:\\a b\\", "é"]
+
+# Saves two values, restarts bridge-echo on the same port with new Args, and
+# reads both back from its init. On Windows the restarted game is not a child
+# of this check, so the last step waits until the port is free.
+check_restart! = |{ io, suffix, log_dir }| {
+	port = (io.free_port!)()?
+	store = "${log_dir}/store"
+	drive! = |bridge| {
+		_ = send!(bridge, Hello({}))?
+		check!(start_text!(bridge)? == Str.inspect({ args: ["first"], saved: no_values }), "restart: the first run gets its Args and no saved values")?
+		for text in ["recent\n/a b\n\"é\"", "../out\nold", "../out\nnew", "gone\n1"] {
+			_ = send!(bridge, Tell({ port: "save", message: text }))?
+		}
+		_ = send!(bridge, Tell({ port: "remove", message: "gone" }))?
+		_ = send!(bridge, Tell({ port: "save", message: "\nno key" }))?
+		_ = send!(bridge, Step({}))?
+		results = tell_messages(commands_of(send!(bridge, Step({}))?)?, "value")
+		check!(results == ["recent Saved", "../out Saved", "../out Saved", "gone Saved", " Failed(BadKey)", "gone Removed"], "restart: the next step gets the result of each write: ${Str.inspect(results)}")?
+
+		_ = send!(bridge, Tell({ port: "restart", message: Str.join_with(restart_args, "\n") }))?
+		commands = commands_of(send!(bridge, Step({}))?)?
+		want = JsonValue.Object([member("Restart", strings(restart_args))])
+		check!(commands.any(|command| command.same_as(want)), "restart: the step reply holds the Restart: ${list_text(commands)}")
+	}
+	Checks.run!(
+		{ ..io, free_port!: || Ok(port) },
+		{
+			label: "bridge-echo with a Store and a restart",
+			binary: "examples/bridge-echo/bridge-echo${suffix}",
+			dir: "examples/bridge-echo",
+			args: ["first"],
+			env: [{ name: "ROCCO_STORE", value: store }],
+			log: "${log_dir}/bridge-echo-restart.log",
+			drive!: |bridge| {
+				drive!(bridge)?
+				again = reconnect!(io, port)?
+				start = start_text!(again)
+				_ = send!(again, Quit)?
+				want = Str.inspect({ args: restart_args, saved: [{ key: "../out", value: "new" }, { key: "recent", value: "/a b\n\"é\"" }] })
+				check!(start? == want, "restart: the second run gets the new Args and the saved values: ${start?}")
+			},
+		},
+	)?
+	names = Path.list!(path_of("${store}/rocco-bridge-echo"))?.map(|path| path.display().split_on("/").last() ?? "")
+	check!(names.len() == 2 and names.all(|name| name.contains("value-")), "restart: the Store holds one file for each value: ${Str.inspect(names)}")?
+	wait_for_free_port!(io, port)
+}
+
+no_values : List({ key : Str, value : Str })
+no_values = []
+
+start_text! = |bridge| {
+	_ = send!(bridge, Tell({ port: "start", message: "" }))?
+	messages = tell_messages(commands_of(send!(bridge, Step({}))?)?, "start")
+	Ok(messages.first() ?? "bridge-echo Told no start")
+}
+
+# The first game can still take a connection while it closes, so a try counts
+# only when hello gets its reply.
+reconnect! = |io, port| {
+	deadline = (io.driver.now_millis!)() + 60_000
+	while Bool.True {
+		answer = match Driver.connect!(io.driver, { port, wait_millis: 0 }) {
+			Ok(bridge) => send!(bridge, Hello({})).map_ok(|_| bridge).map_err(|problem| Str.inspect(problem))
+			Err(problem) => Err(Str.inspect(problem))
+		}
+		match answer {
+			Ok(bridge) => {
+				return Ok(bridge)
+			}
+			Err(why) => {
+				if (io.driver.now_millis!)() >= deadline {
+					return Err(GaveUp("the restarted game did not answer: ${why}"))
+				}
+				(io.driver.sleep_millis!)(100)
+			}
+		}
+	}
+}
+
+wait_for_free_port! = |io, port| {
+	deadline = (io.driver.now_millis!)() + 60_000
+	while Bool.True {
+		match Driver.connect!(io.driver, { port, wait_millis: 0 }) {
+			Err(_) => {
+				return check!(Bool.True, "restart: no game is left on the port")
+			}
+			Ok(_) => {
+				if (io.driver.now_millis!)() >= deadline {
+					return check!(Bool.False, "restart: a game is left on the port")
+				}
+				(io.driver.sleep_millis!)(100)
+			}
+		}
+	}
 }
 
 # bridge-echo casts its Raycast in the Scene of the click step, so the pick

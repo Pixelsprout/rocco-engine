@@ -1,6 +1,6 @@
 // The browser calls of the web host that are simpler in C than in Odin: the
 // Bridge's WebSocket, the page's location, the quit event, the asset fetch,
-// the clipboard and the WebGPU read-back of the screenshot target.
+// the clipboard, the Store and the WebGPU read-back of the screenshot target.
 #include <emscripten/em_js.h>
 #include <emscripten/websocket.h>
 #include <emscripten/wget.h>
@@ -99,6 +99,66 @@ EM_JS(uint8_t, rocco_web_system, (void), {
 	var data = navigator.userAgentData;
 	var name = (data && data.platform) || navigator.platform || "";
 	return /^(mac|ip)/i.test(name) ? 0 : /^win/i.test(name) ? 2 : 1;
+});
+
+// Finds each localStorage item whose name starts with the prefix, and returns
+// the bytes that rocco_web_store_take writes: the rest of the name and then the
+// value of each item, each as its size in 4 bytes, low byte first, and its
+// UTF-8. It is empty when the browser gives the page no storage.
+EM_JS(int, rocco_web_store_list, (const uint8_t *prefix, int prefix_size), {
+	var start = new TextDecoder().decode(HEAPU8.slice(prefix, prefix + prefix_size));
+	var encoder = new TextEncoder();
+	var parts = [];
+	var size = 0;
+	function add(text) {
+		var bytes = encoder.encode(text);
+		parts.push(new Uint8Array(new Uint32Array([bytes.length]).buffer), bytes);
+		size += 4 + bytes.length;
+	}
+	try {
+		for (var i = 0; i < localStorage.length; i++) {
+			var name = localStorage.key(i);
+			if (name.indexOf(start) === 0) {
+				add(name.slice(start.length));
+				add(localStorage.getItem(name));
+			}
+		}
+	} catch (e) {
+		console.warn("rocco: the page has no localStorage, so the game gets no saved values: " + e.message);
+	}
+	Module.rocco_store = parts;
+	return size;
+});
+
+EM_JS(void, rocco_web_store_take, (uint8_t *out), {
+	Module.rocco_store.forEach(function (part) {
+		HEAPU8.set(part, out);
+		out += part.length;
+	});
+	Module.rocco_store = null;
+});
+
+// Returns 1 when the browser took the item. It refuses one past its quota, or
+// any on a page with no storage. ignoreBOM keeps a U+FEFF at the start.
+EM_JS(int, rocco_web_store_save, (const uint8_t *name, int name_size, const uint8_t *value, int value_size), {
+	var decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+	try {
+		localStorage.setItem(decoder.decode(HEAPU8.slice(name, name + name_size)), decoder.decode(HEAPU8.slice(value, value + value_size)));
+		return 1;
+	} catch (e) {
+		console.warn("rocco: localStorage refused a value: " + e.message);
+		return 0;
+	}
+});
+
+EM_JS(int, rocco_web_store_remove, (const uint8_t *name, int name_size), {
+	try {
+		localStorage.removeItem(new TextDecoder("utf-8", { ignoreBOM: true }).decode(HEAPU8.slice(name, name + name_size)));
+		return 1;
+	} catch (e) {
+		console.warn("rocco: localStorage refused a change: " + e.message);
+		return 0;
+	}
 });
 
 // Runs before sokol's paste listener. A paste of more than limit bytes of

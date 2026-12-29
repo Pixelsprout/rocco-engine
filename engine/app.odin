@@ -34,11 +34,14 @@ State :: struct {
 	particles:         Particles,
 	exit_after_frames: int, // 0 runs forever
 	mode:              Run_Mode,
-	// Set by Quit in a Headless run. A windowed run asks sokol to quit instead.
+	// Set by Quit. It ends a Headless run. A windowed run asks sokol to quit.
 	quit:              bool,
 	spans:             Span_Sink,
 	capture:           Capture_Sink,
 	bridge:            Bridge,
+	store:             Store,
+	// Set by Restart. The host runs it after it has destroyed the rest.
+	restart:           Restart,
 	audio:             Audio,
 	// The pointer of the last step taken, for the hit test after the layout.
 	pointer:           Ui_Pointer,
@@ -50,6 +53,8 @@ State :: struct {
 g_state: State
 
 app_run :: proc(calls: Game_Calls) -> (err: mem.Allocator_Error) {
+	// The Bridge opens a socket, so this comes first.
+	platform_restart_begin()
 	memory_init(&g_state.mem) or_return
 
 	g_state.ctx = context
@@ -72,10 +77,15 @@ app_run :: proc(calls: Game_Calls) -> (err: mem.Allocator_Error) {
 		host_open_headless(&g_state, FRAME_RENDER_SUBMITS_NONE) or_return
 		headless_run(&g_state)
 		app_shutdown()
+		restart_run(&g_state.restart)
 		return
 	}
 
 	sapp.run(app_desc(g_state.launch, g_state.mode, g_state.mem.perm_allocator))
+	// Windows and Linux come back here once sokol has destroyed the window.
+	when ODIN_OS != .Freestanding {
+		restart_run(&g_state.restart)
+	}
 
 	return
 }
@@ -98,6 +108,7 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		assets_dir = assets_dir_from_env(),
 		seed = seed_from_env(),
 		args = args_from_env(),
+		store = store_place_from_env(mode),
 		spans_csv = spans_csv_from_env(exit_after_frames),
 		debug_camera = debug_camera,
 		alloc_report = alloc_report_from_env(),
@@ -200,7 +211,8 @@ frame_cb :: proc "c" () {
 	if g_state.frame_count > 0 {
 		bridge_poll(&g_state, wait = false)
 	}
-	if g_state.bridge.quit {
+	// sokol forgets a request from before its loop, such as a Quit from init.
+	if g_state.bridge.quit || g_state.quit {
 		sapp.request_quit()
 	}
 	if g_state.read_gamepads {
@@ -231,6 +243,9 @@ cleanup_cb :: proc "c" () {
 	app_shutdown()
 	when ODIN_OS == .Freestanding {
 		platform_run_ended()
+	} else when ODIN_OS == .Darwin {
+		// sapp.run does not return on macOS.
+		restart_run(&g_state.restart)
 	}
 }
 
@@ -301,9 +316,8 @@ app_run_command :: proc(command: Command) {
 	if command.tag != .Quit {
 		return
 	}
-	if g_state.mode == .Headless {
-		g_state.quit = true
-	} else {
+	g_state.quit = true
+	if g_state.mode != .Headless {
 		sapp.request_quit()
 	}
 }
