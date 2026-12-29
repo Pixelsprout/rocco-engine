@@ -196,8 +196,9 @@ The ui package also gives widgets, one module each. Import them as
 | [`Slider`][Slider] | A track with a thumb that picks a number. |
 | [`Split`][Split] | Two Panes with a handle between them to drag. |
 
-Two more modules draw nothing. [`Focus`][Focus] moves the keys from widget
-to widget, and [`KeyRepeat`][KeyRepeat] repeats a held key.
+Three more modules draw nothing. [`Focus`][Focus] moves the keys from widget
+to widget, [`KeyRepeat`][KeyRepeat] repeats a held key, and
+[`Shortcut`][Shortcut] reads a key with Cmd or Ctrl.
 [`Widget`][Widget] holds the types that the widgets share, and small Nodes
 such as a `label`, a `row` and a `column`.
 
@@ -499,6 +500,10 @@ your own that should apply the text first, such as a save, set `is_finished` in
 the step of that key. The keys belong to the field during an edit: check
 `is_editing` before you read them for something else, as the example does for
 its level.
+
+For a shortcut of your own, such as a save, keep a `Shortcut` in your Model. It
+gives the keys that the person pressed with Cmd or Ctrl. A quick press counts
+too, and AltGr does not.
 
 The caret moves by whole characters and never stops inside one. If the font
 lacks a character, a small box stands in its place and the text keeps the
@@ -930,6 +935,7 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Widget]: https://pixelsprout.dev/projects/rocco/api/ui/Widget/
 [Button]: https://pixelsprout.dev/projects/rocco/api/ui/Button/
 [KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
+[Shortcut]: https://pixelsprout.dev/projects/rocco/api/ui/Shortcut/
 [Focus]: https://pixelsprout.dev/projects/rocco/api/ui/Focus/
 [Dropdown]: https://pixelsprout.dev/projects/rocco/api/ui/Dropdown/
 [MenuBar]: https://pixelsprout.dev/projects/rocco/api/ui/MenuBar/

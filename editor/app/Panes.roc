@@ -68,7 +68,7 @@ Panes := [].{
 		framing: Whole,
 	}
 
-	new : [MacOS, Windows, Other] -> Widgets
+	new : Widget.System -> Widgets
 	new = |system| {
 		buttons: Button.idle,
 		focus: Focus.none,

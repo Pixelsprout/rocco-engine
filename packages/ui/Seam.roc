@@ -51,6 +51,10 @@ Seam := [].{
 	is_key_pressed : { pressed : List(U16), ..input }, Key -> Bool
 	is_key_pressed = |frame, key| frame.pressed.contains(key_code(key))
 
+	# True for a key that went down and up in one step too.
+	is_down : { held : List(U16), pressed : List(U16), ..input }, List(Key) -> Bool
+	is_down = |frame, keys| keys.any(|key| is_key_held(frame, key) or is_key_pressed(frame, key))
+
 	is_button_held : { pointer : { held : List(U8), ..pointer }, ..input }, MouseButton -> Bool
 	is_button_held = |frame, button| frame.pointer.held.contains(button_code(button))
 

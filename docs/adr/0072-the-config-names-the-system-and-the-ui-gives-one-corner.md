@@ -25,6 +25,12 @@ needs two facts that Roc code did not have:
 - `QueryResults.ui.corner` is the top-left corner of the first Panel in `over`,
   in logical pixels. It is (0, 0) when `over` is empty.
 - A shortcut never fires while Alt is down. Windows sends AltGr as Ctrl and Alt.
+- `Shortcut` in `packages/ui` holds the rule for a modifier. A modifier is down
+  if it was down at any time in the step of the key. The text fields and the
+  Editor both use it.
+- The Editor is an exception to one command key for each system. It saves with
+  Cmd+S and with Ctrl+S on every system. Neither moves a caret or changes a text,
+  so a person who presses the key of another system loses nothing.
 - The size of a field comes from the game, as for a `Slider`. The text widths
   come from the font table of `packages/ui`.
 - `TextField` and `NumberField` share one private module. A character is one

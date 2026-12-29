@@ -20,7 +20,9 @@ import editor.Shell
 import linalg.Vec3
 import mesh.Mesh
 import ui.Card
+import ui.Shortcut
 import ui.Ui
+import ui.Widget
 import pf.Config
 import pf.Debug
 import pf.Draw
@@ -36,7 +38,7 @@ import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest]
 
 Model : {
-	system : [MacOS, Windows, Other],
+	system : Widget.System,
 	project : Panes.Project,
 	shell : Shell,
 	placement : Placement,
@@ -45,6 +47,7 @@ Model : {
 	manifest : Manifest,
 	controls : Panes.Controls,
 	widgets : Panes.Widgets,
+	shortcut : Shortcut,
 	window : ScenePane.Window,
 	camera : Vocabulary.Camera,
 	facts : List(Groups.Facts),
@@ -127,7 +130,7 @@ root_prefab = |model| match model.document {
 
 Destination : [Root, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
 
-open_prefab : { system : [MacOS, Windows, Other], manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
+open_prefab : { system : Widget.System, manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
 open_prefab = |{ system, manifest, project, theme }, destination| {
 	{ prefab, document } = match destination {
 		Root => {
@@ -154,6 +157,7 @@ open_prefab = |{ system, manifest, project, theme }, destination| {
 		manifest,
 		controls: Panes.start,
 		widgets: Panes.new(system),
+		shortcut: Shortcut.idle,
 		window: { width: 1440.0, height: 900.0 },
 		changes: Preview.changes(manifest, shell.view().preview),
 		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
@@ -267,6 +271,7 @@ apply = |model, action| {
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
+		shortcut: model.shortcut,
 		widgets: { ..Panes.new(model.system), split: model.widgets.split },
 		controls: { ..controls, framing: Whole },
 	}
@@ -282,18 +287,13 @@ apply = |model, action| {
 	}
 }
 
-# AltGr is Ctrl and Alt on Windows, so it types a character and saves nothing.
-is_save_shortcut : Vocabulary.Input -> Bool
-is_save_shortcut = |input| {
-	is_held = |keys| keys.any(|key| input.held.contains(Key.code(key)))
-	input.pressed.contains(Key.code(S)) and is_held([LeftControl, RightControl, LeftSuper, RightSuper]) and !is_held([LeftAlt, RightAlt])
-}
-
 # Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
-	is_saving = is_save_shortcut(input)
+	# Both keys save on each system (ADR 0072).
+	{ shortcut, fired } = model.shortcut.update({ input, keys: [Key.code(S)], command: CmdOrCtrl })
+	is_saving = !fired.is_empty()
 	before = pane_context(model)
 	{ widgets, events, tree, typed, commands: copies } = Panes.update({ context: before, widgets: model.widgets, input, results, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
@@ -321,6 +321,7 @@ step = |model, input, results, dt| {
 		shell: next.model,
 		placement: placement.model,
 		widgets,
+		shortcut,
 		window: input.window,
 		changes: if (next.commands.is_empty() and typed.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
 	}
@@ -1455,6 +1456,18 @@ expect {
 	typing = type_in(click(opened, "HouseA")?, { axis: "x", row: 0, text: "4.5" })?
 	control = { ..save_keys, held: [Key.code(LeftControl), Key.code(S)] }
 	[save_keys, control].map(|keys| send(typing, keys).commands) == [saves_of([{ id: 11, pos: moved_a }]), saves_of([{ id: 11, pos: moved_a }])]
+}
+
+## Cmd+S and Ctrl+S save also when the modifier goes up or down in the step of the S. AltGr still saves nothing.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	codes = |keys| keys.map(Key.code)
+	late = |held| send(send(moved, { ..still, held: codes(held) }).model, { ..still, pressed: codes([S]) }).commands.len()
+	quick = |pressed| send(moved, { ..still, pressed: codes(pressed) }).commands.len()
+	{
+		up: [[LeftSuper], [RightControl], [LeftControl, RightAlt], []].map(late),
+		both: [[LeftSuper, S], [LeftControl, S], [LeftControl, RightAlt, S]].map(quick),
+	} == { up: [1, 1, 0, 0], both: [1, 1, 0] }
 }
 
 ## A click on another Group applies the edit to the Group that has it. The new Group keeps its values.

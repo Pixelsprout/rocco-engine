@@ -23,7 +23,7 @@ NumberField :: { line : TextLine }.{
 
 	## No field has the edit. Give it `Config.system`, so the field uses the
 	## person's own keys.
-	new : [MacOS, Windows, Other] -> NumberField
+	new : Widget.System -> NumberField
 	new = |system| { line: TextLine.new(system) }
 
 	## True while a field has the edit. Your own keys should wait then.

@@ -21,7 +21,7 @@ TextField :: { line : TextLine }.{
 
 	## No field has the edit. Give it `Config.system`, so the field uses the
 	## person's own keys: Cmd and Option on macOS, Ctrl on the other systems.
-	new : [MacOS, Windows, Other] -> TextField
+	new : Widget.System -> TextField
 	new = |system| { line: TextLine.new(system) }
 
 	## True while a field has the edit. Your own keys should wait then.
@@ -70,8 +70,6 @@ TextField :: { line : TextLine }.{
 line_of : TextField.Field, Ui.Theme -> TextLine.Field
 line_of = |{ id, text, width }, theme| { id, text, width, label: [], font: theme.fonts.text, press: PlacesCaret }
 
-System : [MacOS, Windows, Other]
-
 State : { text : TextField, focus : Focus, applied : List(Str), copies : List(Str), shown : Str }
 
 Frame : { input : Seam.TestInput, events : List(Widget.Event), is_finished : Bool, dt : F32 }
@@ -87,7 +85,7 @@ corner = { x: 100.0, y: 50.0 }
 fields_of : Str -> List(TextField.Field)
 fields_of = |shown| [{ id: 1, text: shown, width: 120.0 }, { id: 2, text: "Yard", width: 120.0 }]
 
-begin : System, Str -> State
+begin : Widget.System, Str -> State
 begin = |system, shown| { text: TextField.new(system), focus: Focus.none, applied: [], copies: [], shown }
 
 send : State, Frame -> State
@@ -103,7 +101,7 @@ send = |state, { input, events, is_finished, dt }| {
 }
 
 # Tab onto the first field: all its text is selected.
-open : System, Str -> State
+open : Widget.System, Str -> State
 open = |system, shown| press(begin(system, shown), [Tab])
 
 type_text : State, Str -> State
@@ -245,6 +243,12 @@ expect {
 	selected = press_with(open(Windows, "Mill"), { held: altgr, keys: [C, X] })
 	typed = send(selected, { ..quiet, input: { ..Seam.input, text: "\u(105)", held: altgr.map(Seam.key_code), pressed: [Seam.key_code(A)] } })
 	(selected.copies, look(answer(selected, [Copied])), look(typed)) == ([], "1: [Mill|", "1: ą|")
+}
+
+## A copy works when its modifier goes up in the step of the C. One step later it does not.
+expect {
+	held = send(open(MacOS, "Mill"), { ..quiet, input: { ..Seam.input, held: [Seam.key_code(LeftSuper)] } })
+	[press(held, [C]), press(wait(held, 0.01), [C])].map(|state| state.copies) == [["Mill"], []]
 }
 
 ## A copy with no selection sends nothing.

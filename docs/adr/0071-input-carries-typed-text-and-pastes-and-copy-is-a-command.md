@@ -87,6 +87,9 @@ to the system clipboard.
 - X11 sends the accent and the letter apart for a dead key, because sokol
   opens no input method. No test pressed a real dead key on macOS or Windows.
   On X11 the copied text goes away when the game exits.
+- Input does not hold the order of text and keys within one step. If a person
+  types a character and presses Backspace in the same step, a game cannot tell
+  which came first.
 - Input methods, such as those for Japanese, are out of scope.
 - A game that ignores the fields behaves as before. The Input type grew, so
   a test that writes a full Input record must add three fields. A test that

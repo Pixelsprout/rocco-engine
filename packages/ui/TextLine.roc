@@ -4,14 +4,13 @@ import Font
 import KeyRepeat
 import Pen
 import Seam
+import Shortcut
 import Ui
 import Widget
 
 ## One line of text that a person edits: what TextField and NumberField share.
 ## At most one field has the edit.
-TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat }.{
-
-	System : [MacOS, Windows, Other]
+TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat, shortcut : Shortcut }.{
 
 	## `label` stands before the text. `press` says what the press that starts
 	## an edit does. A double click selects a word, or all if `press` does.
@@ -21,8 +20,8 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 
 	Results(results, ui) : { ui : { corner : { x : F32, y : F32 }, ..ui }, ..results }
 
-	new : System -> TextLine
-	new = |system| { system, edit: NoEdit, repeat: KeyRepeat.idle }
+	new : Widget.System -> TextLine
+	new = |system| { system, edit: NoEdit, repeat: KeyRepeat.idle, shortcut: Shortcut.idle }
 
 	is_editing : TextLine -> Bool
 	is_editing = |line| line.edit != NoEdit
@@ -37,13 +36,16 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 			NoEdit => Err(NotFound)
 		}
 		keys = line.repeat.update({ input, keys: if (open.is_ok()) editing_keys else [], dt })
+		commanded = line.shortcut.update({ input, keys: [A, C, X].map(Seam.key_code), command: OfSystem(line.system) })
+		is_shifted = Seam.is_down(input, [LeftShift, RightShift])
+		is_shortcut = |key| !is_shifted and commanded.fired.contains(Seam.key_code(key))
 		pointer = |field| {
 			x: input.pointer.x,
 			corner: results.ui.corner.x,
 			is_pressed: events.contains(Pressed(Over(field.id))),
 			is_held: Seam.is_button_held(input, Left),
 			is_released: Seam.is_button_released(input, Left),
-			is_shifted: is_down(input, [LeftShift, RightShift]),
+			is_shifted,
 			dt,
 		}
 		ended = match open {
@@ -51,7 +53,7 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 			Ok({ typing, field }) => {
 				slot = slot_of(field, theme)
 				pointed = point(finish_cut(typing, input.copies), { slot, now: pointer(field) })
-				all = if (is_shortcut(input, { system: line.system, key: A })) select_all(pointed) else pointed
+				all = if (is_shortcut(A)) select_all(pointed) else pointed
 				pasted = input.pastes.fold(
 					insert(all, input.text),
 					|before, paste| match paste {
@@ -62,8 +64,8 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 				modifiers = modifiers_of(line.system, input)
 				typed = reveal(keys.fired.fold(pasted, |before, code| press_key(before, { code, modifiers })), slot)
 				copied = selected(typed)
-				is_cut = is_shortcut(input, { system: line.system, key: X })
-				is_copy = !copied.is_empty() and (is_cut or is_shortcut(input, { system: line.system, key: C }))
+				is_cut = is_shortcut(X)
+				is_copy = !copied.is_empty() and (is_cut or is_shortcut(C))
 				last = finish({ ..typed, is_cut: is_copy and is_cut }, { reason: reason_to_end(typed.id, { input, events, focus, is_finished }), focus, accepts })
 				{ edit: last.edit, focus: last.focus, applied: last.applied, copies: if (is_copy) [copied] else [] }
 			}
@@ -75,12 +77,13 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 				(is_tabbed or events.contains(Clicked(id)) or events.contains(Pressed(Over(id)))) and !is_edit_of(line.edit, id)
 			},
 		)
+		next = { ..line, repeat: keys.repeat, shortcut: commanded.shortcut }
 		match (ended.edit, started) {
 			(NoEdit, Ok(field)) => {
 				edit = Edit(press_first(start(field), { slot: slot_of(field, theme), now: pointer(field) }))
-				{ line: { ..line, edit, repeat: keys.repeat }, focus: Focus.on(field.id), applied: ended.applied, copies: ended.copies }
+				{ line: { ..next, edit }, focus: Focus.on(field.id), applied: ended.applied, copies: ended.copies }
 			}
-			_ => { line: { ..line, edit: ended.edit, repeat: keys.repeat }, focus: ended.focus, applied: ended.applied, copies: ended.copies }
+			_ => { line: { ..next, edit: ended.edit }, focus: ended.focus, applied: ended.applied, copies: ended.copies }
 		}
 	}
 
@@ -160,7 +163,7 @@ Slot : { font : Ui.ThemeFont, start : F32, room : F32 }
 
 PointerNow : { x : F32, corner : F32, is_pressed : Bool, is_held : Bool, is_released : Bool, is_shifted : Bool, dt : F32 }
 
-Modifiers : { shift : Bool, word : Bool, line : Bool, system : TextLine.System }
+Modifiers : { shift : Bool, word : Bool, line : Bool, system : Widget.System }
 
 label_gap : F32
 label_gap = 7.0
@@ -206,24 +209,14 @@ is_edit_of = |edit, id| match edit {
 text_of : Typing -> Str
 text_of = |typing| Str.from_utf8_lossy(typing.bytes)
 
-is_down : { held : List(U16), pressed : List(U16), ..input }, List(Seam.Key) -> Bool
-is_down = |input, keys| keys.any(|key| Seam.is_key_held(input, key) or Seam.is_key_pressed(input, key))
-
-# AltGr is Ctrl and Alt on Windows, so a shortcut never has Alt.
-is_shortcut : { held : List(U16), pressed : List(U16), ..input }, { system : TextLine.System, key : Seam.Key } -> Bool
-is_shortcut = |input, { system, key }| {
-	command = if (system == MacOS) [LeftSuper, RightSuper] else [LeftControl, RightControl]
-	Seam.is_key_pressed(input, key) and is_down(input, command) and !is_down(input, [LeftAlt, RightAlt, LeftShift, RightShift])
-}
-
-modifiers_of : TextLine.System, { held : List(U16), pressed : List(U16), ..input } -> Modifiers
+modifiers_of : Widget.System, { held : List(U16), pressed : List(U16), ..input } -> Modifiers
 modifiers_of = |system, input| {
-	alt = is_down(input, [LeftAlt, RightAlt])
-	shift = is_down(input, [LeftShift, RightShift])
+	alt = Seam.is_down(input, [LeftAlt, RightAlt])
+	shift = Seam.is_down(input, [LeftShift, RightShift])
 	if system == MacOS {
-		{ shift, word: alt, line: is_down(input, [LeftSuper, RightSuper]), system }
+		{ shift, word: alt, line: Seam.is_down(input, [LeftSuper, RightSuper]), system }
 	} else {
-		{ shift, word: is_down(input, [LeftControl, RightControl]) and !alt, line: False, system }
+		{ shift, word: Seam.is_down(input, [LeftControl, RightControl]) and !alt, line: False, system }
 	}
 }
 
@@ -274,7 +267,7 @@ word_left : List(U8), U64 -> U64
 word_left = |bytes, at| run_left(bytes, if (bytes.take_first(at).last() == Ok(' ')) run_left(bytes, at) else at)
 
 # Windows goes to the start of the next word, and the others to the end of one.
-word_right : List(U8), { at : U64, system : TextLine.System } -> U64
+word_right : List(U8), { at : U64, system : Widget.System } -> U64
 word_right = |bytes, { at, system }| if system == Windows {
 	skip_right(bytes, if (bytes.get(at) == Ok(' ')) at else run_right(bytes, at))
 } else {

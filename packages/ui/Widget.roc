@@ -14,6 +14,10 @@ Widget := [].{
 	## `update` the QueryResults that `step` gets.
 	Results(results, ui) : { ui : { over : List(U64), scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), ..ui }, ..results }
 
+	## The person's system, as `Config.system` names it. It decides which keys a
+	## text field and a `Shortcut` listen to.
+	System : [MacOS, Windows, Other]
+
 	## What a press lands on: the tagged Panel with that id, or no tagged Panel.
 	Target : [Over(U64), Nowhere]
 
