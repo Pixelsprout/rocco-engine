@@ -2193,6 +2193,18 @@
           ]
         },
         {
+          "name": "_getcwd",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getcwd.3.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T21:03:58+00:00",
+              "response_sha256": "b94e9dcb34476b096eae956452bc2450e477294f0f837338e35368914c0700b2"
+            }
+          ]
+        },
+        {
           "name": "_getenv",
           "sources": [
             {

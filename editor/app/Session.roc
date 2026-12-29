@@ -6,8 +6,8 @@ import pf.Input
 import pf.Vocabulary exposing [Command]
 
 ## The open project as the list of recent projects keeps it. The Editor
-## remembers a folder only by its whole path, because a relative one names
-## another folder from another place.
+## remembers a folder by its whole path, because a relative one names another
+## folder from another place.
 Session :: {
 	recents : Recents,
 	opened : I64,
@@ -22,7 +22,7 @@ Session :: {
 	## the ones in it.
 	start : Vocabulary.Config, { folder : Str, prefabs : List(Str) } -> { session : Session, commands : List(Command) }
 	start = |config, { folder, prefabs }| {
-		{ project, commands } = match ProjectPath.read(folder, config.system) {
+		{ project, commands } = match ProjectPath.whole(folder, { from: config.folder, system: config.system }) {
 			Ok(path) => { project: Asked(path), commands: [CheckFolder(path)] }
 			Err(_) => { project: NotKept, commands: [] }
 		}
@@ -96,7 +96,14 @@ expect [Prefab("prefab/yard"), Prefab("prefab/gone"), NoPrefab].map(
 	|last| begin({ folder: village, last }).session.update({ input: is_project, root: NoPrefab }).commands,
 ) == [value(Prefab("prefab/yard")), value(NoPrefab), value(NoPrefab)]
 
-## A relative path and a folder that is no project are not remembered.
+## A relative path is remembered as the whole one, from the folder of the start.
+expect {
+	start = Session.start({ ..Config.empty, system: MacOS, folder: "/home/pip/games", started: { unix_seconds: 900, utc_offset_minutes: 0 } }, { folder: "../village", prefabs: ["prefab/yard"] })
+	kept = start.session.update({ input: is_project, root: Prefab("prefab/yard") })
+	(start.commands, kept.commands) == ([CheckFolder(village)], value(Prefab("prefab/yard")))
+}
+
+## A relative path from a folder that no one knows and a folder that is no project are not remembered.
 expect {
 	relative = begin({ folder: "examples/village", last: NoPrefab })
 	missing = begin({ folder: village, last: NoPrefab }).session.update({ input: { ..Input.empty, folders: [{ path: village, result: Missing }] }, root: NoPrefab })

@@ -180,11 +180,12 @@ Roc_Init_Arg0 :: struct {
 	started: Roc_Init_Arg0_Started,
 	args: Roc_List(Roc_Str),
 	assets: Roc_List(Roc_Str),
+	folder: Roc_Str,
 	saved: Roc_List(Roc_Init_Arg0_Saved),
 	system: Roc_Init_Arg0_System,
 }
 
-#assert(size_of(Roc_Init_Arg0) == (104 when ROC_POINTER_64 else 64))
+#assert(size_of(Roc_Init_Arg0) == (128 when ROC_POINTER_64 else 80))
 #assert(align_of(Roc_Init_Arg0) == 8)
 #assert(offset_of(Roc_Init_Arg0, seed) == 0)
 #assert(size_of(type_of(Roc_Init_Arg0{}.seed)) == 8)
@@ -194,9 +195,11 @@ Roc_Init_Arg0 :: struct {
 #assert(size_of(type_of(Roc_Init_Arg0{}.args)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Init_Arg0, assets) == (48 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Init_Arg0{}.assets)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Init_Arg0, saved) == (72 when ROC_POINTER_64 else 48))
+#assert(offset_of(Roc_Init_Arg0, folder) == (72 when ROC_POINTER_64 else 48))
+#assert(size_of(type_of(Roc_Init_Arg0{}.folder)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Arg0, saved) == (96 when ROC_POINTER_64 else 60))
 #assert(size_of(type_of(Roc_Init_Arg0{}.saved)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Init_Arg0, system) == (96 when ROC_POINTER_64 else 60))
+#assert(offset_of(Roc_Init_Arg0, system) == (120 when ROC_POINTER_64 else 72))
 #assert(size_of(type_of(Roc_Init_Arg0{}.system)) == 1)
 
 Roc_Init_Arg0_Started :: struct {
@@ -3189,6 +3192,7 @@ Roc_View_Cursor :: enum u8 {
 roc_init_arg0_decref :: proc(value: Roc_Init_Arg0) {
 	roc_list_decref_roc_str(value.args)
 	roc_list_decref_roc_str(value.assets)
+	roc_str_decref(value.folder)
 	roc_list_decref_roc_init_arg0_saved(value.saved)
 }
 

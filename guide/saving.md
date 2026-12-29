@@ -1,6 +1,6 @@
 ---
 title: Saving and restarting
-summary: Keep settings and scores between runs, tell when the game started, start it again with new Args, and ask what a folder is.
+summary: Keep settings and scores between runs, tell when and where the game started, start it again with new Args, and ask what a folder is.
 order: 11
 ---
 
@@ -103,6 +103,16 @@ The value stays the same while the game runs. For the time now, add the `dt` of
 your steps. Both numbers are 0 with the Bridge, in Lockstep and in Headless, so
 a test plays the same every day. Set `ROCCO_START_TIME=1700000000,-300` to pick
 the time and the offset yourself.
+
+## The start folder
+
+`Config.folder` is the folder that the player started the game in, as an
+absolute path. A relative path in `config.args` starts there. If you save such a
+path, save it together with this folder, because the next run can start in
+another place.
+
+It is `""` on a web page, with the Bridge, in Lockstep and in Headless. Set
+`ROCCO_START_FOLDER` to pick it yourself.
 
 ## Restart
 

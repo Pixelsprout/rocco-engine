@@ -75,6 +75,7 @@ exports:
       - '_fsync'
       - '_ftell'
       - '_fwrite'
+      - '_getcwd'
       - '_getenv'
       - '_getpid'
       - '_getrlimit'

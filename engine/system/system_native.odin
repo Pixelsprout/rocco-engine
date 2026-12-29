@@ -21,6 +21,7 @@ exit :: os.exit
 ext :: os.ext
 file_size :: os.file_size
 get_env :: os.get_env
+get_working_directory :: os.get_working_directory
 is_absolute_path :: os.is_absolute_path
 lookup_env :: os.lookup_env
 open :: os.open

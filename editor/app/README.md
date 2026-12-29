@@ -112,10 +112,9 @@ Quotes around a path, `file://` before it and a slash after it do not matter.
 A double click on a card opens its project. Removing a project takes it out of
 the list only. Its files stay.
 
-The Editor also remembers a project that you open from the command line, if you
-give its full path, such as `"$PWD/examples/village"`. It does not remember a
-relative path, because that names another folder when you start the Editor from
-another place.
+The Editor also remembers a project that you open from the command line. The list
+keeps the full path, so `editor/app/editor.bin examples/village` opens the same
+folder later from any place.
 
 The list and the UI theme are in the [Store](../../guide/saving.md) with the name
 `editor`. Each project has a value of its own, so two open Editors keep each

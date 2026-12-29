@@ -56,7 +56,7 @@ const STORE_GAME = [
   ['title: "Pip" } }', 'title: "Pip" }, store: "tour-test" }'],
   ["Model : {}", "Model : { steps : U64 }"],
   ["init = |_config| { model: {}, commands: [] }",
-    'init = |config| {\n\tdbg ("init", config.saved)\n\tdbg ("started", config.started)\n\t{ model: { steps: 0 }, commands: [] }\n}'],
+    'init = |config| {\n\tdbg ("init", config.saved)\n\tdbg ("started", config.started)\n\tdbg ("folder", config.folder)\n\t{ model: { steps: 0 }, commands: [] }\n}'],
   [STEP, `step = |model, input, _results, _dt| {
 \tif model.steps == 1 {
 \t\tdbg ("step", input.values, input.restarts)
@@ -355,6 +355,7 @@ test("localStorage keeps the saved values, and the browser gives the start time"
   const now = await cdp.evaluate("({ seconds: Date.now() / 1000, offset: -new Date().getTimezoneOffset() })");
   assert.ok(Math.abs(now.seconds - Number(seconds)) < 60, `the game started at ${seconds}, now is ${now.seconds}`);
   assert.equal(Number(offset), now.offset);
+  assert.match(await dbg("folder"), /\("folder", ""\)/);
   const step = await dbg("step");
   assert.match(step, /Saved.*Saved.*Removed.*Failed\(BadKey\)/s);
   assert.match(step, /\[NotSupported\]/);

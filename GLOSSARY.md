@@ -176,7 +176,8 @@ _Avoid_: breaking change, API change
 What the host gives `launch` and `init`: the Seed, the Args and the asset
 names found on disk. The names from the Launch's second assets folder and the
 Saved values are only in the one that `init` gets. `started` is the time of
-the start, and 0 in a Lockstep, Headless or Bridge run.
+the start, and 0 in a Lockstep, Headless or Bridge run. `folder` is the folder
+of the start, and empty in those runs.
 _Avoid_: settings, options, init args, environment
 
 **Launch**:

@@ -41,7 +41,11 @@ Vocabulary := [].{
 	##   person's local time, such as -300 for New York in winter. The value
 	##   does not change during the run. Both are 0 in a Headless, Lockstep or
 	##   Bridge run that sets no `ROCCO_START_TIME`.
-	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other], saved : List({ key : Str, value : Str }), started : { unix_seconds : I64, utc_offset_minutes : I32 } }
+	## - `folder`: the absolute path of the folder that the game started in,
+	##   where a relative path in `args` starts. It does not change during the
+	##   run. It is empty on the web, when the system does not give it, and in a
+	##   Headless, Lockstep or Bridge run that sets no `ROCCO_START_FOLDER`.
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other], saved : List({ key : Str, value : Str }), started : { unix_seconds : I64, utc_offset_minutes : I32 }, folder : Str }
 
 	## What your game decides before the window opens. The host reads a Launch
 	## once, before `init`, and never again. Start from `Launch.default`.

@@ -24,6 +24,7 @@ FreeLibrary
 GetCommandLineW
 GetConsoleMode
 GetConsoleOutputCP
+GetCurrentDirectoryW
 GetEnvironmentVariableW
 GetFileAttributesExW
 GetFileAttributesW
