@@ -28,8 +28,8 @@ BridgeCheck := [].{
 		\\  pong                  the scoreboard is a Panel tree; South pauses
 		\\  widgets               drag, wheel, focus, accordion, dropdown, menus,
 		\\                        icon tools, tree, tabs, value fields, number
-		\\                        fields, icon, a held arrow key that repeats,
-		\\                        a checkbox, a slider and nested split Panes
+		\\                        fields, a text field, icon, a held arrow
+		\\                        key that repeats, a checkbox, a slider and nested split Panes
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -331,6 +331,12 @@ bulb_point = { x: 700, y: 338 }
 # The x of the Values tab, with its y and z to the right.
 number_point : Point
 number_point = { x: 590, y: 248 }
+
+name_id : I64
+name_id = 53
+
+name_point : Point
+name_point = { x: 690, y: 303 }
 
 tree_thumb_point : Point
 tree_thumb_point = { x: 924, y: 230 }
@@ -1225,6 +1231,7 @@ drive_widgets! = |bridge, out| {
 	drive_menus!(bridge, out)?
 	drive_tree!(bridge)?
 	drive_number!(bridge, out)?
+	drive_text!(bridge, out)?
 
 	_ = send!(bridge, Step({ held: ["Right"] }))?
 	check_level!(bridge, { level: 1, what: "a press of Right raises the level once" })?
@@ -1302,25 +1309,54 @@ drive_tree! = |bridge| {
 # The Values tab shows from drive_tree!.
 drive_number! = |bridge, out| {
 	clicked = tells(tap_at!(bridge, number_point)?)
-	check!(clicked == ["clicked 50"] and number_text!(bridge, 50)? == "x4.0", "a click on x starts an edit: ${Str.inspect(clicked)}")?
-	_ = send!(bridge, Step({ count: 60, held: ["Backspace"] }))?
+	check!(clicked == ["clicked 50"] and field_text!(bridge, 50)? == "x4.0", "a click on x starts an edit: ${Str.inspect(clicked)}")?
 	_ = send!(bridge, Step({ text: "-1.2.5" }))?
 	_ = send!(bridge, Step({ tap: ["Enter"] }))?
-	check!(number_text!(bridge, 50)? == "x-1.2.5", "Backspace repeats, and Enter keeps the edit of a bad number")?
+	check!(field_text!(bridge, 50)? == "x-1.2.5", "typing takes the place of the number, and Enter keeps the edit of a bad one")?
 	_ = send!(bridge, Step({}))?
 	_ = send!(bridge, Screenshot(beside(out, "-number")))?
 	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
 	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
 	_ = send!(bridge, Step({ text: "5" }))?
 	_ = send!(bridge, Step({ tap: ["Tab"] }))?
-	check!(number_text!(bridge, 50)? == "x-1.25", "Tab applies the number")?
-	_ = send!(bridge, Step({ text: "5" }))?
-	check!(number_text!(bridge, 51)? == "y0.55", "Tab starts an edit of y")?
+	check!(field_text!(bridge, 50)? == "x-1.25", "Tab applies the number")?
+	_ = send!(bridge, Step({ paste: Paste(" 7.5\n") }))?
+	check!(field_text!(bridge, 51)? == "y7.5", "Tab selects y, and a paste takes its place")?
 	_ = send!(bridge, Step({ tap: ["Escape"] }))?
-	check!(number_text!(bridge, 51)? == "y0.5", "Escape restores y")
+	check!(field_text!(bridge, 51)? == "y0.5", "Escape restores y")
 }
 
-number_text! = |bridge, id| Ok(Str.join_with(ui_strings([find_element(widgets_ui!(bridge)?, id)?]), ""))
+# The host sends each Copy in the reply and leaves the system clipboard alone.
+drive_text! = |bridge, out| {
+	clicked = tells(tap_at!(bridge, name_point)?)
+	_ = send!(bridge, Step({ tap: ["End"] }))?
+	_ = send!(bridge, Step({ text: " 中" }))?
+	boxed = field_text!(bridge, name_id)?
+	check!(clicked == ["clicked 53"] and boxed == "Lamp post ", "typed text goes to the caret, and a box stands for a character that the font lacks: ${boxed}")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-text")))?
+	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
+	_ = send!(bridge, Step({ paste: Paste("and\nsons") }))?
+	check!(field_text!(bridge, name_id)? == "Lamp post and sons", "Backspace removes the whole character, and a paste goes in on one line")?
+	# The press, one repeat at 0.4 s, and 14 more at 0.04 s each.
+	_ = send!(bridge, Step({ count: 118, held: ["Backspace"] }))?
+	check!(field_text!(bridge, name_id)? == "La", "a held Backspace repeats 15 times: ${field_text!(bridge, name_id)?}")?
+
+	_ = send!(bridge, Step({ paste: Paste("mp") }))?
+	# One of the two is the key of the system that runs the check.
+	command = ["LeftControl", "LeftSuper"]
+	_ = send!(bridge, Step({ held: command, tap: ["A"] }))?
+	cut = commands_of(send!(bridge, Step({ held: command, tap: ["X"] }))?)?
+	check!(cut == [JsonValue.Object([member("Copy", JsonValue.String("Lamp"))])], "a cut of all the text copies it: ${list_text(cut)}")?
+	check!(field_text!(bridge, name_id)? == "Lamp", "the cut waits for the clipboard")?
+	_ = send!(bridge, Step({}))?
+	check!(field_text!(bridge, name_id)? == "", "the text goes when the clipboard has it")?
+	_ = send!(bridge, Step({ text: "Gate" }))?
+	_ = send!(bridge, Step({ tap: ["Enter"] }))?
+	check!(field_text!(bridge, name_id)? == "Gate", "Enter applies the text")
+}
+
+field_text! = |bridge, id| Ok(Str.join_with(ui_strings([find_element(widgets_ui!(bridge)?, id)?]), ""))
 
 drive_lamp! = |bridge, out| {
 	marks! = || {
