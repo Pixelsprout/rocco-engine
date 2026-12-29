@@ -121,14 +121,14 @@ copy_assets! = |from, run| {
 	}
 	assets = run.join("assets")
 	assets.create_all!()?
-	link_others!(from, assets, ["prefabs"])?
+	link_others!({ from, to: assets, but: ["prefabs"] })?
 	from.join("prefabs").copy_dir!(assets.join("prefabs"))?
 	Ok(assets)
 }
 
 # Links each folder of one assets folder into another, but for those named.
-link_others! : Path, Path, List(Str) => Try({}, _)
-link_others! = |from, to, but| {
+link_others! : { from : Path, to : Path, but : List(Str) } => Try({}, _)
+link_others! = |{ from, to, but }| {
 	for entry in from.list!()? {
 		name = entry.filename()?.display()
 		if entry.is_dir!()? and !but.contains(name) {
@@ -172,7 +172,7 @@ save_in_editor! : Path, Path => Try({}, _)
 save_in_editor! = |out, assets| {
 	own = out.join("editor").join("editor-assets")
 	own.create_all!()?
-	link_others!(Path.absolute!(Path.utf8("examples/editor/assets"))?, own, ["meshes", "prefabs"])?
+	link_others!({ from: Path.absolute!(Path.utf8("examples/editor/assets"))?, to: own, but: ["meshes", "prefabs"] })?
 	for folder in ["meshes", "prefabs"] {
 		assets.join(folder).symlink!(own.join(folder), Directory)?
 	}
