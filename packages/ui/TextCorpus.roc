@@ -76,5 +76,11 @@ expect TextCorpus.cases.keep_if(|c| Ui.measure_text(TextCorpus.text_of(c)) != c.
 ## Ui.wrap_text gives Clay's lines for every corpus case.
 expect TextCorpus.cases.keep_if(|c| Ui.wrap_text(TextCorpus.text_of(c), c.width) != c.lines).map(|c| c.text) == []
 
+## Ui.measure gives the size in the default font.
+expect TextCorpus.cases.keep_if(|c| c.font == AtkinsonHyperlegible and Ui.measure(c.text, c.size) != c.measured).map(|c| c.text) == []
+
+## Ui.wrap gives the lines of the default font.
+expect TextCorpus.cases.keep_if(|c| c.font == AtkinsonHyperlegible and Ui.wrap(c.text, { size: c.size, width: c.width }) != c.lines).map(|c| c.text) == []
+
 ## Ui.fit_text never gives text wider than the width.
 expect TextCorpus.cases.keep_if(|c| Ui.measure_text(Ui.fit_text(TextCorpus.text_of(c), c.width)).width > c.width).map(|c| c.text) == []
