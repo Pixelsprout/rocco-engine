@@ -42,7 +42,6 @@ import pf.Image
 import pf.Input
 import pf.Key
 import pf.Launch
-import pf.Light
 import pf.Post
 import pf.Prefab
 import pf.QueryResults
@@ -585,29 +584,7 @@ view = |model| {
 		),
 		nodes: List.join([
 			ScenePane.ground(theme),
-			[
-				Light(
-					Light.ambient({
-						r: 0.55,
-						g: 0.60,
-						b: 0.72,
-					}),
-				),
-				Light(
-					Light.sun(
-						{
-							x: -0.45,
-							y: -0.85,
-							z: -0.35,
-						},
-						{
-							r: 3.0,
-							g: 2.8,
-							b: 2.5,
-						},
-					),
-				),
-			],
+			ScenePane.lights,
 			open,
 			guide.nodes,
 		]),

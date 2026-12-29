@@ -1,6 +1,6 @@
+import ScenePane
 import linalg.Vec3
 import mesh.Mesh
-import pf.Light
 import pf.Prefab
 import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest, Node, PrefabNode, Rgb, SmallScene]
@@ -11,13 +11,13 @@ import pf.Vocabulary exposing [Command, Manifest, Node, PrefabNode, Rgb, SmallSc
 ## each Prefab gets a Pack of its own, one after the other, and the Pack goes
 ## when the picture is there. The chosen Prefab keeps its Pack, because its
 ## preview turns.
-Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
+Pictures :: { count : U64, clear : Rgb, all : List(Picture) }.{
 
 	## `id` is the one of the asset in the list, and of its Small Scene.
 	Wanted : { id : U64, name : Str }
 
 	none : Pictures
-	none = { count: 0, clear: Scene.empty.environment.clear, entries: [] }
+	none = { count: 0, clear: Scene.empty.environment.clear, all: [] }
 
 	## Loads what the Pane shows, the chosen Prefab first, and unloads the rest.
 	## `list` has the Prefabs whose picture is in the view, because the host draws
@@ -27,52 +27,55 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 	step : Pictures, { chosen : List(Wanted), list : List(Wanted), clear : Rgb, drawn : List(U64), is_busy : Bool } -> { pictures : Pictures, commands : List(Command) }
 	step = |pictures, { chosen, list, clear, drawn, is_busy }| {
 		wanted = List.join([chosen, list.drop_if(|each| chosen.contains(each))])
-		is_wanted = |entry| wanted.any(|each| each.name == entry.name)
-		is_chosen = |entry| chosen.any(|each| each.name == entry.name)
+		is_wanted = |picture| wanted.any(|each| each.name == picture.name)
+		is_chosen = |picture| chosen.any(|each| each.name == picture.name)
 		is_new_clear = clear != pictures.clear
-		looked = pictures.entries.map(
-			|entry| {
-				is_there = entry.is_asked and drawn.contains(entry.id)
-				is_fresh = entry.is_broken or (!is_new_clear and (entry.is_fresh or is_there))
-				{ ..entry, is_fresh, has_picture: entry.has_picture or is_there, is_asked: !is_new_clear and entry.is_asked }
+		looked = pictures.all.map(
+			|picture| {
+				seen = if (drawn.contains(picture.id)) picture.drawn() else picture
+				if (is_new_clear) seen.outdated() else seen
 			},
 		)
 		# The newest first, so the oldest go when there are too many.
 		ordered = List.join([
-			wanted.map(|each| looked.find_first(|entry| entry.name == each.name) ?? new_entry(each)),
+			wanted.map(|each| looked.find_first(|picture| picture.name == each.name) ?? Picture.new(each)),
 			looked.drop_if(is_wanted),
 		])
-		is_done = |entry| match entry.pack {
+		is_done = |picture| match picture.pack {
 			NoPack => False
-			Loading(_) => !is_wanted(entry)
-			Loaded(_) => entry.is_broken or (!is_chosen(entry) and (entry.is_fresh or !is_wanted(entry)))
+			Loading(_) => !is_wanted(picture)
+			Loaded(_) => picture.image == Broken or (!is_chosen(picture) and (picture.image == Ready or !is_wanted(picture)))
 		}
 		done = ordered.keep_if(is_done).concat(ordered.drop_first(limit))
-		left = ordered.take_first(limit).map(|entry| if (is_done(entry)) { ..entry, pack: NoPack, is_asked: False } else entry)
+		left = ordered.take_first(limit).map(|picture| if (is_done(picture)) picture.without_pack() else picture)
 		is_at_work = left.any(
-			|entry| match entry.pack {
+			|picture| match picture.pack {
 				NoPack => False
 				Loading(_) => True
-				Loaded(_) => entry.is_drawing() and list.any(|each| each.name == entry.name)
+				Loaded(_) => picture.is_drawing() and list.any(|each| each.name == picture.name)
 			},
 		)
-		needs_pack = |entry| entry.pack == NoPack and is_wanted(entry) and (!entry.is_fresh or (is_chosen(entry) and !entry.is_broken))
+		needs_pack = |picture| picture.pack == NoPack and is_wanted(picture) and match picture.image {
+			Broken => False
+			Ready => is_chosen(picture)
+			Needed(_) | Asked(_) => True
+		}
 		next = if (is_busy or is_at_work) Err(NotFound) else left.find_first(needs_pack)
-		{ count, entries, loads } = match next {
+		{ count, all, loads } = match next {
 			Ok({ name, .. }) => {
 				number = pictures.count + 1
 				pack = "${prefix}${number.to_str()}"
 				{
 					count: number,
-					entries: left.map(|entry| if (entry.name == name) { ..entry, pack: Loading(pack) } else entry),
+					all: left.map(|picture| if (picture.name == name) { ..picture, pack: Loading(pack) } else picture),
 					loads: [Load({ pack, assets: [name] })],
 				}
 			}
-			Err(_) => { count: pictures.count, entries: left, loads: [] }
+			Err(_) => { count: pictures.count, all: left, loads: [] }
 		}
 		{
-			pictures: { count, clear, entries: entries.map(|entry| { ..entry, is_asked: entry.is_drawing() }) },
-			commands: done.keep_oks(|entry| entry.pack_name()).map(|name| Unload(name)).concat(loads),
+			pictures: { count, clear, all: all.map(|picture| picture.asked()) },
+			commands: done.keep_oks(|picture| picture.pack_name()).map(|name| Unload(name)).concat(loads),
 		}
 	}
 
@@ -82,19 +85,16 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 	loaded = |pictures, { pack, manifest }| {
 		files = prefabs(manifest)
 		is_changed = |{ name, nodes }| files.any(|file| file.name == name and file.nodes != nodes)
-		entries = pictures.entries.map(
-			|entry| if entry.pack_name() == Ok(pack) {
-				is_same = entry.files == files and entry.is_fresh
-				subject = subject_of(manifest, entry.name)
-				read = { ..entry, pack: Loaded(pack), files, subject, is_asked: False }
-				if (subject.prefab == 0) { ..read, is_broken: True, is_fresh: True, has_picture: False } else { ..read, is_broken: False, is_fresh: is_same }
-			} else if entry.files.any(is_changed) {
-				{ ..entry, is_fresh: False, is_asked: False }
+		all = pictures.all.map(
+			|picture| if picture.pack_name() == Ok(pack) {
+				picture.loaded({ pack, files, subject: subject_of(manifest, picture.name) })
+			} else if picture.files.any(is_changed) {
+				picture.outdated()
 			} else {
-				entry
+				picture
 			},
 		)
-		{ ..pictures, entries }
+		{ ..pictures, all }
 	}
 
 	## True for a Pack that `step` loads.
@@ -104,28 +104,28 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 	## The Small Scene of each picture, and the one that turns with the id
 	## `preview`. A picture without its Pack stays as it is.
 	scenes : Pictures, { chosen : List(Wanted), preview : U64, turn : Turn } -> List(SmallScene)
-	scenes = |{ entries, clear, .. }, { chosen, preview, turn }| {
-		still = entries.keep_oks(
-			|entry| if entry.is_drawing() {
-				Ok(scene_of(entry.subject, { id: entry.id, clear, turn: at_rest, update: OnChange }))
-			} else if entry.has_picture {
-				Ok(scene_of(entry.subject, { id: entry.id, clear, turn: at_rest, update: Keep }))
+	scenes = |{ all, clear, .. }, { chosen, preview, turn }| {
+		still = all.keep_oks(
+			|picture| if picture.is_drawing() {
+				Ok(scene_of(picture.subject, { id: picture.id, clear, turn: at_rest, update: OnChange }))
+			} else if picture.is_there() {
+				Ok(scene_of(picture.subject, { id: picture.id, clear, turn: at_rest, update: Keep }))
 			} else {
 				Err(NoPicture)
 			},
 		)
-		turning = entries.keep_if(|entry| entry.is_loaded() and !entry.is_broken and chosen.any(|each| each.name == entry.name)).map(
-			|entry| scene_of(entry.subject, { id: preview, clear, turn, update: OnChange }),
+		turning = all.keep_if(|picture| picture.is_loaded() and picture.image != Broken and chosen.any(|each| each.name == picture.name)).map(
+			|picture| scene_of(picture.subject, { id: preview, clear, turn, update: OnChange }),
 		)
 		turning.concat(still)
 	}
 
 	## The ids of the Prefabs that did not load.
 	broken : Pictures -> List(U64)
-	broken = |{ entries, .. }| entries.keep_if(|entry| entry.is_broken).map(|entry| entry.id)
+	broken = |{ all, .. }| all.keep_if(|picture| picture.image == Broken).map(|picture| picture.id)
 
 	## The angles of the preview in radians, on top of those of a picture in the
-	## list.
+	## list. The Assets Mod keeps them in its limits.
 	Turn : { yaw : F32, pitch : F32 }
 
 	is_eq : _
@@ -141,31 +141,92 @@ File : { name : Str, nodes : List(PrefabNode) }
 
 Subject : { prefab : U32, centre : Vec3.Vec3, radius : F32 }
 
-# `is_asked` is true after a view that asked the host for a new picture. The
-# `drawn` of a step before that is for the old one. `files` are the Prefabs that
-# the picture shows. A broken Prefab did not load.
-Entry := { id : U64, name : Str, pack : [NoPack, Loading(Str), Loaded(Str)], subject : Subject, files : List(File), is_asked : Bool, is_fresh : Bool, has_picture : Bool, is_broken : Bool }.{
-	pack_name : Entry -> Try(Str, [NoName])
-	pack_name = |entry| match entry.pack {
+# `image` is what the host has of the Small Scene, and `files` are the Prefabs that
+# it shows:
+#
+# - `Needed`: the host must draw it, for the first time or again.
+# - `Asked`: the last view asked for that. The `drawn` of a step before it is for
+#   the old one.
+# - `Ready`: the host drew the newest one.
+# - `Broken`: the Prefab did not load, so there is nothing to draw.
+Picture := {
+	id : U64,
+	name : Str,
+	pack : [NoPack, Loading(Str), Loaded(Str)],
+	subject : Subject,
+	files : List(File),
+	image : [Needed([NoOldOne, OldOne]), Asked([NoOldOne, OldOne]), Ready, Broken],
+}.{
+	new : Pictures.Wanted -> Picture
+	new = |{ id, name }| { id, name, pack: NoPack, subject: { prefab: 0, centre: Vec3.zero, radius: 1.0 }, files: [], image: Needed(NoOldOne) }
+
+	# The view is about to go to the host.
+	asked : Picture -> Picture
+	asked = |picture| match picture.image {
+		Needed(old) if picture.is_loaded() => { ..picture, image: Asked(old) }
+		_ => picture
+	}
+
+	drawn : Picture -> Picture
+	drawn = |picture| match picture.image {
+		Asked(_) => { ..picture, image: Ready }
+		_ => picture
+	}
+
+	# The file or the colour behind it changed.
+	outdated : Picture -> Picture
+	outdated = |picture| match picture.image {
+		Asked(old) => { ..picture, image: Needed(old) }
+		Ready => { ..picture, image: Needed(OldOne) }
+		Needed(_) | Broken => picture
+	}
+
+	loaded : Picture, { pack : Str, files : List(File), subject : Subject } -> Picture
+	loaded = |picture, { pack, files, subject }| {
+		image = if subject.prefab == 0 {
+			Broken
+		} else if picture.files == files {
+			picture.image
+		} else {
+			picture.outdated().image
+		}
+		{ ..picture, pack: Loaded(pack), files, subject, image }
+	}
+
+	without_pack : Picture -> Picture
+	without_pack = |picture| match picture.image {
+		Asked(old) => { ..picture, pack: NoPack, image: Needed(old) }
+		_ => { ..picture, pack: NoPack }
+	}
+
+	pack_name : Picture -> Try(Str, [NoName])
+	pack_name = |picture| match picture.pack {
 		Loading(name) => Ok(name)
 		Loaded(name) => Ok(name)
 		NoPack => Err(NoName)
 	}
 
-	is_loaded : Entry -> Bool
-	is_loaded = |entry| match entry.pack {
+	is_loaded : Picture -> Bool
+	is_loaded = |picture| match picture.pack {
 		Loaded(_) => True
 		_ => False
 	}
 
-	is_drawing : Entry -> Bool
-	is_drawing = |entry| entry.is_loaded() and !entry.is_fresh and !entry.is_broken
+	is_drawing : Picture -> Bool
+	is_drawing = |picture| match picture.image {
+		Needed(_) | Asked(_) => picture.is_loaded()
+		Ready | Broken => False
+	}
+
+	# Also an old one, which stays until the new one is there.
+	is_there : Picture -> Bool
+	is_there = |picture| match picture.image {
+		Ready | Needed(OldOne) | Asked(OldOne) => True
+		_ => False
+	}
 
 	is_eq : _
 }
-
-new_entry : Pictures.Wanted -> Entry
-new_entry = |{ id, name }| { id, name, pack: NoPack, subject: { prefab: 0, centre: Vec3.zero, radius: 1.0 }, files: [], is_asked: False, is_fresh: False, has_picture: False, is_broken: False }
 
 prefabs : Manifest -> List(File)
 prefabs = |manifest| manifest.keep_oks(
@@ -211,16 +272,12 @@ fov = 0.6
 scene_of : Subject, { id : U64, clear : Rgb, turn : Pictures.Turn, update : [OnChange, Keep] } -> SmallScene
 scene_of = |{ prefab, centre, radius }, { id, clear, turn, update }| {
 	yaw = 0.6 + turn.yaw
-	pitch = (0.45 + turn.pitch).max(-0.3).min(1.5)
+	pitch = 0.45 + turn.pitch
 	away = { x: yaw.sin() * pitch.cos(), y: pitch.sin(), z: yaw.cos() * pitch.cos() }
 	nodes : List(Node)
 	nodes = match update {
 		Keep => []
-		OnChange => [
-			Light(Light.ambient({ r: 0.55, g: 0.60, b: 0.72 })),
-			Light(Light.sun({ x: -0.45, y: -0.85, z: -0.35 }, { r: 3.0, g: 2.8, b: 2.5 })),
-			Prefab({ id: 1, prefab, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: [] }),
-		]
+		OnChange => ScenePane.lights.append(Prefab({ id: 1, prefab, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: [] }))
 	}
 	{
 		id,

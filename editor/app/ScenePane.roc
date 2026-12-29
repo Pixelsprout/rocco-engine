@@ -5,6 +5,7 @@ import linalg.Quat
 import linalg.Vec3
 import mesh.Mesh
 import pf.Draw
+import pf.Light
 import pf.Material
 import pf.Prefab
 import pf.Scene
@@ -145,6 +146,13 @@ ScenePane := [].{
 			},
 		)
 	}
+
+	## The Lights of the Editor, also in the pictures of the Assets Pane.
+	lights : List(Node)
+	lights = [
+		Light(Light.ambient({ r: 0.55, g: 0.60, b: 0.72 })),
+		Light(Light.sun({ x: -0.45, y: -0.85, z: -0.35 }, { r: 3.0, g: 2.8, b: 2.5 })),
+	]
 
 	## A Draw that shows one colour in any light.
 	flat : Ui.Rgba -> Vocabulary.Draw
