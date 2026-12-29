@@ -210,6 +210,7 @@ Fake_Game :: struct {
 	restarts:         []Restart_Failure_Tag,
 	folders:          []Fake_Folder_Answer,
 	projects:         []Fake_Project_Answer,
+	choices:          []Fake_Choice,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
 	images:           Image_Table,
@@ -397,6 +398,20 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 		if failed.tag == .WriteFailed {
 			fake.why = strings.clone(roc_str_string(&failed.payload.write_failed.why), context.temp_allocator)
 			fake.left = strings.clone(roc_str_string(&failed.payload.write_failed.left), context.temp_allocator)
+		}
+	}
+	g_fake.choices = make([]Fake_Choice, input.choices.length, context.temp_allocator)
+	for &entry, i in input.choices.elements[:input.choices.length] {
+		fake := &g_fake.choices[i]
+		fake.tag = entry.tag
+		#partial switch entry.tag {
+		case .Chosen:
+			fake.text = strings.clone(roc_str_string(&entry.payload.chosen), context.temp_allocator)
+		case .Failed:
+			fake.failed = entry.payload.failed.tag
+			if fake.failed == .NotAvailable {
+				fake.text = strings.clone(roc_str_string(&entry.payload.failed.payload.not_available), context.temp_allocator)
+			}
 		}
 	}
 	g_fake.saves = make([]Fake_Save, input.saves.length, context.temp_allocator)

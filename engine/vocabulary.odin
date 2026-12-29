@@ -47,6 +47,10 @@ Restart_Failure_Tag :: Roc_Step_Arg1_Restarts_Tag
 Folder_Entry :: Roc_Step_Arg1_Folders
 Folder_Answer_Tag :: Roc_Step_Arg1_Folders_Result_Tag
 Folder_Failure_Tag :: Roc_Step_Arg1_Folders_Result_Failed_Tag
+Choose_Folder_Command :: Roc_Init_Commands_ChooseFolder
+Choice_Entry :: Roc_Step_Arg1_Choices
+Choice_Tag :: Roc_Step_Arg1_Choices_Tag
+Choice_Failure_Tag :: Roc_Step_Arg1_Choices_Failed_Tag
 Make_Project_Command :: Roc_Init_Commands_MakeProject
 Project_Entry :: Roc_Step_Arg1_Projects
 Project_Answer_Tag :: Roc_Step_Arg1_Projects_Result_Tag

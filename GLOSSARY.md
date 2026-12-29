@@ -683,6 +683,12 @@ The question of a `CheckFolder` Command: what the folder at one path is. Its
 answer in `Input.folders` names no file.
 _Avoid_: directory listing, folder scan, stat
 
+**Folder dialog**:
+The window of the system in which the person chooses one folder. A
+`ChooseFolder` Command opens it, and `Input.choices` gives the answer. See
+ADR 0079.
+_Avoid_: file picker, file dialog, browser, open panel
+
 **Template**:
 The small game in an app's `assets/template` folder. A `MakeProject` Command
 copies it into a new project's folder. See ADR 0076.

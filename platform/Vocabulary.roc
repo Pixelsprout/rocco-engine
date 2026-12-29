@@ -278,9 +278,11 @@ Vocabulary := [].{
 	##   previous step. `path` is the path that the game sent.
 	## - `projects`: the result of each `MakeProject` that the previous step
 	##   sent, in the order sent. `folder` is the path that the game sent.
+	## - `choices`: the answer to each `ChooseFolder` that ended since the
+	##   previous step.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
 	##
@@ -333,6 +335,22 @@ Vocabulary := [].{
 	## - `Failed(Unreadable)`: the system did not let the host look. The `Str`
 	##   says why.
 	FolderCheck : [Missing, Empty, HasAssets, HasFiles, Failed([BadPath, NotSupported, Unreadable(Str)])]
+
+	## What came of a `ChooseFolder`.
+	##
+	## - `Chosen`: the absolute path of the folder that the person chose.
+	## - `Cancelled`: the person closed the dialog without a choice.
+	## - `Failed(AlreadyOpen)`: an earlier `ChooseFolder` still waits for its
+	##   answer. The host drops this one, and the first dialog stays open.
+	## - `Failed(BadStart)`: `start` is not empty and not an absolute path, or it
+	##   holds a zero byte.
+	## - `Failed(BadTitle)`: `title` has more than 256 bytes of UTF-8 or holds a
+	##   control character.
+	## - `Failed(NotAvailable)`: this run or this system has no folder dialog.
+	##   The `Str` says why. Let the person type a path instead.
+	## - `Failed(NotUtf8)`: the person chose a folder whose path is not UTF-8,
+	##   so a `Str` cannot hold it.
+	FolderChoice : [Chosen(Str), Cancelled, Failed([AlreadyOpen, BadStart, BadTitle, NotAvailable(Str), NotUtf8])]
 
 	## Why a `MakeProject` made nothing. A folder that was there is as it was.
 	##
@@ -927,6 +945,15 @@ Vocabulary := [].{
 	##   own, so a slow drive holds up no frame, and the answer can take many
 	##   steps. A Headless, Lockstep or Bridge run waits for it, so there the
 	##   next step always gets it.
+	## - `ChooseFolder`: open the folder dialog of the system, so the person can
+	##   choose one folder. The game learns only the path of that folder.
+	##   `title` says what the folder is for, and `""` leaves the text of the
+	##   system. `start` is the absolute path of the folder that the dialog shows
+	##   first, and `""` lets the system pick it. The dialog opens after the
+	##   step, and the game goes on while it is open. The answer comes in
+	##   `Input.choices` of a later step. Only one dialog can be open. A web page
+	##   and a Headless, Lockstep or Bridge run open none. In a Bridge run, the
+	##   Driver gives the answer.
 	## - `MakeProject`: copy the app's own Template into a new folder. The Template
 	##   is the folder `assets/template` of the app. The host copies its top
 	##   `.roc` files, its `README.md` and its `assets` folder, and nothing
@@ -947,7 +974,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

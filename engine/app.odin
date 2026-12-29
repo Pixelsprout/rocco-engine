@@ -216,7 +216,7 @@ frame_cb :: proc "c" () {
 	}
 	// sokol forgets a request from before its loop, such as a Quit from init.
 	if g_state.bridge.quit || g_state.quit {
-		sapp.request_quit()
+		app_request_quit()
 	}
 	if g_state.read_gamepads {
 		gamepads_poll(&g_state.input.gamepads, &g_state.gamepad_reader)
@@ -233,6 +233,7 @@ frame_cb :: proc "c" () {
 			commit = app_commit,
 			first_frame = platform_first_frame,
 			request_quit = app_request_quit,
+			folder_dialog = {open = platform_folder_dialog_open, take = platform_folder_dialog_take, close = platform_folder_dialog_close},
 			put_clipboard = clipboard_put,
 		},
 	)
@@ -321,7 +322,7 @@ app_run_command :: proc(command: Command) {
 	}
 	g_state.quit = true
 	if g_state.mode != .Headless {
-		sapp.request_quit()
+		app_request_quit()
 	}
 }
 
@@ -335,6 +336,11 @@ app_commit :: proc() {
 	renderer_end_frame(&g_state.renderer)
 }
 
+// On macOS, a window with an open sheet does not close. quit makes frame_cb ask
+// again until the sheet is gone.
 app_request_quit :: proc() {
-	sapp.request_quit()
+	g_state.quit = true
+	if folder_dialog_end(&g_state.seam.dialog) {
+		sapp.request_quit()
+	}
 }
