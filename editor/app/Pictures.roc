@@ -76,8 +76,8 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 
 	## Gets each `loaded` of the host. A Prefab whose nodes changed, or one that
 	## holds it, needs a new picture.
-	loaded : Pictures, Str, Manifest -> Pictures
-	loaded = |pictures, pack, manifest| {
+	loaded : Pictures, { pack : Str, manifest : Manifest } -> Pictures
+	loaded = |pictures, { pack, manifest }| {
 		files = prefabs(manifest)
 		is_changed = |{ name, nodes }| files.any(|file| file.name == name and file.nodes != nodes)
 		entries = pictures.entries.map(
@@ -272,12 +272,12 @@ asks = |pictures, chosen| pictures.scenes({ chosen: [chosen], preview: 99, turn:
 # The tree is chosen and loaded, and the host draws it.
 first = Pictures.none.step(shows(tree, [tree, inn]))
 
-drawing = first.pictures.loaded("picture 1", file(tree, Vec3.zero)).step(shows(tree, [tree, inn]))
+drawing = first.pictures.loaded({ pack: "picture 1", manifest: file(tree, Vec3.zero) }).step(shows(tree, [tree, inn]))
 
 # The picture of the tree is there, and the inn loads.
 second = drawing.pictures.step({ ..shows(tree, [tree, inn]), drawn: [1, 99] })
 
-inn_drawn = second.pictures.loaded("picture 2", file(inn, Vec3.zero)).step(shows(tree, [tree, inn])).pictures.step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] })
+inn_drawn = second.pictures.loaded({ pack: "picture 2", manifest: file(inn, Vec3.zero) }).step(shows(tree, [tree, inn])).pictures.step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] })
 
 ## The Packs load one after the other, the chosen one first. A Pack goes when its picture is there, but the chosen one stays.
 expect (first.commands, drawing.commands, second.commands, inn_drawn.commands) == (
@@ -312,10 +312,10 @@ expect {
 
 ## After its file changes, a Prefab and each one that holds it get a new picture. The old one stays until then, and its `drawn` does not count for the new one.
 expect {
-	held = second.pictures.loaded("picture 2", file(inn, Vec3.zero).concat(file(yard, Vec3.zero))).step(shows(tree, [tree, inn])).pictures.step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] }).pictures
-	same = held.loaded("prefab 1", file(yard, Vec3.zero)).step(shows(tree, [tree, inn]))
-	changed = held.loaded("prefab 1", file(yard, { x: 1.0, y: 0.0, z: 0.0 })).step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] })
-	again = changed.pictures.loaded("picture 3", file(inn, Vec3.zero)).step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] })
+	held = second.pictures.loaded({ pack: "picture 2", manifest: file(inn, Vec3.zero).concat(file(yard, Vec3.zero)) }).step(shows(tree, [tree, inn])).pictures.step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] }).pictures
+	same = held.loaded({ pack: "prefab 1", manifest: file(yard, Vec3.zero) }).step(shows(tree, [tree, inn]))
+	changed = held.loaded({ pack: "prefab 1", manifest: file(yard, { x: 1.0, y: 0.0, z: 0.0 }) }).step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] })
+	again = changed.pictures.loaded({ pack: "picture 3", manifest: file(inn, Vec3.zero) }).step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] })
 	(same.commands, changed.commands, asks(changed.pictures, tree), again.commands, again.pictures.step({ ..shows(tree, [tree, inn]), drawn: [1, 2, 99] }).commands) == (
 		[],
 		[Load({ pack: "picture 3", assets: ["prefab/inn"] })],
@@ -338,7 +338,7 @@ expect {
 
 ## A Prefab that did not load has no picture, holds up no other one and does not load again.
 expect {
-	failed = first.pictures.loaded("picture 1", manifest_of([{ name: "prefab/tree", id: 0, nodes: [] }])).step(shows(tree, [tree, inn]))
+	failed = first.pictures.loaded({ pack: "picture 1", manifest: manifest_of([{ name: "prefab/tree", id: 0, nodes: [] }]) }).step(shows(tree, [tree, inn]))
 	(failed.pictures.broken(), asks(failed.pictures, tree), failed.commands, failed.pictures.step(shows(inn, [tree, inn])).commands) == (
 		[1],
 		[],
@@ -355,7 +355,7 @@ expect {
 		|all, each| {
 			loading = all.step(shows(each, [])).pictures
 			pack = "picture ${(each.id - 9).to_str()}"
-			loading.loaded(pack, file({ ..each, id: 1 }, Vec3.zero)).step(shows(each, [])).pictures.step({ ..shows(each, []), drawn: [each.id] }).pictures
+			loading.loaded({ pack, manifest: file({ ..each, id: 1 }, Vec3.zero) }).step(shows(each, [])).pictures.step({ ..shows(each, []), drawn: [each.id] }).pictures
 		},
 	)
 	kept = asks(pictures, tree).map(|{ id, .. }| id)
@@ -365,7 +365,7 @@ expect {
 ## The camera looks at the middle of the Prefab from far enough to see all of it, and a drag turns it around that point.
 expect {
 	two = manifest_of([{ name: "prefab/tree", id: 5, nodes: [crate({ x: -4.0, y: 0.0, z: 0.0 }), crate({ x: 6.0, y: 2.0, z: 0.0 })] }])
-	pictures = first.pictures.loaded("picture 1", two)
+	pictures = first.pictures.loaded({ pack: "picture 1", manifest: two })
 	camera = |turn| match pictures.scenes({ chosen: [tree], preview: 99, turn }) {
 		[scene, ..] => scene.camera
 		[] => Scene.empty.camera

@@ -146,10 +146,10 @@ loaded : Model, Str, Manifest -> Model
 loaded = |model, pack, manifest| if pack == own_pack {
 	{ ..model, icons: Image.resolve(manifest, icons) }
 } else if Pictures.is_own(pack) {
-	{ ..model, around: { ..model.around, pictures: model.around.pictures.loaded(pack, manifest) } }
+	{ ..model, around: { ..model.around, pictures: model.around.pictures.loaded({ pack, manifest }) } }
 } else {
 	{ packs, what } = model.around.packs.loaded(pack)
-	next = { ..model, around: { ..model.around, packs, pictures: model.around.pictures.loaded(pack, manifest) } }
+	next = { ..model, around: { ..model.around, packs, pictures: model.around.pictures.loaded({ pack, manifest }) } }
 	match what {
 		Opened => reopen({ ..next, manifest }, Root)
 		Again if model.preview == Missing => reopen({ ..next, manifest }, Root)
