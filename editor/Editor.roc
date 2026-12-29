@@ -72,8 +72,8 @@ Editor := [].{
 		guide: Ui.srgb(0x3b414c),
 		axes: { x: Ui.srgb(0xb3261e), y: Ui.srgb(0x3a6c0c), z: Ui.srgb(0x1559b0) },
 		nodes: {
-			group: Ui.srgb(0xc47a00),
-			prefab: Ui.srgb(0xc47a00),
+			group: Ui.srgb(0xb86e00),
+			prefab: Ui.srgb(0xb86e00),
 			draw: Ui.srgb(0x1559b0),
 			collider: Ui.srgb(0x3a6c0c),
 			other: Ui.srgb(0x525966),
