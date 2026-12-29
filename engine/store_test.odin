@@ -14,13 +14,6 @@ Fake_Value_Result :: struct {
 	reason: string,
 }
 
-// An empty folder for the Stores of one test. The caller removes it.
-store_test_dir :: proc(t: ^testing.T, loc := #caller_location) -> string {
-	dir, err := os.make_directory_temp("", "rocco-store-*", context.temp_allocator)
-	testing.expect_value(t, err, nil, loc)
-	return dir
-}
-
 store_test_open :: proc(dir: string, name := "game") -> Store {
 	return store_open({keeps = true, dir = dir}, name, context.temp_allocator)
 }
@@ -51,7 +44,7 @@ store_expect_problem :: proc(t: ^testing.T, got: Store_Problem, _: string, want:
 @(test)
 test_a_store_gives_back_each_value_in_key_order :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(dir)
 
@@ -87,7 +80,7 @@ replace_test_block :: proc(t: ^testing.T, path: string) {
 @(test)
 test_a_store_makes_its_missing_folders :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(fmt.tprintf("%v/not/yet", dir))
 
@@ -102,7 +95,7 @@ test_a_store_makes_its_missing_folders :: proc(t: ^testing.T) {
 @(test)
 test_each_key_has_its_own_file_inside_the_folder_of_the_store :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(fmt.tprintf("%v/in", dir))
 	keys := []string{"..", "../../out", "/etc/x", `C:\x`, "a:b", "con", "nul.txt", "Key", "KEY", "key", "key.", "key ", "é", "e\u0301", "%", "%25", "\n"}
@@ -132,7 +125,7 @@ test_each_key_has_its_own_file_inside_the_folder_of_the_store :: proc(t: ^testin
 @(test)
 test_a_key_or_a_value_past_its_limit_is_refused_and_not_cut :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(dir)
 	long := strings.repeat("k", STORE_KEY_LIMIT + 1, context.temp_allocator)
@@ -149,7 +142,7 @@ test_a_key_or_a_value_past_its_limit_is_refused_and_not_cut :: proc(t: ^testing.
 @(test)
 test_a_broken_file_is_left_out_and_the_other_values_stay :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(dir)
 	store_save(&s, "good", "1")
@@ -176,7 +169,7 @@ test_a_broken_file_is_left_out_and_the_other_values_stay :: proc(t: ^testing.T) 
 @(test)
 test_a_failed_write_keeps_the_old_value_and_gives_the_reason :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(dir)
 	store_save(&s, "a", "old")
@@ -203,7 +196,7 @@ test_a_failed_write_keeps_the_old_value_and_gives_the_reason :: proc(t: ^testing
 @(test)
 test_a_write_keeps_the_temporary_file_of_another_program :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s := store_test_open(dir)
 	store_save(&s, "a", "old")
@@ -298,7 +291,7 @@ test_init_gets_the_values_of_the_last_run_and_step_gets_each_result :: proc(t: ^
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	launch := launch_default()
 	launch.store = roc_str_from_slice("game")
@@ -339,7 +332,7 @@ test_with_no_store_a_write_fails :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	dir := store_test_dir(t)
+	dir := test_temp_dir(t, "rocco-store")
 	defer os.remove_all(dir)
 	s: State
 	fake_host_init(&s, store = {keeps = true, dir = dir})
