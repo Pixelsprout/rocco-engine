@@ -18,7 +18,7 @@ Shell :: {
 	init : Editor.Prefab -> Shell
 	init = |prefab| {
 		context = { prefab, selection: NoSelection }
-		compose(context, { tree: Tree.init({}), properties: Properties.init({}) }).model
+		compose(context, { tree: Tree.init({}), properties: Properties.init({}), extra: [] }).model
 	}
 
 	## The stock Mods report which selection they saw during this step.
@@ -30,11 +30,15 @@ Shell :: {
 	}
 
 	step : Shell, Input -> Step
-	step = |shell, input| {
+	step = |shell, input| step_with(shell, { input, extra: [] })
+
+	## Additional Mods read the same snapshot and contribute after Properties.
+	step_with : Shell, { input : Input, extra : List(Editor.Command) } -> Step
+	step_with = |shell, { input, extra }| {
 		context = shell.context
 		tree = shell.tree.step({ context, input: input.tree })
 		properties = shell.properties.step({ context, input: input.properties })
-		result = compose(context, { tree, properties })
+		result = compose(context, { tree, properties, extra })
 		{
 			model: result.model,
 			commands: result.commands,
@@ -50,11 +54,11 @@ Shell :: {
 	}
 }
 
-Mods(t, p) : { tree : Editor.Output(Tree, t), properties : Editor.Output(Properties, p) }
+Mods(t, p) : { tree : Editor.Output(Tree, t), properties : Editor.Output(Properties, p), extra : List(Editor.Command) }
 
 compose : Editor.Context, Mods(t, p) -> Editor.Output(Shell, {})
-compose = |context, { tree, properties }| {
-	commands = List.join([tree.commands, properties.commands])
+compose = |context, { tree, properties, extra }| {
+	commands = List.join([tree.commands, properties.commands, extra])
 	model = {
 		context: commands.fold(context, apply),
 		tree: tree.model,

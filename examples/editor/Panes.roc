@@ -1,3 +1,4 @@
+import Placement
 import editor.Editor
 import editor.Shell
 import editor.Properties
@@ -33,8 +34,8 @@ Panes := [].{
 		)
 	}
 
-	view : Shell.View, { buttons : Button, source : [NoSource, Source(Str)], document : Document } -> List(Element)
-	view = |panes, { buttons, source, document }| {
+	view : Shell.View, { buttons : Button, source : [NoSource, Source(Str)], document : Document, controls : List(Placement.Control) } -> List(Element)
+	view = |panes, { buttons, source, document, controls }| {
 		tree = panes.tree
 		rows = tree.rows.map(
 			|row| {
@@ -65,7 +66,7 @@ Panes := [].{
 								},
 							),
 						]
-						Village => []
+						Village => List.join([[caption("VILLAGE PLACEMENT")], controls.map(|control| button(buttons, control))])
 					},
 				]),
 			),
@@ -241,7 +242,7 @@ caption = |str| Text({
 title_line : Str -> Element
 title_line = |str| Text({ ..Ui.label(str), size: 19.0 })
 
-button : Button, { id : U64, title : Str, state : [Normal, Highlighted] } -> Element
+button : Button, Placement.Control -> Element
 button = |buttons, { id, title, state }| {
 	style = match state {
 		Highlighted => {

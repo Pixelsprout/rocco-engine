@@ -55,3 +55,17 @@ The 40 nested Draws, ten window Draws and one box Collider all have
 Paths starting with HouseA's local id `9057650765bacd2f` (hex). The box
 center is approximately (-6.1635, 3.375, 2.9502) and its half extents
 are (3.375, 3.375, 2.25).
+
+### Check Village Placement
+
+Select HouseA in a fresh village and click **X -** and **Z +** once.
+Properties should show local XYZ **(-0.5, 0, 0.5)**, identity rotation and
+unit scale. Choose **Grid 1**. The orange marker at the center of the
+cyan grid predicts **(0, 0, 1)**. Snap rounds local X and Z to the nearest
+grid intersection, breaking ties toward positive coordinates and keeping Y.
+
+Click **Snap** twice. The first click should move the house and windows
+together and update Properties immediately. The second should leave them
+still. Check that rotation and scale stayed the same, HouseB stayed put
+and **Open source Prefab** still shows the original house. The grid only
+appears for an editable selection in the village.
