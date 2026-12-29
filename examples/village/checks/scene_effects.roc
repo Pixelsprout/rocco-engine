@@ -75,11 +75,9 @@ Session : {
 	logical : Size,
 }
 
-source_placements = 1436
-
-# The game draws these source placements itself. Five Prefab Nodes hold the
-# other 217 and the six Colliders.
-shaded_placements = 1219
+# The source placements that the game draws itself. Five Prefab Nodes hold
+# the other 217 and the six Colliders.
+source_placements = 1219
 
 placed_prefabs = 5
 
@@ -641,7 +639,7 @@ check_ready_scene = |nodes| {
 	placed = draws(nodes)
 	source_count = placed.count_if(|draw| id_of(draw) >= 100 and id_of(draw) < 100000)
 	field_count = placed.count_if(|draw| id_of(draw) >= 100000)
-	ensure(source_count == shaded_placements, "The scene must hold ${shaded_placements.to_str()} source Draws, not ${source_count.to_str()}")?
+	ensure(source_count == source_placements, "The scene must hold ${source_placements.to_str()} source Draws, not ${source_count.to_str()}")?
 	ensure(field_count > 20000, "The scene must hold more than 20000 field Draws, not ${field_count.to_str()}")?
 	ensure(placed.all(|draw| (int_at(draw, "mesh") ?? 0) != 0), "Every Draw must have a mesh")?
 	groups = nodes.keep_oks(|node| node.get("Group")).map(|group| int_at(group, "id") ?? -1)
