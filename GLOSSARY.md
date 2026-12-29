@@ -205,7 +205,7 @@ _Avoid_: game object, GameObject, body, node, actor
 
 **Input**:
 What the host gives `step` each Fixed step about what the person did: keys,
-mouse, Gamepads, window size and the Pointer.
+mouse, Gamepads, window size, the Pointer, Typed text and Pastes.
 _Avoid_: events, controls, actions, commands
 
 **Key**:
@@ -239,6 +239,21 @@ _Avoid_: player index, port, controller id, XInput index
 **Gamepad reader**:
 The host code for one OS that reads its pads into Gamepads each Frame.
 _Avoid_: driver (a Bridge client), backend, input plugin
+
+**Typed text**:
+The characters the person typed since the previous step, in `Input.text`,
+after the system applied the layout, Shift and its key repeat.
+_Avoid_: characters, char events, keys (the codes), string input
+
+**Paste**:
+One entry in `Input.pastes` for one time the person pasted. The game never
+reads the clipboard in another way.
+_Avoid_: clipboard read, clipboard contents
+
+**Copy**:
+The Command that puts text on the system clipboard, for copy and cut. Its
+result is in `Input.copies` at the next step.
+_Avoid_: clipboard write, cut (a Copy, then a delete)
 
 **Pointer**:
 The mouse's position, buttons and wheel in `Input.pointer`, for pointing at

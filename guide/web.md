@@ -249,6 +249,10 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   web, and `Off` draws with 1.
 - **Gamepads.** The web host reports no connected gamepad yet. The game's
   `gamepads` list is always empty.
+- **Clipboard.** The browser lets a page copy only soon after a key press or
+  a click, so a late `Copy` gives `Refused`. See
+  [Copy and cut](input.md#copy-and-cut). In Safari, a paste may not reach the
+  game: in a test with WebKit, the browser sent no paste to the canvas.
 - **Environment.** A page has no environment variables. Its URL query is its
   command line: `Config.args` holds the decoded text between each `&`, in
   order, so `index.html?msaa=1&grass=0` gives `["msaa=1", "grass=0"]`. The

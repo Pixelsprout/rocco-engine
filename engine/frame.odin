@@ -15,6 +15,9 @@ Frame_Platform :: struct {
 	// Called once, after the first commit. A Page waits for it on the web.
 	first_frame:    proc(),
 	request_quit:   proc(),
+	// Puts text on the system clipboard. False when the system did not take
+	// it. nil when the run has no clipboard.
+	put_clipboard:  Clipboard_Put,
 }
 
 // Runs one Frame: the fixed steps through the Seam's Game calls, their
@@ -72,7 +75,8 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		step_input.window = ui_window_logical(platform.window)
 		step_input.pointer.inside &&= pointer_in_window(step_input.pointer.pos, step_input.window)
 		s.pointer = {pos = step_input.pointer.pos, inside = step_input.pointer.inside}
-		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json)
+		s.seam.put_clipboard = frame_clipboard(&s.bridge, platform.put_clipboard)
+		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_copies = s.capture.on)
 		audio_advance(&s.audio, dt)
 		steps += 1
 		s.steps += 1
@@ -147,6 +151,16 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		input_drop(&s.input)
 	}
 	input_end_frame(&s.input)
+}
+
+// A Driver's run must not change the clipboard of the person at the machine.
+// The Driver reads the text in the step reply. With devices on, the person is
+// at the devices, so a Copy is theirs.
+frame_clipboard :: proc(b: ^Bridge, system_put: Clipboard_Put) -> Clipboard_Put {
+	if b.on && (system_put == nil || !bridge_devices_on(b)) {
+		return proc(text: string) -> bool {return true}
+	}
+	return system_put
 }
 
 // With no display the dpi is 1, and the rest of the Launch's window has no reader.

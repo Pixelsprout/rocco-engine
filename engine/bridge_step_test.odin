@@ -5,6 +5,7 @@ import sapp "../sokol-odin/sokol/app"
 import "core:encoding/json"
 import "core:net"
 import "core:slice"
+import "core:strings"
 import "core:testing"
 
 KEY_A :: u16(sapp.Keycode.A)
@@ -514,4 +515,86 @@ test_bridge_step_pointer_outside_is_not_inside :: proc(t: ^testing.T) {
 	step_run_request(t, &r, `{"op":"step","pointer":{"x":10,"y":10,"inside":false}}`)
 
 	testing.expect(t, !g_fake.pointer.inside)
+}
+
+@(test)
+test_bridge_step_types_and_pastes_in_the_first_step :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	step_run_open(t, &r)
+	defer step_run_close(&r)
+
+	step_run_send(t, &r, `{"op":"step","n":2,"text":"h\u00e9 \ud83d\ude00","paste":"a\n日本"}`)
+	step_run_frame(&r)
+	testing.expect_value(t, g_fake.text, "hé 😀")
+	if testing.expect_value(t, len(g_fake.pastes), 1) {
+		testing.expect_value(t, g_fake.pastes[0], Paste("a\n日本"))
+	}
+
+	step_run_frame(&r)
+	testing.expect_value(t, g_fake.steps, 2)
+	testing.expect_value(t, g_fake.text, "")
+	testing.expect_value(t, len(g_fake.pastes), 0)
+	testing.expect_value(t, len(r.s.input.text.typed), 0)
+}
+
+@(test)
+test_bridge_step_reports_a_paste_past_the_limit :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	step_run_open(t, &r)
+	defer step_run_close(&r)
+
+	step_run_request(t, &r, strings.concatenate({`{"op":"step","paste":"`, strings.repeat("a", CLIPBOARD_LIMIT + 1, context.temp_allocator), `"}`}, context.temp_allocator))
+
+	if testing.expect_value(t, len(g_fake.pastes), 1) {
+		testing.expect_value(t, g_fake.pastes[0], Paste(Paste_Too_Large{}))
+	}
+}
+
+@(test)
+test_bridge_step_with_bad_text_runs_no_step :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	step_run_open(t, &r)
+	defer step_run_close(&r)
+
+	cases := [][2]string {
+		{`"text":7`, `"text" must be a string`},
+		{`"text":"a\n"`, `"text" must have no control characters`},
+		{`"text":"a","paste":["b"]`, `"paste" must be a string`},
+	}
+	for c in cases {
+		reply := step_run_request(t, &r, strings.concatenate({`{"op":"step",`, c[0], "}"}, context.temp_allocator))
+		testing.expect_value(t, reply["error"].(json.String), c[1])
+	}
+	testing.expect_value(t, g_fake.steps, 0)
+	step_run_request(t, &r, `{"op":"step"}`)
+	testing.expect_value(t, g_fake.text, "")
+}
+
+@(test)
+test_bridge_step_reply_holds_a_copy_that_leaves_the_system_clipboard_alone :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	step_run_open(t, &r)
+	defer step_run_close(&r)
+
+	g_fake.next_commands = {fake_copy("héllo")}
+	step_run_send(t, &r, `{"op":"step"}`)
+	step_run_frame(&r)
+	line := driver_read_lines(t, r.driver, 1)
+	testing.expectf(t, strings.contains(line, `"commands":[{"Copy":"héllo"}]`), "got %v", line)
+	testing.expect_value(t, len(g_fake_platform.copied), 0)
+
+	step_run_request(t, &r, `{"op":"step"}`)
+	testing.expect(t, slice.equal(g_fake.copies, []Copy_Result{.Copied}))
 }

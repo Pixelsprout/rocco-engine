@@ -30,6 +30,8 @@ Bridge :: struct {
 	held:         #sparse[sapp.Keycode]bool,
 	tap:          #sparse[sapp.Keycode]bool,
 	mouse:        [2]f32,
+	// The step op's text and paste, for the first step only.
+	text:         Text_Latch,
 	// The held keys that the step before gave, from either source. Pressed is
 	// held minus these.
 	prev_held:    #sparse[sapp.Keycode]bool,
@@ -142,6 +144,7 @@ bridge_close :: proc(b: ^Bridge) {
 	strings.builder_destroy(&b.loaded)
 	strings.builder_destroy(&b.shot_path)
 	bridge_ports_destroy(&b.ports)
+	text_destroy(&b.text)
 	b.on = false
 }
 
@@ -250,6 +253,11 @@ bridge_input_take :: proc(b: ^Bridge, real: ^Input_Latch, buf: ^Input_Buffers, w
 	pointer.released = pointer_buttons(released, &buf.pointer.released)
 	step_input.pointer = pointer
 	b.prev_pointer_held = held
+	// The request's text comes before the real text, which has no order with it.
+	if on {
+		text_append(&b.text, &real.text)
+	}
+	text_take(&b.text, &step_input)
 	p.tap = {}
 	p.wheel = {}
 	if on {

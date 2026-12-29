@@ -18,7 +18,9 @@ json_write_roc_str :: proc(b: ^strings.Builder, s: ^Roc_Str) {
 	json_write_string(b, roc_str_string(s))
 }
 
-json_write_command :: proc(b: ^strings.Builder, command: ^Command) {
+// With hide_copies, a Copy gives its size and not its text, which can be
+// private.
+json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_copies := false) {
 	switch command.tag {
 	case .Quit:
 		strings.write_string(b, `"Quit"`)
@@ -37,6 +39,16 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command) {
 	case .Unload:
 		strings.write_string(b, `{"Unload":`)
 		json_write_roc_str(b, &command.payload.unload)
+		strings.write_byte(b, '}')
+	case .Copy:
+		json_key(b, "Copy", first = true)
+		if hide_copies {
+			json_key(b, "bytes", first = true)
+			strings.write_int(b, len(roc_str_string(&command.payload.copy)))
+			strings.write_byte(b, '}')
+		} else {
+			json_write_roc_str(b, &command.payload.copy)
+		}
 		strings.write_byte(b, '}')
 	case .SavePrefab:
 		save := &command.payload.save_prefab
@@ -94,12 +106,12 @@ json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
 
 // b holds the elements of a JSON array with no brackets, so the Commands of
 // many steps join into one array.
-json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command)) {
+json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_copies := false) {
 	for &command in commands.elements[:commands.length] {
 		if strings.builder_len(b^) > 0 {
 			strings.write_byte(b, ',')
 		}
-		json_write_command(b, &command)
+		json_write_command(b, &command, hide_copies)
 	}
 }
 

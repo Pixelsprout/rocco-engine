@@ -60,6 +60,20 @@ test_json_write_commands_joins_a_second_list :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_json_writes_a_copy_command_with_its_text :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	command := fake_copy("a \"q\"\nü")
+	defer roc_decref(command)
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_command(&b, &command)
+
+	expect_json_text(t, &b, `{"Copy":"a \"q\"\nü"}`)
+}
+
+@(test)
 test_json_writes_a_tell_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()

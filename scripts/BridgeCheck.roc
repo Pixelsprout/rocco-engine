@@ -16,8 +16,8 @@ BridgeCheck := [].{
 		\\Bridge on a free port, drives it and checks the replies and the
 		\\screenshots. Each game must already be linked for this machine.
 		\\
-		\\  bridge-echo           tells, ui.over, ui.scroll, picks, and a real click
-		\\                        injected with devices on
+		\\  bridge-echo           tells, ui.over, ui.scroll, picks, typed text, a paste,
+		\\                        a copy, and a real click injected with devices on
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -109,7 +109,7 @@ drive_games! = |{ out, suffix, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 13
+protocol = 14
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -462,6 +462,7 @@ drive_echo! = |bridge| {
 	check!(pick_at!(bridge, { x: 480, y: 270 })? == "1", "a click on the cube in the middle of the window picks it")?
 	check!(pick_at!(bridge, { x: 900, y: 300 })? == "none", "a click on empty sky picks nothing")?
 
+	drive_echo_text!(bridge)?
 	drive_echo_devices!(bridge)?
 	_ = send!(bridge, Quit)?
 	Ok({})
@@ -482,6 +483,23 @@ pick_at! = |bridge, point| {
 	Ok(pick)
 }
 
+# The step reply holds each Copy, and the system clipboard keeps its text.
+drive_echo_text! = |bridge| {
+	typed = commands_of(send!(bridge, Step({ text: "hé 😀", paste: Paste("a\n\"日本\"") }))?)?
+	check!(tell_messages(typed, "typed") == ["hé 😀"], "typed text reaches the game: ${list_text(typed)}")?
+	check!(tell_messages(typed, "paste") == ["a\n\"日本\""], "a paste reaches the game: ${list_text(typed)}")?
+	after = commands_of(send!(bridge, Step({}))?)?
+	check!(after.is_empty(), "the next step gets no text: ${list_text(after)}")?
+
+	large = commands_of(send!(bridge, Step({ paste: Paste("a".repeat(65_537)) }))?)?
+	check!(tell_messages(large, "paste") == ["too large"], "a paste past the limit is reported and not cut")?
+
+	copied = commands_of(send!(bridge, Step({ held: ["LeftControl"], tap: ["C"] }))?)?
+	check!(copied == [JsonValue.Object([member("Copy", JsonValue.String("a \"q\"\n\tü"))])], "Ctrl+C copies the HUD text: ${list_text(copied)}")?
+	result = commands_of(send!(bridge, Step({}))?)?
+	check!(tell_messages(result, "copy") == ["Copied"], "the next step gets the result of the copy: ${list_text(result)}")
+}
+
 # inject feeds the real devices, as the window does, so the click goes through
 # the merge with no OS input.
 drive_echo_devices! = |bridge| {
@@ -498,6 +516,11 @@ drive_echo_devices! = |bridge| {
 	_ = send!(bridge, Inject(click))?
 	clicked = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a real click on the button Tells click: ${clicked.to_compact_str()}")?
+
+	words = [json("{\"type\":\"text\",\"text\":\"real é\"}"), json("{\"type\":\"paste\",\"text\":\"real paste\"}")]
+	_ = send!(bridge, Inject(words))?
+	merged = commands_of(send!(bridge, Step({ text: "asked, " }))?)?
+	check!(tell_messages(merged, "typed") == ["asked, real é"] and tell_messages(merged, "paste") == ["real paste"], "the real text and paste reach the game: ${list_text(merged)}")?
 
 	_ = send!(bridge, Inject(click))?
 	plain = send!(bridge, Hello({}))?

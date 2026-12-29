@@ -231,9 +231,28 @@ Vocabulary := [].{
 	##   game scales it. `mouse` stays for mouse look.
 	## - `saves`: the result of each `SavePrefab` that the previous step sent,
 	##   in the order sent.
+	## - `text`: the characters typed since the previous step, in order. The
+	##   system applies the keyboard layout, Shift, dead keys and its own key
+	##   repeat. It holds no control characters, such as Enter or Backspace,
+	##   and no shortcuts with Cmd or Ctrl. Read those from `pressed`.
+	## - `pastes`: one entry for each paste since the previous step, in order.
+	##   A paste comes only when the person pastes, with Cmd+V or Ctrl+V. The
+	##   game cannot read the clipboard at any other time. `TooLarge` is text
+	##   of more than 65,536 bytes of UTF-8, which the host does not cut.
+	## - `copies`: the result of each `Copy` that the previous step sent, in the
+	##   order sent.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+
+	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
+	##
+	## - `Copied`: the system clipboard holds the text.
+	## - `Refused`: the system did not take the text. A web page can copy only
+	##   soon after the person presses a key or clicks. A Headless run and
+	##   `init` have no clipboard. Text with a zero byte is refused too.
+	## - `TooLarge`: the text has more than 65,536 bytes of UTF-8.
+	CopyResult : [Copied, Refused, TooLarge]
 
 	## Why a `SavePrefab` did not save. The Prefab file did not change, and
 	## `loaded` does not follow. A `Str` says what went wrong.
@@ -761,6 +780,9 @@ Vocabulary := [].{
 	##   of the file keeps its text. The next step gets the result in
 	##   `Input.saves`. After a save the host reads the Prefab again and calls
 	##   `loaded` again for each Pack that holds it. The Prefab keeps its id.
+	## - `Copy`: put text on the system clipboard, for copy and cut. The next
+	##   step gets the result in `Input.copies`. For a cut, delete the text
+	##   after `Copied`, so a refused copy loses nothing.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -771,7 +793,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : Vec3, rot : Quat, scale : Vec3 }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : Vec3, rot : Quat, scale : Vec3 }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node
