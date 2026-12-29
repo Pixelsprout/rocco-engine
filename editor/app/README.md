@@ -157,3 +157,10 @@ editor/app/editor.bin /tmp/village prefab/village
    `chmod u+w /tmp/village/assets/prefabs` and save again.
 4. Remove the last line of the copied `village.json` and save an edit. The
    menu bar says that the file is not JSON, and the file does not change.
+
+To check a saved edit in the village game itself, build both and run
+`roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the
+edit of the first table with the Editor and again as text, on copies of the
+Prefab files, and compares both with an unedited game. The
+[saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md)
+records a run.
