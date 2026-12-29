@@ -499,9 +499,13 @@ the step of that key. The keys belong to the field during an edit: check
 `is_editing` before you read them for something else, as the example does for
 its level.
 
+For an undo of your own, `is_changed` says if the person typed something in the
+edit, and `cancel` ends the edit and drops it. The Editor uses both: its first
+Cmd+Z in a field drops the typed text, and the next one is an undo.
+
 For a shortcut of your own, such as a save, keep a `Shortcut` in your Model. It
 gives the keys that the person pressed with Cmd or Ctrl. A quick press counts
-too, and AltGr does not.
+too, and AltGr does not. `is_shifted` tells Shift+Cmd+Z from Cmd+Z.
 
 The caret moves by whole characters and never stops inside one. If the font
 lacks a character, a small box stands in its place and the text keeps the

@@ -89,13 +89,46 @@ comes back as -90, and x 120 comes back as x 60 with y and z at 180. At exactly
 x 90 or -90, the turns about y and z have the same axis, so z comes back as 0
 and y holds both.
 
+## Undo an edit
+
+| | macOS | Windows and Linux |
+| --- | --- | --- |
+| Undo | Cmd+Z | Ctrl+Z |
+| Redo | Shift+Cmd+Z | Ctrl+Y or Ctrl+Shift+Z |
+
+The **Prefab** menu has the same two with the name of the edit, such as
+**Undo Move HouseA**. An item shows only when it has an edit to change.
+
+A new name, position, rotation or scale has an undo. One click on a step button
+or **Snap** is one undo, and so is one typed value. A Mod that moves a Group
+during a drag or a held key also gets one undo for the whole drag. The
+selection, the UI theme, the camera, the Edit mode and the grid have none, and
+an undo leaves them as they are.
+
+While you type in a field, the first Cmd+Z or Ctrl+Z drops the typed text and
+ends the edit of the field, as Escape does. The Prefab stays as it was. The next
+one takes back the last edit of the Prefab. If you have typed nothing in the
+field, such as after a Tab, the first one already does that. Redo does nothing
+while a field has typed text.
+
+A save keeps the undo. After it, an undo is an unsaved edit like any other, and
+the next save writes the old value. If you undo every edit since the last save,
+nothing is unsaved. **Open source Prefab** keeps the undo of the village for the
+way back.
+
+If someone removed a Group from the file, the next save makes the Editor load
+the file again, and the Group's edits lose their undo. The menu bar says **Undo
+can no longer change HouseA.** until your next save. The undo of the other
+Groups still works.
+
 ## Save the Prefab
 
 An edit changes only the Editor's preview until you save it. While an edit is
 unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
 menu has **Save village**. You can also press Cmd+S or Ctrl+S. During the edit
-of a field, those keys apply the text or the number first and then save. No other shortcut of
-the Editor works during an edit.
+of a field, those keys apply the text or the number first and then save. The
+undo keys work there too, as [Undo an edit](#undo-an-edit) says. No other
+shortcut of the Editor works during an edit.
 
 A save writes each name, position, rotation or scale you changed into
 `examples/village/assets/prefabs/village.json`. That file owns the
@@ -207,6 +240,20 @@ editor/app/editor.bin /tmp/village prefab/village
 7. Double click the name at `1240,110`, press Cmd+A or Ctrl+A, type `The "Old" Inn`
    and press Cmd+S or Ctrl+S. `diff -r` shows only the name of HouseA. Start the
    Editor again on the copy: the Tree shows the new name.
+
+### Check Undo
+
+Start the Editor on a new copy, as for the save check.
+
+1. Click **HouseA**, the Move mode and **X +0.5** twice. Click Position x at
+   `1162,193` and type `7.5`. Press Cmd+Z or Ctrl+Z: the field shows 1.0 again.
+   Press it once more: Position x is 0.5.
+2. Open the **Prefab** menu at `129,21`. It has **Undo Move HouseA** and
+   **Redo Move HouseA**. Click the undo at `160,103`. Position x is 0 and the
+   **Unsaved** mark is gone.
+3. Redo twice and save. The copied `village.json` has `"pos": [1, 0, 0]` for
+   HouseA. Undo once: the mark says **Unsaved**. Save again: the file has
+   `"pos": [0.5, 0, 0]`.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

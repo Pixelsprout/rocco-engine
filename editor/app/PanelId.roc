@@ -19,6 +19,12 @@ PanelId := [].{
 	save : U64
 	save = 7
 
+	undo : U64
+	undo = 8
+
+	redo : U64
+	redo = 9
+
 	modes : { select : U64, move : U64, rotate : U64, scale : U64 }
 	modes = { select: 10, move: 11, rotate: 12, scale: 13 }
 
@@ -95,6 +101,8 @@ expect {
 		PanelId.snap,
 		PanelId.menu_back,
 		PanelId.save,
+		PanelId.undo,
+		PanelId.redo,
 		PanelId.modes.select,
 		PanelId.modes.move,
 		PanelId.modes.rotate,

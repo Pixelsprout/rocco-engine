@@ -27,6 +27,15 @@ TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : Ke
 	is_editing : TextLine -> Bool
 	is_editing = |line| line.edit != NoEdit
 
+	is_changed : TextLine -> Bool
+	is_changed = |line| match line.edit {
+		Edit(typing) => typing.is_changed
+		NoEdit => False
+	}
+
+	cancel : TextLine -> TextLine
+	cancel = |line| { ..line, edit: NoEdit }
+
 	## `applied` has the text now and the `first` one, from the start of the
 	## edit. The two can be equal, if the person typed the same text again.
 	## Enter and Tab keep an edit open while `accepts` refuses its text.

@@ -28,6 +28,16 @@ TextField :: { line : TextLine }.{
 	is_editing : TextField -> Bool
 	is_editing = |text| text.line.is_editing()
 
+	## True while a field has an edit in which the person typed, pasted or
+	## removed something.
+	is_changed : TextField -> Bool
+	is_changed = |text| text.line.is_changed()
+
+	## Ends the edit and applies nothing, as Escape does. Use it before `update`
+	## for a reason of your own, such as the keys of an undo.
+	cancel : TextField -> TextField
+	cancel = |text| { line: text.line.cancel() }
+
 	## Give it the events of `Button.update` and `Focus.update`, the focus of
 	## `Focus.update`, and the fields that the last `view` drew. The focus order
 	## holds the id of each field.
@@ -412,4 +422,12 @@ expect {
 	selected = press_with(long, { held: [LeftShift], keys: List.repeat(Right, 40) })
 	typed = |lead| look(type_text(tap(paste(selected, [Pasted("${lead}${"\u(4e2d)".repeat(12)}")]), 110.0), "Z"))
 	["", "a", "ab"].map(typed).map(|text| (text.contains("Z|"), text.contains("\u(fffd)"))) == List.repeat((True, False), 3)
+}
+
+## A cancel ends the edit and applies nothing. is_changed is true from the first typed character until the edit ends.
+expect {
+	opened = open(Other, "Inn")
+	typed = type_text(opened, "Mill")
+	cancelled = press({ ..typed, text: typed.text.cancel() }, [End])
+	([opened, typed, cancelled].map(|state| state.text.is_changed()), cancelled.text.is_editing(), cancelled.applied) == ([False, True, False], False, [])
 }

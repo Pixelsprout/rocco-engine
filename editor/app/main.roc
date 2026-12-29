@@ -48,7 +48,8 @@ Model : {
 	manifest : Manifest,
 	controls : Panes.Controls,
 	widgets : Panes.Widgets,
-	shortcut : Shortcut,
+	save_shortcut : Shortcut,
+	undo_shortcut : Shortcut,
 	window : ScenePane.Window,
 	camera : Vocabulary.Camera,
 	facts : List(Groups.Facts),
@@ -102,20 +103,26 @@ reload = |model, manifest| {
 	merged = model.saves.reload({ file: file.groups, open: root_prefab(model).groups })
 	edited = { ..file, groups: merged.groups }
 	name = model.shell.view().preview.prefab.name
-	{ prefab, document } = match model.document {
-		Root => { prefab: edited, document: Root }
-		Source(_) => {
-			prefab: authored_prefab(manifest, name),
-			document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent: edited }),
+	{ shell, document, dropped } = match model.document {
+		Root => {
+			reloaded = model.shell.reload(edited)
+			{ shell: reloaded.model, document: Root, dropped: reloaded.dropped }
+		}
+		Source({ parent, .. }) => {
+			reloaded = parent.reload(edited)
+			{
+				shell: model.shell.reload(authored_prefab(manifest, name)).model,
+				document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent: reloaded.model }),
+				dropped: reloaded.dropped,
+			}
 		}
 	}
-	shell = model.shell.reload(prefab)
 	{
 		..model,
 		manifest,
 		shell,
 		document,
-		saves: merged.saves,
+		saves: merged.saves.without_undo(dropped),
 		changes: Preview.changes(manifest, shell.view().preview),
 		facts: Groups.read(manifest, authored_prefab(manifest, name)),
 		roots: Groups.roots(manifest, name),
@@ -126,25 +133,23 @@ reload = |model, manifest| {
 root_prefab : Model -> Editor.Prefab
 root_prefab = |model| match model.document {
 	Root => model.shell.view().preview.prefab
-	Source({ parent, .. }) => parent
+	Source({ parent, .. }) => parent.view().preview.prefab
 }
 
-Destination : [Root, Source(Str, Editor.Prefab), Back(Editor.Prefab)]
+Destination : [Root, Source(Str, Shell), Back(Shell)]
 
 open_prefab : { system : Widget.System, manifest : Manifest, project : Panes.Project, theme : Editor.Theme }, Destination -> Model
 open_prefab = |{ system, manifest, project, theme }, destination| {
-	{ prefab, document } = match destination {
-		Root => {
-			prefab: authored_prefab(manifest, project.root),
+	open = |name| Shell.init({ prefab: authored_prefab(manifest, name), theme })
+	{ shell, document } = match destination {
+		Root => { shell: open(project.root), document: Root }
+		Source(name, parent) => { shell: open(name), document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent }) }
+		Back(parent) => {
+			shell: parent.deselect().step_with({ input: { tree: [], properties: [] }, extra: [SetTheme(theme)], gesture: New }).model,
 			document: Root,
 		}
-		Source(name, parent) => {
-			prefab: authored_prefab(manifest, name),
-			document: Source({ node_count: Prefab.nodes(manifest, name).len(), parent }),
-		}
-		Back(parent) => { prefab: parent, document: Root }
 	}
-	shell = Shell.init({ prefab, theme })
+	{ prefab, .. } = shell.view().preview
 	{
 		system,
 		project,
@@ -158,7 +163,8 @@ open_prefab = |{ system, manifest, project, theme }, destination| {
 		manifest,
 		controls: Panes.start,
 		widgets: Panes.new(system),
-		shortcut: Shortcut.idle,
+		save_shortcut: Shortcut.idle,
+		undo_shortcut: Shortcut.idle,
 		window: { width: 1440.0, height: 900.0 },
 		changes: Preview.changes(manifest, shell.view().preview),
 		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
@@ -200,6 +206,7 @@ pane_context = |model| {
 		roots: model.roots,
 		placement: model.placement.view(shell.preview),
 		saves: model.saves.view(root_prefab(model).groups),
+		history: model.shell.history(),
 	}
 }
 
@@ -216,7 +223,8 @@ apply = |model, action| {
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
-		shortcut: model.shortcut,
+		save_shortcut: model.save_shortcut,
+		undo_shortcut: model.undo_shortcut,
 		widgets: { ..Panes.new(model.system), split: model.widgets.split },
 		controls: { ..controls, framing: Whole },
 	}
@@ -224,7 +232,7 @@ apply = |model, action| {
 		PickMode(mode) => { ..model, controls: { ..controls, mode } }
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
 		SetFraming(framing) => { ..model, controls: { ..controls, framing } }
-		OpenSource(name) => open(Source(name, model.shell.view().preview.prefab))
+		OpenSource(name) => open(Source(name, model.shell))
 		ReturnToRoot => match model.document {
 			Source({ parent, .. }) => open(Back(parent))
 			Root => model
@@ -237,38 +245,52 @@ apply = |model, action| {
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
 	# Both keys save on each system (ADR 0072).
-	{ shortcut, fired } = model.shortcut.update({ input, keys: [Key.code(S)], command: CmdOrCtrl })
-	is_saving = !fired.is_empty()
+	saving = model.save_shortcut.update({ input, keys: [Key.code(S)], command: CmdOrCtrl })
+	is_saving = !saving.fired.is_empty()
+	undoing = model.undo_shortcut.update({ input, keys: [Key.code(Z), Key.code(Y)], command: OfSystem(model.system) })
 	before = pane_context(model)
-	{ widgets, events, tree, typed, commands: copies } = Panes.update({ context: before, widgets: model.widgets, input, results, is_saving, dt })
+	asked = undo_of_keys({ fired: undoing.fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
+	{ widgets, events, tree, typed, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
-	entered = model.shell.step({ tree: [], properties: typed })
-	context = if (typed.is_empty()) before else pane_context({ ..model, shell: entered.model })
+	entered = if (typed.is_empty()) model.shell else model.shell.step({ tree: [], properties: typed }).model
+	context = if (typed.is_empty()) before else pane_context({ ..model, shell: entered })
 	placement = model.placement.step({
 		context: context.shell.preview,
-		input: if (model.document == Root) events else [],
+		input: match model.document {
+			Root => events
+			Source(_) => []
+		},
 	})
-	next = entered.model.step_with({
+	next = entered.step_with({
 		input: {
 			tree,
 			properties: Panes.edits(context, events),
 		},
 		extra: placement.commands.concat(Panes.theme_commands(context, events)),
+		# The press that applies a typed value can start a drag, which is another edit.
+		gesture: if (typed.is_empty()) gesture_of(input) else New,
 	})
-	is_edited = next.model.view().preview.prefab.groups != before.shell.preview.prefab.groups
+	way = if (asked.way == Stay) Panes.history_click(events) else asked.way
+	shell = match way {
+		Undo => next.model.undo()
+		Redo => next.model.redo()
+		Stay => next.model
+	}
+	is_edited = shell.view().preview.prefab.groups != before.shell.preview.prefab.groups
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
 	received = earlier.receive({ prefab: model.project.root, results: input.saves })
 	updated = {
 		..model,
 		saves: received.saves,
-		shell: next.model,
+		shell,
 		placement: placement.model,
 		widgets,
-		shortcut,
+		save_shortcut: saving.shortcut,
+		undo_shortcut: undoing.shortcut,
 		window: input.window,
-		changes: if (next.commands.is_empty() and typed.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
+		changes: if (next.commands.is_empty() and typed.is_empty() and way == Stay) model.changes else Preview.changes(model.manifest, shell.view().preview),
 	}
 	acted = Panes.actions(context, events).fold(updated, apply)
 	if Panes.is_save_click(context, events) or is_saving {
@@ -277,6 +299,38 @@ step = |model, input, results, dt| {
 	} else {
 		{ model: acted, commands: received.commands.concat(copies) }
 	}
+}
+
+# Typed text is the last thing that the person did, so the undo keys drop it
+# first and a redo waits for it. An edit without any gives way, because its field
+# would keep the number from before the undo.
+undo_of_keys : { fired : List(U16), is_shifted : Bool, system : Widget.System, history : Panes.History, widgets : Panes.Widgets } -> { way : [Stay, Undo, Redo], widgets : Panes.Widgets }
+undo_of_keys = |{ fired, is_shifted, system, history, widgets }| {
+	is_typed = widgets.name.is_changed() or widgets.number.is_changed()
+	ended = { ..widgets, name: widgets.name.cancel(), number: widgets.number.cancel() }
+	is_z = fired.contains(Key.code(Z))
+	# Y with the command key is no redo on macOS.
+	is_redo = if (is_z) is_shifted else !fired.is_empty() and system != MacOS
+	if is_redo {
+		if (is_typed or history.redo == Nothing) { way: Stay, widgets } else { way: Redo, widgets: ended }
+	} else if is_z and is_typed {
+		{ way: Stay, widgets: ended }
+	} else if is_z and history.undo != Nothing {
+		{ way: Undo, widgets: ended }
+	} else {
+		{ way: Stay, widgets }
+	}
+}
+
+# A step goes on with a gesture while the button or the key of the step before is
+# still down, and in the step in which the button goes up. A press starts a new one.
+gesture_of : Vocabulary.Input -> Shell.Gesture
+gesture_of = |{ held, pressed, pointer, .. }| {
+	modifiers = [LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper].map(Key.code)
+	keys = |codes| codes.drop_if(|code| modifiers.contains(code))
+	is_dragging = !pointer.held.is_empty() or !pointer.released.is_empty()
+	is_new = if (is_dragging) !pointer.pressed.is_empty() else keys(held).is_empty() or !keys(pressed).is_empty()
+	if (is_new) New else Same
 }
 
 notice : Ui.Theme, Str -> Vocabulary.Scene
@@ -650,7 +704,7 @@ expect {
 	actual =
 		\\Assets: ${launch(yard_config).assets}
 		\\Project: ${Str.inspect(has_text(open, "games/orchard"))}
-		\\Menu: ${Str.inspect(has_text(menu, "Save yard Open prefab/house_a"))}
+		\\Menu: ${Str.inspect(has_text(menu, "Save yard Undo Move HouseA Open prefab/house_a"))}
 		\\Village: ${Str.inspect(has_text(menu, "village"))}
 		\\Saves: ${Str.inspect(saves)}
 	actual ==
@@ -1517,4 +1571,178 @@ expect {
 	cut = send(typing, keys(X))
 	answers = [Copied, Refused].map(|copy| has_text(send(cut.model, { ..still, copies: [copy] }).model, "HouseA Group [0x"))
 	(send(typing, keys(C)).commands, cut.commands, answers) == ([Copy("HouseA")], [Copy("HouseA")], [False, True])
+}
+
+# Presses a letter with the keys that are held with it.
+chord : List(Key), Key -> Vocabulary.Input
+chord = |held, key| { ..still, held: held.append(key).map(Key.code), pressed: [Key.code(key)] }
+
+undo_keys = chord([LeftControl], Z)
+
+redo_keys = chord([LeftControl], Y)
+
+item_named : Model, Str -> Try(U64, [NotFound])
+item_named = |model, text| labels(view(click(model, "Prefab")?).ui, 0).find_first(|item| item.text == text).map_ok(|item| item.id)
+
+position_a : Model -> Str
+position_a = |model| match Editor.resolve(root_prefab(model), [11]) {
+	Ok({ group, .. }) => "${group.pos.x.to_str()}, ${group.pos.y.to_str()}, ${group.pos.z.to_str()}"
+	Err(NotFound) => "gone"
+}
+
+## The Prefab menu names the edit that Undo takes back and Redo makes again. The Scene, the numbers and the mark follow.
+expect {
+	selected = with_house_a(move_mode)?
+	moved = click(selected, "+0.5")?
+	undone = click(click(moved, "Prefab")?, "Undo Move HouseA")?
+	redone = click(click(undone, "Prefab")?, "Redo Move HouseA")?
+	offers = [selected, moved, undone, redone].map(|model| (item_named(model, "Undo Move HouseA").is_ok(), item_named(model, "Redo Move HouseA").is_ok()))
+	actual =
+		\\Offers: ${Str.inspect(offers)}
+		\\Undone: ${Str.inspect(view(undone) == view(selected))}
+		\\Redone: ${Str.inspect(view(redone) == view(moved))}
+		\\Saves nothing: ${Str.inspect(send(undone, save_keys).commands.len())}
+	actual ==
+		\\Offers: [(False, False), (True, False), (False, True), (True, False)]
+		\\Undone: True
+		\\Redone: True
+		\\Saves nothing: 0
+}
+
+## Each system has its own keys: Cmd+Z and Shift+Cmd+Z on macOS, and Ctrl+Z with Ctrl+Y or Ctrl+Shift+Z on the others. AltGr does nothing.
+expect {
+	cases = [MacOS, Windows, Other].map(
+		|system| {
+			edited = click(tap(click(loaded(init({ ..config, system }).model, "editor", assets), "HouseA")?, [move_mode]), "+0.5")?
+			undone = click(click(edited, "Prefab")?, "Undo Move HouseA")?
+			undoes = [chord([LeftSuper], Z), chord([LeftControl], Z), chord([RightControl, RightAlt], Z), chord([LeftSuper], Y), chord([LeftControl], Y)].map(|keys| position_a(send(edited, keys).model) == "4, 2, 1")
+			redoes = [chord([LeftSuper, LeftShift], Z), chord([LeftControl, RightShift], Z), chord([LeftControl], Y), chord([LeftSuper], Y)].map(|keys| position_a(send(undone, keys).model) == "4.5, 2, 1")
+			Ok((undoes, redoes))
+		},
+	)
+	mac = ([True, False, False, False, False], [True, False, False, False])
+	other = ([False, True, False, False, False], [False, True, True, False])
+	cases == [Ok(mac), Ok(other), Ok(other)]
+}
+
+## After a save, an undo is an edit like any other: the mark says Unsaved and the next save writes the old value. A redo has nothing to save again.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	sent = send(moved, save_keys)
+	saved = loaded(send(sent.model, answered(still, Saved)).model, "editor", file_after(sent.commands))
+	undone = send(saved, undo_keys).model
+	redone = send(undone, redo_keys).model
+	next = send(undone, save_keys).commands
+	actual =
+		\\Marks: ${Str.inspect([saved, undone, redone].map(|model| has_text(model, "Unsaved")))}
+		\\Position: ${position_a(undone)}
+		\\Next save: ${Str.inspect(next == saves_of([{ id: 11, pos: { x: 4.0, y: 2.0, z: 1.0 } }]))}
+		\\After the redo: ${Str.inspect(send(redone, save_keys).commands.len())}
+	actual ==
+		\\Marks: [False, True, False]
+		\\Position: 4, 2, 1
+		\\Next save: True
+		\\After the redo: 0
+}
+
+## During an edit, the undo keys first drop the typed text alone. The next press takes back the last edit of the Prefab.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	number = type_in(moved, { axis: "y", row: 0, text: "7" })?
+	name = rename(moved, { from: "HouseA", to: "Inn" })?
+	results = [number, name].map(
+		|typing| {
+			dropped = send(typing, undo_keys).model
+			undone = send(dropped, undo_keys).model
+			{ dropped: (dropped.widgets.number.is_editing(), dropped.widgets.name.is_editing(), position_a(dropped), has_text(dropped, "HouseA Group [0x")), undone: position_a(undone) }
+		},
+	)
+	results == List.repeat({ dropped: (False, False, "4.5, 2, 1", True), undone: "4, 2, 1" }, 2)
+}
+
+## A field with the edit and no typed text does not stop an undo, such as the next field after a Tab. The field then shows the old number. A redo waits for typed text and keeps it.
+expect {
+	next = press_key(type_in(click(opened, "HouseA")?, { axis: "x", row: 0, text: "9" })?, Tab)
+	undone = send(next, undo_keys).model
+	open = click_nth(undone, { text: "x", index: 0 })?
+	redone = send(open, redo_keys).model
+	typing = type_in(undone, { axis: "y", row: 0, text: "7" })?
+	waiting = send(typing, redo_keys).model
+	idle = click_nth(click(opened, "HouseA")?, { text: "x", index: 0 })?
+	actual =
+		\\Undone: ${position_a(next)} to ${position_a(undone)}
+		\\Shown: ${Str.inspect(has_text(undone, "POSITION x 4.0 y 2.0"))}
+		\\Redone: ${position_a(redone)}
+		\\Still typing: ${Str.inspect(view(waiting) == view(typing))}
+		\\Nothing to undo: ${Str.inspect(view(send(idle, undo_keys).model) == view(idle))}
+	actual ==
+		\\Undone: 9, 2, 1 to 4, 2, 1
+		\\Shown: True
+		\\Redone: 9, 2, 1
+		\\Still typing: True
+		\\Nothing to undo: True
+}
+
+## Each typed value, each click and each Snap has its own undo, also when the press of a click applied the typed value.
+expect {
+	typing = type_in(with_house_a(move_mode)?, { axis: "x", row: 0, text: "7.25" })?
+	stepped = click(typing, "+0.5")?
+	snapped = click(click(stepped, "+0.5")?, "Snap 1")?
+	walk = [0, 1, 2, 3, 4].map(|count| position_a(List.repeat({}, count).fold(snapped, |model, _| send(model, undo_keys).model)))
+	walk == ["8, 2, 1", "8.25, 2, 1", "7.75, 2, 1", "7.25, 2, 1", "4, 2, 1"]
+}
+
+## The undo of the village waits while a source is open, and goes on after the way back.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	source = send(click(moved, "Open source Prefab")?, undo_keys).model
+	back = click(source, "Back to village")?
+	{ source: item_named(source, "Undo Move HouseA").is_ok(), kept: position_a(back), offered: item_named(back, "Undo Move HouseA").is_ok(), undone: position_a(send(back, undo_keys).model) } == { source: False, kept: "4.5, 2, 1", offered: True, undone: "4, 2, 1" }
+}
+
+## After a reload without HouseA, the bar names the Group that Undo lost. The undo of HouseB still works, also when a source was open.
+expect {
+	moved = click(with_house_a(move_mode)?, "+0.5")?
+	both = click(click(moved, "HouseB")?, "+0.5")?
+	sent = send(both, save_keys)
+	saved = loaded(send(sent.model, answered(still, Saved)).model, "editor", file_after(sent.commands))
+	file = without_a(file_after(sent.commands))
+	from_source = click(loaded(click(click(saved, "HouseA")?, "Open source Prefab")?, "editor", file), "Back to village")?
+	warning = "Undo can no longer change HouseA."
+	seen = [loaded(saved, "editor", file), from_source].map(
+		|model| {
+			undone = send(model, undo_keys).model
+			(has_text(model, warning), item_named(model, "Undo Move HouseB").is_ok(), send(undone, save_keys).commands == saves_of([{ id: 44, pos: { x: 4.0, y: 2.0, z: 1.0 } }]), item_named(undone, "Undo Move HouseA").is_ok(), has_text(send(undone, save_keys).model, warning))
+		},
+	)
+	seen == List.repeat((True, True, True, False, False), 2)
+}
+
+## A held button or key goes on with its gesture until it goes up. A new press starts another one, and a modifier alone is no gesture.
+expect {
+	point = |{ held, pressed, released }| { ..still, pointer: { ..still.pointer, held, pressed, released } }
+	keys = |{ held, pressed }| { ..still, held: held.map(Key.code), pressed: pressed.map(Key.code) }
+	new = [
+		still,
+		point({ held: [0], pressed: [0], released: [] }),
+		point({ held: [], pressed: [0], released: [0] }),
+		keys({ held: [Right], pressed: [Right] }),
+		keys({ held: [LeftSuper, LeftShift], pressed: [] }),
+	]
+	same = [
+		point({ held: [0], pressed: [], released: [] }),
+		point({ held: [], pressed: [], released: [0] }),
+		{ ..point({ held: [0], pressed: [], released: [] }), pressed: [Key.code(LeftShift)] },
+		keys({ held: [Right], pressed: [] }),
+		keys({ held: [Right, LeftShift], pressed: [LeftShift] }),
+	]
+	(new.map(gesture_of), same.map(gesture_of)) == (new.map(|_| New), same.map(|_| Same))
+}
+
+## A long Group name does not make the menu wider than the window.
+expect {
+	long = "House".repeat(40)
+	named = press_key(rename(click(opened, "HouseA")?, { from: "HouseA", to: long })?, Enter)
+	item = labels(view(click(named, "Prefab")?).ui, 0).find_first(|label| label.id == PanelId.undo)?
+	item.text.starts_with("Undo Rename HouseHouse") and item.text.ends_with("...") and Ui.measure(item.text, Ui.dark.fonts.text.body).width < 330.0
 }
