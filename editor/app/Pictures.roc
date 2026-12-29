@@ -33,7 +33,7 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 		looked = pictures.entries.map(
 			|entry| {
 				is_there = entry.is_asked and drawn.contains(entry.id)
-				is_fresh = !is_new_clear and (entry.is_fresh or is_there)
+				is_fresh = entry.is_broken or (!is_new_clear and (entry.is_fresh or is_there))
 				{ ..entry, is_fresh, has_picture: entry.has_picture or is_there, is_asked: !is_new_clear and entry.is_asked }
 			},
 		)
@@ -45,7 +45,7 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 		is_done = |entry| match entry.pack {
 			NoPack => False
 			Loading(_) => !is_wanted(entry)
-			Loaded(_) => !is_chosen(entry) and (entry.is_fresh or !is_wanted(entry))
+			Loaded(_) => entry.is_broken or (!is_chosen(entry) and (entry.is_fresh or !is_wanted(entry)))
 		}
 		done = ordered.keep_if(is_done).concat(ordered.drop_first(limit))
 		left = ordered.take_first(limit).map(|entry| if (is_done(entry)) { ..entry, pack: NoPack, is_asked: False } else entry)
@@ -56,7 +56,7 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 				Loaded(_) => entry.is_drawing() and list.any(|each| each.name == entry.name)
 			},
 		)
-		needs_pack = |entry| entry.pack == NoPack and is_wanted(entry) and (!entry.is_fresh or (is_chosen(entry) and !entry.is_broken()))
+		needs_pack = |entry| entry.pack == NoPack and is_wanted(entry) and (!entry.is_fresh or (is_chosen(entry) and !entry.is_broken))
 		next = if (is_busy or is_at_work) Err(NotFound) else left.find_first(needs_pack)
 		{ count, entries, loads } = match next {
 			Ok({ name, .. }) => {
@@ -85,7 +85,9 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 		entries = pictures.entries.map(
 			|entry| if entry.pack_name() == Ok(pack) {
 				is_same = entry.files == files and entry.is_fresh
-				{ ..entry, pack: Loaded(pack), files, subject: subject_of(manifest, entry.name), is_fresh: is_same, is_asked: False }.when_broken()
+				subject = subject_of(manifest, entry.name)
+				read = { ..entry, pack: Loaded(pack), files, subject, is_asked: False }
+				if (subject.prefab == 0) { ..read, is_broken: True, is_fresh: True, has_picture: False } else { ..read, is_broken: False, is_fresh: is_same }
 			} else if entry.files.any(is_changed) {
 				{ ..entry, is_fresh: False, is_asked: False }
 			} else {
@@ -112,7 +114,7 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 				Err(NoPicture)
 			},
 		)
-		turning = entries.keep_if(|entry| entry.is_loaded() and !entry.is_broken() and chosen.any(|each| each.name == entry.name)).map(
+		turning = entries.keep_if(|entry| entry.is_loaded() and !entry.is_broken and chosen.any(|each| each.name == entry.name)).map(
 			|entry| scene_of(entry.subject, { id: preview, clear, turn, update: OnChange }),
 		)
 		turning.concat(still)
@@ -120,7 +122,7 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 
 	## The ids of the Prefabs that did not load.
 	broken : Pictures -> List(U64)
-	broken = |{ entries, .. }| entries.keep_if(|entry| entry.is_broken()).map(|entry| entry.id)
+	broken = |{ entries, .. }| entries.keep_if(|entry| entry.is_broken).map(|entry| entry.id)
 
 	## The angles of the preview in radians, on top of those of a picture in the
 	## list.
@@ -141,8 +143,8 @@ Subject : { prefab : U32, centre : Vec3.Vec3, radius : F32 }
 
 # `is_asked` is true after a view that asked the host for a new picture. The
 # `drawn` of a step before that is for the old one. `files` are the Prefabs that
-# the picture shows.
-Entry := { id : U64, name : Str, pack : [NoPack, Loading(Str), Loaded(Str)], subject : Subject, files : List(File), is_asked : Bool, is_fresh : Bool, has_picture : Bool }.{
+# the picture shows. A broken Prefab did not load.
+Entry := { id : U64, name : Str, pack : [NoPack, Loading(Str), Loaded(Str)], subject : Subject, files : List(File), is_asked : Bool, is_fresh : Bool, has_picture : Bool, is_broken : Bool }.{
 	pack_name : Entry -> Try(Str, [NoName])
 	pack_name = |entry| match entry.pack {
 		Loading(name) => Ok(name)
@@ -156,22 +158,14 @@ Entry := { id : U64, name : Str, pack : [NoPack, Loading(Str), Loaded(Str)], sub
 		_ => False
 	}
 
-	# A Prefab that did not load has nodes in no Manifest.
-	is_broken : Entry -> Bool
-	is_broken = |entry| !entry.files.is_empty() and entry.subject.prefab == 0
-
 	is_drawing : Entry -> Bool
-	is_drawing = |entry| entry.is_loaded() and !entry.is_fresh and !entry.is_broken()
-
-	# There is nothing to wait for.
-	when_broken : Entry -> Entry
-	when_broken = |entry| if (entry.is_broken()) { ..entry, is_fresh: True, has_picture: False } else entry
+	is_drawing = |entry| entry.is_loaded() and !entry.is_fresh and !entry.is_broken
 
 	is_eq : _
 }
 
 new_entry : Pictures.Wanted -> Entry
-new_entry = |{ id, name }| { id, name, pack: NoPack, subject: { prefab: 0, centre: Vec3.zero, radius: 1.0 }, files: [], is_asked: False, is_fresh: False, has_picture: False }
+new_entry = |{ id, name }| { id, name, pack: NoPack, subject: { prefab: 0, centre: Vec3.zero, radius: 1.0 }, files: [], is_asked: False, is_fresh: False, has_picture: False, is_broken: False }
 
 prefabs : Manifest -> List(File)
 prefabs = |manifest| manifest.keep_oks(
@@ -266,6 +260,10 @@ yard = { id: 3.U64, name: "prefab/yard" }
 file : Pictures.Wanted, Vec3.Vec3 -> Manifest
 file = |{ id, name }, pos| manifest_of([{ name, id: 40 + id.to_u32_wrap(), nodes: [crate(pos)] }])
 
+# The host gives a file that did not load id 0 and no nodes.
+failed_file : Pictures.Wanted -> Manifest
+failed_file = |{ name, .. }| [{ name, id: 0, clips: [], scatters: [], size: { w: 0, h: 0 }, duration: 0.0, content: Plain }]
+
 shows = |chosen, list| { chosen: [chosen], list, clear: white, drawn: [], is_busy: False }
 
 asks : Pictures, Pictures.Wanted -> List({ id : U64, update : [OnChange, Keep] })
@@ -344,15 +342,24 @@ expect {
 	)
 }
 
-## A Prefab that did not load has no picture, holds up no other one and does not load again.
+## A Prefab that did not load has no picture and gives its Pack back at once. It holds up no other one and does not load again, also with another theme.
 expect {
-	failed = first.pictures.loaded({ pack: "picture 1", manifest: manifest_of([{ name: "prefab/tree", id: 0, nodes: [] }]) }).step(shows(tree, [tree, inn]))
-	(failed.pictures.broken(), asks(failed.pictures, tree), failed.commands, failed.pictures.step(shows(inn, [tree, inn])).commands) == (
-		[1],
-		[],
-		[Load({ pack: "picture 2", assets: ["prefab/inn"] })],
-		[Unload("picture 1")],
-	)
+	dark = { r: 0.0, g: 0.0, b: 0.0 }
+	failed = first.pictures.loaded({ pack: "picture 1", manifest: failed_file(tree) }).step(shows(tree, [tree, inn]))
+	other = failed.pictures.step({ ..shows(inn, [tree, inn]), clear: dark })
+	alone = first.pictures.loaded({ pack: "picture 1", manifest: failed_file(tree) }).step({ ..shows(tree, [tree]), clear: dark })
+	actual =
+		\\Broken: ${Str.inspect(failed.pictures.broken())}
+		\\Asks: ${Str.inspect(asks(failed.pictures, tree))}
+		\\Commands: ${Str.inspect(failed.commands)}
+		\\Another choice and theme: ${Str.inspect((other.commands, other.pictures.broken()))}
+		\\Another theme at once: ${Str.inspect((alone.commands, alone.pictures.step({ ..shows(tree, [tree]), clear: dark }).commands))}
+	actual ==
+		\\Broken: [1]
+		\\Asks: []
+		\\Commands: [Unload("picture 1"), Load({ assets: ["prefab/inn"], pack: "picture 2" })]
+		\\Another choice and theme: ([], [1])
+		\\Another theme at once: ([Unload("picture 1")], [])
 }
 
 ## The host has room for 64 pictures, so the oldest ones go.
