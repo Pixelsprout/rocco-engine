@@ -5,19 +5,21 @@ import pf.Vocabulary exposing [Command]
 
 ## The Groups as the open Prefab's file holds them, and the state of the last
 ## save. An edit is a difference from the file, so a failed save loses nothing.
+## `lost` names each Group whose edit ended because the file has no such Group.
 Saves :: {
 	file : List(Editor.Group),
 	last : [Idle, Sent(List(Edit)), Done, Failed(Str)],
+	lost : List(Str),
 }.{
 
 	## The fields of one Group that the person changed, as `SavePrefab` takes
 	## them. `Keep` leaves what the file holds.
 	Edit : { id : U64, pos : [Keep, Set(Vec3.Vec3)], rot : [Keep, Set(Quat.Quat)], scale : [Keep, Set(Vec3.Vec3)] }
 
-	View : { is_unsaved : Bool, result : [NoResult, Saved, NotSaved(Str)] }
+	View : { is_unsaved : Bool, result : [NoResult, Saved, NotSaved(Str)], lost : List(Str) }
 
 	start : List(Editor.Group) -> Saves
-	start = |groups| { file: groups, last: Idle }
+	start = |groups| { file: groups, last: Idle, lost: [] }
 
 	## A new edit makes the last result old. A save that waits for its result
 	## goes on.
@@ -27,17 +29,24 @@ Saves :: {
 		_ => { ..saves, last: Idle }
 	}
 
-	## Read the result of the save that waits, if this step has it.
-	receive : Saves, { prefab : Str, results : List({ prefab : Str, result : [Saved, Failed(Vocabulary.SaveError)] }) } -> Saves
+	## Read the result of the save that waits, if this step has it. One Group
+	## that the file lost would stop every save, so the others go again alone.
+	## That second save makes the host read the file, also with no Group left,
+	## and `reload` then names the lost one.
+	receive : Saves, { prefab : Str, results : List({ prefab : Str, result : [Saved, Failed(Vocabulary.SaveError)] }) } -> { saves : Saves, commands : List(Command) }
 	receive = |saves, { prefab, results }| {
 		sent = match saves.last {
 			Sent(edits) => edits
-			_ => return saves
+			_ => return { saves, commands: [] }
 		}
-		match results.find_first(|each| each.prefab == prefab) {
-			Err(NotFound) => saves
-			Ok({ result: Saved, .. }) => { file: with_edits(saves.file, sent), last: Done }
-			Ok({ result: Failed(error), .. }) => { ..saves, last: Failed(reason(error, saves.file)) }
+		match results.keep_if(|each| each.prefab == prefab).last() {
+			Err(_) => { saves, commands: [] }
+			Ok({ result: Saved, .. }) => {
+				last = if (sent.is_empty()) Idle else Done
+				{ saves: { ..saves, file: with_edits(saves.file, sent), last }, commands: [] }
+			}
+			Ok({ result: Failed(UnknownGroup(id)), .. }) if sent.any(|edit| edit.id == id) => request(saves, { prefab, edits: sent.drop_if(|edit| edit.id == id) })
+			Ok({ result: Failed(error), .. }) => { saves: { ..saves, last: Failed(reason(error, saves.file)) }, commands: [] }
 		}
 	}
 
@@ -45,18 +54,16 @@ Saves :: {
 	send : Saves, Editor.Prefab -> { saves : Saves, commands : List(Command) }
 	send = |saves, prefab| {
 		edits = unsaved(saves, prefab.groups)
-		if edits.is_empty() {
-			return { saves, commands: [] }
-		}
-		{ saves: { ..saves, last: Sent(edits) }, commands: [SavePrefab({ prefab: prefab.name, groups: edits })] }
+		if (edits.is_empty()) { saves, commands: [] } else request({ ..saves, lost: [] }, { prefab: prefab.name, edits })
 	}
 
 	## The file changed. Take each value from it that the person has not
-	## edited since the last known file.
+	## edited since the last known file. An edit never moves to another Group.
 	reload : Saves, { file : List(Editor.Group), open : List(Editor.Group) } -> { saves : Saves, groups : List(Editor.Group) }
 	reload = |saves, { file, open }| {
-		saves: { ..saves, file },
-		groups: with_edits(file, unsaved(saves, open)),
+		edits = unsaved(saves, open)
+		lost = edits.keep_if(|edit| find(file, edit.id).is_err()).map(|edit| name_of(open, edit.id))
+		{ saves: { ..saves, file, lost: saves.lost.concat(lost) }, groups: with_edits(file, edits) }
 	}
 
 	view : Saves, List(Editor.Group) -> View
@@ -69,8 +76,15 @@ Saves :: {
 				Failed(text) => NotSaved(text)
 				_ => NoResult
 			},
+			lost: saves.lost,
 		}
 	}
+}
+
+request : Saves, { prefab : Str, edits : List(Saves.Edit) } -> { saves : Saves, commands : List(Command) }
+request = |saves, { prefab, edits }| {
+	saves: { ..saves, last: Sent(edits) },
+	commands: [SavePrefab({ prefab, groups: edits })],
 }
 
 unsaved : Saves, List(Editor.Group) -> List(Saves.Edit)
@@ -114,17 +128,19 @@ find = |groups, id| groups.find_first(|group| local_id(group.path) == id)
 local_id : Editor.Path -> U64
 local_id = |path| path.last() ?? crash "Saves.local_id: a Group has an empty Path"
 
+name_of : List(Editor.Group), U64 -> Str
+name_of = |groups, id| find(groups, id).map_ok(|group| group.name) ?? "Group ${id.to_str()}"
+
 # The host names the whole path of the file. The bar has room for its name.
 reason : Vocabulary.SaveError, List(Editor.Group) -> Str
 reason = |error, groups| {
-	name = |id| find(groups, id).map_ok(|group| group.name) ?? "Group ${id.to_str()}"
 	short = |text| text.split_first("assets/prefabs/").map_ok(|{ after, .. }| after) ?? text
 	match error {
 		BadPrefab(text) => short(text)
-		NotFinite(id) => "${name(id)} has a number that is not finite"
+		NotFinite(id) => "${name_of(groups, id)} has a number that is not finite"
 		NotLoaded => "The Prefab is not loaded"
 		NotSupported(text) => text
-		UnknownGroup(id) => "The file has no Group ${name(id)}"
+		UnknownGroup(id) => "The file has no Group ${name_of(groups, id)}"
 		WriteFailed(text) => short(text)
 	}
 }
@@ -178,3 +194,13 @@ expect [
 	"The file has no Group HouseA",
 	"disk full",
 ]
+
+## Only an edited Group is a loss. A Group that comes back under its id under another parent keeps its edit.
+expect {
+	other = { ..house, path: [4], name: "HouseB" }
+	saves = Saves.start([house, other])
+	gone = saves.reload({ file: [], open: [moved, other] })
+	child = { ..house, path: [4, 9] }
+	placed = saves.reload({ file: [other, child], open: [moved, other] })
+	{ lost: gone.saves.view([]).lost, groups: placed.groups, kept: placed.saves.view(placed.groups).lost } == { lost: ["HouseA"], groups: [other, { ..child, pos: moved.pos }], kept: [] }
+}

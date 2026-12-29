@@ -93,6 +93,11 @@ keeps those changes and the Editor then shows them, also for a Group that you
 edited too. If you both changed the same field of one Group, such as its
 position, the save writes your value.
 
+If someone removed a Group that you edited, or gave it another id, the save
+still writes your other edits. The Tree then shows the file, and the menu bar
+says **The edit of HouseA had no Group to go to.** until your next save. The
+Editor never writes that edit to another Group.
+
 `source/icons.svg` draws the logo and the tool icons of
 `assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
 with a transparent background.
@@ -158,6 +163,9 @@ editor/app/editor.bin /tmp/village prefab/village
    `chmod u+w /tmp/village/assets/prefabs` and save again.
 4. Remove the last line of the copied `village.json` and save an edit. The
    menu bar says that the file is not JSON, and the file does not change.
+5. Start again on a new copy. Move HouseB and HouseA, change the id of HouseA
+   in the copied `village.json`, then save. The file gets only the HouseB edit,
+   and the menu bar names HouseA beside **Saved**.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

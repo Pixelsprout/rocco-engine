@@ -309,7 +309,7 @@ menu_bar = |context, { buttons, icons, width }| {
 }
 
 save_status : Saves.View, F32 -> Element
-save_status = |{ is_unsaved, result }, room| {
+save_status = |{ is_unsaved, result, lost }, room| {
 	mark = |title, color| {
 		label = Theme.plain(title, { size: Small, color: Theme.text })
 		{
@@ -325,10 +325,18 @@ save_status = |{ is_unsaved, result }, room| {
 		} else {
 			{ parts: [], width: 0.0 }
 		}
-	error = match result {
-		NotSaved(reason) => [Text(Ui.fit_text(Theme.plain("Not saved. ${reason}", { size: Small, color: Theme.x }), room - badge.width))]
-		_ => []
-	}
+	problems = List.join([
+		match lost {
+			[] => []
+			[name] => ["The edit of ${name} had no Group to go to."]
+			_ => ["The edits of ${Str.join_with(lost, ", ")} had no Group to go to."]
+		},
+		match result {
+			NotSaved(reason) => ["Not saved. ${reason}"]
+			_ => []
+		},
+	])
+	error = if (problems.is_empty()) [] else [Text(Ui.fit_text(Theme.plain(Str.join_with(problems, " "), { size: Small, color: Theme.x }), room - badge.width))]
 	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, error.concat(badge.parts))
 }
 

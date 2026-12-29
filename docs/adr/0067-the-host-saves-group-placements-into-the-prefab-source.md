@@ -26,6 +26,9 @@ same file, so a save must not reformat it or drop their work.
   edit that someone made since the Load stays in the file.
 - One save is all or nothing. With no Groups, the host changes no text and
   still reads the file again, so an app can ask for the tree on disk.
+- If a save fails with `UnknownGroup`, the Editor sends the other edits again
+  without that Group. The new tree then has no such Group, and the Editor
+  names each Group whose edit had no Group to go to.
 - The host edits the text. It replaces only a number that reads back as
   another F32. It adds a field only when the value is not the one that the
   node already has. All other bytes stay.
@@ -60,6 +63,8 @@ same file, so a save must not reformat it or drop their work.
   changed since then.
 - A new id for the saved Prefab. Rejected: the Scene draws nothing until
   the game handles `loaded`, and every outer Prefab must build again.
+- The host skips a Group that the file does not have. Rejected: the save
+  would report `Saved` for an edit that it did not write.
 - The result as a Port message. Rejected: ports carry text from a Driver,
   and a typed result needs no parser.
 - A second `loaded` with an error in it. Rejected: `loaded` reports what

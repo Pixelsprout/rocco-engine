@@ -321,9 +321,10 @@ step = |model, input, results, _dt| {
 	is_edited = next.model.view().preview.prefab.groups != context.shell.preview.prefab.groups
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
+	received = earlier.receive({ prefab: model.project.root, results: input.saves })
 	updated = {
 		..model,
-		saves: earlier.receive({ prefab: model.project.root, results: input.saves }),
+		saves: received.saves,
 		shell: next.model,
 		placement: placement.model,
 		buttons: pointer.buttons,
@@ -336,9 +337,9 @@ step = |model, input, results, _dt| {
 	acted = actions.fold(updated, apply)
 	if actions.contains(Save) or is_save_shortcut(input) {
 		{ saves, commands } = acted.saves.send(root_prefab(acted))
-		{ model: { ..acted, saves }, commands }
+		{ model: { ..acted, saves }, commands: received.commands.concat(commands) }
 	} else {
-		{ model: acted, commands: [] }
+		{ model: acted, commands: received.commands }
 	}
 }
 
@@ -1166,4 +1167,70 @@ expect {
 		},
 	)
 	{ seen, source: shows(loaded(source, "editor", file), "house_a Source Prefab"), only_a } == { seen: [True, True], source: True, only_a: [11] }
+}
+
+saves_of : List({ id : U64, pos : Vec3.Vec3 }) -> List(Command)
+saves_of = |moves| [SavePrefab({ prefab: village, groups: moves.map(|{ id, pos }| { id, pos: Set(pos), rot: Keep, scale: Keep }) })]
+
+# The file after someone removed HouseA from it.
+without_a : Manifest -> Manifest
+without_a = |manifest| manifest.map(
+	|entry| match entry.content {
+		Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.drop_if(|node| node.path.starts_with([11]))) }
+		_ => entry
+	},
+)
+
+no_group : Vocabulary.Input
+no_group = answered(still, Failed(UnknownGroup(11)))
+
+lost_a = "The edit of HouseA had no Group to go to"
+
+## A save goes on without a Group that the file lost. The bar names it, and the Tree shows the file.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	both = click(click(moved, "HouseB")?, "+0.5")?
+	b_pos = { x: 4.5, y: 2.0, z: 1.0 }
+	file = without_a(saved_file([{ id: 44, pos: b_pos }]))
+	sent = send(both, save_keys)
+	again = send(sent.model, no_group)
+	before = send(loaded(again.model, "editor", file), answered(still, Saved)).model
+	after = loaded(send(again.model, answered(still, Saved)).model, "editor", file)
+	edited = click(before, "+0.5")?
+	actual =
+		\\First: ${Str.inspect(sent.commands == saves_of([{ id: 44, pos: b_pos }, { id: 11, pos: moved_a }]))}
+		\\Second: ${Str.inspect(again.commands == saves_of([{ id: 44, pos: b_pos }]))}
+		\\Same view: ${Str.inspect(view(before) == view(after))}
+		\\Lost: ${Str.inspect(shows(before, lost_a))}
+		\\Saved: ${Str.inspect(shows(before, "Saved") and !shows(before, "Unsaved"))}
+		\\HouseA in the Tree: ${Str.inspect(click(before, "HouseA").is_ok())}
+		\\HouseB: ${Str.inspect(shows(before, "POSITION x 4.5 y 2.0 z 1.0"))}
+		\\Lost after an edit: ${Str.inspect(shows(edited, lost_a))}
+		\\Lost after the next save: ${Str.inspect(shows(send(edited, save_keys).model, lost_a))}
+	actual ==
+		\\First: True
+		\\Second: True
+		\\Same view: True
+		\\Lost: True
+		\\Saved: True
+		\\HouseA in the Tree: False
+		\\HouseB: True
+		\\Lost after an edit: True
+		\\Lost after the next save: False
+}
+
+## If the lost Group had the only edit, the Editor reads the file again and does not say Saved.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	again = send(send(moved, save_keys).model, no_group)
+	seen = loaded(send(again.model, answered(still, Saved)).model, "editor", without_a(assets))
+	{ commands: again.commands, lost: shows(seen, lost_a), saved: shows(seen, "Saved") } == { commands: saves_of([]), lost: True, saved: False }
+}
+
+## A lost Group keeps its edit while the second save fails.
+expect {
+	moved = click(with_house_a(move_tool)?, "+0.5")?
+	again = send(send(moved, save_keys).model, no_group).model
+	failed = send(again, answered(still, Failed(WriteFailed("disk full")))).model
+	{ reason: shows(failed, "Not saved. disk full"), edit: shows(failed, "POSITION x 4.5 y 2.0 z 1.0"), next: send(failed, save_keys).commands } == { reason: True, edit: True, next: saves_of([{ id: 11, pos: moved_a }]) }
 }
