@@ -862,7 +862,9 @@ applies to it. A replacement Draw, Collider or Speaker with id 0 takes the
 hash id. A path that the Prefab does not hold logs once.
 
 The host keeps an expansion cache keyed on the placed id, the Prefab id
-with its generation, and the scale. The cache is derived from the asset
+with its generation, the scale and a revision. The revision changes when a
+Pack loads or unloads and when a save replaces a Prefab, so an entry never
+keeps an id from before. The cache is derived from the asset
 and the placement, not from a Scene, so the host still builds no Scene
 from the last one. With no Changes, the Group's children are the cached
 list. With Changes, the host copies the cached leaves into reused

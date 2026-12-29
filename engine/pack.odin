@@ -119,8 +119,8 @@ Packs :: struct {
 	worlds:         [dynamic]World,
 	chunks:         [dynamic]Chunk_Slot,
 	world_revision: u64,
-	// Changes when a save replaces a Prefab and when its Packs loaded again,
-	// so no expansion from before stays in use.
+	// Changes when a save replaces a Prefab and when a Pack loads or unloads,
+	// because either can change the id that a name in a Prefab has.
 	prefab_revision: u64,
 	// A bad Chunk name and a nested World log once by name. An Unload of a
 	// World whose Chunk Packs stay logs once by World name, and so does a
@@ -363,7 +363,6 @@ pack_load_again :: proc(p: ^Packs, pack: string, assets: []string, allocator: me
 	}
 	delete(name, p.allocator)
 	delete(held, p.allocator)
-	p.prefab_revision += 1
 	return lines
 }
 
@@ -441,6 +440,7 @@ pack_load :: proc(p: ^Packs, pack: string, assets: []string, allocator: mem.Allo
 	if len(l.requests) > 0 { p.shader_revision_set = false }
 	if p.asked == nil { p.asked = make(map[string][]string, p.allocator) }
 	p.asked[strings.clone(pack, p.allocator)] = pack_names_clone(p, assets)
+	p.prefab_revision += 1
 	return l.lines[:], true
 }
 
@@ -527,6 +527,7 @@ pack_unload :: proc(p: ^Packs, pack: string) -> (ok: bool) {
 	pack_forget_names(p, pack)
 	delete(name, p.allocator)
 	delete(held, p.allocator)
+	p.prefab_revision += 1
 	return true
 }
 

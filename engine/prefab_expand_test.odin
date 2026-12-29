@@ -626,3 +626,81 @@ test_expand_placed_id_0_logs_once_and_expands :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(expand_children(t, out[1])), 5)
 	testing.expect_value(t, out[0].payload.group._0.id, prefab_node_id(0, nil))
 }
+
+@(test)
+test_expand_finds_a_mesh_that_loads_after_its_table_was_full :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	g_fake.meshes.count = SMALL_MESHES - 1
+	fake_step_with(&s, fake_load("filler", "mesh/z"))
+	outer := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/outer")), "prefab/outer")
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+
+	testing.expect_value(t, expand_leaves(t, &cache, expand_placed(9, outer))[0].payload.draw.mesh, 0)
+
+	// A save loads the room again, and the table is still full.
+	fake_step_with(&s, fake_save("prefab/outer"))
+	testing.expect_value(t, expand_leaves(t, &cache, expand_placed(9, outer))[0].payload.draw.mesh, 0)
+
+	fake_step_with(&s, fake_unload("filler"))
+	x := fake_step_with(&s, fake_load("late", "mesh/x"))[0].id
+	testing.expect(t, x != 0)
+	testing.expect_value(t, expand_leaves(t, &cache, expand_placed(9, outer))[0].payload.draw.mesh, x)
+
+	// The room never held the mesh, so its id goes with the late Pack.
+	fake_step_with(&s, fake_unload("late"))
+	testing.expect_value(t, expand_leaves(t, &cache, expand_placed(9, outer))[0].payload.draw.mesh, 0)
+}
+
+@(test)
+test_expand_cache_stays_bounded_when_the_scale_changes_each_step :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	shed := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/shed")), "prefab/shed")
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+
+	for step in 1 ..= 20 {
+		size := f32(step)
+		leaves := expand_leaves(t, &cache, expand_placed(3, shed, scale = {size, size, size}))
+		testing.expect_value(t, leaves[0].payload.draw.pos, Vec3{0, 2 * size, 0})
+		// This step's entry and the one that the Scene before points at.
+		testing.expect(t, len(cache.entries) <= 2)
+	}
+}
+
+@(test)
+test_expand_negative_scale_mirrors_only_the_positions_directly_under_it :: proc(t: ^testing.T) {
+	dir := expand_test_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+	shed := expand_test_id(t, fake_step_with(&s, fake_load("room", "prefab/shed")), "prefab/shed")
+	cache: Prefab_Cache
+	prefab_cache_init(&cache, context.allocator)
+	defer prefab_cache_destroy(&cache)
+
+	leaves := expand_leaves(t, &cache, expand_placed(3, shed, scale = {-2, 1, 1}))
+
+	testing.expect_value(t, leaves[4].payload.speaker.at.payload.at.pos, Vec3{-4, 0, 0})
+	// The Wall is under a Group, so its own offset does not mirror.
+	testing.expect_value(t, leaves[1].payload.collider.pos, Vec3{2, 0, 1})
+	testing.expect_value(t, leaves[1].payload.collider.shape.payload.box, Vec3{2, 2, 0.5})
+	testing.expect_value(t, leaves[2].payload.draw.scale, Vec3{2, 1, 1})
+}
