@@ -6,6 +6,7 @@ import sg "../sokol-odin/sokol/gfx"
 import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -19,6 +20,10 @@ Fake_Platform_Calls :: struct {
 	submits:                int,
 	first_frames:           int,
 	commits_at_first_frame: int,
+	// The text of each Copy that reached the platform, in the temp allocator.
+	copied:                 [dynamic]string,
+	// Makes the platform refuse each Copy.
+	refuses_copies:         bool,
 }
 
 // Guarded by the Roc heap test lock, as g_fake is.
@@ -62,6 +67,13 @@ fake_platform :: proc(frame_duration: f64) -> Frame_Platform {
 			g_fake_platform.commits_at_first_frame = g_fake_platform.commits
 		},
 		request_quit = proc() {g_fake_platform.quits += 1},
+		put_clipboard = proc(text: string) -> bool {
+			if g_fake_platform.copied == nil {
+				g_fake_platform.copied = make([dynamic]string, context.temp_allocator)
+			}
+			append(&g_fake_platform.copied, strings.clone(text, context.temp_allocator))
+			return !g_fake_platform.refuses_copies
+		},
 	}
 }
 

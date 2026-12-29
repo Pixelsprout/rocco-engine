@@ -4,6 +4,8 @@ app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", 
 # message back on the same port. A left click on the button Tells click.
 # A left click outside the UI casts a ray under the pointer, and the next
 # step Tells pick with the Collider it hit, or none, and Logs it.
+# It Tells typed text on typed and a paste on paste. Cmd+C or Ctrl+C copies the
+# HUD text, and the next step Tells copy with the result.
 
 import cam.Camera as Cam
 import mesh.Mesh as Mesh
@@ -11,6 +13,7 @@ import ui.Ui
 import pf.Vocabulary exposing [Command, Manifest]
 import pf.Draw
 import pf.Input
+import pf.Key
 import pf.Launch
 import pf.Light
 import pf.MouseButton
@@ -36,7 +39,7 @@ step = |model, input, results, _dt| {
 	echoed = reply(model, results)
 	{
 		model: { ..echoed.model, aim: aim(input, results) },
-		commands: List.join([echoed.commands, clicks(input, results), picked(model, results)]),
+		commands: List.join([echoed.commands, clicks(input, results), picked(model, results), typed(input), copies(model, input)]),
 	}
 }
 
@@ -92,6 +95,26 @@ reply : Model, Vocabulary.QueryResults -> { model : Model, commands : List(Comma
 reply = |model, results| {
 	msgs = Port.messages(results, "echo")
 	{ model: { ..model, heard: model.heard.concat(msgs) }, commands: msgs.map(|msg| Port.tell("echo", msg)) }
+}
+
+typed : Vocabulary.Input -> List(Command)
+typed = |input| {
+	text = if (input.text == "") [] else [Port.tell("typed", input.text)]
+	pastes = input.pastes.map(
+		|paste| match paste {
+			Pasted(words) => Port.tell("paste", words)
+			TooLarge => Port.tell("paste", "too large")
+		},
+	)
+	List.join([text, pastes])
+}
+
+copies : Model, Vocabulary.Input -> List(Command)
+copies = |model, input| {
+	shortcut = [LeftSuper, RightSuper, LeftControl, RightControl].any(|key| Key.held(input, key))
+	copy = if (shortcut and Key.pressed(input, C)) [Copy(hud_text(model))] else []
+	results = input.copies.map(|result| Port.tell("copy", Str.inspect(result)))
+	List.join([copy, results])
 }
 
 sky_light : Vocabulary.Light
@@ -184,3 +207,14 @@ expect step(aiming, Input.empty, { ..QueryResults.empty, rays: [cube_hit] }, 0.0
 
 # The step after a Raycast that hit nothing Tells pick none.
 expect step(aiming, Input.empty, QueryResults.empty, 0.0).commands == [Port.tell("pick", "none"), Log("picked none")]
+
+idle : Model
+idle = { heard: ["last"], aim: Idle }
+
+expect typed({ ..Input.empty, text: "hé", pastes: [Pasted("a\nb"), TooLarge] }) == [Port.tell("typed", "hé"), Port.tell("paste", "a\nb"), Port.tell("paste", "too large")]
+expect typed(Input.empty) == []
+
+# Ctrl+C copies the HUD text. C alone copies nothing.
+expect copies(idle, { ..Input.empty, held: [Key.code(LeftControl)], pressed: [Key.code(C)] }) == [Copy("last")]
+expect copies(idle, { ..Input.empty, pressed: [Key.code(C)] }) == []
+expect copies(idle, { ..Input.empty, copies: [Copied, Refused] }) == [Port.tell("copy", "Copied"), Port.tell("copy", "Refused")]

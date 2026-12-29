@@ -47,7 +47,8 @@ Driver := [].{
 	## The Input for count steps. An empty field is left out of the request.
 	## Each gamepad and the pointer are objects as guide/bridge.md gives
 	## them. With no gamepads, no pad is connected. OutsideWindow sends no
-	## pointer, so the pointer is outside the window.
+	## pointer, so the pointer is outside the window. The first step gets the
+	## text and the paste.
 	Step := {
 		count : U64 ?? 1,
 		held : List(Str) ?? [],
@@ -55,6 +56,8 @@ Driver := [].{
 		mouse : [Still, Moved({ dx : F64, dy : F64 })] ?? Still,
 		gamepads : List(JsonValue) ?? [],
 		pointer : [OutsideWindow, Pointer(JsonValue)] ?? OutsideWindow,
+		text : Str ?? "",
+		paste : [NoPaste, Paste(Str)] ?? NoPaste,
 	}.{
 		is_eq : _
 	}
@@ -147,6 +150,11 @@ Driver := [].{
 						match step.pointer {
 							Pointer(pointer) => [member("pointer", pointer)]
 							OutsideWindow => []
+						},
+						if (step.text == "") [] else [member("text", JsonValue.String(step.text))],
+						match step.paste {
+							Paste(text) => [member("paste", JsonValue.String(text))]
+							NoPaste => []
 						},
 					])
 
@@ -379,6 +387,9 @@ expect {
 	actual = [request_text(Step({ gamepads: [pad] })), request_text(Step({ pointer: Pointer(pointer) }))]
 	actual == ["{\"op\":\"step\",\"n\":1,\"gamepads\":[{\"slot\":1,\"held\":[\"South\"],\"left_stick\":[0,1]}]}", "{\"op\":\"step\",\"n\":1,\"pointer\":{\"x\":5,\"y\":6,\"tap\":[\"Left\"]}}"]
 }
+
+## An empty text is left out, and an empty paste is not the same as no paste.
+expect request_text(Step({ text: "hi", paste: Paste("") })) == "{\"op\":\"step\",\"n\":1,\"text\":\"hi\",\"paste\":\"\"}"
 
 ## hello sends devices only when they are on.
 expect {
