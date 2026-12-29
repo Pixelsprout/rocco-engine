@@ -258,12 +258,14 @@ theme_of = |model| model.shell.view().preview.theme
 apply : Model, Panes.Action -> Model
 apply = |model, action| {
 	controls = model.controls
-	# The next document starts with its own camera and Tree position.
+	# The next document starts with its own camera and Tree position, in Panes
+	# of the same size.
 	open = |destination| {
 		..open_prefab({ manifest: model.manifest, project: model.project, theme: theme_of(model) }, destination),
 		placement: model.placement,
 		saves: model.saves,
 		window: model.window,
+		widgets: { ..Panes.idle, split: model.widgets.split },
 		controls: { ..controls, framing: Whole },
 	}
 	match action {
@@ -374,7 +376,7 @@ view = |model| {
 	}
 	{
 		..Scene.empty,
-		camera: ScenePane.frame(base, model.window),
+		camera: ScenePane.frame(base, { window: model.window, left: Panes.scene_left(model.widgets, model.window.width) }),
 		environment: {
 			..Scene.empty.environment,
 			clear: ScenePane.rgb(ScenePane.in_scene(theme.scene)),
@@ -1004,6 +1006,56 @@ expect {
 		Vec3.length(Vec3.sub(camera_now.eye, camera_now.target))
 	}
 	distance(close) < distance(selected) and view(back).camera == view(selected).camera
+}
+
+# A step with the left button held at `x`, on the handle of the Split.
+hold_handle : F32, List(U8) -> Vocabulary.Input
+hold_handle = |x, pressed| { ..still, pointer: { ..Input.empty.pointer, x, y: 500.0, held: [0], pressed } }
+
+# The handle is at 291 to 297 in the first window. A drag moves it to `x`, over
+# the row of HouseB, and lets go there.
+drag_handle : Model, F32 -> Try({ held : Model, after : Model }, [NotFound])
+drag_handle = |model, x| {
+	row = labels(view(model).ui, 0).find_first(|item| item.text == "HouseB")?
+	start = tap_with(model, { input: hold_handle(294.0, [0]), over: [Panes.split_id] }).model
+	held = tap_with(start, { input: hold_handle(x, []), over: [row.id, Panes.tree_id] }).model
+	let_go = { ..still, pointer: { ..Input.empty.pointer, x, y: 500.0, released: [0] } }
+	Ok({ held, after: tap_with(held, { input: let_go, over: [row.id, Panes.tree_id] }).model })
+}
+
+## A drag of the handle resizes the Tree and moves the framing to the new Scene pane, in the same step and after it. It keeps the selection and the camera's target.
+expect {
+	selected = click(opened, "HouseA")?
+	framed = |model, left| view(model).camera == ScenePane.frame(selected.camera, { window: { width: 1440.0, height: 900.0 }, left })
+	wide = drag_handle(selected, 494.0)?
+	narrow = drag_handle(selected, 0.0)?
+	actual =
+		\\At first: ${Str.inspect(framed(selected, 304.0))}
+		\\Wide: ${Str.inspect([wide.held, wide.after].map(|model| framed(model, 504.0)))}
+		\\Narrow: ${Str.inspect([narrow.held, narrow.after].map(|model| framed(model, 220.0)))}
+		\\Same documents: ${Str.inspect([wide.after, narrow.after].map(|model| model.shell.view() == selected.shell.view() and model.camera == selected.camera))}
+	actual ==
+		\\At first: True
+		\\Wide: [True, True]
+		\\Narrow: [True, True]
+		\\Same documents: [True, True]
+}
+
+## The Tree keeps its width when a source opens and on the way back.
+expect {
+	wide = drag_handle(click(opened, "HouseA")?, 494.0)?.after
+	source = click(wide, "Open source Prefab")?
+	models = [wide, source, click(source, "Back to village")?]
+	models.map(|model| Panes.scene_left(model.widgets, 1440.0)) == [504.0, 504.0, 504.0]
+}
+
+## A window too small for a wide Tree shrinks it, and gives it back when the window grows.
+expect {
+	wide = drag_handle(opened, 794.0)?.after
+	resize = |model, width| send(model, { ..still, window: { width, height: 900.0 } }).model
+	small = resize(wide, 960.0)
+	models = [wide, small, resize(small, 1440.0)]
+	models.map(|model| Panes.scene_left(model.widgets, model.window.width)) == [804.0, 427.0, 804.0]
 }
 
 ## Shrinking a Group stops before a box could collapse.

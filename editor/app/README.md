@@ -35,7 +35,8 @@ own Scene. No game process is needed. The rest of this page uses the village.
 
 The Tree is the Pane on the left. The rest of the window is the Scene pane,
 where the Edit modes, the Properties card and the snap capsule float over the
-Scene.
+Scene. Drag the handle between them to make the Tree wider or narrower. The
+camera moves to keep the same view in the middle of the Scene pane.
 
 1. Click **HouseA** in the Tree. The row opens to show the nested house and
    the ten windows authored alongside it. The Scene outlines the Group and
