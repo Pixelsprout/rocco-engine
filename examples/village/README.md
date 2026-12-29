@@ -137,6 +137,8 @@ It keeps placement outside the mesh vertices.
 Edit the `pos`, `rot` and `scale` of a house Group there, or save it from an editing tool.
 The converter keeps those three fields and writes every other placement from the source scene.
 Run `python3 examples/village/source/validate.py` after an edit.
+Run `roc examples/village/checks/saved_edit.roc /tmp/saved-edit` to check that a saved edit moves HouseA, its windows and its walls in the game.
+The [saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md) records a run on macOS.
 Run `python3 examples/village/source/test_prefabs.py` after a change to the converter.
 
 ## Credits and terms
