@@ -28,7 +28,8 @@ BridgeCheck := [].{
 		\\  pong                  the scoreboard is a Panel tree; South pauses
 		\\  widgets               drag, wheel, focus, accordion, dropdown, menus,
 		\\                        icon tools, tree, tabs, value fields, icon,
-		\\                        and a held arrow key that repeats
+		\\                        a held arrow key that repeats, a checkbox,
+		\\                        a slider and nested split Panes
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -332,6 +333,27 @@ tree_thumb_point = { x: 924, y: 230 }
 
 widgets_tree_id : I64
 widgets_tree_id = 40
+
+# The lamp's Split, at x 16 to 436 and y 288 to 524. Its handle is at x 223 to
+# 229, and the inner one at y 449 to 455. The slider is at x 28 to 211, with
+# its thumb at x 111 to 127 for the first value, 50.
+lit_id : I64
+lit_id = 70
+
+slider_id : I64
+slider_id = 71
+
+lit_point : Point
+lit_point = { x: 60, y: 316 }
+
+slider_thumb_point : Point
+slider_thumb_point = { x: 119, y: 386 }
+
+panes_point : Point
+panes_point = { x: 226, y: 480 }
+
+rows_point : Point
+rows_point = { x: 332, y: 452 }
 
 # The icon Button is 48 pixels square, first in the Images row at the top right.
 icon_point : Point
@@ -1212,6 +1234,8 @@ drive_widgets! = |bridge, out| {
 	_ = send!(bridge, Step({ tap: ["Left"] }))?
 	check_level!(bridge, { level: 15, what: "a tap of Left lowers the level once" })?
 
+	drive_lamp!(bridge, out)?
+
 	_ = send!(bridge, Quit)?
 	Ok({})
 }
@@ -1268,6 +1292,65 @@ drive_tree! = |bridge| {
 	valued = tells(tap_at!(bridge, values_point)?)
 	page = ui_strings(widgets_ui!(bridge)?)
 	check!(valued == ["clicked 31"] and page.contains("mesh/lamp") and !page.contains("Lamp 8"), "a click on the Values tab shows the value fields: ${Str.inspect(valued)}")
+}
+
+drive_lamp! = |bridge, out| {
+	marks! = || {
+		parts = Checks.items_at(find_element(widgets_ui!(bridge)?, lit_id)?, ["Panel", "children"])?
+		Ok(Checks.items_at(parts.first() ?? JsonValue.Null, ["Panel", "children"])?.len())
+	}
+	before = marks!()?
+	cleared = tells(tap_at!(bridge, lit_point)?)
+	after = marks!()?
+	check!((before, cleared, after) == (1, ["clicked 70"], 0), "a click on the checkbox clears it: ${Str.inspect((before, cleared, after))}")?
+	_ = send!(bridge, Step({ tap: ["Space"] }))?
+	check!(marks!()? == 0, "Space does nothing to a checkbox without the focus")?
+
+	# 50 of the 167 pixels of travel are 29.9 of 100, and the step is 5.
+	drag!(bridge, slider_thumb_point, [{ x: slider_thumb_point.x + 50, y: 300 }])?
+	check_text!(bridge, "Brightness 80", "a drag of the thumb by 50 pixels, off the slider, adds 30")?
+	_ = send!(bridge, Step({ tap: ["Left"] }))?
+	check_text!(bridge, "Brightness 75", "the drag gives the slider the focus, and Left takes one step")?
+	check_level!(bridge, { level: 15, what: "the slider keeps Left from the level" })?
+	_ = send!(bridge, Step({ count: 117, held: ["Right"] }))?
+	check_text!(bridge, "Brightness 100", "a held Right repeats and stops at the end")?
+	_ = send!(bridge, Step({ tap: ["Home"] }))?
+	check_text!(bridge, "Brightness 0", "Home goes to the other end")?
+	_ = tap_at!(bridge, { x: 200, y: 386 })?
+	check_text!(bridge, "Brightness 10", "a press on the track moves a tenth toward the pointer")?
+	_ = send!(bridge, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+	_ = send!(bridge, Step({ tap: ["Space"] }))?
+	check!(marks!()? == 1, "Shift-Tab focuses the checkbox, and Space checks it")?
+
+	check_text!(bridge, "207 x 161", "each handle starts at its ratio")?
+	drag!(bridge, panes_point, [{ x: 276, y: 480 }])?
+	check_text!(bridge, "157 x 161", "a drag of the handle by 50 pixels takes them from the second Pane")?
+	drag!(bridge, { x: 276, y: 480 }, [{ x: -300, y: 700 }])?
+	check_text!(bridge, "254 x 161", "a drag out of the window stops at the first Pane's minimum of 160")?
+	width = Checks.number_at(find_panel(widgets_ui!(bridge)?, slider_id)?, ["width", "Fixed"])?
+	check!(width == 136, "the slider follows the width of its Pane: ${width.to_str()}")?
+	drag!(bridge, { x: rows_point.x, y: rows_point.y }, [{ x: 600, y: -300 }, { x: 600, y: rows_point.y - 50 }])?
+	check_text!(bridge, "254 x 111", "the inner handle moves on the other axis, and follows the pointer back from outside")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-split")))?
+	Ok({})
+}
+
+# Presses at `from`, holds the left button at each point and lets go at the
+# last one.
+drag! = |bridge, from, points| {
+	_ = send!(bridge, hover(from))?
+	_ = send!(bridge, point_step(from, held_left))?
+	for point in points {
+		_ = send!(bridge, point_step(point, held_left))?
+	}
+	_ = send!(bridge, hover(points.last() ?? from))?
+	Ok({})
+}
+
+check_text! = |bridge, text, what| {
+	shown = ui_strings(widgets_ui!(bridge)?)
+	check!(shown.contains(text), "${what}: ${Str.inspect(shown.keep_if(|str| str.contains(" x ") or str.starts_with("Brightness")))}")
 }
 
 tree_y = |ui| Checks.number_at(find_panel(ui, widgets_tree_id)?, ["overflow", "Scroll", "y"])

@@ -9,7 +9,8 @@ import pf.Vocabulary exposing [Camera, DebugLine, Node]
 import ui.Ui
 
 ## The Pane between the Tree and the right edge. The Scene fills the whole
-## window, so the camera aims past the Tree's column.
+## window, so the camera aims past the Tree's column, whose width the person
+## can change.
 ScenePane := [].{
 	Window : { width : F32, height : F32 }
 
@@ -18,16 +19,14 @@ ScenePane := [].{
 	margin : F32
 	margin = 20.0
 
-	left : F32
-	left = 304.0
-
 	bar_height : F32
 	bar_height = 44.0
 
 	## Move a camera made for a whole 16:9 window so that its target sits at
-	## the centre of the Scene pane and the same view fits inside it.
-	frame : Camera, Window -> Camera
-	frame = |camera, window| {
+	## the centre of the Scene pane and the same view fits inside it. `left` is
+	## the pane's left edge in the window.
+	frame : Camera, { window : Window, left : F32 } -> Camera
+	frame = |camera, { window, left }| {
 		width = F32.max(window.width - left - margin, 1.0)
 		height = F32.max(window.height - bar_height - margin * 2.0, 1.0)
 		arm = Vec3.sub(camera.eye, camera.target)
@@ -135,8 +134,8 @@ project = |{ camera, window }, point| {
 	{ x: window.width / 2.0 + Vec3.dot(ray, right) * focal, y: window.height / 2.0 - Vec3.dot(ray, up) * focal }
 }
 
-## The target lands at the centre of the Scene pane, (862, 472), and a point at
-## the old left edge of the window stays right of the Tree.
+## The target lands at the centre of the Scene pane, and a point at the old left
+## edge of the window stays right of the Tree, for a narrow and a wide Tree.
 expect {
 	camera = {
 		eye: { x: 0.0, y: 0.0, z: 10.0 },
@@ -145,8 +144,11 @@ expect {
 		fov_y: 1.0,
 	}
 	window = { width: 1440.0, height: 900.0 }
-	framed = ScenePane.frame(camera, window)
-	center = project({ camera: framed, window }, Vec3.zero)
-	edge = project({ camera: framed, window }, { x: -9.7, y: 0.0, z: 0.0 })
-	(center.x - 862.0).abs() < 0.1 and (center.y - 472.0).abs() < 0.1 and edge.x > 304.0
+	fits = |left, center_x| {
+		framed = ScenePane.frame(camera, { window, left })
+		center = project({ camera: framed, window }, Vec3.zero)
+		edge = project({ camera: framed, window }, { x: -9.7, y: 0.0, z: 0.0 })
+		(center.x - center_x).abs() < 0.1 and (center.y - 472.0).abs() < 0.1 and edge.x > left
+	}
+	fits(304.0, 862.0) and fits(704.0, 1062.0)
 }
