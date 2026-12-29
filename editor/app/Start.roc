@@ -1,3 +1,4 @@
+import ProjectPath
 import pf.Config
 import pf.Vocabulary
 
@@ -15,6 +16,10 @@ Start := [].{
 		[folder] | [folder, _] => "${folder}/assets"
 		_ => ""
 	}
+
+	## The folder that the Editor started in. A run that keeps nothing has none.
+	started_in : Vocabulary.Config -> [NoFolder, Folder(ProjectPath)]
+	started_in = |config| if (config.folder == "") NoFolder else Folder(ProjectPath.trusted(config.folder))
 
 	## The Prefabs of the project. The Editor's own assets hold none.
 	prefabs : Vocabulary.Config -> List(Str)

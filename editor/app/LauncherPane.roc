@@ -65,7 +65,7 @@ content = |shown| {
 	ui = shown.theme.ui
 	match shown.opening {
 		Opening(path) => {
-			words = [Text(body(ui, { str: "Opening ${ProjectPath.name(path)}", color: ui.text }))].concat(Lines.of(code(ui, path), shown.layout.width))
+			words = [Text(body(ui, { str: "Opening ${path.name()}", color: ui.text }))].concat(Lines.of(code(ui, path.to_str()), shown.layout.width))
 			[Panel({ ..column, height: Ui.grow, gap: 6.0, child_align: { x: Center, y: Center } }, words)]
 		}
 		_ => match (shown.layout.side, shown.form) {
@@ -153,12 +153,12 @@ card = |{ theme: { ui, .. }, layout, chosen, widgets: { buttons, focus, .. }, ..
 	theme = { ..ui, button: ui.surface, radius: { ..ui.radius, button: ui.radius.card } }
 	inner = layout.card.width - 28.0
 	time = code(ui, if (found == Missing) "Missing" else opened.short)
-	name = Ui.fit_text(body(ui, { str: ProjectPath.name(path), color: ui.text }), inner - Ui.measure_text(time).width - 12.0)
+	name = Ui.fit_text(body(ui, { str: path.name(), color: ui.text }), inner - Ui.measure_text(time).width - 12.0)
 	names = Panel(
 		{ ..column, gap: 2.0, pad: { left: 4.0, right: 4.0, top: 0.0, bottom: 0.0 } },
 		[
 			Panel({ ..Ui.default_panel, width: Ui.grow, child_align: { x: Start, y: Center } }, [Text(name), space, Text(time)]),
-			Text(Ui.fit_text_start(code(ui, ProjectPath.parent(path)), inner)),
+			Text(Ui.fit_text_start(code(ui, path.parent().to_str()), inner)),
 		],
 	)
 	Panel(
@@ -175,10 +175,10 @@ card = |{ theme: { ui, .. }, layout, chosen, widgets: { buttons, focus, .. }, ..
 }
 
 # Two letters on a colour that follows the path, so a project keeps its look.
-picture : Ui.Theme, { path : Str, found : Launcher.Found } -> Ui.Node
+picture : Ui.Theme, { path : ProjectPath, found : Launcher.Found } -> Ui.Node
 picture = |ui, { path, found }| {
 	fill = { ..column, height: Ui.grow, radius: 8.0, gap: 4.0, child_align: { x: Center, y: Center } }
-	letters = |color| Text({ ..title(ui, ProjectPath.letters(path)), size: 48.0, color })
+	letters = |color| Text({ ..title(ui, path.letters()), size: 48.0, color })
 	wrong = |words| Panel({ ..fill, background: ui.field, border: ui.border }, [letters(ui.detail_text), Text(body(ui, { str: words, color: ui.error }))])
 	match found {
 		Project => Panel({ ..fill, background: color_of(path) }, [letters(Ui.srgb(0xeceef2))])
@@ -191,9 +191,9 @@ picture = |ui, { path, found }| {
 colors_of_letters : List(U32)
 colors_of_letters = [0x1f4e79, 0x6a3a84, 0x2f6650, 0x7a3d57, 0x3b3f8f, 0x24606b, 0x6b5a1e, 0x5a4632]
 
-color_of : Str -> Ui.Rgba
+color_of : ProjectPath -> Ui.Rgba
 color_of = |path| {
-	hash = path.to_utf8().fold(7.U64, |sum, byte| (sum * 31 + byte.to_u64()).rem_by(9973))
+	hash = path.to_str().to_utf8().fold(7.U64, |sum, byte| (sum * 31 + byte.to_u64()).rem_by(9973))
 	Ui.srgb(colors_of_letters.get(hash.rem_by(colors_of_letters.len())) ?? crash "color_of: the index is in the list")
 }
 
@@ -217,7 +217,7 @@ no_match = |shown| {
 	{ theme: { ui, .. }, layout, query, system, .. } = shown
 	clear = button(shown, { id: ids.clear_query, label: "Clear the search", look: Raised })
 	words = if ProjectPath.is_like(query) {
-		path = ProjectPath.read(query, system) ?? query.trim()
+		path = ProjectPath.read(query, system).map_ok(ProjectPath.to_str) ?? query.trim()
 		List.join([
 			[Text(title(ui, "This folder is not in the list")), Text(Ui.fit_text_start(code(ui, path), layout.width - 40.0))],
 			refusal(shown, layout.width.min(520.0)),
@@ -276,7 +276,7 @@ side = |shown| {
 		NoCard => [Text(small(ui, "No project is selected."))]
 		Chosen({ path, last, opened: time, found, .. }) => {
 			room = Gallery.side_width - ui.pad.card.left - ui.pad.card.right
-			top = Widget.column(ui.gap.parts, Lines.of(title(ui, ProjectPath.name(path)), room).concat(Lines.of(code(ui, path), room)))
+			top = Widget.column(ui.gap.parts, Lines.of(title(ui, path.name()), room).concat(Lines.of(code(ui, path.to_str()), room)))
 			remove = |look| wide_button(shown, { id: ids.remove, label: "Remove from the list", look })
 			part = |name, str| Card.section({ theme: ui, title: name, gap: ui.gap.parts }, Lines.of(code(ui, str), room))
 			match fault(found) {
@@ -322,7 +322,7 @@ strip = |shown| {
 				NoAssets => { str: "No assets folder", color: ui.error }
 				Unreadable(reason) => { str: "Folder not read. ${reason}", color: ui.error }
 			}
-			words = Widget.column(4.0, [Text(Ui.fit_text(body(ui, { str: ProjectPath.name(path), color: ui.text }), room)), Text(Ui.fit_text({ ..code(ui, str), color }, room))])
+			words = Widget.column(4.0, [Text(Ui.fit_text(body(ui, { str: path.name(), color: ui.text }), room)), Text(Ui.fit_text({ ..code(ui, str), color }, room))])
 			remove = button(shown, { id: ids.remove, label: "Remove", look: Flat })
 			List.join([[words, space, remove], if (found == Project) [button(shown, { id: ids.open, label: open_label(shown, "Open"), look: Active })] else []])
 		}
@@ -399,13 +399,13 @@ refusal = |shown, room| {
 		NoPath => says("Type or paste the path of a project folder.")
 		NoHome => says(ProjectPath.advice(NoHome, system))
 		NotFull => says(ProjectPath.advice(NotFull, system))
-		At(path, Missing) => says("There is no folder at ${path}.")
-		At(path, NoAssets) if ProjectPath.name(path) == "assets" => {
-			label = Ui.fit_text(body(ui, { str: "Open ${ProjectPath.name(ProjectPath.parent(path))}", color: ui.text }), room - 24.0).str
+		At(path, Missing) => says("There is no folder at ${path.to_str()}.")
+		At(path, NoAssets) if path.name() == "assets" => {
+			label = Ui.fit_text(body(ui, { str: "Open ${path.parent().name()}", color: ui.text }), room - 24.0).str
 			says("This is the assets folder. The project is the folder that holds it.").append(Panel(Ui.default_panel, [button(shown, { id: ids.holder, label, look: Raised })]))
 		}
-		At(path, NoAssets) => says("${path} has no assets folder in it, so it is not a project.")
-		At(path, Unreadable(reason)) => says("The Editor cannot look at ${path}. ${reason}")
+		At(path, NoAssets) => says("${path.to_str()} has no assets folder in it, so it is not a project.")
+		At(path, Unreadable(reason)) => says("The Editor cannot look at ${path.to_str()}. ${reason}")
 		At(_, Project) => []
 		Wrong({ says: words, taken: Project(_) }) => says(words).append(Panel(Ui.default_panel, [button(shown, { id: ids.holder, label: "Open that project", look: Raised })]))
 		Wrong({ says: words, .. }) => says(words)

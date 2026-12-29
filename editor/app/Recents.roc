@@ -1,3 +1,5 @@
+import ProjectPath
+
 ## The projects that the person opened, the newest first, and the saved values
 ## that keep them between two runs.
 ##
@@ -22,7 +24,7 @@
 ## Editor would lose, such as a new field, needs a new version.
 Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 
-	Project : { path : Str, last : Last, opened : I64 }
+	Project : { path : ProjectPath, last : Last, opened : I64 }
 
 	Last : [NoPrefab, Prefab(Str)]
 
@@ -65,7 +67,7 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 
 	## Remembers that a project is open, and gives the value to save. It takes the
 	## place of the value with the same path and keeps the last Prefab.
-	open : Recents, { path : Str, opened : I64 } -> { recents : Recents, saved : Saved }
+	open : Recents, { path : ProjectPath, opened : I64 } -> { recents : Recents, saved : Saved }
 	open = |recents, { path, opened }| {
 		Recents.(entries) = recents
 		key = newest_key(recents, path) ?? free_key(entries.map(|entry| entry.key), path)
@@ -76,11 +78,11 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 		}
 	}
 
-	last_of : Recents, Str -> Last
+	last_of : Recents, ProjectPath -> Last
 	last_of = |recents, path| recents.projects().find_first(|project| project.path == path).map_ok(|project| project.last) ?? NoPrefab
 
 	## Remembers the last Prefab of a project, and gives the value to save.
-	keep_last : Recents, { path : Str, last : Last } -> Try({ recents : Recents, saved : Saved }, [NoProject])
+	keep_last : Recents, { path : ProjectPath, last : Last } -> Try({ recents : Recents, saved : Saved }, [NoProject])
 	keep_last = |recents, { path, last }| {
 		Recents.(entries) = recents
 		key = newest_key(recents, path) ? |_| NoProject
@@ -96,7 +98,7 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 	## The list after the host said that the folder at `path` is the one at `real`.
 	## The newest value of that folder stays. `gone` are the keys of the others,
 	## to remove from the Store.
-	at_real : Recents, { path : Str, real : Str } -> { recents : Recents, gone : List(Str) }
+	at_real : Recents, { path : ProjectPath, real : ProjectPath } -> { recents : Recents, gone : List(Str) }
 	at_real = |recents, { path, real }| if path == real {
 		{ recents, gone: [] }
 	} else {
@@ -115,7 +117,7 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 	}
 
 	## The keys to remove so that a project is gone.
-	keys : Recents, Str -> List(Str)
+	keys : Recents, ProjectPath -> List(Str)
 	keys = |recents, path| known(recents).keep_if(|{ project, .. }| project.path == path).join_map(|{ key, .. }| with_last(key))
 
 	## The list after the Store removed a key.
@@ -133,7 +135,7 @@ last_key = |key| "prefab-${key.drop_prefix(prefix)}"
 with_last : Str -> List(Str)
 with_last = |key| [key, last_key(key)]
 
-newest_key : Recents, Str -> Try(Str, [NotFound])
+newest_key : Recents, ProjectPath -> Try(Str, [NotFound])
 newest_key = |recents, path| known(recents).keep_if(|{ project, .. }| project.path == path).sort_with(|a, b| newest_first(a.project, b.project)).first().map_ok(|{ key, .. }| key).map_err(|_| NotFound)
 
 known : Recents -> List({ key : Str, project : Recents.Project })
@@ -148,9 +150,9 @@ Line : { path : Str, prefab : Str, opened : I64 }
 
 # A key has at most 64 bytes. One that another value holds gets a number, so the
 # Editor keeps that value.
-free_key : List(Str), Str -> Str
+free_key : List(Str), ProjectPath -> Str
 free_key = |taken, path| {
-	first = "${prefix}${Str.from_utf8_lossy(Crypto.SHA256.hash(path.to_utf8()).to_hex().to_utf8().take_first(32))}"
+	first = "${prefix}${Str.from_utf8_lossy(Crypto.SHA256.hash(path.to_str().to_utf8()).to_hex().to_utf8().take_first(32))}"
 	List.from_iter((2.U64).to(taken.len() + 1)).fold(first, |key, number| if (taken.contains(key)) "${first}-${number.to_str()}" else key)
 }
 
@@ -169,7 +171,7 @@ read_value = |text| match text.split_on("\n").keep_if(|line| line.trim() != "") 
 }
 
 write_value : Recents.Project -> Str
-write_value = |{ path, last, opened }| "rocco-project 1\n${Json.to_str({ path, prefab: name_of(last), opened })}"
+write_value = |{ path, last, opened }| "rocco-project 1\n${Json.to_str({ path: path.to_str(), prefab: name_of(last), opened })}"
 
 name_of : Recents.Last -> Str
 name_of = |last| match last {
@@ -198,7 +200,7 @@ project_of = |line| {
 	parsed : Try(Line, [InvalidJson(Str)])
 	parsed = Json.parse(line)
 	match parsed {
-		Ok({ path, prefab, opened }) if path != "" => Ok({ path, last: if (prefab == "") NoPrefab else Prefab(prefab), opened })
+		Ok({ path, prefab, opened }) if path != "" => Ok({ path: ProjectPath.trusted(path), last: if (prefab == "") NoPrefab else Prefab(prefab), opened })
 		_ => Err(NotOurs)
 	}
 }
@@ -242,7 +244,7 @@ expect {
 
 ## A path keeps its spaces, quotes, backslashes, line breaks and characters outside ASCII. Its key fits in 64 bytes.
 expect {
-	paths = ["/a b/\"c\"", "C:\\games\\new", "/a\nb\tc\rd", "/h\u(e9)llo/\u(1f600)", "/long".repeat(200)]
+	paths = List.map(["/a b/\"c\"", "C:\\games\\new", "/a\nb\tc\rd", "/h\u(e9)llo/\u(1f600)", "/long".repeat(200)], ProjectPath.trusted)
 	store = store_of(paths.map(|path| { ..moss, path }))
 	read = Recents.read(store).projects().map(|project| project.path)
 	(paths.all(|path| read.contains(path)), read.len(), store.all(|{ key, .. }| key.count_utf8_bytes() <= 64)) == (True, 5, True)
@@ -290,7 +292,7 @@ expect {
 		\\Projects: ${Str.inspect(merged.recents.projects() == [{ ..link, path: village.path }, moss])}
 		\\Old value goes: ${Str.inspect(merged.gone == with_last(key_of(village.path)))}
 		\\Next open: ${Str.inspect(merged.recents.open({ path: village.path, opened: 1 }).saved.key == key_of(link.path))}
-		\\Old link goes: ${Str.inspect((turned.gone == with_last(key_of(link.path)), turned.recents.projects().map(|project| project.path)))}
+		\\Old link goes: ${Str.inspect((turned.gone == with_last(key_of(link.path)), turned.recents.projects().map(|project| project.path.to_str())))}
 		\\One path: ${Str.inspect(recents.at_real({ path: village.path, real: village.path }) == { recents, gone: [] })}
 	actual ==
 		\\Projects: True

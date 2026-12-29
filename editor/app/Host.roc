@@ -1,5 +1,6 @@
 import Launcher
 import NewProject
+import ProjectPath
 import pf.Input
 import pf.Vocabulary exposing [Command]
 
@@ -20,19 +21,26 @@ Host := [].{
 		restart_failures(input).map(|reason| NotOpened(reason)),
 		input.projects.map(
 			|{ folder, result }| match result {
-				Made => Made(folder)
-				Failed(error) => NotMade({ folder, failure: failure_of(error) })
+				Made => Made(ProjectPath.trusted(folder))
+				Failed(error) => NotMade({ folder: ProjectPath.trusted(folder), failure: failure_of(error) })
 			},
 		),
-		input.folders.map(|{ path, result }| Folder({ path, real: real_path(result) ?? path, found: found(result) })),
+		input.folders.map(|{ path, result }| Folder({ path: ProjectPath.trusted(path), real: ProjectPath.trusted(real_path(result) ?? path), found: found(result) })),
 	])
 
 	command : Launcher.Request -> Command
 	command = |request| match request {
-		Check(path) => CheckFolder(path)
-		Open({ folder, last: Prefab(name) }) => Restart([folder, name])
-		Open({ folder, last: NoPrefab }) => Restart([folder])
-		Make(order) => MakeProject(order)
+		Check(path) => CheckFolder(path.to_str())
+		Open({ folder, last: Prefab(name) }) => Restart([folder.to_str(), name])
+		Open({ folder, last: NoPrefab }) => Restart([folder.to_str()])
+		Make({ folder, name, engine }) => MakeProject({
+			folder: folder.to_str(),
+			name,
+			engine: match engine {
+				Released => Released
+				Local(path) => Local(path.to_str())
+			},
+		})
 		Save(saved) => SaveValue(saved)
 		Remove(key) => RemoveValue(key)
 		Copy(text) => Copy(text)

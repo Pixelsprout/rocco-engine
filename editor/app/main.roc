@@ -105,7 +105,7 @@ init = |config| {
 		}
 	}
 	choosing = |answers| {
-		launcher = Launcher.init({ folder: config.folder, system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } }).receive(answers).launcher
+		launcher = Launcher.init({ folder: Start.started_in(config), system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } }).receive(answers).launcher
 		{ model, commands } = begin("", Choosing(launcher))
 		{ model, commands: commands.append(load_own) }
 	}

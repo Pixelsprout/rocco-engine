@@ -71,7 +71,7 @@ Gallery := [].{
 	matches : List(Recents.Project), { query : Str, system : Widget.System } -> List(Recents.Project)
 	matches = |projects, { query, system }| {
 		words = if ProjectPath.is_like(query) {
-			[plain(ProjectPath.read(query, system) ?? query.trim().drop_prefix("~"), system)]
+			[plain(ProjectPath.read(query, system).map_ok(ProjectPath.to_str) ?? query.trim().drop_prefix("~"), system)]
 		} else {
 			plain(query, system).split_on(" ").drop_if(Str.is_empty)
 		}
@@ -80,7 +80,7 @@ Gallery := [].{
 		} else {
 			projects.keep_if(
 				|project| {
-					path = plain(project.path, system)
+					path = plain(project.path.to_str(), system)
 					words.all(|word| path.contains(word))
 				},
 			)
@@ -162,14 +162,14 @@ expect List.from_iter((0.U64).to(120)).all(
 	},
 )
 
-at : Str -> Recents.Project
+at : ProjectPath -> Recents.Project
 at = |path| { path, last: NoPrefab, opened: 0 }
 
 home : List(Recents.Project)
 home = ["/home/pip/games/village", "/home/pip/games/orchard-run", "/home/pip/archive/village", "/home/pip/games/Night Bus"].map(at)
 
 found : Str -> List(Str)
-found = |query| Gallery.matches(home, { query, system: MacOS }).map(|project| project.path.drop_prefix("/home/pip/"))
+found = |query| Gallery.matches(home, { query, system: MacOS }).map(|project| project.path.to_str().drop_prefix("/home/pip/"))
 
 ## Each word must be in the path, in any order and case. No words match all the projects.
 expect [found("vill"), found("VILLAGE arch"), found(" run "), found("night bus"), found("moss"), found("  ")] == [["games/village", "archive/village"], ["archive/village"], ["games/orchard-run"], ["games/Night Bus"], [], ["games/village", "games/orchard-run", "archive/village", "games/Night Bus"]]

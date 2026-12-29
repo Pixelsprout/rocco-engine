@@ -13,7 +13,7 @@ NewProject := [].{
 	Field : [Name, Parent, Copy]
 
 	## What the host needs to make the project.
-	Order : { folder : Str, name : Str, engine : [Released, Local(Str)] }
+	Order : { folder : ProjectPath, name : Str, engine : [Released, Local(ProjectPath)] }
 
 	## Why the host made nothing. The Str of `Other` is for the person.
 	Failure : [NoParent, NotEmpty, NoEngine, NoPath, Other(Str)]
@@ -24,15 +24,12 @@ NewProject := [].{
 	## The first parent folder is the one that the Editor started in. An app that
 	## starts from the desktop has the top folder of the disk there, so the folder
 	## of the newest project comes next.
-	start : { folder : Str, newest : [NoProject, Project(Str)] } -> Form
+	start : { folder : [NoFolder, Folder(ProjectPath)], newest : [NoProject, Project(ProjectPath)] } -> Form
 	start = |{ folder, newest }| {
-		parent = if folder != "" and ProjectPath.parent(folder) != folder {
-			folder
-		} else {
-			match newest {
-				Project(path) => ProjectPath.parent(path)
-				NoProject => ""
-			}
+		parent = match (folder, newest) {
+			(Folder(path), _) if path.parent() != path => path.to_str()
+			(_, Project(path)) => path.parent().to_str()
+			(_, NoProject) => ""
 		}
 		{ name: "", parent, engine: Released, copy: "" }
 	}
@@ -40,8 +37,12 @@ NewProject := [].{
 	## The new folder, for the person to see before the project is there.
 	preview : Form, Widget.System -> Str
 	preview = |{ name, parent, .. }, system| {
-		folder = folder_name(name)
-		ProjectPath.inside(ProjectPath.read(parent, system) ?? "...", { name: if (folder == "") "..." else folder, system })
+		typed = folder_name(name)
+		folder = if (typed == "") "..." else typed
+		match ProjectPath.read(parent, system) {
+			Ok(home) => home.inside({ name: folder, system }).to_str()
+			Err(_) => "...${ProjectPath.separator(system)}${folder}"
+		}
 	}
 
 	order : Form, Widget.System -> Try(Order, Wrong)
@@ -73,19 +74,19 @@ NewProject := [].{
 			Released => Released
 			Local => Local(path(copy, Copy, "Type or paste the path of a copy of the engine.")?)
 		}
-		Ok({ folder: ProjectPath.inside(home, { name: folder, system }), name, engine: from })
+		Ok({ folder: home.inside({ name: folder, system }), name, engine: from })
 	}
 
 	## What to change after a failure of the host.
 	wrong : Order, Failure -> Wrong
 	wrong = |{ folder, engine, .. }, failure| {
 		copy = match engine {
-			Local(path) => path
+			Local(path) => path.to_str()
 			Released => ""
 		}
 		match failure {
-			NoParent => { at: Parent, says: "There is no folder at ${ProjectPath.parent(folder)}." }
-			NotEmpty => { at: Name, says: "${folder} has files in it. Nothing changed. Use another name or parent folder." }
+			NoParent => { at: Parent, says: "There is no folder at ${folder.parent().to_str()}." }
+			NotEmpty => { at: Name, says: "${folder.to_str()} has files in it. Nothing changed. Use another name or parent folder." }
 			NoEngine => { at: Copy, says: "${copy} is not a copy of the engine. It needs a platform folder in it." }
 			NoPath => { at: Copy, says: "A project names its engine copy by a relative path, and there is none to ${copy}. Put both on one drive, in folders with no \", \\ or $ in their names." }
 			Other(says) => { at: Name, says }
@@ -161,7 +162,7 @@ expect {
 ## The first parent folder is the start folder, or else the folder of the newest project.
 expect {
 	newest = Project("/home/pip/games/village")
-	places = [{ folder: "/work", newest }, { folder: "/", newest }, { folder: "", newest }, { folder: "C:\\", newest: Project("C:\\games\\a") }, { folder: "", newest: NoProject }]
+	places = [{ folder: Folder("/work"), newest }, { folder: Folder("/"), newest }, { folder: NoFolder, newest }, { folder: Folder("C:\\"), newest: Project("C:\\games\\a") }, { folder: NoFolder, newest: NoProject }]
 	places.map(|place| NewProject.start(place).parent) == ["/work", "/home/pip/games", "/home/pip/games", "C:\\games", ""]
 }
 

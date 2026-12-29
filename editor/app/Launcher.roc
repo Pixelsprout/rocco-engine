@@ -31,17 +31,17 @@ Launcher :: {
 	clock : Opened.Clock,
 	theme : Editor.Theme,
 	recents : Recents,
-	folders : List({ path : Str, state : [Asked, Found(Found)] }),
+	folders : List({ path : ProjectPath, state : [Asked, Found(Found)] }),
 	window : Gallery.Window,
 	query : Str,
-	selected : Str,
+	selected : Choice,
 	# The project that a clear of the search goes back to.
-	kept : Str,
+	kept : Choice,
 	form : [NoForm, Form(Str), New(NewProject.Form)],
 	# The folder that the Editor started in.
-	folder : Str,
+	folder : [NoFolder, Folder(ProjectPath)],
 	refusal : Refusal,
-	opening : [Idle, Asking({ path : Str, from : Asker }), Making(NewProject.Order), Opening(Str)],
+	opening : [Idle, Asking({ path : ProjectPath, from : Asker }), Making(NewProject.Order), Opening(ProjectPath)],
 	failure : [NoFailure, NotSaved(Str), NotOpened(Str)],
 	widgets : Widgets,
 	clicks : DoubleClick,
@@ -58,22 +58,24 @@ Launcher :: {
 	## - `Save`: keep a value in the Store.
 	## - `Remove`: remove the value of a key from the Store.
 	## - `Copy`: put a text on the clipboard.
-	Request : [Check(Str), Open({ folder : Str, last : [NoPrefab, Prefab(Str)] }), Make(NewProject.Order), Save(Recents.Saved), Remove(Str), Copy(Str)]
+	Request : [Check(ProjectPath), Open({ folder : ProjectPath, last : [NoPrefab, Prefab(Str)] }), Make(NewProject.Order), Save(Recents.Saved), Remove(Str), Copy(Str)]
 
 	## `path` is the one of the `Check`, and `real` is the real path of its
 	## folder, or `path` again when there is none. `folder` is the one of the
 	## `Make`. The Str of `Removed` is the key. The Str of the others says why.
-	Answer : [Folder({ path : Str, real : Str, found : Found }), Made(Str), NotMade({ folder : Str, failure : NewProject.Failure }), Removed(Str), NotSaved(Str), NotOpened(Str)]
+	Answer : [Folder({ path : ProjectPath, real : ProjectPath, found : Found }), Made(ProjectPath), NotMade({ folder : ProjectPath, failure : NewProject.Failure }), Removed(Str), NotSaved(Str), NotOpened(Str)]
 
 	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, search : TextField, path : TextField, repeat : KeyRepeat, shortcut : Shortcut }
 
 	Asker : [Cards, Query, PathForm]
 
+	Choice : [NoProject, Project(ProjectPath)]
+
 	## Why a typed path does not open, or why a form makes no project. `Wrong`
 	## has the path of the project that is there already.
-	Refusal : [NoRefusal, NoPath, NoHome, NotFull, At(Str, Found), Wrong({ says : Str, taken : [NoFolder, Files(Str), Project(Str)] })]
+	Refusal : [NoRefusal, NoPath, NoHome, NotFull, At(ProjectPath, Found), Wrong({ says : Str, taken : [NoFolder, Files(ProjectPath), Project(ProjectPath)] })]
 
-	Card : { id : U64, path : Str, last : [NoPrefab, Prefab(Str)], opened : { short : Str, long : Str }, found : Found }
+	Card : { id : U64, path : ProjectPath, last : [NoPrefab, Prefab(Str)], opened : { short : Str, long : Str }, found : Found }
 
 	## All that shows. `cards` are the ones of the page, which holds the chosen
 	## one. `total` counts the projects and `count` the ones that match.
@@ -84,7 +86,7 @@ Launcher :: {
 		menus : List(MenuBar.Menu),
 		widgets : Widgets,
 		problems : List(Str),
-		opening : [Idle, Asking, Making, Opening(Str)],
+		opening : [Idle, Asking, Making, Opening(ProjectPath)],
 		query : Str,
 		search : TextField.Field,
 		total : U64,
@@ -97,11 +99,11 @@ Launcher :: {
 	}
 
 	## `saved` holds the values of the Store, and `folder` is the one that the
-	## Editor started in, or "".
-	init : { folder : Str, system : Widget.System, clock : Opened.Clock, saved : List(Recents.Saved), window : Gallery.Window } -> Launcher
+	## Editor started in.
+	init : { folder : [NoFolder, Folder(ProjectPath)], system : Widget.System, clock : Opened.Clock, saved : List(Recents.Saved), window : Gallery.Window } -> Launcher
 	init = |{ folder, system, clock, saved, window }| {
 		recents = Recents.read(saved)
-		first = recents.projects().first().map_ok(|project| project.path) ?? ""
+		first = choice_of(recents.projects().first())
 		launcher = {
 			system,
 			clock,
@@ -152,7 +154,7 @@ Launcher :: {
 		{ system, theme, query, widgets, .. } = launcher
 		layout = Gallery.layout(launcher.window)
 		found = matching(launcher)
-		index = found.find_first_index(|project| project.path == launcher.selected)
+		index = found.find_first_index(|project| launcher.selected == Project(project.path))
 		page = Gallery.page({ index: index ?? 0, count: found.len() }, layout)
 		cards = Gallery.on_page(found, { page: page.index, layout }).map(|project| card_of(launcher, project))
 		{
@@ -174,7 +176,7 @@ Launcher :: {
 			count: found.len(),
 			cards,
 			page,
-			chosen: match cards.find_first(|card| card.path == launcher.selected) {
+			chosen: match cards.find_first(|card| launcher.selected == Project(card.path)) {
 				Ok(card) => Chosen(card)
 				Err(_) => NoCard
 			},
@@ -208,7 +210,7 @@ Action : [
 	ClearSearch,
 	FocusCards,
 	Go(GridKeys.Way),
-	Pick(Str),
+	Pick(ProjectPath),
 	OpenChosen,
 	OpenQuery,
 	OpenForm(Str),
@@ -216,7 +218,7 @@ Action : [
 	Choose([Released, Local]),
 	CloseForm,
 	Submit,
-	OpenFolder(Str),
+	OpenFolder(ProjectPath),
 	Remove,
 	SwitchTheme,
 ]
@@ -239,7 +241,7 @@ act = |launcher, action| {
 		FocusCards => on(calm, PanelId.launcher.cards)
 		Go(way) => {
 			found = matching(calm)
-			index = found.find_first_index(|project| project.path == calm.selected) ?? 0
+			index = found.find_first_index(|project| calm.selected == Project(project.path)) ?? 0
 			match Gallery.move({ index, count: found.len() }, { layout: Gallery.layout(calm.window), way }) {
 				Search => on(calm, PanelId.launcher.search)
 				To(next) => match found.get(next) {
@@ -249,7 +251,10 @@ act = |launcher, action| {
 			}
 		}
 		Pick(path) => on(pick({ ..calm, form: NoForm }, path), PanelId.launcher.cards)
-		OpenChosen => if (matching(calm).any(|project| project.path == calm.selected)) ask(calm, { path: calm.selected, from: Cards }) else calm
+		OpenChosen => match chosen_of(calm) {
+			Ok({ path, .. }) => ask(calm, { path, from: Cards })
+			Err(NoProject) => calm
+		}
 		OpenQuery => open_text(calm, { text: calm.query, from: Query })
 		OpenForm(text) => {
 			# A second ask for the form keeps what the person typed.
@@ -260,7 +265,7 @@ act = |launcher, action| {
 			on(end_edits({ ..calm, form }), PanelId.launcher.path)
 		}
 		OpenNew => {
-			newest = calm.recents.projects().first().map_ok(|project| Project(project.path)) ?? NoProject
+			newest = choice_of(calm.recents.projects().first())
 			form = match calm.form {
 				New(old) => old
 				_ => NewProject.start({ folder: calm.folder, newest })
@@ -296,7 +301,10 @@ act = |launcher, action| {
 				},
 			},
 		)
-		Remove => if (matching(calm).any(|project| project.path == calm.selected)) calm.recents.keys(calm.selected).fold(calm, |all, key| send(all, Remove(key))) else calm
+		Remove => match chosen_of(calm) {
+			Ok({ path, .. }) => calm.recents.keys(path).fold(calm, |all, key| send(all, Remove(key)))
+			Err(NoProject) => calm
+		}
 		SwitchTheme => {
 			theme = Bar.other_theme(calm.theme)
 			send({ ..calm, theme }, Save(StoredTheme.write(theme)))
@@ -323,6 +331,15 @@ end_edits = |launcher| {
 matching : Launcher -> List(Recents.Project)
 matching = |{ recents, query, system, .. }| Gallery.matches(recents.projects(), { query, system })
 
+chosen_of : Launcher -> Try(Recents.Project, [NoProject])
+chosen_of = |launcher| matching(launcher).find_first(|project| launcher.selected == Project(project.path)).map_err(|_| NoProject)
+
+choice_of : Try(Recents.Project, _) -> Launcher.Choice
+choice_of = |project| match project {
+	Ok({ path, .. }) => Project(path)
+	Err(_) => NoProject
+}
+
 has_query : Launcher -> Bool
 has_query = |{ query, .. }| query.trim() != ""
 
@@ -332,19 +349,19 @@ search_for = |launcher, query| {
 	next = { ..launcher, query, kept: if (has_query(launcher)) launcher.kept else launcher.selected }
 	if has_query(next) {
 		found = matching(next)
-		path = ProjectPath.read(query, next.system) ?? ""
-		first = found.find_first(|project| project.path == path) ?? (found.first() ?? { path: "", last: NoPrefab, opened: 0 })
-		{ ..next, selected: first.path }
+		path = ProjectPath.read(query, next.system)
+		whole = found.find_first(|project| Ok(project.path) == path)
+		{ ..next, selected: choice_of(if (whole.is_ok()) whole else found.first()) }
 	} else {
 		projects = next.recents.projects()
-		is_there = projects.any(|project| project.path == next.kept)
-		{ ..next, selected: if (is_there) next.kept else projects.first().map_ok(|project| project.path) ?? "" }
+		is_there = projects.any(|project| next.kept == Project(project.path))
+		{ ..next, selected: if (is_there) next.kept else choice_of(projects.first()) }
 	}
 }
 
-pick : Launcher, Str -> Launcher
+pick : Launcher, ProjectPath -> Launcher
 pick = |launcher, path| {
-	picked = { ..launcher, selected: path, kept: path }
+	picked = { ..launcher, selected: Project(path), kept: Project(path) }
 	# The person can put a missing folder back while the launcher shows.
 	match found_at(launcher, path) {
 		Project => picked
@@ -352,7 +369,7 @@ pick = |launcher, path| {
 	}
 }
 
-found_at : Launcher, Str -> Launcher.Found
+found_at : Launcher, ProjectPath -> Launcher.Found
 found_at = |{ folders, .. }, path| match folders.find_first(|folder| folder.path == path) {
 	Ok({ state: Found(found), .. }) => found
 	_ => Project
@@ -366,11 +383,11 @@ open_text = |launcher, { text, from }| match ProjectPath.read(text, launcher.sys
 	Err(NotFull) => { ..launcher, refusal: NotFull }
 }
 
-ask : Launcher, { path : Str, from : Launcher.Asker } -> Launcher
+ask : Launcher, { path : ProjectPath, from : Launcher.Asker } -> Launcher
 ask = |launcher, asked| send({ ..launcher, opening: Asking(asked) }, Check(asked.path))
 
 # The edit of the field at fault selects its whole text.
-refuse : Launcher, { wrong : NewProject.Wrong, taken : [NoFolder, Files(Str), Project(Str)] } -> Launcher
+refuse : Launcher, { wrong : NewProject.Wrong, taken : [NoFolder, Files(ProjectPath), Project(ProjectPath)] } -> Launcher
 refuse = |launcher, { wrong: { at, says }, taken }| {
 	id = match at {
 		Name => PanelId.launcher.name
@@ -424,10 +441,10 @@ take = |launcher, answer| match answer {
 }
 
 # Two cards with one real path become one.
-looked : Launcher, { path : Str, real : Str, found : Launcher.Found } -> Launcher
+looked : Launcher, { path : ProjectPath, real : ProjectPath, found : Launcher.Found } -> Launcher
 looked = |launcher, { path, real, found }| {
 	{ recents, gone } = launcher.recents.at_real({ path, real })
-	moved = |each| if (each == path) real else each
+	moved = |each| if (each == Project(path)) Project(real) else each
 	folders = launcher.folders.drop_if(|folder| folder.path == path or folder.path == real).append({ path: real, state: Found(found) })
 	gone.fold(
 		{ ..launcher, recents, folders, selected: moved(launcher.selected), kept: moved(launcher.kept) },
@@ -444,15 +461,11 @@ first_prefab = "prefab/start"
 removed : Launcher, Str -> Launcher
 removed = |launcher, key| {
 	recents = launcher.recents.without(key)
-	is_there = |path| recents.projects().any(|project| project.path == path)
+	is_there = |choice| recents.projects().any(|project| choice == Project(project.path))
 	found = matching(launcher)
-	rest = found.keep_if(|project| is_there(project.path))
-	index = found.find_first_index(|project| project.path == launcher.selected) ?? 0
-	selected = if is_there(launcher.selected) {
-		launcher.selected
-	} else {
-		(rest.get(index) ?? (rest.last() ?? { path: "", last: NoPrefab, opened: 0 })).path
-	}
+	rest = found.keep_if(|project| is_there(Project(project.path)))
+	index = found.find_first_index(|project| launcher.selected == Project(project.path)) ?? 0
+	selected = if (is_there(launcher.selected)) launcher.selected else choice_of(if (index < rest.len()) rest.get(index) else rest.last())
 	{ ..launcher, recents, selected, kept: if (is_there(launcher.kept)) launcher.kept else selected }
 }
 
@@ -504,7 +517,7 @@ presses = |events, { view, clicks: waiting }| events.fold(
 	|{ pressed, clicks }, event| match event {
 		Clicked(id) => match view.cards.find_first(|card| card.id == id) {
 			Ok({ path, .. }) => {
-				next = clicks.click(path)
+				next = clicks.click(path.to_str())
 				{ pressed: pressed.concat(if (next.is_second) [Pick(path), OpenChosen] else [Pick(path)]), clicks: next.clicks }
 			}
 			Err(_) => { pressed: pressed.concat(button_actions(event, view)), clicks }
@@ -533,7 +546,7 @@ button_actions = |event, view| {
 		(PanelId.theme, SwitchTheme),
 	]
 	holder = match view.refusal {
-		At(path, NoAssets) => [(ids.holder, OpenFolder(ProjectPath.parent(path)))]
+		At(path, NoAssets) => [(ids.holder, OpenFolder(path.parent()))]
 		Wrong({ taken: Project(path), .. }) => [(ids.holder, OpenFolder(path))]
 		_ => []
 	}
@@ -662,7 +675,7 @@ focus_order = |view| {
 	when = |is_shown, id| if (is_shown) [id] else []
 	is_below = view.layout.side == Below
 	holder = match view.refusal {
-		At(path, NoAssets) => when(ProjectPath.name(path) == "assets", ids.holder)
+		At(path, NoAssets) => when(path.name() == "assets", ids.holder)
 		Wrong({ taken: Project(_), .. }) => [ids.holder]
 		_ => []
 	}
@@ -775,20 +788,20 @@ form_field = |{ window, theme, .. }, { id, text, placeholder }| {
 }
 
 # The tests: a person at a launcher with a disk that answers.
-village : Str
+village : ProjectPath
 village = "/home/pip/games/village"
 
 # The first path is the newest.
-saved : List(Str) -> List(Recents.Saved)
+saved : List(ProjectPath) -> List(Recents.Saved)
 saved = |paths| paths.map_with_index(
-	|path, index| Recents.new_value({ path, last: Prefab("prefab/${ProjectPath.name(path)}"), opened: 1000 - index.to_i64_wrap() }),
+	|path, index| Recents.new_value({ path, last: Prefab("prefab/${path.name()}"), opened: 1000 - index.to_i64_wrap() }),
 )
 
-numbered : U64 -> List(Str)
-numbered = |count| List.from_iter((1.U64).to(count)).map(|number| "/home/pip/games/project-${number.to_str()}")
+numbered : U64 -> List(ProjectPath)
+numbered = |count| List.from_iter((1.U64).to(count)).map(|number| ProjectPath.trusted("/home/pip/games/project-${number.to_str()}"))
 
-begin : List(Str) -> Launcher
-begin = |paths| Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 1200, utc_offset_minutes: 0 }, saved: saved(paths), window: { width: 1440.0, height: 900.0 } })
+begin : List(ProjectPath) -> Launcher
+begin = |paths| Launcher.init({ folder: NoFolder, system: MacOS, clock: { unix_seconds: 1200, utc_offset_minutes: 0 }, saved: saved(paths), window: { width: 1440.0, height: 900.0 } })
 
 still : Vocabulary.Input
 still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }
@@ -829,7 +842,7 @@ seen : Launcher -> { chosen : Str, page : U64, count : U64 }
 seen = |launcher| {
 	view = launcher.shown()
 	chosen = match view.chosen {
-		Chosen({ path, .. }) => ProjectPath.name(path)
+		Chosen({ path, .. }) => path.name()
 		NoCard => ""
 	}
 	{ chosen, page: view.page.index + 1, count: view.count }
@@ -852,7 +865,7 @@ expect {
 		\\Cards: ${Str.inspect((view.cards.len(), view.page.count, view.total))}
 		\\Focus: ${Str.inspect(is_focused(first.launcher, ids.cards))}
 		\\Checks: ${Str.inspect(first.requests == numbered(12).map(|path| Check(path)))}
-		\\Next page: ${Str.inspect(after(first.launcher, [Keys([PageDown])]).shown().cards.first().map_ok(|card| card.path))}
+		\\Next page: ${Str.inspect(after(first.launcher, [Keys([PageDown])]).shown().cards.first().map_ok(|card| card.path.to_str()))}
 	actual ==
 		\\Chosen: { chosen: "project-1", count: 40, page: 1 }
 		\\Cards: (12, 4, 40)
@@ -913,7 +926,7 @@ expect {
 	(seen(turned).page, is_focused(turned, ids.search), seen(after(turned, [Type("-9")])).chosen, typed.shown().query, typed.shown().form) == (2, True, "project-9", "pro/", NoForm)
 }
 
-disk : List(Launcher.Request), List((Str, Launcher.Found)) -> List(Launcher.Answer)
+disk : List(Launcher.Request), List((ProjectPath, Launcher.Found)) -> List(Launcher.Answer)
 disk = |requests, places| requests.keep_oks(
 	|request| match request {
 		Check(path) => Ok(Folder({ path, real: path, found: places.find_first(|(at, _)| at == path).map_ok(|(_, found)| found) ?? Missing }))
@@ -922,7 +935,7 @@ disk = |requests, places| requests.keep_oks(
 )
 
 # Plays the turns, and then gives the answers to all that they asked.
-answered : Launcher, { turns : List(Turn), places : List((Str, Launcher.Found)) } -> { launcher : Launcher, requests : List(Launcher.Request) }
+answered : Launcher, { turns : List(Turn), places : List((ProjectPath, Launcher.Found)) } -> { launcher : Launcher, requests : List(Launcher.Request) }
 answered = |launcher, { turns, places }| {
 	{ launcher: asked, requests } = play(launcher, turns)
 	asked.receive(disk(requests, places))
@@ -960,23 +973,23 @@ expect {
 
 ## Two cards whose folder is one folder become one card with the real path, and the older value leaves the Store. A link that the person types opens the project too, with its last Prefab.
 expect {
-	link = "/home/pip/link"
+	link = ProjectPath.trusted("/home/pip/link")
 	start = begin([link, "/a/reef", village])
 	is_link = Folder({ path: link, real: village, found: Project })
 	merged = play(start, [Wait(0.01)]).launcher.receive([is_link])
-	typed = play(two, [Keys([O]), Type(link), Keys([Enter])]).launcher.receive([is_link])
+	typed = play(two, [Keys([O]), Type(link.to_str()), Keys([Enter])]).launcher.receive([is_link])
 	actual =
-		\\Before: ${Str.inspect(start.shown().cards.map(|card| card.path))}
-		\\After: ${Str.inspect(merged.launcher.shown().cards.map(|card| card.path))}
+		\\Before: ${Str.inspect(start.shown().cards.map(|card| card.path.to_str()))}
+		\\After: ${Str.inspect(merged.launcher.shown().cards.map(|card| card.path.to_str()))}
 		\\Chosen: ${Str.inspect(seen(merged.launcher).chosen)}
 		\\Removes: ${Str.inspect(merged.requests == start.recents.keys(village).map(|key| Remove(key)))}
-		\\Opens: ${Str.inspect(typed.requests)}
+		\\Opens: ${Str.inspect(typed.requests == [Open({ folder: village, last: Prefab("prefab/village") })])}
 	actual ==
 		\\Before: ["/home/pip/link", "/a/reef", "/home/pip/games/village"]
 		\\After: ["/home/pip/games/village", "/a/reef"]
 		\\Chosen: "village"
 		\\Removes: True
-		\\Opens: [Open({ folder: "/home/pip/games/village", last: Prefab("prefab/village") })]
+		\\Opens: True
 }
 
 ## After Open, a failed start gives the launcher back with the reason, and the keys wait until then.
@@ -989,15 +1002,16 @@ expect {
 
 ## The form opens a typed path. Each mistake has its own refusal, and the next character clears it.
 expect {
-	places = [(village, Project), ("/home/pip/new", Project), ("/home/pip/empty", NoAssets), ("${village}/assets", NoAssets), ("/home/pip/locked", Unreadable("Access denied."))]
+	assets = village.inside({ name: "assets", system: MacOS })
+	places = [(village, Project), ("/home/pip/new", Project), ("/home/pip/empty", NoAssets), (assets, NoAssets), ("/home/pip/locked", Unreadable("Access denied."))]
 	submit = |text| answered(two, { turns: [Keys([O]), Type(text), Keys([Enter])], places })
 	refusal = |text| submit(text).launcher.shown().refusal
 	refusals = ["", "~/games", "games", "/home/pip/none", "/home/pip/empty", "/home/pip/locked"].map(refusal)
-	inside = submit("${village}/assets").launcher
+	inside = submit(assets.to_str()).launcher
 	holder = answered(inside, { turns: [Click(ids.holder)], places })
 	(
 		submit(" '/home/pip/new/' ").requests,
-		submit(village).requests,
+		submit(village.to_str()).requests,
 		refusals,
 		holder.requests,
 		after(submit("games").launcher, [Type("x")]).shown().refusal,
@@ -1025,14 +1039,14 @@ expect {
 	pasted = after(two, [Paste("'/home/pip/new/'\n")])
 	opened = answered(pasted, { turns: [Keys([Enter])], places: [("/home/pip/new", Project)] })
 	refused = answered(pasted, { turns: [Click(ids.open_query)], places: [] })
-	known = after(two, [Paste("${village}/")])
+	known = after(two, [Paste("${village.to_str()}/")])
 	(pasted.shown().query, seen(pasted).count, opened.requests, refused.launcher.shown().refusal, seen(known).chosen) == ("'/home/pip/new/'", 0, [Open({ folder: "/home/pip/new", last: NoPrefab })], At("/home/pip/new", Missing), "village")
 }
 
 ## A whole path chooses its own project before a longer one.
 expect {
-	launcher = begin(["${village}-2", village])
-	seen(after(launcher, [Paste(village)])) == { chosen: "village", page: 1, count: 2 }
+	launcher = begin([ProjectPath.trusted("${village.to_str()}-2"), village])
+	seen(after(launcher, [Paste(village.to_str())])) == { chosen: "village", page: 1, count: 2 }
 }
 
 ## Remove takes the chosen project out of the Store and the list, and chooses the next one in the same place.
@@ -1075,7 +1089,7 @@ expect {
 expect {
 	order = focus_order(two.shown())
 	tabbed = after(two, List.repeat(With(LeftShift, Tab), 3))
-	narrow = Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]), window: { width: 800.0, height: 900.0 } })
+	narrow = Launcher.init({ folder: NoFolder, system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]), window: { width: 800.0, height: 900.0 } })
 	form = focus_order({ ..narrow.shown(), form: Form({ id: ids.path, text: "", placeholder: "", width: 100.0 }) })
 	(order, seen(after(tabbed, [Type("tide")])).chosen, form) == ([PanelId.menus.view, ids.search, ids.new_form, ids.open_form, ids.cards, ids.open, ids.remove], "tidepool", [PanelId.menus.view, ids.path, ids.submit, ids.back])
 }
@@ -1084,7 +1098,7 @@ expect {
 expect {
 	switched = play(two, [Click(PanelId.menus.view), Click(PanelId.theme)])
 	back = play(switched.launcher, [Click(PanelId.menus.view), Click(PanelId.theme)])
-	loaded = ["light", "dark", "", "solarized"].map(|theme| Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [{ key: "theme", value: theme }], window: { width: 1440.0, height: 900.0 } }).shown().theme == Editor.light)
+	loaded = ["light", "dark", "", "solarized"].map(|theme| Launcher.init({ folder: NoFolder, system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [{ key: "theme", value: theme }], window: { width: 1440.0, height: 900.0 } }).shown().theme == Editor.light)
 	(switched.launcher.shown().theme == Editor.light, switched.requests, back.requests, loaded) == (True, [Save({ key: "theme", value: "light" })], [Save({ key: "theme", value: "dark" })], [True, False, False, False])
 }
 
@@ -1097,7 +1111,7 @@ expect {
 
 ## The bar says how many saved projects a newer Editor wrote or do not read. The other ones show.
 expect {
-	holding = |values| Launcher.init({ folder: "", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]).concat(values.map(|value| { key: "project-${value}", value })), window: { width: 1440.0, height: 900.0 } }).shown()
+	holding = |values| Launcher.init({ folder: NoFolder, system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: saved([village]).concat(values.map(|value| { key: "project-${value}", value })), window: { width: 1440.0, height: 900.0 } }).shown()
 	newer = holding(["rocco-project 2\nx"])
 	broken = holding(["x", "y"])
 	(newer.total, newer.problems, broken.total, broken.problems) == (
@@ -1207,6 +1221,6 @@ expect {
 
 ## The first parent folder is the one that the Editor started in.
 expect {
-	started = Launcher.init({ folder: "/work", system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [], window: { width: 1440.0, height: 900.0 } })
+	started = Launcher.init({ folder: Folder("/work"), system: MacOS, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, saved: [], window: { width: 1440.0, height: 900.0 } })
 	new_form(after(started, [Keys([Enter])])).map_ok(|form| form.parent) == Ok("/work")
 }

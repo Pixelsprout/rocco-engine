@@ -1,13 +1,13 @@
 import ui.Widget
 
-## The text of a project's folder path. A path that starts with "/" has only that
+## The whole path of a project's folder. A path that starts with "/" has only that
 ## separator, because a macOS or Linux name can hold a backslash.
-ProjectPath := [].{
+ProjectPath :: Str.{
 
 	## The path in a text that a person typed or pasted. Quotes around it,
 	## `file://` before it, a backslash before a space and a separator after it do
 	## not matter. `~` is `NoHome`, because no one tells the Editor the home folder.
-	read : Str, Widget.System -> Try(Str, [Empty, NoHome, NotFull])
+	read : Str, Widget.System -> Try(ProjectPath, [Empty, NoHome, NotFull])
 	read = |text, system| {
 		path = clean(text)
 		if path.is_empty() {
@@ -15,7 +15,7 @@ ProjectPath := [].{
 		} else if path.starts_with("~") {
 			Err(NoHome)
 		} else if if (system == Windows) has_drive(path) or path.starts_with("\\\\") else path.starts_with("/") {
-			Ok(path)
+			Ok(ProjectPath.(path))
 		} else {
 			Err(NotFull)
 		}
@@ -24,7 +24,7 @@ ProjectPath := [].{
 	## The whole path of one that starts at the folder `from`, such as the start
 	## argument `examples/village`. A `..` stays, because the name before it can be
 	## a link to another place, which only the host knows.
-	whole : Str, { from : Str, system : Widget.System } -> Try(Str, [Empty, NoHome, NotFull])
+	whole : Str, { from : [NoFolder, Folder(ProjectPath)], system : Widget.System } -> Try(ProjectPath, [Empty, NoHome, NotFull])
 	whole = |text, { from, system }| match read(text, system) {
 		Err(NotFull) => {
 			path = clean(text)
@@ -32,21 +32,35 @@ ProjectPath := [].{
 			# Windows reads \a and C:a from the current drive.
 			is_drive = is_windows and (path.starts_with("\\") or path.starts_with("/") or path.contains(":"))
 			names = (if (is_windows) parts(path) else path.split_on("/")).drop_if(|part| part == "" or part == ".")
-			if from == "" or is_drive {
-				Err(NotFull)
-			} else {
-				Ok(names.fold(drop_end(from), |folder, part| inside(folder, { name: part, system })))
+			match from {
+				Folder(folder) if !is_drive => Ok(names.fold(folder, |at, part| at.inside({ name: part, system })))
+				_ => Err(NotFull)
 			}
 		}
 		done => done
 	}
 
+	## A path that the host gave or that the Store kept. The host looks at it
+	## again before the Editor uses the folder.
+	trusted : Str -> ProjectPath
+	trusted = |path| ProjectPath.(path)
+
+	## A path in the code. The compiler refuses one that is not whole.
+	from_quote : Str -> Try(ProjectPath, [BadQuotedBytes(Str)])
+	from_quote = |path| if (["/", "\\\\"].any(|start| path.starts_with(start)) or has_drive(path)) Ok(ProjectPath.(path)) else Err(BadQuotedBytes("A project path is whole, such as /games/village."))
+
+	to_str : ProjectPath -> Str
+	to_str = |ProjectPath.(path)| path
+
 	## The path of a file or a folder in a folder.
-	inside : Str, { name : Str, system : Widget.System } -> Str
-	inside = |folder, { name: part, system }| {
-		separator = if (system == Windows) "\\" else "/"
-		if (folder.ends_with(separator)) "${folder}${part}" else "${folder}${separator}${part}"
+	inside : ProjectPath, { name : Str, system : Widget.System } -> ProjectPath
+	inside = |ProjectPath.(folder), { name: part, system }| {
+		mark = ProjectPath.separator(system)
+		ProjectPath.(if (folder.ends_with(mark)) "${folder}${part}" else "${folder}${mark}${part}")
 	}
+
+	separator : Widget.System -> Str
+	separator = |system| if (system == Windows) "\\" else "/"
 
 	## Why `read` refused a text.
 	advice : [NoHome, NotFull], Widget.System -> Str
@@ -71,28 +85,28 @@ ProjectPath := [].{
 	}
 
 	## The name of the project: the last part of its path.
-	name : Str -> Str
-	name = |path| match parts(path).keep_if(|part| part != "").last() {
+	name : ProjectPath -> Str
+	name = |ProjectPath.(path)| match parts(path).keep_if(|part| part != "").last() {
 		Ok(part) => part
 		Err(_) => path
 	}
 
 	## The folder that holds the project.
-	parent : Str -> Str
+	parent : ProjectPath -> ProjectPath
 	parent = |path| {
-		rest = path.drop_suffix(name(path))
-		if (rest.is_empty()) path else drop_end(rest)
+		rest = path.to_str().drop_suffix(path.name())
+		if (rest.is_empty()) path else ProjectPath.(drop_end(rest))
 	}
 
 	## Two letters for a project with no picture: the first ones of two words of
 	## the name, or of its one word. A font has only ASCII characters.
-	letters : Str -> Str
+	letters : ProjectPath -> Str
 	letters = |path| {
 		is_letter = |byte| {
 			lower = byte.bitwise_or(0x20)
 			(lower >= 'a' and lower <= 'z') or (byte >= '0' and byte <= '9')
 		}
-		spaced = name(path).to_utf8().map(|byte| if (byte == '-' or byte == '_') ' ' else byte).keep_if(|byte| byte == ' ' or is_letter(byte))
+		spaced = path.name().to_utf8().map(|byte| if (byte == '-' or byte == '_') ' ' else byte).keep_if(|byte| byte == ' ' or is_letter(byte))
 		words = Str.from_utf8_lossy(spaced).split_on(" ").map(Str.to_utf8).keep_if(|word| !word.is_empty())
 		found = match words {
 			[] => ['?']
@@ -101,6 +115,8 @@ ProjectPath := [].{
 		}
 		Str.from_utf8_lossy(found).with_ascii_uppercased()
 	}
+
+	is_eq : _
 }
 
 parts : Str -> List(Str)
@@ -192,7 +208,7 @@ expect {
 
 ## A relative path starts at the folder of the start. A full one stays as it is.
 expect {
-	from = |folder, system| |text| ProjectPath.whole(text, { from: folder, system })
+	from = |folder, system| |text| ProjectPath.whole(text, { from: Folder(folder), system })
 	texts = ["examples/village", "./examples//village/", ".", "../../x/../other", "/games/orchard"]
 	texts.map(from("/home/pip/rocco", MacOS)) == [Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco"), Ok("/home/pip/rocco/../../x/../other"), Ok("/games/orchard")]
 		and ["games", "../games"].map(from("/", Other)) == [Ok("/games"), Ok("/../games")]
@@ -201,8 +217,8 @@ expect {
 
 ## A path has no whole one when no folder is known, or on another drive of Windows.
 expect {
-	windows = ["\\games", "/games", "D:games"].map(|text| ProjectPath.whole(text, { from: "C:\\rocco", system: Windows }))
-	(windows, ProjectPath.whole("games", { from: "", system: MacOS }), ProjectPath.whole("~/games", { from: "/home/pip", system: MacOS })) == (List.repeat(Err(NotFull), 3), Err(NotFull), Err(NoHome))
+	windows = ["\\games", "/games", "D:games"].map(|text| ProjectPath.whole(text, { from: Folder("C:\\rocco"), system: Windows }))
+	(windows, ProjectPath.whole("games", { from: NoFolder, system: MacOS }), ProjectPath.whole("~/games", { from: Folder("/home/pip"), system: MacOS })) == (List.repeat(Err(NotFull), 3), Err(NotFull), Err(NoHome))
 }
 
 ## A search text is a path only by its start.
