@@ -105,23 +105,23 @@ init = |config| {
 			commands,
 		}
 	}
-	closed = |folder, message| {
-		{ model, commands } = begin(folder, Closed(message))
-		{ model: { ..model, widgets: Panes.on_assets(model.widgets) }, commands: [load_own].concat(commands) }
+	choosing = |answers| {
+		launcher = Launcher.init({ folder: config.folder, system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } }).receive(answers).launcher
+		{ model, commands } = begin("", Choosing(launcher))
+		{ model, commands: commands.append(load_own) }
 	}
 	match Start.read(config) {
-		Launcher => {
-			launcher = Launcher.init({ folder: config.folder, system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } })
-			{ model, commands } = begin("", Choosing(launcher))
-			{ model, commands: commands.append(load_own) }
-		}
+		Launcher => choosing([])
 		Open({ folder, root }) => {
 			{ model, commands } = begin(folder, Closed(""))
 			opened = open_root(model, root)
 			{ model: opened.model, commands: List.join([[load_own], opened.commands, commands]) }
 		}
-		Pick({ folder, message }) => closed(folder, message)
-		Refused(message) => closed("", message)
+		Pick({ folder, message }) => {
+			{ model, commands } = begin(folder, Closed(message))
+			{ model: { ..model, widgets: Panes.on_assets(model.widgets) }, commands: [load_own].concat(commands) }
+		}
+		Refused(message) => choosing([NotOpened(message)])
 	}
 }
 
@@ -368,8 +368,8 @@ in_project : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResult
 in_project = |model, { input, results, dt }| {
 	{ around, .. } = model
 	root = match model.preview {
-		Closed(_) => NoPrefab
-		_ => Prefab(model.project.root)
+		Ready(_) => Prefab(model.project.root)
+		_ => NoPrefab
 	}
 	remembered = around.session.update({ input, root })
 	asked = around.leaving.update({ input, results })
@@ -880,11 +880,22 @@ expect {
 	(picked.commands, has_text(picked.model, "Loading prefab/house_a"), shown.preview, send(shown, still).commands) == ([Load({ pack: "prefab 2", assets: ["prefab/house_a"] })], True, Ready(23), [Unload("prefab 1")])
 }
 
-## A refused start shows its reason, loads no Prefab and ignores the save keys.
+## A refused start opens no project. It shows its reason in the launcher, which can open one.
 expect {
-	start = init({ ..config, args: ["examples/village", village, "more"] })
-	next = send(start.model, save_keys)
-	{ loads: start.commands, sends: but_pictures(next.commands), shown: has_text(next.model, "takes two arguments") } == { loads: [load_own], sends: [], shown: True }
+	refused = { ..config, args: ["examples/village", village, "more"], assets: [] }
+	start = init(refused)
+	actual =
+		\\Assets: "${launch(refused).assets}"
+		\\Loads: ${Str.inspect(start.commands == [load_own])}
+		\\Says: ${Str.inspect(has_text(start.model, "takes two arguments"))}
+		\\Offers: ${Str.inspect(click(start.model, "Open project").is_ok())}
+		\\Saves: ${Str.inspect(send(start.model, save_keys).commands)}
+	actual ==
+		\\Assets: ""
+		\\Loads: True
+		\\Says: True
+		\\Offers: True
+		\\Saves: []
 }
 
 ## A folder alone, or with a Prefab that it does not have, shows the Assets Pane with the focus, an empty Tree and a hint. Enter opens the chosen Prefab.
@@ -1594,6 +1605,17 @@ at_home : Model
 at_home = {
 	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, started: { unix_seconds: 900, utc_offset_minutes: 0 } })
 	send(loaded(start.model, "prefab 1", assets), { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] }).model
+}
+
+## A Prefab that loads or did not open does not take the place of the last good one.
+expect {
+	last = Recents.none.open({ path: "/home/pip/village", last: Prefab("prefab/house_a"), opened: 5 }).saved
+	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, saved: [last], started: { unix_seconds: 900, utc_offset_minutes: 0 } })
+	known = send(start.model, { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] })
+	missing = send(loaded(known.model, "prefab 1", []), still)
+	good = send(loaded(known.model, "prefab 1", assets), still)
+	value = |name| [SaveValue(Recents.none.open({ path: "/home/pip/village", last: Prefab(name), opened: 900 }).saved)]
+	[known, missing, good].map(|{ commands, .. }| but_pictures(commands)) == [value("prefab/house_a"), [], value(village)]
 }
 
 leave : Model -> Try({ model : Model, commands : List(Command) }, [NotFound])

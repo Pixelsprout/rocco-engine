@@ -5,14 +5,15 @@ import pf.Vocabulary
 ## none, the launcher asks the person.
 Start := [].{
 
-	## `Pick` is a project with no Prefab to open. The message says why.
+	## `Pick` is a project with no Prefab to open, and `Refused` opens no project.
+	## The message says why.
 	Result : [Launcher, Open({ folder : Str, root : Str }), Pick({ folder : Str, message : Str }), Refused(Str)]
 
-	## The folder for `Launch.assets`, or "" with no project.
+	## The folder for `Launch.assets`, or "" when no project opens.
 	assets : Vocabulary.Config -> Str
 	assets = |config| match config.args {
-		[folder, ..] => "${folder}/assets"
-		[] => ""
+		[folder] | [folder, _] => "${folder}/assets"
+		_ => ""
 	}
 
 	## The Prefabs of the project. The Editor's own assets hold none.
@@ -45,8 +46,8 @@ expect {
 	(Start.assets(config), Start.read(config)) == ("examples/village/assets", Open({ folder: "examples/village", root: "prefab/village" }))
 }
 
-## No arguments start the launcher, which loads no project.
-expect (Start.assets(village([])), Start.read(village([]))) == ("", Launcher)
+## No arguments start the launcher. It loads no project, and a refused start loads none either.
+expect (Start.assets(village([])), Start.read(village([])), Start.assets(village(["a", "b", "c"]))) == ("", Launcher, "")
 
 ## A folder alone, a Prefab that is not there and a folder without one open the project with no Prefab. A third argument opens nothing.
 expect {
