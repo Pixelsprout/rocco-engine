@@ -1,6 +1,6 @@
 ---
 title: Input
-summary: Held keys for things that last and pressed keys for things that happen once, the mouse movement, the mouse lock, the window size, and how to test input.
+summary: Held keys for things that last and pressed keys for things that happen once, key repeat, the mouse movement, the mouse lock, the window size, and how to test input.
 order: 6
 ---
 
@@ -87,6 +87,40 @@ gets the presses since the last step, and the later steps of that frame get
 none. If a frame runs no step, the next step gets the presses.
 
 When the window loses focus, the host releases each held key.
+
+## Repeat a held key
+
+Hold Backspace in a text editor and it deletes one character, waits, then
+deletes many. The host does not send these repeats, because only your game
+knows which keys should repeat and how fast. When you want them, use
+[`KeyRepeat`][KeyRepeat] from the [ui package](ui.md#a-first-ui). It fits
+the editing keys of a field, a slider that moves in small steps, or a list
+that the arrow keys walk through.
+
+Keep one `KeyRepeat` in your Model, starting from `KeyRepeat.idle`. In each
+step, give its `update` the Input, the codes of the keys that may repeat, and
+`dt`. It gives back the next `KeyRepeat` and the codes that fired:
+
+```roc
+arrows = model.repeat.update({ input, keys: [Key.code(Left), Key.code(Right)], dt })
+level = if (arrows.fired.contains(Key.code(Right))) model.level + 1 else model.level
+{ model: { ..model, repeat: arrows.repeat, level }, commands: [] }
+```
+
+A key fires on the step that it is pressed, again after 0.4 seconds, and then
+each 0.04 seconds until it goes up. For other times, start from
+`KeyRepeat.new({ delay: 0.3, interval: 0.1 })`.
+
+`fired` already holds the press, so do not also read `Key.pressed` for the
+same key. When a person holds two of the keys, only the newest one repeats.
+To stop the repeats, such as when a field closes, leave the key out of `keys`.
+A slow step fires a key once and drops the repeats that it missed.
+
+The other two answers still fit most of a game. Use `Key.held` for something
+that moves smoothly while the key is down, such as a walk. Use `Key.pressed`
+for something that should happen once, such as a jump or a menu that opens.
+The times are the same for everyone: `KeyRepeat` does not read the repeat
+speed in the person's system settings.
 
 ## The mouse
 
@@ -193,4 +227,5 @@ expect {
 [Key.pressed]: https://pixelsprout.dev/projects/rocco/api/platform/Key/#Key.pressed
 [Key.axis]: https://pixelsprout.dev/projects/rocco/api/platform/Key/#Key.axis
 [Key.code]: https://pixelsprout.dev/projects/rocco/api/platform/Key/#Key.code
+[KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
 [MouseButton]: https://pixelsprout.dev/projects/rocco/api/platform/MouseButton/

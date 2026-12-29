@@ -26,7 +26,8 @@ BridgeCheck := [].{
 		\\  primitives            each cylinder shows its tint on its axis
 		\\  animation             Grounding keeps the shoes level in a fade
 		\\  pong                  the scoreboard is a Panel tree; South pauses
-		\\  widgets               drag, wheel, focus, accordion, dropdown, icon
+		\\  widgets               drag, wheel, focus, accordion, dropdown, icon,
+		\\                        and a held arrow key that repeats
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -1142,8 +1143,26 @@ drive_widgets! = |bridge, out| {
 	shows_frame = Checks.field(show, ["fit"])? == JsonValue.String("Fit") and Checks.field(show, ["image", "region"])?.same_as(frame) and Checks.number_at(show, ["image", "id"])? != 0
 	check!(shows_frame, "the icon Button shows the first frame of the loaded sheet: ${show.to_compact_str()}")?
 
+	_ = send!(bridge, Step({ held: ["Right"] }))?
+	check_level!(bridge, { level: 1, what: "a press of Right raises the level once" })?
+	_ = send!(bridge, Step({ count: 45, held: ["Right"] }))?
+	check_level!(bridge, { level: 1, what: "Right does not repeat before 0.4 s" })?
+	# 117 steps after the press is 0.975 s: the press, one repeat at 0.4 s, and
+	# 14 more at 0.04 s each.
+	_ = send!(bridge, Step({ count: 72, held: ["Right"] }))?
+	check_level!(bridge, { level: 16, what: "Right held for 0.975 s repeats 15 times" })?
+	_ = send!(bridge, Step({ count: 60 }))?
+	check_level!(bridge, { level: 16, what: "the level stays when Right goes up" })?
+	_ = send!(bridge, Step({ tap: ["Left"] }))?
+	check_level!(bridge, { level: 15, what: "a tap of Left lowers the level once" })?
+
 	_ = send!(bridge, Quit)?
 	Ok({})
+}
+
+check_level! = |bridge, { level, what }| {
+	shown = ui_strings(widgets_ui!(bridge)?).keep_if(|text| text.starts_with("Level "))
+	check!(shown == ["Level ${level.to_str()}"], "${what}: ${Str.inspect(shown)}")
 }
 
 widgets_ui! = |bridge| Checks.items_at(send!(bridge, Scene)?, ["scene", "ui"])

@@ -214,11 +214,12 @@ buttons and the keys to each widget:
 <!-- region: examples/widgets/main.roc#widgets-step -->
 ```roc
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, results, _dt| {
+step = |model, input, results, dt| {
 	pointer = model.buttons.update({ input, results })
 	keys = model.focus.update({ input, order: focus_order(model) })
 	events = List.join([pointer.events, keys.events])
 	picked = model.filter.update(events)
+	arrows = model.repeat.update({ input, keys: [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		..model,
 		buttons: pointer.buttons,
@@ -227,6 +228,8 @@ step = |model, input, results, _dt| {
 		details: model.details.update(events),
 		log: model.log.update({ input, results, focus: keys.focus }),
 		lines: if (events.contains(Clicked(add_id))) model.lines.append("Line ${(model.lines.len() + 1).to_str()}") else model.lines,
+		repeat: arrows.repeat,
+		level: arrows.fired.fold(model.level, |level, code| if (code == Key.code(Right)) level + 1 else level - 1),
 	}
 	{ model: next, commands: tells(events, picked.selection) }
 }
@@ -257,7 +260,8 @@ view = |model| {
 	details = model.details.view({ buttons, focus, label: "Details", width: Fixed(420.0), look, body: [Widget.label(look, body_text)] })
 	rows = model.lines.map(|line| Widget.label(look, Ui.fit(line, { size: 18.0, width: 404.0 })))
 	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), look })
-	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log])
+	level = Widget.label(look, "Level ${model.level.to_str()}")
+	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
 	ui = if (model.sheet == 0) [element(panel)] else [element(panel), images(model)]
 	{ ..Scene.empty, ui }
 }
@@ -273,6 +277,10 @@ Agent Town's log is a `Scroll` with `StickToBottom` and a `line` of 18,
 for text of size 18. A Text's line height is its size, in every font. The log stays at the bottom as lines arrive, one step after
 their size arrives. When the person scrolls up, it keeps its place, and it
 sticks again when they scroll back to the bottom.
+
+[`KeyRepeat`][KeyRepeat] is not a widget and draws nothing. It repeats a key
+while a person holds it, and the example's level follows the Left and Right
+arrows with it. See [Repeat a held key](input.md#repeat-a-held-key).
 
 The widgets have no text input and no kinetic scrolling.
 
@@ -528,6 +536,7 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Ui.Node]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.Node
 [Widget]: https://pixelsprout.dev/projects/rocco/api/ui/Widget/
 [Button]: https://pixelsprout.dev/projects/rocco/api/ui/Button/
+[KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
 [Focus]: https://pixelsprout.dev/projects/rocco/api/ui/Focus/
 [Dropdown]: https://pixelsprout.dev/projects/rocco/api/ui/Dropdown/
 [Accordion]: https://pixelsprout.dev/projects/rocco/api/ui/Accordion/

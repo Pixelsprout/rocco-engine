@@ -1,15 +1,16 @@
 app [init, launch, loaded, step, view] { pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc" }
 
-# A game for the Bridge check: a button, a dropdown, an accordion, focus and a
-# scrolling log, all from the widget modules of packages/ui, and Image Panels
-# from a sprite sheet. It Tells each click on the port widgets. draw_sheet.py
-# draws assets/images/sheet.png.
+# A game for the Bridge check: a button, a dropdown, an accordion, focus, a
+# scrolling log and a level that a held arrow key moves, all from the modules
+# of packages/ui, and Image Panels from a sprite sheet. It Tells each click on
+# the port widgets. draw_sheet.py draws assets/images/sheet.png.
 
 import ui.Ui
 import ui.Accordion
 import ui.Button
 import ui.Dropdown
 import ui.Focus
+import ui.KeyRepeat
 import ui.Scroll
 import ui.Widget
 import pf.Vocabulary exposing [Command, Element, Manifest]
@@ -23,7 +24,7 @@ import pf.Port
 import pf.QueryResults
 import pf.Scene
 
-Model : { buttons : Button, focus : Focus, filter : Dropdown, details : Accordion, log : Scroll, lines : List(Str), sheet : U32 }
+Model : { buttons : Button, focus : Focus, filter : Dropdown, details : Accordion, log : Scroll, lines : List(Str), repeat : KeyRepeat, level : I64, sheet : U32 }
 
 # The Bridge check points at these ids, at the 960 by 540 window of
 # Launch.default.
@@ -82,6 +83,8 @@ init = |_config| {
 		details: Accordion.new({ header: details_id, shown: Closed }),
 		log: Scroll.new({ id: log_id, thumb: thumb_id, line: 18.0, stick: StickToBottom }),
 		lines: ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7", "Line 8", "Line 9", "Line 10", "Line 11", "Line 12"],
+		repeat: KeyRepeat.idle,
+		level: 0,
 		sheet: 0,
 	}
 	{ model, commands: [Load({ pack: "widgets", assets: ["image/sheet"] })] }
@@ -95,11 +98,12 @@ focus_order = |model| List.join([[add_id], model.filter.focus_order(), [details_
 
 # region: widgets-step
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, results, _dt| {
+step = |model, input, results, dt| {
 	pointer = model.buttons.update({ input, results })
 	keys = model.focus.update({ input, order: focus_order(model) })
 	events = List.join([pointer.events, keys.events])
 	picked = model.filter.update(events)
+	arrows = model.repeat.update({ input, keys: [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		..model,
 		buttons: pointer.buttons,
@@ -108,6 +112,8 @@ step = |model, input, results, _dt| {
 		details: model.details.update(events),
 		log: model.log.update({ input, results, focus: keys.focus }),
 		lines: if (events.contains(Clicked(add_id))) model.lines.append("Line ${(model.lines.len() + 1).to_str()}") else model.lines,
+		repeat: arrows.repeat,
+		level: arrows.fired.fold(model.level, |level, code| if (code == Key.code(Right)) level + 1 else level - 1),
 	}
 	{ model: next, commands: tells(events, picked.selection) }
 }
@@ -144,7 +150,8 @@ view = |model| {
 	details = model.details.view({ buttons, focus, label: "Details", width: Fixed(420.0), look, body: [Widget.label(look, body_text)] })
 	rows = model.lines.map(|line| Widget.label(look, Ui.fit(line, { size: 18.0, width: 404.0 })))
 	log = model.log.view({ rows, width: Fixed(420.0), height: Fixed(108.0), look })
-	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log])
+	level = Widget.label(look, "Level ${model.level.to_str()}")
+	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
 	ui = if (model.sheet == 0) [element(panel)] else [element(panel), images(model)]
 	{ ..Scene.empty, ui }
 }
@@ -216,6 +223,18 @@ expect view(start).ui.len() == 1
 ## The view tags the two buttons of the first row.
 expect
 	match view(start).ui {
-		[Panel(_, [Panel(_, [Panel(add, _), Panel(filter, _)]), _, _])] => (add.id, filter.id) == (add_id, filter_id)
+		[Panel(_, [Panel(_, [Panel(add, _), Panel(filter, _)]), _, _, _])] => (add.id, filter.id) == (add_id, filter_id)
 		_ => Bool.False
 	}
+
+## A held Right arrow raises the level at the press and after the delay.
+expect {
+	right = { ..Input.empty, held: [Key.code(Right)] }
+	pressed = step(start, { ..right, pressed: [Key.code(Right)] }, QueryResults.empty, 0.125).model
+	waiting = step(pressed, right, QueryResults.empty, 0.125).model
+	repeated = step(waiting, right, QueryResults.empty, 0.3).model
+	(pressed.level, waiting.level, repeated.level) == (1, 1, 2)
+}
+
+## The Left arrow lowers the level.
+expect step(start, { ..Input.empty, held: [Key.code(Left)], pressed: [Key.code(Left)] }, QueryResults.empty, 0.0).model.level == -1
