@@ -21,11 +21,10 @@ Village := [].{
 
 	## How a check starts the game. The log takes the game's standard output
 	## and standard error. The run_prefix words go before the game, as
-	## RUN_PREFIX gives them. example names another folder in examples/, such
-	## as editor.
+	## RUN_PREFIX gives them. program is the village, or the Editor.
 	Launch := {
 		log : Path,
-		example : Str ?? "village",
+		program : [Game, Editor] ?? Game,
 		exit_after_frames : U64,
 		seed : U64 ?? 0,
 		arguments : List(Str) ?? [],
@@ -41,7 +40,7 @@ Village := [].{
 
 	## The game's binary for this OS, in examples/village.
 	binary! : () => Try(Path, [NotRepositoryRoot(Str)])
-	binary! = || Ok(binary_in!(game_dir!("village")?, "village"))
+	binary! = || Ok(program!(Game)?.binary)
 
 	## An absolute folder for a check's output. It makes the folder.
 	out_dir! : Str => Try(Path, _)
@@ -64,8 +63,7 @@ Village := [].{
 	## exits.
 	launch! : Launch => Try(Game, _)
 	launch! = |launch| {
-		dir = game_dir!(launch.example)?
-		binary = binary_in!(dir, launch.example)
+		{ dir, binary } = program!(launch.program)?
 		port = free_port!()?
 		command = match launch.run_prefix {
 			[] => Cmd.new(binary.to_os_str()).args(launch.arguments.map(OsStr.from_str))
@@ -312,22 +310,21 @@ has_first_count = |lower|
 		},
 	)
 
-binary_in! : Path, Str => Path
-binary_in! = |dir, example| {
+program! : [Game, Editor] => Try({ dir : Path, binary : Path }, [NotRepositoryRoot(Str)])
+program! = |program| {
+	(folder, name) = match program {
+		Game => ("examples/village", "village")
+		Editor => ("editor/app", "editor")
+	}
 	suffix = match System.target!().os() {
 		MacOS(_) => ".bin"
 		Linux(_) => "_linux.bin"
 		Windows(_) => ".exe"
 	}
-	dir.join("${example}${suffix}")
-}
-
-game_dir! : Str => Try(Path, [NotRepositoryRoot(Str)])
-game_dir! = |example| {
 	cwd = Env.cwd!() ? |_| NotRepositoryRoot("the working directory is unavailable")
-	dir = cwd.join("examples").join(example)
+	dir = cwd.join(folder)
 	if dir.join("main.roc").is_file!() ?? Bool.False {
-		Ok(dir)
+		Ok({ dir, binary: dir.join("${name}${suffix}") })
 	} else {
 		Err(NotRepositoryRoot("run the check from the repository root"))
 	}

@@ -21,7 +21,7 @@ usage =
 	\\smoke and its Collider must move together against an unedited run.
 	\\
 	\\Run it from the repository root on macOS or Linux, after
-	\\`roc scripts/build.roc game village` and `roc scripts/build.roc game editor`.
+	\\`roc scripts/build.roc game village` and `roc scripts/build.roc editor`.
 	\\The report is <out>/saved-edit.json, beside the screenshots of each run.
 	\\The check takes about eight minutes.
 	\\The repository's own Prefab files stay as they are.
@@ -73,7 +73,7 @@ check! = |args| {
 	unedited_assets = copy_assets!(village_assets, out.join("unedited"))?
 	editor_assets = copy_assets!(village_assets, out.join("editor"))?
 	agent_assets = copy_assets!(village_assets, out.join("agent"))?
-	save_in_editor!(out, editor_assets)?
+	save_in_editor!(out.join("editor"))?
 	agent_assets.join("prefabs").join("village.json").write_utf8!(with_edit(before)?)?
 
 	for assets in [editor_assets, agent_assets] {
@@ -121,21 +121,14 @@ copy_assets! = |from, run| {
 	}
 	assets = run.join("assets")
 	assets.create_all!()?
-	link_others!({ from, to: assets, but: ["prefabs"] })?
-	from.join("prefabs").copy_dir!(assets.join("prefabs"))?
-	Ok(assets)
-}
-
-# Links each folder of one assets folder into another, but for those named.
-link_others! : { from : Path, to : Path, but : List(Str) } => Try({}, _)
-link_others! = |{ from, to, but }| {
 	for entry in from.list!()? {
 		name = entry.filename()?.display()
-		if entry.is_dir!()? and !but.contains(name) {
-			entry.symlink!(to.join(name), Directory)?
+		if entry.is_dir!()? and name != "prefabs" {
+			entry.symlink!(assets.join(name), Directory)?
 		}
 	}
-	Ok({})
+	from.join("prefabs").copy_dir!(assets.join("prefabs"))?
+	Ok(assets)
 }
 
 village_text! : Path => Try(Str, _)
@@ -166,29 +159,22 @@ with_game! = |launch, body!| {
 }
 
 # Makes the edit with the pointer, as the Editor's README gives it, and saves
-# it. The Editor's meshes and prefabs link to the copy, as they link to the
-# village in the repository.
-save_in_editor! : Path, Path => Try({}, _)
-save_in_editor! = |out, assets| {
-	own = out.join("editor").join("editor-assets")
-	own.create_all!()?
-	link_others!({ from: Path.absolute!(Path.utf8("examples/editor/assets"))?, to: own, but: ["meshes", "prefabs"] })?
-	for folder in ["meshes", "prefabs"] {
-		assets.join(folder).symlink!(own.join(folder), Directory)?
-	}
+# it. The project is a folder with the copied assets in it.
+save_in_editor! : Path => Try({}, _)
+save_in_editor! = |project| {
 	launch : Village.Launch
 	launch = {
-		example: "editor",
-		log: out.join("editor").join("editor.log"),
+		program: Editor,
+		arguments: [project.display(), "prefab/village"],
+		log: project.join("editor.log"),
 		exit_after_frames: 20_000,
-		env: [{ name: "ROCCO_ASSETS", value: own.display() }],
 		run_prefix: Village.env_words!("RUN_PREFIX"),
 	}
 	with_game!(
 		launch,
 		|game| {
 			Village.step!(game, { count: 2 })?
-			opened = Village.screenshot!(game, out.join("editor").join("editor-opened.png"))?
+			opened = Village.screenshot!(game, project.join("editor-opened.png"))?
 			Village.require(opened.logical == { width: 1440, height: 900 }, "The Editor's window must be 1440 by 900: ${Str.inspect(opened.logical)}")?
 			for (x, y) in [(100, 157), (342, 136), (1183, 222), (342, 170), (1322, 283), (342, 204), (1322, 344)] {
 				click!(game, { x, y })?
@@ -196,7 +182,7 @@ save_in_editor! = |out, assets| {
 			Village.require(ui_texts(Village.scene!(game)?).contains("Unsaved"), "The Editor must show the edit as unsaved")?
 			Village.step!(game, { held: ["LeftControl"], tap: ["S"] })?
 			wait_saved!(game, 120)?
-			_ = Village.screenshot!(game, out.join("editor").join("editor-saved.png"))?
+			_ = Village.screenshot!(game, project.join("editor-saved.png"))?
 			Ok({})
 		},
 	)

@@ -174,12 +174,13 @@ _Avoid_: breaking change, API change
 
 **Config**:
 What the host gives `launch` and `init`: the Seed, the Args and the asset
-names found on disk.
+names found on disk. The names from the Launch's second assets folder are
+only in the one that `init` gets.
 _Avoid_: settings, options, init args, environment
 
 **Launch**:
 What the game decides once before the window opens, such as its window, step
-rate and capacities.
+rate, capacities and second assets folder. See ADR 0069.
 _Avoid_: settings, options, project file, conf, window config
 
 **Args**:
@@ -908,6 +909,10 @@ _Avoid_: import, compile, cook, convert
 **Editor**:
 A composition of Mods for authoring a game's Prefabs and inspecting its run.
 _Avoid_: IDE, studio, inspector, tool
+
+**Project**:
+A game's folder, with an `assets` folder in it, that the Editor opens.
+_Avoid_: workspace, repo, game folder
 
 **Shell**:
 The app that composes the Editor's Mods and lays out its Panes.

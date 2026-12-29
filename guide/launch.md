@@ -100,6 +100,7 @@ The [Launch], [Window] and [Capacity] types describe each field.
 | `step_hz` | 120 | No |
 | `shadow_map` | 2048 | No |
 | `shadow_cascades` | 1 | No |
+| `assets` | `""` | No |
 | `capacity.meshes` | 64 | No |
 | `capacity.skies` | 16 | No |
 | `capacity.images` | 256 | No |
@@ -113,6 +114,11 @@ The [Launch], [Window] and [Capacity] types describe each field.
 every Draw. More cascades split the view through `Scene.shadow.distance` (150 units by default), so shadows
 near the camera are sharper, and each one costs another shadow map and
 another shadow pass.
+
+`assets` names a second assets folder, which most games leave empty. An app
+that opens other projects, such as the Editor, uses it to read a project's
+files beside its own. See
+[Where the host looks for assets](assets.md#where-the-host-looks-for-assets).
 
 [Running and debugging](running.md) explains the run modes. A field changes
 only when the game starts again. No [Scene] field changes a field of the

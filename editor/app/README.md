@@ -1,23 +1,37 @@
-# Offline village Editor
+# The Editor
 
-After building the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)),
-run these commands from the repository root. The build compiles the outline
+The Editor opens a Prefab of a project, moves its Groups and saves them. After
+you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
+these commands from the repository root. The build compiles the outline
 shader, so it needs the pinned `sokol-shdc`. The first command fetches it.
 
 ```sh
 python3 platform/shader-tools/tests/contract/install.py
-ROCCO_SHDC="$PWD/build/shader-tools/sokol-shdc" roc scripts/build.roc game editor
-examples/editor/editor_linux.bin
+ROCCO_SHDC="$PWD/build/shader-tools/sokol-shdc" roc scripts/build.roc editor
 ```
 
-On macOS run `examples/editor/editor.bin`. On Windows run
-`examples\editor\editor.exe`. In [assets](assets), `meshes` and `prefabs` are
-links to the village's folders. If your checkout does not support symlinks,
-copy those two folders from `examples/village/assets` in their place.
+Start the Editor with a project folder and the name of a Prefab in it. This
+opens the village:
 
-The Editor loads `prefab/village` and its dependencies in one Pack. The
-first load can take a minute. The host expands the Prefab in the Editor's
-own Scene. No village game process is needed.
+```sh
+editor/app/editor.bin examples/village prefab/village
+```
+
+On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
+`editor\app\editor.exe`. The same program opens any other project, such as
+`examples/prefabs prefab/yard`. If you leave out the Prefab or name one that
+does not exist, the window lists the Prefabs of the project.
+
+A project is a folder with an `assets` folder in it. A relative path starts at
+the folder that you run the Editor from. The Editor reads the project's files
+in place and keeps its own icons and shader in [assets](assets). If a project
+uses its own shaders, build the project first so that they exist.
+[ADR 0069](../../docs/adr/0069-a-launch-can-name-a-second-assets-folder.md)
+explains how the two folders work together.
+
+The Editor loads the Prefab and its dependencies in one Pack. The first load
+of the village can take a minute. The host expands the Prefab in the Editor's
+own Scene. No game process is needed. The rest of this page uses the village.
 
 The Tree is docked on the left. The rest of the window is the Stage, where
 the tools, the Properties card and the snap capsule float over the Scene.
@@ -35,7 +49,7 @@ the tools, the Properties card and the snap capsule float over the Scene.
    and scaling pivot around the Group origin at the village origin.
 3. **Local** in the capsule makes the Move steps and the axis lines follow
    the Group's rotation. Click it to change to **World**, which keeps them
-   on the village axes. **Frame Group** moves the camera to the Group, and
+   on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
    **Whole village** moves it back.
 4. Select another Group to see HouseA without its outline. Its edits stay in
    the preview.
@@ -45,7 +59,7 @@ the tools, the Properties card and the snap capsule float over the Scene.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 
-## Save the village
+## Save the Prefab
 
 An edit changes only the Editor's preview until you save it. While an edit is
 unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
@@ -84,7 +98,7 @@ with a transparent background.
 
 ## Repeat the placement check
 
-Run `roc test examples/editor/main.roc` for the pointer and Scene tests.
+Run `roc test editor/app/main.roc` for the pointer and Scene tests.
 For the real village, use the [Bridge](../../guide/bridge.md) with the
 default 1440 by 900 window. For each row, step with the pointer at the
 given coordinates, then tap Left there. Use two steps before the first tap
@@ -125,13 +139,12 @@ The grid only appears for an editable selection in the village.
 
 ### Check Save
 
-Save writes to the village's own file, so work on a copy of the assets. The
-`-L` copies the folders that the links point to. Give `ROCCO_ASSETS` a full
-path:
+Save writes to the project's own file, so work on a copy of the project:
 
 ```sh
-cp -RL examples/editor/assets /tmp/editor-assets
-cd examples/editor && ROCCO_ASSETS=/tmp/editor-assets ./editor.bin
+mkdir -p /tmp/village
+cp -R examples/village/assets /tmp/village/
+editor/app/editor.bin /tmp/village prefab/village
 ```
 
 1. Move, turn and scale HouseA as in the first table, then press Cmd+S or
@@ -139,9 +152,9 @@ cd examples/editor && ROCCO_ASSETS=/tmp/editor-assets ./editor.bin
    `examples/village/assets/prefabs` shows only the HouseA line.
 2. Close the Editor and start it again on the copy. HouseA has position
    (0.5, 0, 0), rotation y 0.131 and scale 1.125.
-3. Run `chmod a-w /tmp/editor-assets/prefabs`, make another edit and save. The
+3. Run `chmod a-w /tmp/village/assets/prefabs`, make another edit and save. The
    menu bar names the reason and the edit stays. Run
-   `chmod u+w /tmp/editor-assets/prefabs` and save again.
+   `chmod u+w /tmp/village/assets/prefabs` and save again.
 4. Remove the last line of the copied `village.json` and save an edit. The
    menu bar says that the file is not JSON, and the file does not change.
 
