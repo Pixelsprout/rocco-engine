@@ -16,10 +16,6 @@ SideCard := [].{
 	new : {} -> Scroll
 	new = |_| Scroll.new({ id: PanelId.side_card, thumb: PanelId.side_card_thumb, line: 36.0, stick: NoStick })
 
-	## The most height of the children in a Card of `room` pixels.
-	list_height : Ui.Theme, F32 -> F32
-	list_height = |ui, room| (room - ui.pad.card.top - ui.pad.card.bottom).max(1.0)
-
 	## `room` is the most pixels that the Card is high.
 	view : List(Ui.Node), { ui : Ui.Theme, scroll : Scroll, room : F32 } -> Ui.Node
 	view = |children, { ui, scroll, room }| {
@@ -73,3 +69,7 @@ SideCard := [].{
 
 width : F32
 width = 300.0
+
+# The most height of the children in a Card of `room` pixels.
+list_height : Ui.Theme, F32 -> F32
+list_height = |ui, room| (room - ui.pad.card.top - ui.pad.card.bottom).max(1.0)

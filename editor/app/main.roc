@@ -18,6 +18,7 @@ import Placement
 import PanelId
 import Packs
 import Panes
+import Pictures
 import Preview
 import ProjectAssets
 import Recents
@@ -72,7 +73,7 @@ Model : {
 }
 
 # What stays when another Prefab opens. `names` are the assets of the project.
-Around : { session : Session, leaving : Leaving, packs : Packs, names : List(Str) }
+Around : { session : Session, leaving : Leaving, packs : Packs, pictures : Pictures, names : List(Str) }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| {
@@ -85,8 +86,9 @@ launch = |config| {
 	},
 	capacity: {
 		..Launch.default.capacity,
-		# The old Prefab stays until the new one is loaded, so both need a place.
-		meshes: 512,
+		# The old Prefab stays until the new one is loaded, and one that gets its
+		# picture can be there too, so all three need a place.
+		meshes: 768,
 		draws: 32768,
 	},
 	assets: Start.assets(config),
@@ -97,7 +99,7 @@ init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| {
 	begin = |folder, preview| {
 		{ session, commands } = Session.start(config, { folder, prefabs: Start.prefabs(config) })
-		around = { session, leaving: Leaving.staying, packs: Packs.none, names: ProjectAssets.names(config) }
+		around = { session, leaving: Leaving.staying, packs: Packs.none, pictures: Pictures.none, names: ProjectAssets.names(config) }
 		{
 			model: { ..open_prefab({ system: config.system, manifest: [], theme: StoredTheme.read(config.saved), project: { folder, root: "" }, around }, Root), preview },
 			commands,
@@ -143,9 +145,11 @@ open_root = |model, root| {
 loaded : Model, Str, Manifest -> Model
 loaded = |model, pack, manifest| if pack == own_pack {
 	{ ..model, icons: Image.resolve(manifest, icons) }
+} else if Pictures.is_own(pack) {
+	{ ..model, around: { ..model.around, pictures: model.around.pictures.loaded(pack, manifest) } }
 } else {
 	{ packs, what } = model.around.packs.loaded(pack)
-	next = { ..model, around: { ..model.around, packs } }
+	next = { ..model, around: { ..model.around, packs, pictures: model.around.pictures.loaded(pack, manifest) } }
 	match what {
 		Opened => reopen({ ..next, manifest }, Root)
 		Again if model.preview == Missing => reopen({ ..next, manifest }, Root)
@@ -300,6 +304,10 @@ pane_context = |model| {
 			Choosing(_) => Says("")
 		},
 		assets: model.assets,
+		pictures: {
+			ready: small_scenes(model).map(|scene| scene.id),
+			broken: model.around.pictures.broken(),
+		},
 		shell,
 		document: model.document,
 		controls: model.controls,
@@ -311,6 +319,16 @@ pane_context = |model| {
 		problems: model.around.session.problems(),
 	}
 }
+
+small_scenes : Model -> List(Vocabulary.SmallScene)
+small_scenes = |model| {
+	{ chosen, turn, .. } = Panes.wanted(model.widgets, { assets: model.assets, window: model.window })
+	model.around.pictures.scenes({ chosen, preview: PanelId.assets.preview, turn })
+}
+
+# What lies behind a Prefab in its picture.
+backdrop : Editor.Theme -> Vocabulary.Rgb
+backdrop = |theme| ScenePane.rgb(ScenePane.in_scene(theme.scene))
 
 theme_of : Model -> Editor.Theme
 theme_of = |model| model.shell.view().preview.theme
@@ -378,13 +396,15 @@ in_project = |model, { input, results, dt }| {
 		is_unsaved,
 	})
 	session = if (wish != NoWish and !has_failed) remembered.session.calm() else remembered.session
-	ended = { ..acted.model, around: { ..acted.model.around, session, leaving } }
+	{ chosen, list, .. } = Panes.wanted(acted.model.widgets, { assets: acted.model.assets, window: input.window })
+	pictured = acted.model.around.pictures.step({ chosen, list, clear: backdrop(theme), drawn: results.ui.drawn, is_busy: way != Stays or model.preview == Loading })
+	ended = { ..acted.model, around: { ..acted.model.around, session, leaving, pictures: pictured.pictures } }
 	gone = match way {
 		Stays => { model: ended, commands: [] }
 		GoesTo(Launcher) => { model: ended, commands: [Restart([])] }
 		GoesTo(Prefab(name)) => open_root(ended, name)
 	}
-	{ model: gone.model, commands: List.join([packs.commands, acted.commands, writes, gone.commands]) }
+	{ model: gone.model, commands: List.join([packs.commands, acted.commands, writes, pictured.commands, gone.commands]) }
 }
 
 is_failed : Saves -> Bool
@@ -545,10 +565,11 @@ view = |model| {
 	}
 	{
 		..Scene.empty,
+		small_scenes: small_scenes(model),
 		camera: ScenePane.frame(base, { window: model.window, left, bottom }),
 		environment: {
 			..Scene.empty.environment,
-			clear: ScenePane.rgb(ScenePane.in_scene(theme.scene)),
+			clear: backdrop(theme),
 			tone_map: Neutral,
 		},
 		post: if (context.shell.properties == NoSelection) [] else [Post.after_tone_map(EditorOutline.draw(own_pack, { outline: display(theme.outline) }))],
@@ -730,6 +751,16 @@ tap = |model, over| tap_with(model, { input: press, over }).model
 tap_with : Model, { input : Vocabulary.Input, over : List(U64) } -> { model : Model, commands : List(Command) }
 tap_with = |model, { input, over }| step(model, input, { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over } }, 0.01)
 
+# The Commands without those of the pictures in the Assets Pane.
+but_pictures : List(Command) -> List(Command)
+but_pictures = |commands| commands.drop_if(
+	|command| match command {
+		Load({ pack, .. }) => Pictures.is_own(pack)
+		Unload(pack) => Pictures.is_own(pack)
+		_ => False
+	},
+)
+
 still : Vocabulary.Input
 still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }
 
@@ -853,7 +884,7 @@ expect {
 expect {
 	start = init({ ..config, args: ["examples/village", village, "more"] })
 	next = send(start.model, save_keys)
-	{ loads: start.commands, sends: next.commands, shown: has_text(next.model, "takes two arguments") } == { loads: [load_own], sends: [], shown: True }
+	{ loads: start.commands, sends: but_pictures(next.commands), shown: has_text(next.model, "takes two arguments") } == { loads: [load_own], sends: [], shown: True }
 }
 
 ## A folder alone, or with a Prefab that it does not have, shows the Assets Pane with the focus, an empty Tree and a hint. Enter opens the chosen Prefab.
@@ -869,7 +900,7 @@ expect {
 		\\Hints: ${Str.inspect(["Open a Prefab from the Assets Pane", "No Prefab is open", "PREFABS house_a village"].map(|words| has_text(folder.model, words)))}
 		\\Own assets: ${Str.inspect(has_text(folder.model, "editor_icons"))}
 		\\Unknown: ${Str.inspect(has_text(unknown.model, "no Prefab named prefab/inn"))}
-		\\Saves: ${Str.inspect(send(folder.model, save_keys).commands)}
+		\\Saves: ${Str.inspect(but_pictures(send(folder.model, save_keys).commands))}
 		\\Opens: ${Str.inspect(picked.commands)}
 		\\Loading: ${Str.inspect(has_text(late, "Loading prefab/village"))}
 		\\Same Tree and Scene: ${Str.inspect((open.shell.view() == opened.shell.view(), open.camera == opened.camera, open.preview))}
@@ -1574,7 +1605,7 @@ expect {
 	known = send(loaded(start.model, "prefab 1", assets), { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] })
 	dark = tap_with(click(known.model, "View")?, { input: press, over: [PanelId.theme] })
 	project = Recents.none.open({ path: "/home/pip/village", last: Prefab(village), opened: 900 }).saved
-	(start.commands.last(), theme_of(known.model) == Editor.light, known.commands, dark.commands) == (Ok(CheckFolder("/home/pip/village")), True, [SaveValue(project)], [SaveValue({ key: "theme", value: "dark" })])
+	(start.commands.last(), theme_of(known.model) == Editor.light, but_pictures(known.commands), but_pictures(dark.commands)) == (Ok(CheckFolder("/home/pip/village")), True, [SaveValue(project)], [SaveValue({ key: "theme", value: "dark" })])
 }
 
 ## With nothing unsaved, the menu item goes back to the launcher at once. A write in the same step delays that until its result.
@@ -2124,4 +2155,22 @@ expect {
 	named = press_key(rename(click(opened, "HouseA")?, { from: "HouseA", to: long })?, Enter)
 	item = labels(view(click(named, "Prefab")?).ui, 0).find_first(|label| label.id == PanelId.undo)?
 	item.text.starts_with("Undo Rename HouseHouse") and item.text.ends_with("...") and Ui.measure(item.text, Ui.dark.fonts.text.body).width < 330.0
+}
+
+## The Assets Pane loads the chosen Prefab for its picture after the open one is there. The Scene then has the picture and the preview, and a save makes both again.
+expect {
+	start = init(config).model
+	early = send(start, still)
+	asked = send(opened, still)
+	drawn = |ids| { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, drawn: ids } }
+	shows = |model| view(model).small_scenes.map(|{ id, update, .. }| { id, update })
+	there = step(send(loaded(asked.model, "picture 1", assets), still).model, still, drawn([1001, 72]), 0.01)
+	again = loaded(loaded(there.model, "prefab 1", without_a(assets)), "picture 1", without_a(assets))
+	(early.commands, asked.commands, there.commands, shows(there.model), shows(again)) == (
+		[],
+		[Load({ pack: "picture 1", assets: ["prefab/village"] })],
+		[Load({ pack: "picture 2", assets: ["prefab/house_a"] })],
+		[{ id: 72, update: OnChange }, { id: 1001, update: Keep }],
+		[{ id: 72, update: OnChange }, { id: 1001, update: OnChange }],
+	)
 }

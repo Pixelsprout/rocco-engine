@@ -58,6 +58,7 @@ Panes := [].{
 		project : Project,
 		stage : Stage,
 		assets : List(Editor.Asset),
+		pictures : Assets.Pictures,
 		shell : Shell.View,
 		document : Document,
 		controls : Controls,
@@ -257,6 +258,10 @@ Panes := [].{
 		)
 		[root.build({ panel: |config, children| Panel(config, children), text: |text| Text(text) })]
 	}
+
+	## The Prefabs that the Assets Pane has a place for a picture of.
+	wanted : Widgets, { assets : List(Editor.Asset), window : ScenePane.Window } -> { chosen : List({ id : U64, name : Str }), list : List({ id : U64, name : Str }), turn : Assets.Turn }
+	wanted = |widgets, { assets, window }| widgets.assets.wanted({ assets, room: assets_room(widgets, window) })
 
 	## The left and the bottom edge of the Scene pane in the window.
 	scene_edges : Widgets, ScenePane.Window -> { left : F32, bottom : F32 }
@@ -597,7 +602,7 @@ assets_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Windo
 assets_pane = |context, { widgets, window }| {
 	theme = theme_of(context)
 	shown = { assets: context.assets, room: assets_room(widgets, window) }
-	pane = widgets.assets.pane({ shown, theme, buttons: widgets.buttons, focus: widgets.focus })
+	pane = widgets.assets.pane({ shown, pictures: context.pictures, theme, buttons: widgets.buttons, focus: widgets.focus })
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
 	Panel(
 		{ ..fill, background: theme.ui.window, pad: { left: inner_margin, right: ScenePane.margin, top: inner_margin, bottom: ScenePane.margin } },
