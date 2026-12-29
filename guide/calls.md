@@ -124,6 +124,8 @@ assets:
   [Saving and restarting](saving.md).
 - `CheckFolder` asks what a folder is. See
   [Ask what a folder is](saving.md#ask-what-a-folder-is).
+- `ChooseFolder` lets the player choose a folder in the system's dialog. See
+  [Let the player choose a folder](saving.md#let-the-player-choose-a-folder).
 - `MakeProject` makes a new game from a Template. See
   [Make a new project](saving.md#make-a-new-project).
 

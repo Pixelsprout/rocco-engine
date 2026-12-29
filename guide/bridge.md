@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":18,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":19,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":18,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":19,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":18,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":19,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -343,6 +343,24 @@ ends with exit code 0, and the game goes on in a new one.
 A `CheckFolder` gets its answer in the next step, because a Bridge run waits for
 it. A `MakeProject` in a Bridge run makes real files, so send it a scratch
 folder.
+
+### The folder dialog
+
+A `ChooseFolder` opens no dialog in a Bridge run, also with `devices` on. The
+game waits for your answer, and it keeps running until you give one. Send
+`choice` with a `step`, and the first step of the request gets it in
+`Input.choices`. bridge-echo asks for a folder when you `tell` its `choose` port:
+
+```
+{"op":"tell","port":"choose","msg":"Open a project"}
+{"op":"step"}
+{"op":"step","choice":{"Chosen":"/home/pip/games"}}
+```
+
+The other choices are `"Cancelled"`, `"NotUtf8"` and
+`{"NotAvailable":"no portal"}`. If the game did not ask, the request fails and no
+step runs. See
+[Let the player choose a folder](saving.md#let-the-player-choose-a-folder).
 
 ## scene
 
@@ -855,7 +873,7 @@ Two things differ from a native run:
 | Op | Fields | Reply fields |
 |---|---|---|
 | `hello` | `devices`, optional | `protocol`, `step_hz`, `steps`, `headless`, `devices`, `web` |
-| `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, each optional | `steps`, `commands`, `alloc` |
+| `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, `text`, `paste`, `choice`, each optional | `steps`, `commands`, `alloc` |
 | `scene` | none | `steps`, `scene`, `results` |
 | `screenshot` | `path` | `path`, `physical`, `logical` |
 | `tell` | `port`, `msg` | `queued` |
@@ -866,7 +884,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 18. |
+| `protocol` | The version of the requests and replies. Today it is 19. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -888,6 +906,7 @@ Two things differ from a native run:
 | `held` (pointer) | In the pointer: a list of MouseButton names, held for every step. |
 | `tap` (pointer) | In the pointer: a list of MouseButton names, Pressed and Released in the first step only. |
 | `wheel` | In the pointer: `[dx, dy]`, the wheel scroll in the first step only. |
+| `choice` | The answer to the game's `ChooseFolder`, in the first step only: `{"Chosen":"/a"}`, `"Cancelled"`, `"NotUtf8"` or `{"NotAvailable":"why"}`. |
 | `commands` | The Commands the game returned in the steps, in order, such as `{"Tell":{...}}` and `{"Log":"text"}`. |
 | `loaded` | The pack names whose `loaded` fired in the steps, in order. |
 | `alloc` | `step`, `allocs`, `deallocs`, `reallocs`, `live`, `step_us` and `view_us` of the last step. |
@@ -946,6 +965,9 @@ Two things differ from a native run:
 | `"held" must be a list of MouseButton names` | The pointer's `held` or `tap` is not a list of strings. The error names the field. |
 | `unknown MouseButton "<name>" in "held"` | A name is not in `pf.MouseButton`. The error names the field. |
 | `"wheel" must be [dx, dy]` | The pointer's `wheel` is not a list of two numbers. |
+| `"choice" must be {"Chosen":path}, "Cancelled", "NotUtf8" or {"NotAvailable":reason}` | `choice` is none of these. |
+| `"Chosen" must be an absolute path` | The path in `choice` is relative. |
+| `no folder dialog is open` | A `choice`, but the game sent no `ChooseFolder` or already has its answer. |
 | `"path" must be a file path` | `path` is missing, empty or not a string. |
 | `a Headless run draws no image to screenshot` | A `screenshot` in Headless. |
 | `the host cannot write "<path>": <reason>` | The host cannot write the PNG. |
@@ -971,6 +993,7 @@ Two things differ from a native run:
 | `bridge step [N] [--slot S] [--held-button B]... [--tap-button B]... [--left-stick X,Y] [--right-stick X,Y] [--left-trigger V] [--right-trigger V]` | `step` with one pad. Any of these flags connects it. Give `--held-button` and `--tap-button` once for each button. |
 | `bridge step [N] --pointer X,Y [--held-mouse B]... [--tap-mouse B]... [--wheel DX,DY] [--outside]` | `step` with a `pointer`. The other pointer flags need `--pointer`. |
 | `bridge step [N] --gamepads JSON` | `step` with the whole `gamepads` list, such as `'[{"slot":1,"held":["Start"]}]'`. |
+| `bridge step [N] --chosen PATH`, `--cancelled` or `--not-available WHY` | `step` with a `choice`. |
 | `bridge scene` | `scene` |
 | `bridge screenshot PATH` | `screenshot`, with `PATH` made absolute from the folder you run it in. |
 | `bridge tell PORT MSG` | `tell` with `MSG`. |

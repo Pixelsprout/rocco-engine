@@ -23,7 +23,8 @@ BridgeCheck := [].{
 		\\                        a copy, and a real click injected with devices on.
 		\\                        A second run saves values in a folder of the check
 		\\                        and restarts with new Args, which reads both back.
-		\\                        It also asks about folders
+		\\                        It also asks about folders and gives each answer
+		\\                        to the folder dialog
 		\\  editor                the launcher in a folder of the check: the first run,
 		\\                        a folder with no assets, a project by its path,
 		\\                        an edit that the way back saves, the recent
@@ -172,7 +173,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 18
+protocol = 19
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -613,6 +614,32 @@ check_folders! = |bridge, folder| {
 	check!(answers == want, "folders: the next step gets one answer for each path: ${Str.inspect(answers)}")
 }
 
+# A Bridge run opens no dialog. The game goes on until the Driver answers, and a
+# second request in that time is refused.
+check_choices! = |bridge, folder| {
+	ask! = || {
+		_ = send!(bridge, Tell({ port: "choose", message: "Open a project\n${folder}" }))?
+		commands_of(send!(bridge, Step({}))?)
+	}
+	answer! = |step| Ok(tell_messages(commands_of(send!(bridge, Step(step))?)?, "choice"))
+	first = ask!()?
+	want = JsonValue.Object([member("ChooseFolder", JsonValue.Object([member("title", JsonValue.String("Open a project")), member("start", JsonValue.String(folder))]))])
+	check!(first.any(|command| command.same_as(want)), "folder dialog: the step reply holds the ChooseFolder: ${list_text(first)}")?
+	waiting = answer!({ count: 5 })?
+	check!(waiting.is_empty(), "folder dialog: the game goes on with no answer: ${Str.inspect(waiting)}")?
+	_ = ask!()?
+	refused = answer!({})?
+	check!(refused == ["Failed(AlreadyOpen)"], "folder dialog: a second request is refused: ${Str.inspect(refused)}")?
+	chosen = answer!({ choice: Chosen(folder) })?
+	check!(chosen == ["Chosen(${Str.inspect(folder)})"], "folder dialog: the game gets the chosen folder: ${Str.inspect(chosen)}")?
+	_ = ask!()?
+	cancelled = answer!({ choice: Cancelled })?
+	check!(cancelled == ["Cancelled"], "folder dialog: the game gets a cancel: ${Str.inspect(cancelled)}")?
+	_ = ask!()?
+	missing = answer!({ choice: NotAvailable("no portal") })?
+	check!(missing == ["Failed(NotAvailable(\"no portal\"))"], "folder dialog: the game gets the reason when there is no dialog: ${Str.inspect(missing)}")
+}
+
 # Saves two values, restarts bridge-echo on the same port with new Args, and
 # reads both back from its init. On Windows the restarted game is not a child
 # of this check, so the last step waits until the port is free.
@@ -625,6 +652,7 @@ check_restart! = |{ io, suffix, log_dir }| {
 		_ = send!(bridge, Hello({}))?
 		check!(start_text!(bridge)? == Str.inspect({ args: ["first"], saved: no_values, started, folder }), "restart: the first run gets its Args, no saved values and the start time and folder of the variables")?
 		check_folders!(bridge, "${log_dir}/folders")?
+		check_choices!(bridge, "${log_dir}/folders")?
 		for text in ["recent\n/a b\n\"é\"", "../out\nold", "../out\nnew", "gone\n1"] {
 			_ = send!(bridge, Tell({ port: "save", message: text }))?
 		}

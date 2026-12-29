@@ -18,6 +18,8 @@ Frame_Platform :: struct {
 	// Puts text on the system clipboard. False when the system did not take
 	// it. nil when the run has no clipboard.
 	put_clipboard:  Clipboard_Put,
+	// Zero when the run opens no folder dialog.
+	folder_dialog:  Folder_Dialog_System,
 }
 
 // Runs one Frame: the fixed steps through the Seam's Game calls, their
@@ -44,6 +46,9 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	if !bridge_paused(&s.bridge) {
 		block := s.mode != .Real_Clock
 		fetching = seam_upload_pass(&s.seam, &s.bridge.loaded if s.bridge.on else nil, &s.spans, block) && block
+	}
+	if !s.bridge.on {
+		folder_dialog_run(&s.seam.dialog, platform.folder_dialog if s.mode == .Real_Clock else {}, &s.input)
 	}
 	if !fetching {
 		clock_add_frame(&s.clock, bridge_clock_time(&s.bridge, frame_time))
@@ -114,6 +119,8 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		view = frame_render_camera(&s.frame_render, prev, curr, alpha, aspect)
 	}
 	cursor := Cursor.Locked if s.use_debug_camera else curr.cursor
+	// The person needs the pointer in the dialog.
+	if s.seam.dialog.state == .Open { cursor = .Free }
 	if (cursor == .Locked) != platform.mouse_locked {
 		platform.lock_mouse(cursor == .Locked)
 	}

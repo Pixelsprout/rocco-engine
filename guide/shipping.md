@@ -86,7 +86,7 @@ The binary loads some libraries of the OS when it starts:
 | OS | Libraries |
 |---|---|
 | macOS | the system frameworks, such as Metal |
-| Linux | `libX11.so.6`, `libXi.so.6`, `libXcursor.so.1`, `libGL.so.1` and the C library. The player needs an X11 desktop and an OpenGL driver. |
+| Linux | `libX11.so.6`, `libXi.so.6`, `libXcursor.so.1`, `libGL.so.1` and the C library. The player needs an X11 desktop and an OpenGL driver. For a `ChooseFolder`, it also looks for `libdbus-1.so.3` and works without it. |
 | Windows | `ucrtbase.dll`, `kernel32.dll`, `user32.dll`, `gdi32.dll`, `shell32.dll` and `d3d11.dll` |
 
 [Platform]: https://pixelsprout.dev/projects/rocco/api/platform/

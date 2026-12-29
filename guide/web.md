@@ -262,7 +262,7 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   window forgets everything. If the browser refuses a value, the game gets
   `WriteFailed`. See [Saving and restarting](saving.md).
 - **Restart and folders.** A `Restart` gives `NotSupported`, and so do
-  `CheckFolder` and `MakeProject`.
+  `CheckFolder` and `MakeProject`. A `ChooseFolder` gives `NotAvailable`.
 - **Environment.** A page has no environment variables. Its URL query is its
   command line: `Config.args` holds the decoded text between each `&`, in
   order, so `index.html?msaa=1&grass=0` gives `["msaa=1", "grass=0"]`. The

@@ -86,6 +86,14 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		json_key(b, "CheckFolder", first = true)
 		json_write_private(b, &command.payload.check_folder, hide_private)
 		strings.write_byte(b, '}')
+	case .ChooseFolder:
+		choose := &command.payload.choose_folder
+		json_key(b, "ChooseFolder", first = true)
+		json_key(b, "title", first = true)
+		json_write_private(b, &choose.title, hide_private)
+		json_key(b, "start")
+		json_write_private(b, &choose.start, hide_private)
+		strings.write_string(b, "}}")
 	case .MakeProject:
 		project := &command.payload.make_project
 		json_key(b, "MakeProject", first = true)
