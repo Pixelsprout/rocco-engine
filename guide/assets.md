@@ -25,7 +25,7 @@ The entity game loads one mesh and one sky in a Pack called `sprout`:
 <!-- region: examples/entity-game/main.roc#load -->
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: new_game(primitive_meshes, round_pickups, 0), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
+init = |_config| { model: new_game(primitive_meshes, round_pickups, Id.empty), commands: [Load({ pack: "sprout", assets: ["mesh/sprout", sky_name] })] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, meshes: resolve_meshes(manifest) }

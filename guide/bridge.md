@@ -44,7 +44,7 @@ $ roc scripts/tools.roc bridge hello
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
-{"ok":true,"steps":30,"scene":{"camera":{...},"nodes":[{"Light":{...}},{"Light":{...}},{"Draw":{"id":1,"mesh":1,...}},{"Draw":{"id":2,"mesh":4,"pos":{"x":0,"y":0,"z":-0.62499994},...}}],...},"results":{...}}
+{"ok":true,"steps":30,"scene":{"camera":{...},"nodes":[{"Light":{...}},{"Light":{...}},{"Draw":{"id":0,"mesh":1,...}},{"Draw":{"id":1,"mesh":5,"pos":{"x":0,"y":0,"z":-0.62499994},...}}],...},"results":{...}}
 $ roc scripts/tools.roc bridge screenshot pip.png
 {"ok":true,"path":".../pip.png","physical":[1920,1080],"logical":[960,540]}
 $ roc scripts/tools.roc bridge quit
@@ -56,7 +56,7 @@ trimmed: the full reply is in the [scene](#scene) section. The `screenshot`
 reply gives the full path of `pip.png`, trimmed here to `...`. The `step_us`
 and `view_us` times differ from run to run.
 
-Pip's Draw is the one with mesh 4. It starts at z 0, and after 30 steps
+Pip's Draw is the one with mesh 5. It starts at z 0, and after 30 steps
 with W held it is at z -0.625: W walks Pip along -z at 2.5 units a second,
 and the game runs 120 steps a second. The window shows Pip where `scene`
 says, and `pip.png` holds the same image. After `quit`, the game exits with
@@ -311,11 +311,12 @@ host sends it on one line, and it is split into lines here:
  "scene":{"camera":{"eye":{"x":0,"y":3.6,"z":4.8},"target":{"x":0,"y":0,"z":0.3},"up":{"x":0,"y":1,"z":0},"fov_y":1.047},
   "nodes":[{"Light":{"Ambient":{"r":0.3,"g":0.3,"b":0.3}}},
    {"Light":{"Directional":{"dir":{"x":-0.4,"y":-0.8,"z":-0.45},"color":{"r":4,"g":4,"b":4},"shadow":false}}},
-   {"Draw":{"id":1,"mesh":1,"pos":{"x":0,"y":-0.1,"z":0},"scale":{"x":6,"y":0.2,"z":6},"rot":{"x":0,"y":0,"z":0,"w":1},"scale_rot":{"x":0,"y":0,"z":0,"w":1},"tint":{"r":0.12,"g":0.25,"b":0.1},"glow":{"r":0,"g":0,"b":0},"pose":{"clip":0,"time":0,"fade_clip":0,"fade_time":0,"fade":0}}},
-   {"Draw":{"id":2,"mesh":4,"pos":{"x":0,"y":0,"z":-0.62499994},"scale":{"x":1,"y":1,"z":1},"rot":{"x":0,"y":1,"z":0,"w":-4.3711392e-08},"scale_rot":{"x":0,"y":0,"z":0,"w":1},"tint":{"r":1,"g":1,"b":1},"glow":{"r":0,"g":0,"b":0},"pose":{"clip":0,"time":0,"fade_clip":0,"fade_time":0,"fade":0}}}],
+   {"Draw":{"id":0,"mesh":1,"pos":{"x":0,"y":-0.1,"z":0},"scale":{"x":6,"y":0.2,"z":6},"rot":{"x":0,"y":0,"z":0,"w":1},"scale_rot":{"x":0,"y":0,"z":0,"w":1},"tint":{"r":0.12,"g":0.25,"b":0.1},"glow":{"r":0,"g":0,"b":0},"casts_shadow":true,"pose":{"clip":0,"time":0,"fade_clip":0,"fade_time":0,"fade":0},"ground":{"feet":[]}}},
+   {"Draw":{"id":1,"mesh":5,"pos":{"x":0,"y":0,"z":-0.62499994},"scale":{"x":1,"y":1,"z":1},"rot":{"x":0,"y":1,"z":0,"w":-4.3711392e-08},"scale_rot":{"x":0,"y":0,"z":0,"w":1},"tint":{"r":1,"g":1,"b":1},"glow":{"r":0,"g":0,"b":0},"casts_shadow":true,"pose":{"clip":0,"time":0,"fade_clip":0,"fade_time":0,"fade":0},"ground":{"feet":[]}}}],
   "cursor":"Free",
-  "environment":{"sky":0,"clear":{"r":0,"g":0,"b":0},"tone_map":"Aces","exposure":1,
-   "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
+  "environment":{"sky":0,"sky_blend":{"to":0,"amount":0},"clear":{"r":0,"g":0,"b":0},"tone_map":"Aces","exposure":1,
+   "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
+  "shadow":{"distance":0,"normal_bias":0.05,"depth_bias":0,"distribution":0.5,"blend":0.1,"filter":"Pcf3"},
   "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false}},
  "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
 ```
@@ -357,14 +358,14 @@ The host draws it as a Group with the id `Prefab.node_id(id, [])` whose
 children are the Prefab's nodes. Those nodes are not in the reply.
 
 A Scene with Colliders and Queries gives `results` rows. In chapter 6, Pip
-touches the pickup with id 12 after 27 steps with W held. This reply is
+touches the pickup with id 5 after 27 steps with W held. This reply is
 trimmed to the `queries` and the `results`:
 
 ```
 {"op":"step","n":27,"held":["W"]}
-{"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":12,"deallocs":11,"reallocs":6,"live":5,"step_us":5.1,"view_us":4.0}}
+{"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":8,"deallocs":7,"reallocs":3,"live":6,"step_us":1.8,"view_us":8.0}}
 {"op":"scene"}
-{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":2}]},"results":{"contacts":[{"a":2,"b":12,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
+{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
 ```
 
 The game sees this Contact in its next step, and the pickup's Draw is then

@@ -20,12 +20,14 @@ those defaults in one place. Each one links to the page that explains it.
   a file that does not load, a stale id and a full mesh table all give id 0.
   If you see a magenta cube, read the log. See
   [Assets and Packs](assets.md#the-fallback-mesh).
-- **`Draw.default` has mesh 0 and id 0.** Set `mesh` and `id` on each Draw.
-  If you forget `mesh`, the Draw shows the magenta cube.
+- **`Draw.default` has mesh 0 and id 0.** Set `mesh` on each Draw. If you
+  forget it, the Draw shows the magenta cube. Id 0 means no id, which is fine
+  for scenery.
 - **Draws pair by id.** The host draws smooth frames by pairing each Draw
   with the Draw that had the same `id` in the previous Scene. If a new thing
-  reuses an old id, it slides from the old thing's place. See
-  [Pairing by id](scene.md#pairing-by-id).
+  reuses an old id, it slides from the old thing's place. A Draw with no id
+  pairs by its place in the list, so give an id to anything that comes, goes
+  or moves between lists. See [Pairing by id](scene.md#pairing-by-id).
 - **A child's Pose is local to its Group.** A Draw, Light or Collider inside
   a Group sits at its `pos` in the Group's space and turns with the Group.
   Groups pair by their own ids, apart from draw ids. See

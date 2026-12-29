@@ -463,8 +463,7 @@ that comes, goes or moves between lists. For those things, follow these rules:
 - Give each such Draw an id that no other Draw in the Scene has.
 - Keep the id of a thing the same from one step to the next.
 - Give a new thing a new id, so that it does not slide from where an old
-  thing was.
-- If you give fixed scenery ids, use ids that your entities never get.
+  thing was. `Id.Ids` makes one for you, as shown below.
 - Give an id to a Draw that an Attach names. An Attach to draw id 0 places
   nothing, and the host logs it once.
 - Keep every id below 2^63. The host uses the higher ids for the nodes of
@@ -490,16 +489,33 @@ serve = |m, dir| {
 ```
 <!-- endregion -->
 
-The entity game gives each entity an id from a counter that only goes up.
-Its scenery ids count down from the top, so the two sets never meet:
+You don't need to number things by hand. `Id.empty` is a counter, and
+`ids.fresh()` gives the next id with the counter that follows it. Keep the
+counter in your Model, and no two things ever get the same id. It starts at
+1 on every run, so a replay gets the same ids too. The entity game gives
+each new entity its id this way, from the pickups at the start of a round to
+the drops that fall from a collected one:
 
-<!-- region: examples/entity-game/main.roc#scenery-id -->
+<!-- region: examples/entity-game/main.roc#with-ids -->
 ```roc
-# Scenery ids count down from the top, so next_id never reaches them.
-floor_id : U64
-floor_id = U64.highest
+# Gives each new entity the next id, in order.
+with_ids : Id.Ids, List(Entity) -> { ids : Id.Ids, entities : List(Entity) }
+with_ids = |ids, entities| entities.fold(
+	{ ids, entities: [] },
+	|so_far, entity| {
+		(next, id) = so_far.ids.fresh()
+		{ ids: next, entities: so_far.entities.append({ ..entity, id }) }
+	},
+)
 ```
 <!-- endregion -->
+
+Its floor and the player's shadow are always there, so they have no id.
+
+A Speaker, a Panel, an Emitter that you burst and a Draw that an Attach
+names always need an id, because your game names them by it. If there is only
+ever one of a thing, as with a tutorial's music Speaker, a constant works
+well.
 
 ## The camera
 
@@ -795,7 +811,7 @@ with a record update, and set only the fields that you need.
 | Environment | [`Environment.default`][Environment.default] | the start of `Scene.environment`. Set `sky`, `tone_map`, `fog` or `bloom`. |
 | Debug | [`Debug.off`][Debug.off] | no debug drawing. Set `lines`, `texts` or `colliders`. |
 | Emitter | [`Emitter.default`][Emitter.default] | the start of each Emitter. Set `rate`, and `id` to burst it. |
-| Draw | [`Draw.default`][Draw.default] | the start of each Draw. Set `id` and `mesh`. |
+| Draw | [`Draw.default`][Draw.default] | the start of each Draw. Set `mesh`, and `id` if it comes, goes or moves between lists. |
 | Speaker | [`Speaker.default`][Speaker.default] | the start of each Speaker. Set `id` and `sound`. |
 | Launch | [`Launch.default`][Launch.default] | the value of `launch`, or the start of it |
 | PanelConfig | [`Ui.default_panel`][Ui.default_panel] | the config of each Panel in the UI |

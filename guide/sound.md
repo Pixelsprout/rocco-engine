@@ -40,7 +40,10 @@ the same Pack as its mesh:
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, pos: V.zero, yaw: 0.0, pickups: start_pickups, door_lift: 0.0, phase: Playing }
+	(after_pip, pip_id) = Id.empty.fresh()
+	(after_door, door_id) = after_pip.fresh()
+	spawned = spawn_pickups(after_door)
+	model = { ids: spawned.ids, pip_id, door_id, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, pos: V.zero, yaw: 0.0, pickups: spawned.pickups, door_lift: 0.0, phase: Playing }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
 }
 

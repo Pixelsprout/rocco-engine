@@ -378,12 +378,14 @@ _Avoid_: selection, active element
 
 **Draw id**:
 A stable number on a Draw that pairs it with its predecessor in the previous
-Scene. Under ADR 0045 it is optional.
+Scene. It is optional: 0 means no id, and the Draw pairs by its Position key.
+An entity takes one from Ids. Scenery needs none. See ADR 0045.
 _Avoid_: handle, key, index, entity id (when the draw is scenery)
 
 **Group id**:
-A stable number on a Group that pairs it as a Draw id pairs a Draw. Group ids
-and Draw ids are apart.
+A stable number on a Group that pairs it as a Draw id pairs a Draw. It is
+optional too. Group ids and Draw ids are apart, so an entity can use one
+number for both.
 _Avoid_: parent id, node id, draw id
 
 **Emitter id**:

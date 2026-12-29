@@ -52,6 +52,7 @@ import linalg.Quat
 import mesh.Mesh as Mesh
 import pf.Vocabulary exposing [Command, Manifest, Vec3]
 import pf.Draw
+import pf.Id
 import pf.Key
 import pf.Launch
 import pf.Light
@@ -67,9 +68,10 @@ Pip now needs a position and a yaw. Add them to the Model:
 
 <!-- region: examples/tutorial/03-moving/main.roc#model -->
 ```roc
+# ids makes the ids of the Draws, and pip_id is the id of Pip's Draw.
 # pip is 0, the fallback mesh, until loaded gives its id.
 # yaw turns Pip about +y. At 0, Pip faces +z.
-Model : { ground : U32, pip : U32, pos : Vec3, yaw : F32 }
+Model : { ids : Id.Ids, pip_id : U64, ground : U32, pip : U32, pos : Vec3, yaw : F32 }
 ```
 <!-- endregion -->
 
@@ -79,7 +81,8 @@ Pip starts at the origin with a yaw of 0:
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { ground: Mesh.primitive(Cube), pip: 0, pos: V.zero, yaw: 0.0 }
+	(ids, pip_id) = Id.empty.fresh()
+	model = { ids, pip_id, ground: Mesh.primitive(Cube), pip: 0, pos: V.zero, yaw: 0.0 }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 ```
@@ -151,8 +154,8 @@ you can see all of the ground:
 ```roc
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: 1, mesh: model.ground, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: 2, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
+	ground = { ..Draw.default, mesh: model.ground, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
 	camera = Cam.look_at({ x: 0.0, y: 3.6, z: 4.8 }, { x: 0.0, y: 0.0, z: 0.3 })
 	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(ground), Draw(pip)] }
 }
@@ -160,7 +163,7 @@ view = |model| {
 <!-- endregion -->
 
 `Quat.from_yaw` turns the yaw into the rotation that a Draw holds. Pip
-keeps id 2 at every step, so the host pairs Pip's Draw across two Scenes
+keeps its id at every step, so the host pairs Pip's Draw across two Scenes
 and moves Pip smoothly between them. [The Scene](../scene.md) explains how
 this works.
 

@@ -125,7 +125,7 @@ echo_button : Point
 echo_button = { x: 884, y: 36 }
 
 pip_id : I64
-pip_id = 2
+pip_id = 1
 
 held_steps : U64
 held_steps = 30
@@ -146,7 +146,7 @@ window_height = 540
 
 # examples/tutorial/08-sound/main.roc: the Speaker ids, the door's Group id,
 # and the place of the door's Speakers in the Group. With W held, Pip touches
-# pickup 12 in step 27 (guide/bridge.md), so the game collects it in step 28.
+# pickup 5 in step 27 (guide/bridge.md), so the game collects it in step 28.
 music_speaker_id : I64
 music_speaker_id = 1
 
@@ -157,17 +157,17 @@ creak_speaker_id : I64
 creak_speaker_id = 3
 
 door_group_id : I64
-door_group_id = 1
+door_group_id = 2
 
 door_speaker_at : JsonValue
 door_speaker_at = json("{\"At\":{\"pos\":{\"x\":0,\"y\":0,\"z\":0},\"range\":10}}")
 
 # Pip walks 2.5 / 120 units a step. After the first 30 steps of W, these legs
-# take pickups 10, 13 and 14, and stop just short of pickup 11.
+# take pickups 3, 6 and 7, and stop just short of pickup 4.
 pickup_route : List({ key : Str, count : U64 })
 pickup_route = [{ key: "W", count: 54 }, { key: "A", count: 96 }, { key: "S", count: 168 }, { key: "D", count: 190 }, { key: "W", count: 144 }]
 
-# W then takes pickup 11, and the door starts to rise. A walks Pip to the middle
+# W then takes pickup 4, and the door starts to rise. A walks Pip to the middle
 # of the doorway, and W pushes Pip into the door until it opens.
 last_pickup_steps : U64
 last_pickup_steps = 12

@@ -59,6 +59,7 @@ import pf.Vocabulary exposing [Command, Contact, Element, Manifest, Vec3]
 import pf.Collider
 import pf.Draw
 import pf.GamepadButton
+import pf.Id
 import pf.Key
 import pf.Launch
 import pf.Light
@@ -93,10 +94,12 @@ Clips : { idle : U32, walk : U32, idle_duration : F32, walk_duration : F32 }
 # to 1, all Walk.
 Animation : { idle_time : F32, walk_time : F32, fade : F32 }
 
+# ids makes the ids of Pip, the door and the pickups. Pip takes the first one, so
+# Pip is always `a` in a Contact.
 # pip is 0, the fallback mesh, and each Sound id is 0 until loaded gives the ids.
 # yaw turns Pip about +y. At 0, Pip faces +z.
 # door_lift goes from 0, shut, to door_height, open.
-Model : { cube : U32, sphere : U32, pip : U32, sounds : Sounds, clips : Clips, animation : Animation, pos : Vec3, yaw : F32, pickups : List(Pickup), door_lift : F32, phase : Phase }
+Model : { ids : Id.Ids, pip_id : U64, door_id : U64, cube : U32, sphere : U32, pip : U32, sounds : Sounds, clips : Clips, animation : Animation, pos : Vec3, yaw : F32, pickups : List(Pickup), door_lift : F32, phase : Phase }
 ```
 <!-- endregion -->
 
@@ -113,7 +116,10 @@ init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
 	clips = { idle: 0, walk: 0, idle_duration: 0.0, walk_duration: 0.0 }
 	animation = { idle_time: 0.0, walk_time: 0.0, fade: 0.0 }
-	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, clips, animation, pos: V.zero, yaw: 0.0, pickups: start_pickups, door_lift: 0.0, phase: Playing }
+	(after_pip, pip_id) = Id.empty.fresh()
+	(after_door, door_id) = after_pip.fresh()
+	spawned = spawn_pickups(after_door)
+	model = { ids: spawned.ids, pip_id, door_id, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, sounds: { blip: 0, creak: 0, hum: 0, music: 0 }, clips, animation, pos: V.zero, yaw: 0.0, pickups: spawned.pickups, door_lift: 0.0, phase: Playing }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip", "sound/blip", "sound/creak", "sound/hum", "sound/music"] })] }
 }
 ```
@@ -280,19 +286,19 @@ In `view`, give Pip's Draw the Pose with `pose: pip_pose(model)`:
 ```roc
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: ground_id, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw), pose: pip_pose(model) }
-	door = { ..Draw.default, id: door_id, mesh: model.cube, scale: V.scale(door_half, 2.0), tint: { r: 0.45, g: 0.12, b: 0.05 } }
-	door_group = Group({ id: door_group_id, pos: { ..door_pos, y: door_pos.y + model.door_lift }, rot: Quat.identity, selected: Bool.False }, [Draw(door)].concat(door_speakers(model)))
+	ground = { ..Draw.default, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw), pose: pip_pose(model) }
+	door = { ..Draw.default, id: model.door_id, mesh: model.cube, scale: V.scale(door_half, 2.0), tint: { r: 0.45, g: 0.12, b: 0.05 } }
+	door_group = Group({ id: model.door_id, pos: { ..door_pos, y: door_pos.y + model.door_lift }, rot: Quat.identity, selected: Bool.False }, [Draw(door)].concat(door_speakers(model)))
 	pickups = model.pickups.map(|p| Draw(pickup(model.sphere, p)))
 	# The camera is the Listener, so it follows Pip to let you hear the door come closer.
 	camera = Cam.follow({ ..model.pos, z: model.pos.z + 0.3 }, camera_offset)
 	# The box's centre is half its height up, so it stands on Pip's feet.
-	pip_box = Collider.box(pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
+	pip_box = Collider.box(model.pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
 	# The doorway keeps its Collider while the door rises.
-	door_box = Collider.box(door_id, door_pos, Quat.identity, door_half)
+	door_box = Collider.box(model.door_id, door_pos, Quat.identity, door_half)
 	colliders = [Collider(pip_box), Collider(door_box)].concat(model.pickups.map(|p| Collider(Collider.sphere(p.id, p.pos, pickup_radius))))
-	queries = [Query.contacts_of(pip_id)]
+	queries = [Query.contacts_of(model.pip_id)]
 	nodes = [Light(sky_light), Light(sunlight), Speaker(music(model)), Draw(ground), Draw(pip), door_group].concat(pickups).concat(colliders)
 	{ ..Scene.empty, camera, nodes, queries, ui: hud(model) }
 }
