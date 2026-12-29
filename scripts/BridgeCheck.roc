@@ -38,6 +38,8 @@ BridgeCheck := [].{
 		\\                        icon tools, tree, tabs, value fields, number
 		\\                        fields, a text field, icon, a held arrow
 		\\                        key that repeats, a checkbox, a slider and nested split Panes
+		\\  inventory             each Small Scene has a picture, the right way up; a
+		\\                        click and a held arrow change only the large one
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -155,6 +157,7 @@ drive_games! = |{ shot, tmp }| {
 	Checks.run_game!(io, { game: "animation", suffix, log_dir, drive!: |bridge| drive_grounding!(bridge, shot) })?
 	Checks.run_game!(io, { game: "pong", suffix, log_dir, drive!: drive_ui! })?
 	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
+	Checks.run_game!(io, { game: "inventory", suffix, log_dir, drive!: |bridge| drive_inventory!(bridge, shot) })?
 	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
 	check_streaming!({ io, suffix, log_dir }, { window: Windowed, shots: Shots(shot) })?
 	check_streaming!({ io, suffix, log_dir }, { window: Headless, shots: NoShots })?
@@ -1772,6 +1775,63 @@ find_panel : List(JsonValue), I64 -> Try(JsonValue, [NoPanel(I64)])
 find_panel = |elements, id| {
 	element = find_element(elements, id)?
 	Ok(Checks.field(element, ["Panel", "config"]) ? |_| NoPanel(id))
+}
+
+# examples/inventory/main.roc: the ids of the slots and of the large picture,
+# and points in logical pixels.
+inventory_ids : List(I64)
+inventory_ids = [1, 2, 3, 4, 100]
+
+shield_point : Point
+shield_point = { x: 232, y: 305 }
+
+# The blade of the sword is near the top of the large picture, and its brass
+# pommel near the bottom.
+blade_point : Point
+blade_point = { x: 624, y: 240 }
+
+pommel_point : Point
+pommel_point = { x: 621, y: 392 }
+
+slots_box : PixelBox
+slots_box = { left: 166, top: 106, right: 442, bottom: 386 }
+
+large_box : PixelBox
+large_box = { left: 462, top: 163, right: 782, bottom: 435 }
+
+drive_inventory! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: 2 }))?
+	drawn = Checks.items_at(send!(bridge, Scene)?, ["results", "ui", "drawn"])?
+	check!(JsonValue.Array(drawn).same_as(ints(inventory_ids)), "each Small Scene has its picture: ${Str.inspect(drawn.map(|id| id.to_compact_str()))}")?
+
+	shoot! = |tag| {
+		path = beside(out, tag)
+		_ = send!(bridge, Screenshot(path))?
+		read_image!(path)
+	}
+	first = shoot!("-inventory")?
+	scale = first.width.to_i64_wrap() // window_width.to_i64_wrap()
+	scaled = |{ left, top, right, bottom }| { left: left * scale, top: top * scale, right: right * scale, bottom: bottom * scale }
+	colour = |{ x, y }| Checks.patch_mean(first, { centre: { x: x * scale, y: y * scale }, radius: 1 })
+	blade = colour(blade_point)
+	pommel = colour(pommel_point)
+	check!(blade.b >= blade.r and blade.g > 100, "the blade is at the top of the picture: ${rgb_text(blade)}")?
+	check!(pommel.r > pommel.b + 40, "the brass pommel is at the bottom of it: ${rgb_text(pommel)}")?
+
+	changed = |image, box| changed_pixels_in_box(image, { other: first, box: scaled(box), threshold: 8 })
+	_ = send!(bridge, Step({ count: 20, held: ["Right"] }))?
+	turned = shoot!("-inventory-turned")?
+	check!(changed(turned, large_box) > 0 and changed(turned, slots_box) == 0, "a held arrow turns only the large picture: ${changed(turned, large_box).to_str()} and ${changed(turned, slots_box).to_str()} pixels")?
+
+	_ = tap_at!(bridge, shield_point)?
+	_ = send!(bridge, Step({}))?
+	picked = shoot!("-inventory-shield")?
+	wood = Checks.patch_mean(picked, { centre: { x: 660 * scale, y: 330 * scale }, radius: 1 })
+	check!(wood.r > wood.b + 40, "a click on the shield shows it in the large picture: ${rgb_text(wood)}")?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
 }
 
 drive_glow! = |bridge, out| {
