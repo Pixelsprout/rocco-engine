@@ -1,3 +1,4 @@
+import Bar
 import Groups
 import editor.Editor
 import linalg.Quat
@@ -21,16 +22,13 @@ ScenePane := [].{
 	margin : F32
 	margin = 20.0
 
-	bar_height : F32
-	bar_height = 44.0
-
 	## Move a camera made for a whole 16:9 window so that its target sits at
 	## the centre of the Scene pane and the same view fits inside it. `left` is
 	## the pane's left edge in the window.
 	frame : Camera, { window : Window, left : F32 } -> Camera
 	frame = |camera, { window, left }| {
 		width = F32.max(window.width - left - margin, 1.0)
-		height = F32.max(window.height - bar_height - margin * 2.0, 1.0)
+		height = F32.max(window.height - Bar.height - margin * 2.0, 1.0)
 		arm = Vec3.sub(camera.eye, camera.target)
 		grow = F32.max(window.height / height, window.height * 16.0 / 9.0 / width)
 		eye_arm = Vec3.scale(arm, grow)
@@ -41,7 +39,7 @@ ScenePane := [].{
 		unit = 2.0 * Vec3.length(eye_arm) * (camera.fov_y / 2.0).tan() / F32.max(window.height, 1.0)
 		shift = Vec3.add(
 			Vec3.scale(right, (margin - left) / 2.0 * unit),
-			Vec3.scale(up, bar_height / 2.0 * unit),
+			Vec3.scale(up, Bar.height / 2.0 * unit),
 		)
 		target = Vec3.add(camera.target, shift)
 		{ ..camera, target, eye: Vec3.add(target, eye_arm) }

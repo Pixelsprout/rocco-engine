@@ -1,15 +1,15 @@
 ## Says when a project was last opened, in the person's own time zone.
 Opened := [].{
 
-	## The time of the start and the offset of the local time zone, both in
-	## seconds. `now` counts from 1970 in UTC, and the offset is positive in the
-	## east. A time from another season gets this offset too, so it can be an hour
-	## off.
-	Clock : { now : I64, offset : I64 }
+	## The time of the start and the local time zone. The seconds count from 1970
+	## in UTC, and the offset is positive in the east. A time from another season
+	## gets this offset too, so it can be an hour off.
+	Clock : { unix_seconds : I64, utc_offset_minutes : I32 }
 
 	## `short` is for a card, and `long` for the side card.
 	label : Clock, I64 -> { short : Str, long : Str }
-	label = |{ now, offset }, opened| {
+	label = |{ unix_seconds: now, utc_offset_minutes }, opened| {
+		offset = utc_offset_minutes.to_i64() * 60
 		age = now - opened
 		today = date_of(now + offset)
 		then = date_of(opened + offset)
@@ -69,7 +69,7 @@ afternoon = 1798639200
 
 ## The label gets coarser with the age, and an older year shows its number.
 expect {
-	clock = { now: afternoon, offset: 0 }
+	clock = { unix_seconds: afternoon, utc_offset_minutes: 0 }
 	ages = [0, 59, 60, 1200, 3599, 17280, 50400, 50401, 140400, 345600, 34387200]
 	ages.map(|age| Opened.label(clock, afternoon - age)) == [
 		{ short: "Now", long: "Just now" },
@@ -89,11 +89,11 @@ expect {
 ## The day and the hour are the ones of the time zone. Auckland is 13 hours ahead, and New York 5 behind.
 expect {
 	opened = afternoon - 14400
-	[46800, -18000, 0, 19800].map(|offset| Opened.label({ now: afternoon, offset }, opened).long) == ["Yesterday at 23:00", "Today at 05:00", "Today at 10:00", "Today at 15:30"]
+	[780, -300, 0, 330].map(|minutes| Opened.label({ unix_seconds: afternoon, utc_offset_minutes: minutes }, opened).long) == ["Yesterday at 23:00", "Today at 05:00", "Today at 10:00", "Today at 15:30"]
 }
 
 ## A time after now, from a clock that someone set back, shows as a time or a date.
-expect [3600, 172800].map(|ahead| Opened.label({ now: afternoon, offset: 0 }, afternoon + ahead).long) == ["Today at 15:00", "1 January 2027"]
+expect [3600, 172800].map(|ahead| Opened.label({ unix_seconds: afternoon, utc_offset_minutes: 0 }, afternoon + ahead).long) == ["Today at 15:00", "1 January 2027"]
 
 ## Leap days and the ends of a year have the right dates. The seconds come from `date -u`.
 expect {

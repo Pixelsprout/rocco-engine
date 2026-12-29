@@ -52,6 +52,14 @@ PanelId := [].{
 	split : U64
 	split = 63
 
+	## The launcher shows no project, so its cards need no Path.
+	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64 }
+	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93 }
+
+	## The id for the card of one project, by its place in the list.
+	card : U64 -> U64
+	card = |place| 1000 + place
+
 	Axis : [X, Y, Z]
 
 	## What a Panel does for one Group. A `Step` button changes a value by a
@@ -116,6 +124,22 @@ expect {
 		PanelId.tree_thumb,
 		PanelId.tree_tab,
 		PanelId.split,
+		PanelId.launcher.search,
+		PanelId.launcher.clear,
+		PanelId.launcher.open_form,
+		PanelId.launcher.cards,
+		PanelId.launcher.previous,
+		PanelId.launcher.next,
+		PanelId.launcher.open,
+		PanelId.launcher.remove,
+		PanelId.launcher.path,
+		PanelId.launcher.submit,
+		PanelId.launcher.back,
+		PanelId.launcher.holder,
+		PanelId.launcher.open_query,
+		PanelId.launcher.clear_query,
+		PanelId.card(0),
+		PanelId.card(1),
 	]
 	axes = [X, Y, Z]
 	kinds = axes.map(|axis| Move(axis)).concat([Turn, Size])

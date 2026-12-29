@@ -1,3 +1,4 @@
+import Bar
 import Groups
 import PanelId
 import Placement
@@ -168,7 +169,7 @@ Panes := [].{
 				height: Ui.grow,
 			},
 			[
-				Panel({ ..Ui.default_panel, height: Fixed(ScenePane.bar_height) }, []),
+				Panel({ ..Ui.default_panel, height: Fixed(Bar.height) }, []),
 				Panel(
 					{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow },
 					[
@@ -326,35 +327,11 @@ menu_bar = |context, { widgets, icons, width }| {
 	theme = theme_of(context)
 	ui = theme.ui
 	project = Ui.text_in(ui.fonts.code, { str: project_label(context.project.folder), size: Small, color: ui.detail_text })
-	path = Panel(in_parent(Ui.default_panel, { at: CenterCenter, offset: { x: 0.0, y: 0.0 } }), [Text(project)])
 	titles = widgets.menu.view({ menus: menus(context), buttons: widgets.buttons, focus: widgets.focus, theme: ui })
 	space = Panel({ ..Ui.default_panel, width: Ui.grow }, [])
 	# The centred path takes half its width from the right side.
 	status = save_status(context.saves, { ui, room: (width - Ui.measure_text(project).width) / 2.0 - 32.0 })
-	Panel(
-		{
-			..Ui.default_panel,
-			direction: Col,
-			width: Ui.grow,
-			height: Fixed(ScenePane.bar_height),
-			background: ui.surface,
-			floating: Float({ to: Parent, attach: LeftTop, on: LeftTop, offset: { x: 0.0, y: 0.0 } }),
-		},
-		[
-			Panel(
-				{
-					..Ui.default_panel,
-					width: Ui.grow,
-					height: Ui.grow,
-					gap: ui.gap.items,
-					pad: horizontal(12.0),
-					child_align: { x: Start, y: Center },
-				},
-				[path, wordmark(icons, theme.logo), titles, space, status],
-			),
-			Card.rule(ui),
-		],
-	)
+	Bar.view({ theme, icons }, { center: [Text(project)], children: [titles, space, status] })
 }
 
 save_status : Saves.View, { ui : Ui.Theme, room : F32 } -> Ui.Node
@@ -392,22 +369,6 @@ save_status = |{ is_unsaved, result, lost, no_undo }, { ui, room }| {
 
 status_gap : F32
 status_gap = 8.0
-
-wordmark : U32, Ui.Rgba -> Ui.Node
-wordmark = |icons, tint| Panel(
-	{ ..Ui.default_panel, width: Fixed(82.0) },
-	[
-		Panel(
-			{
-				..Ui.default_panel,
-				width: Fixed(68.0),
-				height: Fixed(30.0),
-				image: if (icons == 0) NoImage else Show({ ..Image.default, id: icons, region: Px({ x: 0, y: 44, w: 136, h: 60 }), tint }, Stretch),
-			},
-			[],
-		),
-	],
-)
 
 # The left column hides the Scene, so the Tree splits the window with the Scene pane.
 tree_pane : Panes.Context, Panes.Widgets -> Ui.Node

@@ -9,6 +9,8 @@ app [init, launch, loaded, step, view] {
 
 import EditorOutline
 import Groups
+import Launcher
+import LauncherPane
 import Placement
 import PanelId
 import Panes
@@ -44,7 +46,7 @@ Model : {
 	shell : Shell,
 	placement : Placement,
 	saves : Saves,
-	preview : [Loading, Missing, Ready(U32), Refused(Str)],
+	preview : [Choosing(Launcher), Loading, Missing, Ready(U32), Refused(Str)],
 	manifest : Manifest,
 	controls : Panes.Controls,
 	widgets : Panes.Widgets,
@@ -77,6 +79,13 @@ launch = |config| {
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| match Start.read(config) {
+	Launcher => {
+		launcher = Launcher.init({ system: config.system, clock: { unix_seconds: 0, utc_offset_minutes: 0 }, projects: "", theme: "", window: { width: 1440.0, height: 900.0 } })
+		{
+			model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project: { folder: "", root: "" } }, Root), preview: Choosing(launcher) },
+			commands: [Load({ pack: "editor", assets: [icons] })],
+		}
+	}
 	Open(project) => {
 		model: { ..open_prefab({ system: config.system, manifest: [], theme: Editor.dark, project }, Root), preview: Loading },
 		commands: [Load({ pack: "editor", assets: [project.root, icons, "shader/EditorOutline"] })],
@@ -91,6 +100,7 @@ icons = "image/editor_icons"
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| match model.preview {
+	Choosing(_) => { ..model, manifest }
 	Ready(_) => reload(model, manifest)
 	_ => open_prefab({ system: model.system, manifest, project: model.project, theme: theme_of(model) }, Root)
 }
@@ -240,10 +250,39 @@ apply = |model, action| {
 	}
 }
 
+step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+step = |model, input, results, dt| match model.preview {
+	Choosing(launcher) => {
+		asked = launcher.update({ input, results, dt })
+		answered = asked.launcher.receive(asked.requests.join_map(answers_to))
+		{
+			model: { ..model, preview: Choosing(answered.launcher) },
+			commands: asked.requests.concat(answered.requests).join_map(launcher_commands),
+		}
+	}
+	_ => edit(model, input, results, dt)
+}
+
+# The host has no settings store, no folder check and no restart yet, so each
+# request that needs one fails with that reason.
+answers_to : Launcher.Request -> List(Launcher.Answer)
+answers_to = |request| match request {
+	Check(path) => [Folder({ path, found: Unreadable("This Editor has no folder check yet.") })]
+	Open(_) => [NotOpened("This Editor cannot start again yet.")]
+	Save(_) => [NotSaved("This Editor has no settings store yet.")]
+	Copy(_) => []
+}
+
+launcher_commands : Launcher.Request -> List(Command)
+launcher_commands = |request| match request {
+	Copy(text) => [Copy(text)]
+	_ => []
+}
+
 # Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
-step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
-step = |model, input, results, dt| {
+edit : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
+edit = |model, input, results, dt| {
 	# Both keys save on each system (ADR 0072).
 	saving = model.save_shortcut.update({ input, keys: [Key.code(S)], command: CmdOrCtrl })
 	is_saving = !saving.fired.is_empty()
@@ -347,6 +386,16 @@ notice = |ui, message| {
 	}
 }
 
+choose : Launcher, { icons : U32 } -> Vocabulary.Scene
+choose = |launcher, { icons: id }| {
+	shown = launcher.shown()
+	{
+		..Scene.empty,
+		environment: { ..Scene.empty.environment, clear: ScenePane.rgb(shown.theme.ui.window) },
+		ui: LauncherPane.view(shown, { icons: id }),
+	}
+}
+
 # The outline runs after the tone map, where colours are sRGB and not linear.
 display : Ui.Rgba -> Ui.Rgba
 display = |color| {
@@ -358,6 +407,7 @@ view : Model -> Vocabulary.Scene
 view = |model| {
 	theme = theme_of(model)
 	id = match model.preview {
+		Choosing(launcher) => return choose(launcher, { icons: Image.resolve(model.manifest, icons) })
 		Loading => return notice(theme.ui, "Loading ${model.project.root} ...")
 		Missing => return notice(theme.ui, "Cannot open ${model.project.root} in ${model.project.folder}. The Editor's output says why.")
 		Refused(message) => return notice(theme.ui, message)
@@ -686,6 +736,26 @@ expect {
 	start = init({ ..config, args: ["examples/village", "prefab/inn"] })
 	next = send(start.model, save_keys)
 	{ loads: start.commands, sends: next.commands, shown: has_text(next.model, "no Prefab named prefab/inn") } == { loads: [], sends: [], shown: True }
+}
+
+## With no arguments, the Editor loads only its icons and shows the launcher. A click and a typed path reach it.
+expect {
+	start = init({ ..config, args: [] })
+	shown = loaded(start.model, "editor", [])
+	open_form = click(shown, "Open project")?
+	typed = send(open_form, { ..still, text: "/games/orchard" }).model
+	refused = send(typed, { ..still, pressed: [Key.code(Enter)] })
+	light = click(click(shown, "View")?, "Light theme")?
+	actual =
+		\\Loads: ${Str.inspect(start.commands)}
+		\\First run: ${Str.inspect(has_text(shown, "Paste the path of a folder that you have."))}
+		\\Asks: ${Str.inspect(has_text(refused.model, "The Editor cannot look at /games/orchard. This Editor has no folder check yet."))}
+		\\Light: ${Str.inspect(view(light).environment.clear == ScenePane.rgb(Ui.light.window))}
+	actual ==
+		\\Loads: [Load({ assets: ["image/editor_icons"], pack: "editor" })]
+		\\First run: True
+		\\Asks: True
+		\\Light: True
 }
 
 ## Another project opens with its own names in the menus and in the save.
