@@ -91,6 +91,12 @@ does not have comes first, under **Missing**. The Editor reads which names a
 Prefab uses when it loads that Prefab, so the list knows this only for the open
 Prefab and the Prefabs in it.
 
+Each Prefab has a picture, and the chosen one has a larger preview at the right.
+Drag the preview to turn it. The Editor loads the Prefabs in view one after the
+other to draw their pictures, and unloads each one when its picture is ready, so
+a new project fills in over a few seconds. A picture shows the file, not your
+unsaved edits, and it changes after a save. A narrow Pane has no preview.
+
 Double click a Prefab to open it, or choose it and press Enter or click **Open**.
 Type in the filter to shorten the list. Each word must match.
 

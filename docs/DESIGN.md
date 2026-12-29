@@ -427,7 +427,7 @@ such as `Row` for `LEFT_TO_RIGHT`:
 | `border` | `{ width, color }`, a line inside the edges | width 0, so nothing draws |
 | `overflow` | `Visible`, `Clip`, or `Scroll({ x, y })` | `Visible` |
 | `floating` | `NoFloat`, or `Float({ to, attach, on, offset })` | `NoFloat` |
-| `image` | `NoImage`, or `Show(Image, [Stretch, Fit])` | `NoImage` |
+| `image` | `NoImage`, `Show(Image, [Stretch, Fit])`, or `SmallScene(U64)` | `NoImage` |
 
 An empty config means the same in Roc and in Clay, except that the glue
 orders tags by name, so an Odin literal must set `overflow` and `to`. A

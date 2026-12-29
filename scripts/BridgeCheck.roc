@@ -172,7 +172,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 17
+protocol = 18
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -753,6 +753,9 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 
 		again = next_run!(list, { reply: recent, args: [project, "prefab/yard"], what: "Enter on the recent project" })?
 		shows!(again, { words: "Grove", what: "the last Prefab opens with the saved name" })?
+		_ = send!(again, Step({ count: 12 }))?
+		pictures = Checks.items_at(send!(again, Scene)?, ["results", "ui", "drawn"])?
+		check!(pictures.len() == 3, "launcher: the Assets Pane has a picture of both Prefabs and the preview: ${Str.inspect(pictures.map(|id| id.to_compact_str()))}")?
 		for key in ["Tab", "Tab", "Tab"] {
 			_ = tap!(again, key)?
 		}

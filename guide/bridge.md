@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":17,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":18,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":17,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":18,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":17,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":18,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -363,8 +363,8 @@ host sends it on one line, and it is split into lines here:
   "environment":{"sky":0,"sky_blend":{"to":0,"amount":0},"clear":{"r":0,"g":0,"b":0},"tone_map":"Aces","exposure":1,
    "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
   "shadow":{"distance":0,"normal_bias":0.05,"depth_bias":0,"distribution":0.5,"blend":0.1,"filter":"Pcf3"},
-  "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false}},
- "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}}
+  "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false},"small_scenes":[]},
+ "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
 ```
 
 The fields and the tags have the names you use in the game, from the
@@ -411,7 +411,7 @@ trimmed to the `queries` and the `results`:
 {"op":"step","n":27,"held":["W"]}
 {"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":8,"deallocs":7,"reallocs":3,"live":6,"step_us":1.8,"view_us":8.0}}
 {"op":"scene"}
-{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}}
+{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
 ```
 
 The game sees this Contact in its next step, and the pickup's Draw is then
@@ -437,12 +437,13 @@ test matches the tree with a pattern.
 
 `results.ui` holds the tagged Panels under the pointer of the last step, in
 `over`, the top-left corner of the first of them, in `corner`, and the sizes
-of the tagged Scroll Panels, in `scroll`. After the
-first step of the [pointer](#pointer) example, bridge-echo's results are:
+of the tagged Scroll Panels, in `scroll`. The ids of the
+[Small Scenes](scene.md#small-scenes) whose picture is ready are in `drawn`.
+After the first step of the [pointer](#pointer) example, bridge-echo's results are:
 
 ```
 {"op":"scene"}
-{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}}
+{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}],"drawn":[]}}}
 ```
 
 The `debug` field holds the [debug drawing](scene.md#debug-drawing) of the
@@ -865,7 +866,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 17. |
+| `protocol` | The version of the requests and replies. Today it is 18. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -916,7 +917,7 @@ Two things differ from a native run:
 | A tag with a payload | An object with one key: `{"Sphere":0.25}`, `{"ContactsOf":2}`. |
 | A tag with no payload | A string: `"Quit"`, `"Free"`, `"Locked"`. |
 | `Element` | `{"Panel":{"config":{...},"children":[...]}}` or `{"Text":{...}}`. A Panel's two payloads get the names `config` and `children`. |
-| A Panel's `image` | `"NoImage"`, or `{"Show":{"image":{"id":1,"region":"Whole","tint":{...},"filter":"Linear"},"fit":"Fit"}}`. The two payloads of `Show` get the names `image` and `fit`. A `Px` region is `{"Px":{"x":0,"y":0,"w":16,"h":16}}`. |
+| A Panel's `image` | `"NoImage"`, `{"SmallScene":100}`, or `{"Show":{"image":{"id":1,"region":"Whole","tint":{...},"filter":"Linear"},"fit":"Fit"}}`. The two payloads of `Show` get the names `image` and `fit`. A `Px` region is `{"Px":{"x":0,"y":0,"w":16,"h":16}}`. |
 
 ### Errors
 

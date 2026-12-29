@@ -79,6 +79,7 @@ view = |m| {
 		debug: Debug.off,
 		post: [],
 		shader_values: [],
+		small_scenes: [],
 		ui: [],
 		queries: [],
 	}

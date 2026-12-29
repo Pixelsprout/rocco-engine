@@ -56,7 +56,8 @@ can unload the Pack and still show the picture.
 
 **A limit per Frame.** On the real clock, the host draws at most two in one Frame,
 and the one that waited longest goes first. A preview that turns therefore cannot
-starve the list. In Lockstep, Headless and Bridge runs there is no such limit, so
+starve the list. One that does not fit in the Draws that are left in a Frame
+waits for the next Frame, where it goes first. In Lockstep, Headless and Bridge runs there is no such limit, so
 a run repeats exactly and a screenshot shows every picture.
 
 **What the game learns.** `QueryResults.ui.drawn` lists the ids whose picture is
@@ -87,10 +88,22 @@ Panel as drawn, so a game behaves the same. The `scene` op of the Bridge writes
 
 ## Cost
 
-A game with no Small Scene pays one length check per Frame and no memory. A
-picture costs four bytes per pixel. The shared target at 4 samples costs about 52
+A game with no Small Scene pays one length check per Frame and about 200 KB for
+the larger sokol pools and the lists. A picture costs four bytes per pixel. The shared target at 4 samples costs about 52
 bytes per pixel. The numbers for the village are in
 [the evidence report](../evidence/small-scenes-village-2026-12-30.md).
+
+## How the Assets Pane uses it
+
+The Pane loads one Prefab at a time, for the rows that show. It waits for `drawn`,
+then sends `Keep` and unloads the Pack. The chosen Prefab keeps its Pack, because
+its preview turns. A picture is made again when a Pack loads with other nodes for
+one of its Prefabs, which is what happens after a save. An edit in another program
+shows only when a Pack loads that Prefab again, because the host does not watch
+files.
+
+The Manifest has no mesh sizes, so the Editor guesses how far the Camera must be
+from the places of the Draws. A mesh has no picture for the same reason.
 
 ## Considered options
 

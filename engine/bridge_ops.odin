@@ -23,7 +23,7 @@ import "core:strings"
 // 15: the ui in the scene reply gained corner, and SavePrefab gained name.
 // 16: commands gained SaveValue, RemoveValue, Restart and CheckFolder.
 // 17: commands gained MakeProject.
-BRIDGE_PROTOCOL :: 17
+BRIDGE_PROTOCOL :: 18
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.

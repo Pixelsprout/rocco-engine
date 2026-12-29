@@ -826,6 +826,9 @@ the children. The Panel's `radius` rounds the corners of the Image too. The
 tint multiplies each pixel, so a white icon takes the colour of its tint,
 and an alpha below 1 fades the Image.
 
+With `SmallScene(id)`, the Panel shows a live 3D picture instead, such as an
+item in an inventory. [Small Scenes](scene.md#small-scenes) explains it.
+
 A tagged Panel with an Image is hit tested like any other, so an icon
 button is a `Button.panel` with an `image`. The widgets example shows an
 icon button, a tinted icon, a whole sprite sheet in a `Fit` Panel and one
@@ -948,6 +951,8 @@ errors once, and keeps drawing:
 - an Image id that names no loaded Image: the host draws a checker. It
   logs each such id once.
 - an empty `Px` region: the host draws no Image for that Panel.
+- a `SmallScene` id that `Scene.small_scenes` does not have: the host draws no
+  picture for that Panel.
 
 The host also logs each kind of Clay error once, such as a `Percent` above
 1, and draws what fits.
