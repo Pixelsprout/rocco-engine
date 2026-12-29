@@ -1,7 +1,7 @@
 # The helpers that every bench game shares. Config and Input copy
 # pf.Vocabulary. Keep them identical, or init and step stop unifying.
 Bench := [].{
-	Config : { seed : U64, assets : List(Str), args : List(Str) }
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other] }
 	Input : { saves : List({ prefab : Str, result : [Saved, Failed([BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownGroup(U64), WriteFailed(Str)])] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List([Copied, Refused, TooLarge]), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 	Gamepad : { slot : U8, held : List(U8), pressed : List(U8), left_stick : { x : F32, y : F32 }, right_stick : { x : F32, y : F32 }, left_trigger : F32, right_trigger : F32 }
 
