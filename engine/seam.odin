@@ -16,8 +16,8 @@ Game_Calls :: struct {
 
 // Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
 // change the Packs that the upload pass reads. It also runs Copy, SaveValue,
-// RemoveValue and Restart, because the next step gets the result of each. A
-// Restart that can start gives the runner a Quit.
+// RemoveValue, Restart and CheckFolder, because a later step gets the result
+// of each. A Restart that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
 
 Clipboard_Put :: #type proc(text: string) -> bool
@@ -59,6 +59,7 @@ Seam :: struct {
 	// nil in a test of the Seam alone, which then has no Store.
 	store:   ^Store,
 	restart: ^Restart,
+	folders: Folder_Checks,
 	// nil when the run has no clipboard, as during init.
 	put_clipboard: Clipboard_Put,
 }
@@ -132,6 +133,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		copies   = s.copies,
 		values   = s.values,
 		restarts = s.restarts,
+		folders  = seam_folder_entries(folder_checks_take(&s.folders)),
 		text     = roc_str_from_slice(step_input.text),
 		pastes   = seam_pastes(step_input.pastes),
 		held     = roc_list_from_slice(step_input.held),
@@ -310,6 +312,8 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 				quit = true
 				s.run_command({tag = .Quit})
 			}
+		case .CheckFolder:
+			folder_checks_send(&s.folders, roc_str_string(&command.payload.check_folder))
 		case .Quit:
 			quit = true
 			if s.restart != nil { restart_drop(s.restart) }
@@ -362,6 +366,37 @@ seam_value_entry :: proc(key: string, done: Value_Result_Tag, problem: Store_Pro
 		failed^ = {tag = .WriteFailed, payload = {write_failed = roc_str_from_slice(why)}}
 	}
 	return entry
+}
+
+@(private = "file")
+seam_folder_entries :: proc(answers: []Folder_Answer) -> Roc_List(Folder_Entry) {
+	entries := make([]Folder_Entry, len(answers), context.temp_allocator)
+	for answer, i in answers {
+		entry := &entries[i]
+		entry.path = roc_str_from_slice(answer.path)
+		entry.result.tag = .Failed
+		failed := &entry.result.payload.failed
+		switch answer.problem {
+		case .None:
+			switch answer.look {
+			case .Missing:
+				entry.result.tag = .Missing
+			case .Empty:
+				entry.result.tag = .Empty
+			case .Has_Assets:
+				entry.result.tag = .HasAssets
+			case .Has_Files:
+				entry.result.tag = .HasFiles
+			}
+		case .Bad_Path:
+			failed.tag = .BadPath
+		case .Not_Supported:
+			failed.tag = .NotSupported
+		case .Unreadable:
+			failed^ = {tag = .Unreadable, payload = {unreadable = roc_str_from_slice(answer.why)}}
+		}
+	}
+	return roc_list_from_slice(entries)
 }
 
 @(private = "file")
@@ -639,6 +674,7 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_list_decref(s.copies)
 	roc_list_decref(s.values)
 	roc_list_decref(s.restarts)
+	folder_checks_close(&s.folders)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

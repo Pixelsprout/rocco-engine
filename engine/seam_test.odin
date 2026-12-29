@@ -208,6 +208,7 @@ Fake_Game :: struct {
 	copies:           []Copy_Result,
 	values:           []Fake_Value_Result,
 	restarts:         []Restart_Failure_Tag,
+	folders:          []Fake_Folder_Answer,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
 	images:           Image_Table,
@@ -371,6 +372,18 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	g_fake.restarts = make([]Restart_Failure_Tag, input.restarts.length, context.temp_allocator)
 	for failure, i in input.restarts.elements[:input.restarts.length] {
 		g_fake.restarts[i] = failure.tag
+	}
+	g_fake.folders = make([]Fake_Folder_Answer, input.folders.length, context.temp_allocator)
+	for &entry, i in input.folders.elements[:input.folders.length] {
+		fake := &g_fake.folders[i]
+		fake.path = strings.clone(roc_str_string(&entry.path), context.temp_allocator)
+		fake.tag = entry.result.tag
+		if fake.tag != .Failed { continue }
+		failed := &entry.result.payload.failed
+		fake.failed = failed.tag
+		if failed.tag == .Unreadable {
+			fake.reason = strings.clone(roc_str_string(&failed.payload.unreadable), context.temp_allocator)
+		}
 	}
 	g_fake.saves = make([]Fake_Save, input.saves.length, context.temp_allocator)
 	for &save, i in input.saves.elements[:input.saves.length] {

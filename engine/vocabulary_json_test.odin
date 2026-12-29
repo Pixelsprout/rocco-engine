@@ -78,16 +78,16 @@ test_json_writes_the_store_and_restart_commands :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	commands := roc_list_from_slice([]Command{fake_save_value("a \"b\"", "1\n"), fake_remove_value("a"), fake_restart(), fake_restart("p/q", "")})
+	commands := roc_list_from_slice([]Command{fake_save_value("a \"b\"", "1\n"), fake_remove_value("a"), fake_restart(), fake_restart("p/q", ""), fake_check_folder("/a b")})
 	defer roc_list_decref(commands)
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_commands(&b, commands)
-	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","value":"1\n"}},{"RemoveValue":"a"},{"Restart":[]},{"Restart":["p/q",""]}`)
+	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","value":"1\n"}},{"RemoveValue":"a"},{"Restart":[]},{"Restart":["p/q",""]},{"CheckFolder":"/a b"}`)
 
 	strings.builder_reset(&b)
-	json_write_command(&b, &commands.elements[0], hide_private = true)
-	expect_json_text(t, &b, `{"SaveValue":{"key":"a \"b\"","bytes":2}}`)
+	json_write_commands(&b, commands, hide_private = true)
+	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","bytes":2}},{"RemoveValue":"a"},{"Restart":{"args":0}},{"Restart":{"args":2}},{"CheckFolder":{"bytes":4}}`)
 }
 
 @(test)

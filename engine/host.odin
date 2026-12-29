@@ -49,6 +49,7 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	}
 	s.store = store_open(options.store, roc_str_string(&s.launch.store), context.allocator)
 	s.seam.store, s.seam.restart = &s.store, &s.restart
+	s.seam.folders.wait = options.mode != .Real_Clock
 	when EXPECTED_BACKEND == .WGPU {
 		s.launch.window.samples = msaa_webgpu(s.launch.window.samples)
 	}

@@ -18,8 +18,8 @@ json_write_roc_str :: proc(b: ^strings.Builder, s: ^Roc_Str) {
 	json_write_string(b, roc_str_string(s))
 }
 
-// With hide_private, a Copy and a SaveValue give a size and not their text,
-// which can be private.
+// With hide_private, a Command with text that can be private gives a size and
+// not the text. A path often holds the name of the person.
 json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private := false) {
 	switch command.tag {
 	case .Quit:
@@ -69,7 +69,23 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		strings.write_byte(b, '}')
 	case .Restart:
 		json_key(b, "Restart", first = true)
-		json_write_list(b, command.payload.restart, json_write_roc_str)
+		if hide_private {
+			json_key(b, "args", first = true)
+			strings.write_int(b, int(command.payload.restart.length))
+			strings.write_byte(b, '}')
+		} else {
+			json_write_list(b, command.payload.restart, json_write_roc_str)
+		}
+		strings.write_byte(b, '}')
+	case .CheckFolder:
+		json_key(b, "CheckFolder", first = true)
+		if hide_private {
+			json_key(b, "bytes", first = true)
+			strings.write_int(b, len(roc_str_string(&command.payload.check_folder)))
+			strings.write_byte(b, '}')
+		} else {
+			json_write_roc_str(b, &command.payload.check_folder)
+		}
 		strings.write_byte(b, '}')
 	case .SavePrefab:
 		save := &command.payload.save_prefab

@@ -20,7 +20,8 @@ BridgeCheck := [].{
 		\\  bridge-echo           tells, ui.over, ui.scroll, picks, typed text, a paste,
 		\\                        a copy, and a real click injected with devices on.
 		\\                        A second run saves values in a folder of the check
-		\\                        and restarts with new Args, which reads both back
+		\\                        and restarts with new Args, which reads both back.
+		\\                        It also asks about folders
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -581,6 +582,21 @@ drive_echo! = |bridge| {
 restart_args : List(Str)
 restart_args = ["", "two words", "say \"hi\"", "C:\\a b\\", "é"]
 
+# Asks about each folder in one step. The next step has every answer.
+check_folders! = |bridge, folder| {
+	for name in ["project/assets", "files/src", "empty"] {
+		Path.create_all!(path_of("${folder}/${name}"))?
+	}
+	paths = ["${folder}/project", "${folder}/files", "${folder}/empty", "${folder}/none", "project"]
+	for path in paths {
+		_ = send!(bridge, Tell({ port: "folder", message: path }))?
+	}
+	_ = send!(bridge, Step({}))?
+	answers = tell_messages(commands_of(send!(bridge, Step({}))?)?, "folder")
+	want = paths.map2(["HasAssets", "HasFiles", "Empty", "Missing", "Failed(BadPath)"], |path, answer| "${path} ${answer}")
+	check!(answers == want, "folders: the next step gets one answer for each path: ${Str.inspect(answers)}")
+}
+
 # Saves two values, restarts bridge-echo on the same port with new Args, and
 # reads both back from its init. On Windows the restarted game is not a child
 # of this check, so the last step waits until the port is free.
@@ -590,6 +606,7 @@ check_restart! = |{ io, suffix, log_dir }| {
 	drive! = |bridge| {
 		_ = send!(bridge, Hello({}))?
 		check!(start_text!(bridge)? == Str.inspect({ args: ["first"], saved: no_values }), "restart: the first run gets its Args and no saved values")?
+		check_folders!(bridge, "${log_dir}/folders")?
 		for text in ["recent\n/a b\n\"é\"", "../out\nold", "../out\nnew", "gone\n1"] {
 			_ = send!(bridge, Tell({ port: "save", message: text }))?
 		}

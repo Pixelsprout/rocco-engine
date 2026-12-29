@@ -8,7 +8,8 @@ app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", 
 # HUD text, and the next step Tells copy with the result.
 # A message on start Tells the Args and the saved values that init got. save
 # takes a key, a line end and a value, remove takes a key, and restart takes one
-# Arg on each line. The next step Tells each result on value or restart.
+# Arg on each line. folder takes a path. The next step Tells each result on
+# value, restart or folder.
 
 import cam.Camera as Cam
 import mesh.Mesh as Mesh
@@ -131,18 +132,20 @@ host_calls = |model, results| {
 	)
 	removes = Port.messages(results, "remove").map(|key| RemoveValue(key))
 	restarts = Port.messages(results, "restart").map(|msg| Restart(msg.split_on("\n")))
-	List.join([starts, saves, removes, restarts])
+	folders = Port.messages(results, "folder").map(|path| CheckFolder(path))
+	List.join([starts, saves, removes, restarts, folders])
 }
 
 host_answers : Vocabulary.Input -> List(Command)
 host_answers = |input| {
 	values = input.values.map(|{ key, result }| Port.tell("value", "${key} ${Str.inspect(result)}"))
 	restarts = input.restarts.map(|problem| Port.tell("restart", Str.inspect(problem)))
-	List.join([values, restarts])
+	folders = input.folders.map(|{ path, result }| Port.tell("folder", "${path} ${Str.inspect(result)}"))
+	List.join([values, restarts, folders])
 }
 
 listens : List(Vocabulary.Query)
-listens = ["echo", "start", "save", "remove", "restart"].map(Port.listen)
+listens = ["echo", "start", "save", "remove", "restart", "folder"].map(Port.listen)
 
 sky_light : Vocabulary.Light
 sky_light = Light.ambient({ r: 0.3, g: 0.3, b: 0.3 })
@@ -208,7 +211,7 @@ released_at = |x, y| { ..released, pointer: { ..released.pointer, x, y, inside: 
 expect {
 	aimed = step({ heard: [], aim: Idle, start: "" }, released_at(480.0, 270.0), QueryResults.empty, 0.0).model
 	match view(aimed).queries {
-		[Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Raycast(ray)] => ray.owner == pick_owner and ray.origin == camera.eye
+		[Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Raycast(ray)] => ray.owner == pick_owner and ray.origin == camera.eye
 		_ => Bool.False
 	}
 }
@@ -251,5 +254,6 @@ ports_of = |port, msg| { ..QueryResults.empty, ports: [{ port, msg }] }
 expect host_calls(idle, ports_of("start", "")) == [Port.tell("start", "[]")]
 expect host_calls(idle, ports_of("save", "a\n1\n2")) == [SaveValue({ key: "a", value: "1\n2" })]
 expect host_calls(idle, ports_of("remove", "a")) == [RemoveValue("a")]
+expect host_calls(idle, ports_of("folder", "/a")) == [CheckFolder("/a")]
 expect host_calls(idle, ports_of("restart", "a b\n")) == [Restart(["a b", ""])]
-expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs")]
+expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs], folders: [{ path: "/a", result: Empty }] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs"), Port.tell("folder", "/a Empty")]

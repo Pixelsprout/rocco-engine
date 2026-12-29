@@ -43,6 +43,9 @@ Value_Failure :: Roc_Step_Arg1_Values_Result_Failed
 Value_Failure_Tag :: Roc_Step_Arg1_Values_Result_Failed_Tag
 Restart_Failure :: Roc_Step_Arg1_Restarts
 Restart_Failure_Tag :: Roc_Step_Arg1_Restarts_Tag
+Folder_Entry :: Roc_Step_Arg1_Folders
+Folder_Answer_Tag :: Roc_Step_Arg1_Folders_Result_Tag
+Folder_Failure_Tag :: Roc_Step_Arg1_Folders_Result_Failed_Tag
 Place :: Roc_Init_Commands_Play_At
 Place_Tag :: Roc_Init_Commands_Play_At_Tag
 Place_At :: Roc_Init_Commands_Play_At_At

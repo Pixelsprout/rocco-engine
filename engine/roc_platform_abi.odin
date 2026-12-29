@@ -231,21 +231,23 @@ Roc_Init :: struct {
 
 Roc_Init_Commands_Tag :: enum u8 {
 	Burst = 0,
-	Copy = 1,
-	Load = 2,
-	Log = 3,
-	Play = 4,
-	Quit = 5,
-	RemoveValue = 6,
-	Restart = 7,
-	SavePrefab = 8,
-	SaveValue = 9,
-	Tell = 10,
-	Unload = 11,
+	CheckFolder = 1,
+	Copy = 2,
+	Load = 3,
+	Log = 4,
+	Play = 5,
+	Quit = 6,
+	RemoveValue = 7,
+	Restart = 8,
+	SavePrefab = 9,
+	SaveValue = 10,
+	Tell = 11,
+	Unload = 12,
 }
 
 Roc_Init_Commands_Payload :: struct #raw_union {
 	burst: Roc_Init_Commands_Burst,
+	check_folder: Roc_Str,
 	copy: Roc_Str,
 	load: Roc_Init_Commands_Load,
 	log: Roc_Str,
@@ -1090,6 +1092,7 @@ Roc_Loaded_Arg2_Size :: struct {
 
 Roc_Step_Arg1 :: struct {
 	copies: Roc_List(Roc_Step_Arg1_Copies),
+	folders: Roc_List(Roc_Step_Arg1_Folders),
 	gamepads: Roc_List(Roc_Step_Arg1_Gamepads),
 	held: Roc_List(u16),
 	pastes: Roc_List(Roc_Step_Arg1_Pastes),
@@ -1103,31 +1106,33 @@ Roc_Step_Arg1 :: struct {
 	window: Roc_Step_Arg1_Window,
 }
 
-#assert(size_of(Roc_Step_Arg1) == (328 when ROC_POINTER_64 else 180))
+#assert(size_of(Roc_Step_Arg1) == (352 when ROC_POINTER_64 else 192))
 #assert(align_of(Roc_Step_Arg1) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg1, copies) == 0)
 #assert(size_of(type_of(Roc_Step_Arg1{}.copies)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, gamepads) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1, folders) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Step_Arg1{}.folders)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1, gamepads) == (48 when ROC_POINTER_64 else 24))
 #assert(size_of(type_of(Roc_Step_Arg1{}.gamepads)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, held) == (48 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Step_Arg1, held) == (72 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Step_Arg1{}.held)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, pastes) == (72 when ROC_POINTER_64 else 36))
+#assert(offset_of(Roc_Step_Arg1, pastes) == (96 when ROC_POINTER_64 else 48))
 #assert(size_of(type_of(Roc_Step_Arg1{}.pastes)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, pointer) == (96 when ROC_POINTER_64 else 48))
+#assert(offset_of(Roc_Step_Arg1, pointer) == (120 when ROC_POINTER_64 else 60))
 #assert(size_of(type_of(Roc_Step_Arg1{}.pointer)) == (96 when ROC_POINTER_64 else 56))
-#assert(offset_of(Roc_Step_Arg1, pressed) == (192 when ROC_POINTER_64 else 104))
+#assert(offset_of(Roc_Step_Arg1, pressed) == (216 when ROC_POINTER_64 else 116))
 #assert(size_of(type_of(Roc_Step_Arg1{}.pressed)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, restarts) == (216 when ROC_POINTER_64 else 116))
+#assert(offset_of(Roc_Step_Arg1, restarts) == (240 when ROC_POINTER_64 else 128))
 #assert(size_of(type_of(Roc_Step_Arg1{}.restarts)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, saves) == (240 when ROC_POINTER_64 else 128))
+#assert(offset_of(Roc_Step_Arg1, saves) == (264 when ROC_POINTER_64 else 140))
 #assert(size_of(type_of(Roc_Step_Arg1{}.saves)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, text) == (264 when ROC_POINTER_64 else 140))
+#assert(offset_of(Roc_Step_Arg1, text) == (288 when ROC_POINTER_64 else 152))
 #assert(size_of(type_of(Roc_Step_Arg1{}.text)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, values) == (288 when ROC_POINTER_64 else 152))
+#assert(offset_of(Roc_Step_Arg1, values) == (312 when ROC_POINTER_64 else 164))
 #assert(size_of(type_of(Roc_Step_Arg1{}.values)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, mouse) == (312 when ROC_POINTER_64 else 164))
+#assert(offset_of(Roc_Step_Arg1, mouse) == (336 when ROC_POINTER_64 else 176))
 #assert(size_of(type_of(Roc_Step_Arg1{}.mouse)) == 8)
-#assert(offset_of(Roc_Step_Arg1, window) == (320 when ROC_POINTER_64 else 172))
+#assert(offset_of(Roc_Step_Arg1, window) == (344 when ROC_POINTER_64 else 184))
 #assert(size_of(type_of(Roc_Step_Arg1{}.window)) == 8)
 
 Roc_Step_Arg1_Copies :: enum u8 {
@@ -1138,6 +1143,58 @@ Roc_Step_Arg1_Copies :: enum u8 {
 
 #assert(size_of(Roc_Step_Arg1_Copies) == 1)
 #assert(align_of(Roc_Step_Arg1_Copies) == 1)
+
+Roc_Step_Arg1_Folders :: struct {
+	path: Roc_Str,
+	result: Roc_Step_Arg1_Folders_Result,
+}
+
+#assert(size_of(Roc_Step_Arg1_Folders) == (64 when ROC_POINTER_64 else 32))
+#assert(align_of(Roc_Step_Arg1_Folders) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Step_Arg1_Folders, path) == 0)
+#assert(size_of(type_of(Roc_Step_Arg1_Folders{}.path)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1_Folders, result) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Step_Arg1_Folders{}.result)) == (40 when ROC_POINTER_64 else 20))
+
+Roc_Step_Arg1_Folders_Result_Tag :: enum u8 {
+	Empty = 0,
+	Failed = 1,
+	HasAssets = 2,
+	HasFiles = 3,
+	Missing = 4,
+}
+
+Roc_Step_Arg1_Folders_Result_Payload :: struct #raw_union {
+	failed: Roc_Step_Arg1_Folders_Result_Failed,
+}
+
+Roc_Step_Arg1_Folders_Result :: struct {
+	payload: Roc_Step_Arg1_Folders_Result_Payload,
+	tag: Roc_Step_Arg1_Folders_Result_Tag,
+}
+
+#assert(size_of(Roc_Step_Arg1_Folders_Result) == (40 when ROC_POINTER_64 else 20))
+#assert(align_of(Roc_Step_Arg1_Folders_Result) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Step_Arg1_Folders_Result, tag) == (32 when ROC_POINTER_64 else 16))
+
+Roc_Step_Arg1_Folders_Result_Failed_Tag :: enum u8 {
+	BadPath = 0,
+	NotSupported = 1,
+	Unreadable = 2,
+}
+
+Roc_Step_Arg1_Folders_Result_Failed_Payload :: struct #raw_union {
+	unreadable: Roc_Str,
+}
+
+Roc_Step_Arg1_Folders_Result_Failed :: struct {
+	payload: Roc_Step_Arg1_Folders_Result_Failed_Payload,
+	tag: Roc_Step_Arg1_Folders_Result_Failed_Tag,
+}
+
+#assert(size_of(Roc_Step_Arg1_Folders_Result_Failed) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Step_Arg1_Folders_Result_Failed) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Step_Arg1_Folders_Result_Failed, tag) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Step_Arg1_Gamepads :: struct {
 	held: Roc_List(u8),
@@ -3130,6 +3187,8 @@ roc_init_decref :: proc(value: Roc_Init) {
 
 roc_init_commands_decref :: proc(value: Roc_Init_Commands) {
 	#partial switch value.tag {
+	case .CheckFolder:
+		roc_str_decref(value.payload.check_folder)
 	case .Copy:
 		roc_str_decref(value.payload.copy)
 	case .Load:
@@ -3281,6 +3340,7 @@ roc_loaded_arg2_scatters_meshes_decref :: proc(value: Roc_Loaded_Arg2_Scatters_M
 
 roc_step_arg1_decref :: proc(value: Roc_Step_Arg1) {
 	roc_list_decref_roc_step_arg1_copies(value.copies)
+	roc_list_decref_roc_step_arg1_folders(value.folders)
 	roc_list_decref_roc_step_arg1_gamepads(value.gamepads)
 	roc_list_decref_u16(value.held)
 	roc_list_decref_roc_step_arg1_pastes(value.pastes)
@@ -3290,6 +3350,25 @@ roc_step_arg1_decref :: proc(value: Roc_Step_Arg1) {
 	roc_list_decref_roc_step_arg1_saves(value.saves)
 	roc_str_decref(value.text)
 	roc_list_decref_roc_step_arg1_values(value.values)
+}
+
+roc_step_arg1_folders_decref :: proc(value: Roc_Step_Arg1_Folders) {
+	roc_str_decref(value.path)
+	roc_step_arg1_folders_result_decref(value.result)
+}
+
+roc_step_arg1_folders_result_decref :: proc(value: Roc_Step_Arg1_Folders_Result) {
+	#partial switch value.tag {
+	case .Failed:
+		roc_step_arg1_folders_result_failed_decref(value.payload.failed)
+	}
+}
+
+roc_step_arg1_folders_result_failed_decref :: proc(value: Roc_Step_Arg1_Folders_Result_Failed) {
+	#partial switch value.tag {
+	case .Unreadable:
+		roc_str_decref(value.payload.unreadable)
+	}
 }
 
 roc_step_arg1_gamepads_decref :: proc(value: Roc_Step_Arg1_Gamepads) {
@@ -3657,6 +3736,14 @@ roc_list_from_slice_roc_step_arg1_copies :: proc(elems: []Roc_Step_Arg1_Copies) 
 	return roc_list_from_slice_with(elems, false)
 }
 
+roc_list_decref_roc_step_arg1_folders :: proc(list: Roc_List(Roc_Step_Arg1_Folders)) {
+	roc_list_decref_elements(list, roc_step_arg1_folders_decref)
+}
+
+roc_list_from_slice_roc_step_arg1_folders :: proc(elems: []Roc_Step_Arg1_Folders) -> Roc_List(Roc_Step_Arg1_Folders) {
+	return roc_list_from_slice_with(elems, true)
+}
+
 roc_list_decref_roc_step_arg1_gamepads :: proc(list: Roc_List(Roc_Step_Arg1_Gamepads)) {
 	roc_list_decref_elements(list, roc_step_arg1_gamepads_decref)
 }
@@ -3886,6 +3973,9 @@ roc_decref :: proc {
 	roc_loaded_arg2_scatters_decref,
 	roc_loaded_arg2_scatters_meshes_decref,
 	roc_step_arg1_decref,
+	roc_step_arg1_folders_decref,
+	roc_step_arg1_folders_result_decref,
+	roc_step_arg1_folders_result_failed_decref,
 	roc_step_arg1_gamepads_decref,
 	roc_step_arg1_pastes_decref,
 	roc_step_arg1_pointer_decref,
@@ -3943,6 +4033,7 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_loaded_arg2_scatters_meshes,
 	roc_list_decref_roc_loaded_arg2_scatters_meshes_points,
 	roc_list_decref_roc_step_arg1_copies,
+	roc_list_decref_roc_step_arg1_folders,
 	roc_list_decref_roc_step_arg1_gamepads,
 	roc_list_decref_u8,
 	roc_list_decref_roc_step_arg1_pastes,
@@ -3986,6 +4077,7 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_loaded_arg2_scatters_meshes,
 	roc_list_from_slice_roc_loaded_arg2_scatters_meshes_points,
 	roc_list_from_slice_roc_step_arg1_copies,
+	roc_list_from_slice_roc_step_arg1_folders,
 	roc_list_from_slice_roc_step_arg1_gamepads,
 	roc_list_from_slice_u8,
 	roc_list_from_slice_roc_step_arg1_pastes,
