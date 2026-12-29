@@ -191,7 +191,7 @@ expect {
 
 ## Each system moves by words in its own way. Windows stops at the start of the next word, the others at the end of one.
 expect {
-	moves = |system, held, keys| {
+	moves = |system, { held, keys }| {
 		home = press(open(system, "The old, red inn"), [Home])
 		look(press_with(home, { held: held, keys: keys }))
 	}
