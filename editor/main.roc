@@ -48,6 +48,10 @@ house_b = {
 	scale: Vec3.one,
 }
 
+# The rotation of HouseA in degrees.
+half_turn : Vec3.Vec3
+half_turn = { x: 0.0, y: 180.0, z: 0.0 }
+
 village : Editor.Prefab
 village = { name: "prefab/village", groups: [house_a, house_b] }
 
@@ -75,14 +79,14 @@ rows = [
 selected_a : Shell.View
 selected_a = {
 	tree: { rows, selection: Selected(house_a.path) },
-	properties: Group(house_a),
+	properties: Group({ group: house_a, degrees: half_turn }),
 	preview: { prefab: village, selection: Selected(house_a.path), theme: Editor.dark },
 }
 
 selected_b : Shell.View
 selected_b = {
 	tree: { rows, selection: Selected(house_b.path) },
-	properties: Group(house_b),
+	properties: Group({ group: house_b, degrees: Vec3.zero }),
 	preview: {
 		theme: Editor.dark,
 		selection: Selected(house_b.path),
@@ -138,8 +142,8 @@ expect {
 	forward = selected.step({ ..idle, properties: [Position(Vec3.zero), Position(moved)] })
 	backward = selected.step({ ..idle, properties: [Position(moved), Position(Vec3.zero)] })
 	{ forward: forward.model.view().properties, backward: backward.model.view().properties } == {
-		forward: Group({ ..house_a, pos: moved }),
-		backward: Group({ ..house_a, pos: Vec3.zero }),
+		forward: Group({ group: { ..house_a, pos: moved }, degrees: half_turn }),
+		backward: Group({ group: { ..house_a, pos: Vec3.zero }, degrees: half_turn }),
 	}
 }
 
@@ -186,7 +190,7 @@ expect {
 	edited = selected.model.step({ ..idle, properties: [Position(moved)] })
 	view = edited.model.view()
 	{ properties: view.properties, groups: view.preview.prefab.groups } == {
-		properties: Group({ ..left, pos: moved }),
+		properties: Group({ group: { ..left, pos: moved }, degrees: half_turn }),
 		groups: [right, { ..left, pos: moved }],
 	}
 }
@@ -203,6 +207,31 @@ expect {
 		selection: Selected(house_b.path),
 		prefab: { ..village, groups: [{ ..house_a, rot: Quat.identity, scale: Vec3.one }, house_b] },
 	}
+}
+
+turn_to : Shell, Vec3.Vec3 -> Shell
+turn_to = |shell, degrees| shell.step({ ..idle, properties: [Degrees(degrees)] }).model
+
+shown_degrees : Shell -> Vec3.Vec3
+shown_degrees = |shell| match shell.view().properties {
+	Group({ degrees, .. }) => degrees
+	NoSelection => crash "shown_degrees: no Group is selected"
+}
+
+## Typed degrees stay as typed, also at 90 and past it, where the quaternion alone gives others. A reload of the same rotation keeps them.
+expect {
+	typed = [{ x: 90.0, y: 30.0, z: 20.0 }, { x: 120.0, y: 30.0, z: 0.0 }, { x: 0.0, y: 270.0, z: -180.0 }]
+	selected = start.step(select_a).model
+	turned = typed.map(|degrees| turn_to(selected, degrees))
+	{ now: turned.map(shown_degrees), reloaded: turned.map(|shell| shown_degrees(shell.reload(shell.view().preview.prefab))) } == { now: typed, reloaded: typed }
+}
+
+## Typed degrees belong to one Group and one rotation. A step button or another Group shows the degrees of its own quaternion.
+expect {
+	typed = turn_to(start.step(select_a).model, { x: 120.0, y: 0.0, z: 0.0 })
+	stepped = typed.step({ ..idle, properties: [Rotation(Quat.identity)] }).model
+	other = typed.step({ ..idle, tree: [Click(house_b.path)] }).model
+	[stepped, other].map(shown_degrees) == [Vec3.zero, Vec3.zero]
 }
 
 ## Reloading the Prefab shows its new placements and keeps the selected Group, but not one that is gone.

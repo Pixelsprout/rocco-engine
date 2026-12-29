@@ -14,6 +14,7 @@ import ui.Button
 import ui.Card
 import ui.Focus
 import ui.MenuBar
+import ui.NumberField
 import ui.Tabs
 import ui.TreeView
 import ui.Ui
@@ -37,9 +38,9 @@ Panes := [].{
 	## What the person has picked in the app's own controls.
 	Controls : { mode : Mode, axes : ScenePane.Axes, framing : Framing }
 
-	## The state of the widgets. `focus` moves along the menu titles and the
-	## Tree.
-	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, tree : TreeView }
+	## The state of the widgets. `focus` moves along the menu titles, the Tree
+	## and the fields of the Properties card.
+	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, number : NumberField, tree : TreeView }
 
 	## What the start arguments name: the project folder and the Root.
 	Project : { folder : Str, root : Str }
@@ -69,19 +70,33 @@ Panes := [].{
 		buttons: Button.idle,
 		focus: Focus.none,
 		menu: MenuBar.closed,
+		number: NumberField.idle,
 		tree: TreeView.new({ id: tree_id, thumb: tree_id + 1 }),
 	}
 
-	## Gives the clicks of the pointer and the keys, and the Group that the
-	## person picked in the Tree. The context is the one that the last `view`
-	## drew.
-	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : List([Click(Editor.Path)]) }
-	update = |{ context, widgets: { buttons, focus, menu, tree }, input, results, dt }| {
+	## Gives the clicks of the pointer and the keys, the Group that the person
+	## picked in the Tree and the number that they typed. The context is the one
+	## that the last `view` drew. `is_saving` ends the edit of a number, so the
+	## save holds it.
+	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : List([Click(Editor.Path)]), typed : Properties.Input }
+	update = |{ context, widgets: { buttons, focus, menu, number, tree }, input, results, is_saving, dt }| {
 		shown = menus(context)
+		values = match context.shell.properties {
+			NoSelection => []
+			Group(properties) => axis_fields(properties)
+		}
+		fields = values.map(|value| value.field)
+		# An open menu uses the arrows, so Tab does not start an edit under it.
+		tabbed = if (menu.is_open()) [] else fields.map(|field| field.id)
 		pointer = buttons.update({ input, results })
-		keys = focus.update({ input, order: menu.focus_order(shown).append(tree_id) })
+		keys = focus.update({ input, order: List.join([menu.focus_order(shown), [tree_id], tabbed]) })
 		events = pointer.events.concat(keys.events)
-		opened = menu.update({ input, events, focus: keys.focus, menus: shown })
+		entered = number.update({ input, events, focus: keys.focus, fields, is_finished: is_saving, dt })
+		typed = match entered.applied {
+			Applied({ id, value }) => values.keep_if(|each| each.field.id == id).map(|each| (each.edit)(value))
+			Unchanged => []
+		}
+		opened = menu.update({ input, events, focus: entered.focus, menus: shown })
 		{ rows, selected } = tree_rows(context)
 		moved = tree.update({ rows, selected, input, results, events, focus: opened.focus, dt })
 		picked = match moved.selection {
@@ -89,9 +104,10 @@ Panes := [].{
 			Unchanged => []
 		}
 		{
-			widgets: { buttons: pointer.buttons, focus: moved.focus, menu: opened.bar, tree: moved.tree },
+			widgets: { buttons: pointer.buttons, focus: moved.focus, menu: opened.bar, number: entered.number, tree: moved.tree },
 			events,
 			tree: picked,
+			typed,
 		}
 	}
 
@@ -117,7 +133,7 @@ Panes := [].{
 	edits : Context, List(Widget.Event) -> Properties.Input
 	edits = |context, events| match context.shell.properties {
 		NoSelection => []
-		Group(group) => steps(group, context.controls).keep_oks(
+		Group({ group, .. }) => steps(group, context.controls).keep_oks(
 			|step| if (events.contains(Clicked(step.id))) Ok(step.edit) else Err(Idle),
 		)
 	}
@@ -136,7 +152,7 @@ Panes := [].{
 				Panel({ ..Ui.default_panel, height: Fixed(ScenePane.bar_height) }, []),
 				Panel(
 					{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow },
-					[tree_pane(context, widgets), scene_pane(context, { buttons: widgets.buttons, icons })],
+					[tree_pane(context, widgets), scene_pane(context, { widgets, icons })],
 				),
 				# The last floating Panel is on top, so an open menu covers the Panes.
 				menu_bar(context, { widgets, icons, width }),
@@ -217,7 +233,7 @@ bindings = |context| {
 next_framing : Panes.Context -> Panes.Framing
 next_framing = |context| match context.shell.properties {
 	NoSelection => Whole
-	Group(group) => {
+	Group({ group, .. }) => {
 		is_framed = match context.controls.framing {
 			OneGroup(path, _) => path == group.path
 			Whole => False
@@ -468,8 +484,9 @@ in_parent = |config, { at, offset }| {
 
 # Two thick borders cover the Scene around the Scene pane. The inner one rounds
 # the pane's corners, and the square one covers what its outer corners leave open.
-scene_pane : Panes.Context, { buttons : Button, icons : U32 } -> Ui.Node
-scene_pane = |context, { buttons, icons }| {
+scene_pane : Panes.Context, { widgets : Panes.Widgets, icons : U32 } -> Ui.Node
+scene_pane = |context, { widgets, icons }| {
+	{ buttons, .. } = widgets
 	ui = theme_of(context).ui
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
 	border = { width: ScenePane.margin, color: ui.window }
@@ -478,7 +495,7 @@ scene_pane = |context, { buttons, icons }| {
 		Root => [mode_rail(context.controls.mode, { ui, buttons, icons })].concat(
 			match context.shell.properties {
 				NoSelection => []
-				Group(group) => [properties_card(context, { group, buttons }), capsule(context, buttons)]
+				Group(properties) => [properties_card(context, { properties, widgets }), capsule(context, buttons)]
 			},
 		)
 	}
@@ -538,9 +555,12 @@ capsule = |context, buttons| {
 	)
 }
 
+side_card_width : F32
+side_card_width = 300.0
+
 # The Card at the right edge of the Scene pane.
 side_card : Ui.Theme, List(Ui.Node) -> Ui.Node
-side_card = |ui, children| Panel({ ..in_parent(Card.panel(ui), { at: RightTop, offset: { x: -16.0, y: 16.0 } }), width: Fixed(300.0) }, children)
+side_card = |ui, children| Panel({ ..in_parent(Card.panel(ui), { at: RightTop, offset: { x: -16.0, y: 16.0 } }), width: Fixed(side_card_width) }, children)
 
 # A button that fills its row, for the cards.
 wide_button : Button, { ui : Ui.Theme, id : U64, title : Ui.Text } -> Ui.Node
@@ -575,9 +595,14 @@ source_card = |context, { node_count, buttons }| {
 	)
 }
 
-properties_card : Panes.Context, { group : Editor.Group, buttons : Button } -> Ui.Node
-properties_card = |context, { group, buttons }| {
-	{ ui, axes, .. } = theme_of(context)
+properties_card : Panes.Context, { properties : ShownGroup, widgets : Panes.Widgets } -> Ui.Node
+properties_card = |context, { properties, widgets }| {
+	theme = theme_of(context)
+	{ ui, .. } = theme
+	{ group, .. } = properties
+	{ buttons, .. } = widgets
+	values = axis_fields(properties)
+	row = |kind| value_row(values.keep_if(|value| value.kind == kind), { theme, widgets })
 	pose = Groups.world(context.shell.preview.prefab, group.path)
 	line = |str| Text(Ui.text_in(ui.fonts.code, { str, size: Small, color: ui.detail_text }))
 	divided = |{ title, gap }, children| Card.divided(ui, Card.section({ theme: ui, title, gap }, children))
@@ -601,7 +626,7 @@ properties_card = |context, { group, buttons }| {
 				NoBox => []
 				Box(size) => {
 					world = Vec3.mul(size, pose.scale)
-					box = "Box ${decimal(world.x)} x ${decimal(world.y)} x ${decimal(world.z)}"
+					box = "Box ${NumberField.show(world.x)} x ${NumberField.show(world.y)} x ${NumberField.show(world.z)}"
 					[divided({ title: "Collider", gap: 4.0 }, [line(box)])]
 				}
 			},
@@ -613,14 +638,14 @@ properties_card = |context, { group, buttons }| {
 		List.join([
 			[
 				Card.heading(ui, { title: group.name, details: ["Group", "[${Str.join_with(group.path.map(hex), ", ")}]"] }),
-				property("Position", { ui, axes, value: group.pos, below: step_row(Move) }),
-				property("Rotation", { ui, axes, value: { x: group.rot.x, y: group.rot.y, z: group.rot.z }, below: step_row(Rotate) }),
-				property("Scale", { ui, axes, value: group.scale, below: step_row(Scale) }),
+				Card.section({ theme: ui, title: "Position", gap: ui.gap.parts }, [row(Position)].concat(step_row(Move))),
+				Card.section({ theme: ui, title: "Rotation", gap: ui.gap.parts }, [row(Rotation)].concat(step_row(Rotate))),
+				Card.section({ theme: ui, title: "Scale", gap: ui.gap.parts }, [row(Scale)].concat(step_row(Scale))),
 				divided(
 					{ title: "World Pose", gap: 4.0 },
 					[
-						line("pos ${decimal(pose.pos.x)}, ${decimal(pose.pos.y)}, ${decimal(pose.pos.z)}"),
-						line("rot ${decimal(pose.rot.x)}, ${decimal(pose.rot.y)}, ${decimal(pose.rot.z)}, ${decimal(pose.rot.w)}"),
+						line("pos ${NumberField.show(pose.pos.x)}, ${NumberField.show(pose.pos.y)}, ${NumberField.show(pose.pos.z)}"),
+						line("rot ${NumberField.show(pose.rot.x)}, ${NumberField.show(pose.rot.y)}, ${NumberField.show(pose.rot.z)}, ${NumberField.show(pose.rot.w)}"),
 					],
 				),
 			],
@@ -629,14 +654,42 @@ properties_card = |context, { group, buttons }| {
 	)
 }
 
-property : Str, { ui : Ui.Theme, axes : { x : Ui.Rgba, y : Ui.Rgba, z : Ui.Rgba }, value : Vec3.Vec3, below : List(Ui.Node) } -> Ui.Node
-property = |title, { ui, axes, value, below }| {
-	axis = |str, color, amount| ValueField.view(ui, { label: Label({ str, color }), value: decimal(amount) })
-	fields = Widget.row(
+ShownGroup : { group : Editor.Group, degrees : Vec3.Vec3 }
+
+AxisField : { kind : [Position, Rotation, Scale], axis : [X, Y, Z], field : NumberField.Field, edit : F32 -> Properties.Edit }
+
+# The nine fields in Tab order. An edit changes one axis and keeps the others.
+axis_fields : ShownGroup -> List(AxisField)
+axis_fields = |{ group, degrees }| {
+	id = |key| panel_id(key, group.path)
+	axes = |{ kind, key, vec, limit }, edit| [
+		{ kind, axis: X, field: { id: id(key), value: vec.x, limit }, edit: |x| edit({ ..vec, x }) },
+		{ kind, axis: Y, field: { id: id(key + 1), value: vec.y, limit }, edit: |y| edit({ ..vec, y }) },
+		{ kind, axis: Z, field: { id: id(key + 2), value: vec.z, limit }, edit: |z| edit({ ..vec, z }) },
+	]
+	List.join([
+		axes({ kind: Position, key: 20, vec: group.pos, limit: NoLimit }, |pos| Position(pos)),
+		axes({ kind: Rotation, key: 23, vec: degrees, limit: NoLimit }, |turned| Degrees(turned)),
+		axes({ kind: Scale, key: 26, vec: group.scale, limit: AboveZero }, |scale| Scale(scale)),
+	])
+}
+
+value_row : List(AxisField), { theme : Editor.Theme, widgets : Panes.Widgets } -> Ui.Node
+value_row = |values, { theme: { ui, axes, .. }, widgets: { number, buttons, focus, .. } }| {
+	width = (side_card_width - ui.pad.card.left - ui.pad.card.right - ui.gap.parts * 2.0) / 3.0
+	Widget.row(
 		ui.gap.parts,
-		[axis("x", axes.x, value.x), axis("y", axes.y, value.y), axis("z", axes.z, value.z)],
+		values.map(
+			|{ axis, field, .. }| {
+				label = match axis {
+					X => { str: "x", color: axes.x }
+					Y => { str: "y", color: axes.y }
+					Z => { str: "z", color: axes.z }
+				}
+				number.view({ field, label, width, buttons, focus, theme: ui })
+			},
+		),
 	)
-	Card.section({ theme: ui, title, gap: ui.gap.parts }, [fields].concat(below))
 }
 
 # One pair of buttons for each axis, below that axis.
@@ -703,13 +756,6 @@ steps = |group, { mode, axes, .. }| {
 turn : Quat.Quat, F32 -> Quat.Quat
 turn = |rot, step| Quat.normalize(Quat.mul(rot, Quat.from_yaw(step * 3.1415927 / 12.0)))
 
-# To a thousandth, with at least one decimal place.
-decimal : F32 -> Str
-decimal = |value| {
-	str = ((value * 1000.0 + 0.5).div_floor_by(1.0) / 1000.0).to_str()
-	if (str.contains(".")) str else "${str}.0"
-}
-
 hex : U64 -> Str
 hex = |id| {
 	digits = List.from_iter((0.U8).to(15)).map(
@@ -723,9 +769,6 @@ hex = |id| {
 
 ## An id shows all its 16 digits.
 expect hex(0x9057650765bacd2f) == "0x9057650765bacd2f"
-
-## A number shows at least one decimal place and at most three.
-expect [4.0, -0.5, 1.125, 0.70710677].map(decimal) == ["4.0", "-0.5", "1.125", "0.707"]
 
 ## A project shows the last two parts of its path, with either separator.
 expect ["examples/village", "/home/pip/games/village/", "C:\\games\\village", "village"].map(project_label) == ["examples/village", "games/village", "games/village", "village"]

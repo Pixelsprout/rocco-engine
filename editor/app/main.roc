@@ -288,20 +288,25 @@ is_save_shortcut = |input| {
 # authored Path travels in a transform Command.
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
-	context = pane_context(model)
-	{ widgets, events, tree } = Panes.update({ context, widgets: model.widgets, input, results, dt })
+	is_saving = is_save_shortcut(input)
+	before = pane_context(model)
+	{ widgets, events, tree, typed } = Panes.update({ context: before, widgets: model.widgets, input, results, is_saving, dt })
+	# The press that ends the edit of a number can also click a step button or
+	# Snap. That click must start from the typed number.
+	entered = model.shell.step({ tree: [], properties: typed })
+	context = if (typed.is_empty()) before else pane_context({ ..model, shell: entered.model })
 	placement = model.placement.step({
 		context: context.shell.preview,
 		input: if (model.document == Root) events else [],
 	})
-	next = model.shell.step_with({
+	next = entered.model.step_with({
 		input: {
 			tree,
 			properties: Panes.edits(context, events),
 		},
 		extra: placement.commands.concat(Panes.theme_commands(context, events)),
 	})
-	is_edited = next.model.view().preview.prefab.groups != context.shell.preview.prefab.groups
+	is_edited = next.model.view().preview.prefab.groups != before.shell.preview.prefab.groups
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
 	received = earlier.receive({ prefab: model.project.root, results: input.saves })
@@ -312,10 +317,10 @@ step = |model, input, results, dt| {
 		placement: placement.model,
 		widgets,
 		window: input.window,
-		changes: if (next.commands.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
+		changes: if (next.commands.is_empty() and typed.is_empty()) model.changes else Preview.changes(model.manifest, next.model.view().preview),
 	}
 	acted = Panes.actions(context, events).fold(updated, apply)
-	if Panes.is_save_click(context, events) or is_save_shortcut(input) {
+	if Panes.is_save_click(context, events) or is_saving {
 		{ saves, commands } = acted.saves.send(root_prefab(acted))
 		{ model: { ..acted, saves }, commands: received.commands.concat(commands) }
 	} else {
@@ -361,7 +366,7 @@ view = |model| {
 	}
 	axis_lines = match context.shell.properties {
 		NoSelection => []
-		Group(group) => ScenePane.axis_lines(Groups.world(context.shell.preview.prefab, group.path), { theme, space: model.controls.axes })
+		Group({ group, .. }) => ScenePane.axis_lines(Groups.world(context.shell.preview.prefab, group.path), { theme, space: model.controls.axes })
 	}
 	base = match model.controls.framing {
 		Whole => model.camera
@@ -1287,4 +1292,142 @@ expect {
 	again = send(send(moved, save_keys).model, no_group).model
 	failed = send(again, answered(still, Failed(WriteFailed("disk full")))).model
 	{ reason: has_text(failed, "Not saved. disk full"), edit: has_text(failed, "POSITION x 4.5 y 2.0 z 1.0"), next: send(failed, save_keys).commands } == { reason: True, edit: True, next: saves_of([{ id: 11, pos: moved_a }]) }
+}
+
+# Clicks a field of the Properties card, removes its text and types another.
+# `row` is 0 for Position, 1 for Rotation and 2 for Scale.
+type_in : Model, { axis : Str, row : U64, text : Str } -> Try(Model, [NotFound])
+type_in = |model, { axis, row, text }| {
+	open = click_nth(model, { text: axis, index: row })?
+	empty = List.repeat({}, 12).fold(open, |each, _| press_key(each, Backspace))
+	Ok(send(empty, { ..still, text }).model)
+}
+
+press_key : Model, Key -> Model
+press_key = |model, key| send(model, { ..still, pressed: [Key.code(key)] }).model
+
+# The file after the host wrote the placements of a save.
+file_after : List(Command) -> Manifest
+file_after = |commands| {
+	groups = commands.join_map(
+		|command| match command {
+			SavePrefab(saved) => saved.groups
+			_ => []
+		},
+	)
+	set = |field, kept| match field {
+		Set(value) => value
+		Keep => kept
+	}
+	assets.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == village => {
+				..entry,
+				content: Prefab(
+					nodes.map(
+						|node| match groups.find_first(|group| node.path == [group.id]) {
+							Ok({ pos, rot, scale, .. }) => { ..node, pos: set(pos, node.pos), rot: set(rot, node.rot), scale: set(scale, node.scale) }
+							Err(_) => node
+						},
+					),
+				),
+			}
+			_ => entry
+		},
+	)
+}
+
+## A typed position moves the Group when Enter applies it, and Tab goes on to the next field. A save sends the position alone.
+expect {
+	typing = type_in(click(opened, "HouseA")?, { axis: "x", row: 0, text: "-8.25" })?
+	x = press_key(typing, Enter)
+	y = press_key(type_in(typing, { axis: "y", row: 0, text: "3" })?, Tab)
+	z = press_key(send(y, { ..still, text: "5" }).model, Enter)
+	actual =
+		\\While typing: ${Str.inspect(village_changes(view(typing)) == village_changes(view(click(opened, "HouseA")?)))}
+		\\Enter: ${Str.inspect(has_text(x, "POSITION x -8.25 y 2.0 z 1.0"))}
+		\\Tab: ${Str.inspect(has_text(z, "POSITION x -8.25 y 3.0 z 1.05"))}
+		\\Save: ${Str.inspect(send(x, save_keys).commands == saves_of([{ id: 11, pos: { x: -8.25, y: 2.0, z: 1.0 } }]))}
+	actual ==
+		\\While typing: True
+		\\Enter: True
+		\\Tab: True
+		\\Save: True
+}
+
+## Typed degrees show the same after a save and a new start, also near 90 and 180. The other two axes keep their values.
+expect {
+	cases = [("x", "90"), ("x", "-89.999"), ("y", "90"), ("y", "89.99"), ("y", "180"), ("y", "-179.999"), ("z", "180")]
+	rows = cases.map(
+		|(axis, text)| {
+			turned = type_in(click(opened, "HouseA")?, { axis, row: 1, text }).map_ok(|model| press_key(model, Enter))?
+			start = loaded(init(config).model, "editor", file_after(send(turned, save_keys).commands))
+			again = click(start, "HouseA")?
+			number = if (text.contains(".")) text else "${text}.0"
+			shown = |name| if (name == axis) number else "0.0"
+			wanted = "ROTATION x ${shown("x")} y ${shown("y")} z ${shown("z")}"
+			Ok({ typed: has_text(turned, wanted), again: has_text(again, wanted), saves: send(again, save_keys).commands.len() })
+		},
+	)
+	rows == cases.map(|_| Ok({ typed: True, again: True, saves: 0 }))
+}
+
+## A second axis keeps the first one, also when the first is at 90.
+expect {
+	first = press_key(type_in(click(opened, "HouseA")?, { axis: "x", row: 1, text: "90" })?, Enter)
+	second = press_key(type_in(first, { axis: "y", row: 1, text: "30" })?, Enter)
+	third = press_key(type_in(second, { axis: "z", row: 1, text: "20" })?, Enter)
+	has_text(third, "ROTATION x 90.0 y 30.0 z 20.0")
+}
+
+## An untouched field and an edit that Escape ends leave nothing to save, also in a rotation that no round degrees give.
+expect {
+	odd = { x: 0.1, y: 0.7, z: -0.1, w: 0.7 }
+	file = assets.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.map(|node| if (node.path == [11]) { ..node, rot: odd } else node)) }
+			_ => entry
+		},
+	)
+	selected = click(loaded(init(config).model, "editor", file), "HouseA")?
+	walked = List.repeat({}, 9).fold(click_nth(selected, { text: "x", index: 0 })?, |model, _| press_key(model, Tab))
+	cancelled = press_key(type_in(selected, { axis: "y", row: 1, text: "45" })?, Escape)
+	[walked, cancelled].map(|model| (has_text(model, "Unsaved"), send(model, save_keys).commands.len(), village_changes(view(model)) == village_changes(view(selected)))) == [(False, 0, True), (False, 0, True)]
+}
+
+## Cmd+S and Ctrl+S apply the edit and then save it.
+expect {
+	typing = type_in(click(opened, "HouseA")?, { axis: "x", row: 0, text: "4.5" })?
+	control = { ..save_keys, held: [Key.code(LeftControl), Key.code(S)] }
+	[save_keys, control].map(|keys| send(typing, keys).commands) == [saves_of([{ id: 11, pos: moved_a }]), saves_of([{ id: 11, pos: moved_a }])]
+}
+
+## A click on another Group applies the edit to the Group that has it. The new Group keeps its values.
+expect {
+	typing = type_in(click(opened, "HouseA")?, { axis: "x", row: 0, text: "-8.25" })?
+	other = click(typing, "HouseB")?
+	back = click(other, "HouseA")?
+	{ b: has_text(other, "HouseB Group [0x000000000000002c] POSITION x 4.0"), a: has_text(back, "POSITION x -8.25"), next: has_text(press_key(send(other, { ..still, text: "9" }).model, Enter), "POSITION x 4.0") } == { b: True, a: True, next: True }
+}
+
+## A step button and Snap start from the number that their press applies.
+expect {
+	typing = type_in(with_house_a(move_mode)?, { axis: "x", row: 0, text: "7.25" })?
+	{ step: has_text(click(typing, "+0.5")?, "POSITION x 7.75 y 2.0 z 1.0"), snap: has_text(click(typing, "Snap 1")?, "POSITION x 7.0 y 2.0 z 1.0") } == { step: True, snap: True }
+}
+
+## A bad number and a scale of zero do not apply. A save keeps the edit open and sends the rest.
+expect {
+	selected = click(opened, "HouseA")?
+	bad = type_in(selected, { axis: "x", row: 0, text: "1.2.3" })?
+	flat = type_in(selected, { axis: "y", row: 2, text: "0" })?
+	is_kept = |model| [press_key(model, Enter), send(model, save_keys).model].all(|after| view(after) == view(model))
+	{ kept: [bad, flat].map(is_kept), left: [bad, flat].map(|model| village_changes(view(tap(model, []))) == village_changes(view(selected))) } == { kept: [True, True], left: [True, True] }
+}
+
+## The arrow keys, Enter and Space of an edit move no selection and open no menu.
+expect {
+	typing = click_nth(click(opened, "HouseA")?, { text: "x", index: 0 })?
+	after = [Up, Down, Space, Left, Right].fold(typing, press_key)
+	view(after) == view(typing)
 }

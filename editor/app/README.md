@@ -44,18 +44,22 @@ Scene.
 2. Pick an Edit mode from the rail at the top left of the Scene pane.
    **Select** shows the values alone. **Move** adds steps of 0.5 units under each Position
    field, **Rotate** turns by 15 degrees about local Y, and **Scale** changes
-   all three components by 0.125. Scale stays positive. Rotation is a
-   quaternion: the fields show x, y and z, and World Pose shows all of
-   x, y, z and w. The house and windows use village coordinates, so turning
-   and scaling pivot around the Group origin at the village origin.
-3. **Local** in the capsule makes the Move steps and the axis lines follow
+   all three components by 0.125. Scale stays positive. The house and windows
+   use village coordinates, so turning and scaling pivot around the Group
+   origin at the village origin.
+3. Click a Position, Rotation or Scale field to type a number. Enter applies
+   it, Escape restores the old one, and Tab applies it and goes on to the next
+   field. A click elsewhere applies it too. The field turns to the error
+   colour while its text is not a number, or not above zero for Scale, and
+   such text never applies. See [Type a rotation](#type-a-rotation).
+4. **Local** in the capsule makes the Move steps and the axis lines follow
    the Group's rotation. Click it to change to **World**, which keeps them
    on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
    **Whole village** moves it back.
-4. Select another Group to see HouseA without its outline. Its edits stay in
+5. Select another Group to see HouseA without its outline. Its edits stay in
    the preview. After a click in the Tree, Up and Down select the Group above
    or below. Tab moves the keys to the menus.
-5. Select HouseA and click **Open source Prefab** to inspect the original
+6. Select HouseA and click **Open source Prefab** to inspect the original
    `prefab/house_a` by itself. The **Prefab** menu opens any of the four
    houses with no selection. The windows belong to the village.
    **Back to village**, in the card and in the Prefab menu, clears the
@@ -67,11 +71,25 @@ reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-pa
 from the Shell's Context. The two stock ones are `dark` and `light` in
 [Editor.roc](../Editor.roc).
 
+## Type a rotation
+
+Rotation is in degrees: a turn about y, then about the turned x, then about
+the turned z. World Pose shows the quaternion that the file holds. A field
+that you do not change leaves the quaternion as it is.
+
+Many degrees give one quaternion. While the Editor is open, it shows the
+degrees that you typed. After a new start, or after another edit of the
+rotation, it shows x from -90 to 90 and y and z from -180 to 180. So y 270
+comes back as -90, and x 120 comes back as x 60 with y and z at 180. At exactly
+x 90 or -90, the turns about y and z have the same axis, so z comes back as 0
+and y holds both.
+
 ## Save the Prefab
 
 An edit changes only the Editor's preview until you save it. While an edit is
 unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
-menu has **Save village**. You can also press Cmd+S or Ctrl+S.
+menu has **Save village**. You can also press Cmd+S or Ctrl+S. During the edit
+of a field, those keys apply the number first and then save.
 
 A save writes each position, rotation or scale you changed into
 `examples/village/assets/prefabs/village.json`. That file owns the
@@ -174,6 +192,13 @@ editor/app/editor.bin /tmp/village prefab/village
 5. Start again on a new copy. Move HouseB and HouseA, change the id of HouseA
    in the copied `village.json`, then save. The file gets only the HouseB edit,
    and the menu bar names HouseA beside **Saved**.
+
+6. Start again on a new copy and select HouseA. Click Position x at
+   `1162,187`, remove its text and type `-8.25`. Click Rotation y at `1253,249`,
+   remove its text and type `90`. Press Cmd+S or Ctrl+S during that edit. Start
+   the Editor again on the copy: Position shows (-8.25, 0, 0) and Rotation
+   (0, 90, 0). Press Tab through the Rotation fields and save. The file does not
+   change.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the
