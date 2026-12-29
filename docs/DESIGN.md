@@ -928,7 +928,7 @@ platform ""
         loaded : Model, Str, Vocabulary.Manifest -> Model,
         view : Model -> Vocabulary.Scene,
     }
-    exposes [Collider, Config, Draw, Emitter, Environment, GamepadButton, Heightfield, Id, Image, Input, Key, Launch, Light, Material, MouseButton, Port, Pose, Post, Prefab, Query, QueryResults, Scatter, Scene, Shader, Shadow, Sound, Speaker, Vocabulary]
+    exposes [Collider, Config, Debug, Draw, Emitter, Environment, GamepadButton, Heightfield, Id, Image, Input, Key, Launch, Light, Material, MouseButton, Port, Pose, Post, Prefab, Query, QueryResults, Scatter, Scene, Shader, Shadow, Sound, Speaker, Vocabulary]
 ```
 
 The clause appears on one entry. It declares the alias `Model` for the rest
