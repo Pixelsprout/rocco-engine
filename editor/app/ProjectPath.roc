@@ -38,11 +38,31 @@ ProjectPath := [].{
 				Err(NotFull)
 			} else {
 				top = ups.fold(from, |folder, _| parent(folder))
-				separator = if (is_windows) "\\" else "/"
-				Ok(rest.fold(drop_end(top), |folder, part| if (folder.ends_with(separator)) "${folder}${part}" else "${folder}${separator}${part}"))
+				Ok(rest.fold(drop_end(top), |folder, part| inside(folder, { name: part, system })))
 			}
 		}
 		done => done
+	}
+
+	## The path of a file or a folder in a folder.
+	inside : Str, { name : Str, system : Widget.System } -> Str
+	inside = |folder, { name: part, system }| {
+		separator = if (system == Windows) "\\" else "/"
+		if (folder.ends_with(separator)) "${folder}${part}" else "${folder}${separator}${part}"
+	}
+
+	## Why `read` refused a text.
+	advice : [NoHome, NotFull], Widget.System -> Str
+	advice = |wrong, system| {
+		example = match system {
+			MacOS => "/Users/pip/games/village"
+			Windows => "C:\\games\\village"
+			Other => "/home/pip/games/village"
+		}
+		match wrong {
+			NoHome => "Type the whole path, such as ${example}. The Editor does not know the folder that ~ stands for."
+			NotFull => "Type the whole path, such as ${example}."
+		}
 	}
 
 	## True for a text that a person means as a path and not as words to search

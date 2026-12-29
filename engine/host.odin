@@ -1,6 +1,7 @@
 package engine
 
 import "core:mem"
+import "core:strings"
 
 // What a run reads from its environment before the build.
 Host_Options :: struct {
@@ -57,6 +58,8 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	}
 
 	perm := s.mem.perm_allocator
+	// The options live in the temp allocator.
+	s.seam.assets_dir = strings.clone(options.assets_dir, perm)
 	capacity := s.launch.capacity
 	span_sink_init(&s.spans, options.spans_csv, options.exit_after_frames, context.allocator)
 	capture_sink_init(&s.capture, options.capture_csv, options.exit_after_frames, context.allocator)

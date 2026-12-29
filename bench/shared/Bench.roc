@@ -44,7 +44,7 @@ Bench := [].{
 	with_n = |n| { ..no_args, args: [n.to_str()] }
 
 	idle : Input
-	idle = { saves: [], text: "", pastes: [], copies: [], values: [], restarts: [], folders: [], held: [], pressed: [], mouse: { dx: 0.0, dy: 0.0 }, gamepads: [], window: { width: 960.0, height: 540.0 }, pointer: { x: 0.0, y: 0.0, inside: Bool.False, held: [], pressed: [], released: [], wheel: { dx: 0.0, dy: 0.0 } } }
+	idle = { saves: [], text: "", pastes: [], copies: [], values: [], restarts: [], folders: [], projects: [], held: [], pressed: [], mouse: { dx: 0.0, dy: 0.0 }, gamepads: [], window: { width: 960.0, height: 540.0 }, pointer: { x: 0.0, y: 0.0, inside: Bool.False, held: [], pressed: [], released: [], wheel: { dx: 0.0, dy: 0.0 } } }
 
 	counts_up : List(U64) -> Bool
 	counts_up = |ids| ids.map_with_index(|id, i| id == i).all(|ok| ok)

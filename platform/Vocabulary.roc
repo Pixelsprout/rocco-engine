@@ -276,9 +276,11 @@ Vocabulary := [].{
 	##   start. A `Restart` that works ends the run, so it gives no entry.
 	## - `folders`: the answer to each `CheckFolder` that ended since the
 	##   previous step. `path` is the path that the game sent.
+	## - `projects`: the result of each `MakeProject` that the previous step
+	##   sent, in the order sent. `folder` is the path that the game sent.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
 	##
@@ -331,6 +333,27 @@ Vocabulary := [].{
 	## - `Failed(Unreadable)`: the system did not let the host look. The `Str`
 	##   says why.
 	FolderCheck : [Missing, Empty, HasAssets, HasFiles, Failed([BadPath, NotSupported, Unreadable(Str)])]
+
+	## Why a `MakeProject` made nothing. A folder that was there is as it was.
+	##
+	## - `BadFolder`: the folder is not an absolute path, or its last part
+	##   cannot name a folder on macOS, Linux and Windows. Such a part starts
+	##   with a `.` or a space, ends with one, holds a control character or one
+	##   of `<>:"/\|?*`, or is a Windows device name such as `con`.
+	## - `BadName`: the name is blank, has more than 64 bytes of UTF-8, or holds
+	##   a control character, `"`, `\` or `$`.
+	## - `NoEngine`: the path of a `Local` engine is not absolute, or it holds no
+	##   `platform/main.roc`.
+	## - `NoParent`: the folder that must hold the new folder does not exist.
+	## - `NoPath`: a Roc header needs a relative path to a `Local` engine, and
+	##   there is none. The engine is on another Windows drive, or its path
+	##   holds `"`, `\` or `$`.
+	## - `NoTemplate`: the app has no `assets/template/main.roc`.
+	## - `NotEmpty`: the folder holds something, or its path is a file or a link.
+	## - `NotSupported`: a web page cannot make a folder.
+	## - `WriteFailed`: the system did not take a file. `why` is its reason.
+	##   `left` is the path of the part that the host could not remove, or `""`.
+	ProjectError : [BadFolder, BadName, NoEngine, NoParent, NoPath, NoTemplate, NotEmpty, NotSupported, WriteFailed({ why : Str, left : Str })]
 
 	## One connected gamepad at one step. Use `GamepadButton` to name the buttons.
 	##
@@ -875,6 +898,16 @@ Vocabulary := [].{
 	##   own, so a slow drive holds up no frame, and the answer can take many
 	##   steps. A Headless, Lockstep or Bridge run waits for it, so there the
 	##   next step always gets it.
+	## - `MakeProject`: copy the app's own Template into a new folder. The Template
+	##   is the folder `assets/template` of the app. The host copies its top
+	##   `.roc` files, its `README.md` and its `assets` folder, and nothing
+	##   else. In the `.roc` and `.md` files it writes `name`
+	##   in the place of `{{project_name}}`. `folder` is an absolute path that
+	##   does not exist yet, or an empty folder, in a folder that exists. The
+	##   whole project appears there, or nothing does. `Released` keeps the
+	##   package URLs of the Template. `Local` is the absolute path of a copy of
+	##   the engine, and the host writes the path of its packages in the place of
+	##   their URLs. The next step gets the result in `Input.projects`.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -885,7 +918,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

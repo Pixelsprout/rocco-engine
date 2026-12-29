@@ -18,6 +18,17 @@ json_write_roc_str :: proc(b: ^strings.Builder, s: ^Roc_Str) {
 	json_write_string(b, roc_str_string(s))
 }
 
+// With hidden, the text gives its size.
+json_write_private :: proc(b: ^strings.Builder, text: ^Roc_Str, hidden: bool) {
+	if !hidden {
+		json_write_roc_str(b, text)
+		return
+	}
+	json_key(b, "bytes", first = true)
+	strings.write_int(b, len(roc_str_string(text)))
+	strings.write_byte(b, '}')
+}
+
 // With hide_private, a Command with text that can be private gives a size and
 // not the text. A path often holds the name of the person.
 json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private := false) {
@@ -42,13 +53,7 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		strings.write_byte(b, '}')
 	case .Copy:
 		json_key(b, "Copy", first = true)
-		if hide_private {
-			json_key(b, "bytes", first = true)
-			strings.write_int(b, len(roc_str_string(&command.payload.copy)))
-			strings.write_byte(b, '}')
-		} else {
-			json_write_roc_str(b, &command.payload.copy)
-		}
+		json_write_private(b, &command.payload.copy, hide_private)
 		strings.write_byte(b, '}')
 	case .SaveValue:
 		save := &command.payload.save_value
@@ -79,14 +84,25 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		strings.write_byte(b, '}')
 	case .CheckFolder:
 		json_key(b, "CheckFolder", first = true)
-		if hide_private {
-			json_key(b, "bytes", first = true)
-			strings.write_int(b, len(roc_str_string(&command.payload.check_folder)))
-			strings.write_byte(b, '}')
-		} else {
-			json_write_roc_str(b, &command.payload.check_folder)
-		}
+		json_write_private(b, &command.payload.check_folder, hide_private)
 		strings.write_byte(b, '}')
+	case .MakeProject:
+		project := &command.payload.make_project
+		json_key(b, "MakeProject", first = true)
+		json_key(b, "folder", first = true)
+		json_write_private(b, &project.folder, hide_private)
+		json_key(b, "name")
+		json_write_private(b, &project.name, hide_private)
+		json_key(b, "engine")
+		switch project.engine.tag {
+		case .Released:
+			json_write_string(b, "Released")
+		case .Local:
+			json_key(b, "Local", first = true)
+			json_write_private(b, &project.engine.payload.local, hide_private)
+			strings.write_byte(b, '}')
+		}
+		strings.write_string(b, "}}")
 	case .SavePrefab:
 		save := &command.payload.save_prefab
 		json_key(b, "SavePrefab", first = true)

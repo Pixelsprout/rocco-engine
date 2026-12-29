@@ -101,7 +101,7 @@ init = |config| {
 	}
 	match Start.read(config) {
 		Launcher => {
-			launcher = Launcher.init({ system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } })
+			launcher = Launcher.init({ folder: config.folder, system: config.system, clock: config.started, saved: config.saved, window: { width: 1440.0, height: 900.0 } })
 			{ model, commands } = begin({ folder: "", root: "" }, Choosing(launcher))
 			{ model, commands: commands.append(load_icons) }
 		}

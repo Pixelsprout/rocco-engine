@@ -7,6 +7,8 @@ import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
+import lib.Text
+import Project
 import WebPage
 
 BridgeCheck := [].{
@@ -26,7 +28,10 @@ BridgeCheck := [].{
 		\\                        a folder with no assets, a project by its path,
 		\\                        an edit that the way back saves, the recent
 		\\                        project, a missing folder and a remove. A second
-		\\                        run opens a project by a relative path
+		\\                        run opens a project by a relative path. A third
+		\\                        makes a new project, which must have the files
+		\\                        of tools.roc project new, and refuses a folder
+		\\                        that has a file
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -164,7 +169,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 16
+protocol = 17
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -702,6 +707,7 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 		_ = send!(first, Hello({}))?
 		_ = send!(first, Step({ count: 3 }))?
 		shows!(first, { words: first_run, what: "with nothing saved, the first run offers a path" })?
+		_ = tap!(first, "Tab")?
 		_ = tap!(first, "Enter")?
 		_ = send!(first, Step({ text: bare }))?
 		_ = tap!(first, "Enter")?
@@ -777,7 +783,8 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 	names = Path.list!(path_of("${store}/rocco-editor"))?.map(|path| path.display().split_on("/").last() ?? "")
 	check!(names == ["value-theme"], "launcher: the Store keeps the UI theme and no removed project: ${Str.inspect(names)}")?
 	wait_for_free_port!(io, port)?
-	check_relative_project!({ io, suffix, log_dir })
+	check_relative_project!({ io, suffix, log_dir })?
+	check_new_project!({ io, suffix, log_dir }, shot)
 }
 
 # Opens a project by a relative path and looks for its whole path in the Store.
@@ -807,6 +814,67 @@ check_relative_project! = |{ io, suffix, log_dir }| {
 	}
 	whole = Env.cwd!()?.join("examples").join("prefabs").display()
 	check!($values.len() == 1 and $values.all(|value| value.contains(whole)), "relative project: the Store keeps ${whole}: ${Str.inspect($values)}")
+}
+
+# Fills in the New project form. The folder of the check has the name of a real
+# project in it, so the first try must change nothing.
+check_new_project! = |{ io, suffix, log_dir }, shot| {
+	port = (io.free_port!)()?
+	games = "${log_dir}/new-games"
+	taken = path_of("${games}/orchard")
+	made = "${games}/orchard-run"
+	Path.create_all!(taken)?
+	Path.write_utf8!(taken.join("notes.txt"), "mine")?
+	before = Project.tree!(taken)?
+
+	tap! = |bridge, key| send!(bridge, Step({ tap: [key] }))
+	shows! = |bridge, { words, what }| {
+		texts = Str.join_with(ui_strings(widgets_ui!(bridge)?), " | ")
+		check!(texts.contains(words), "new project: ${what}: ${texts}")
+	}
+	drive! = |first| {
+		_ = send!(first, Hello({}))?
+		_ = send!(first, Step({ count: 3 }))?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({ text: "Orchard" }))?
+		_ = send!(first, Screenshot(beside(shot, "-launcher-new")))?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({}))?
+		shows!(first, { words: "has files in it", what: "a folder with a file is refused" })?
+		_ = send!(first, Screenshot(beside(shot, "-launcher-new-refused")))?
+		check!(Project.tree!(taken)? == before, "new project: the refused folder stays as it was")?
+		_ = send!(first, Step({ text: "Orchard Run" }))?
+		_ = tap!(first, "Enter")?
+		want = JsonValue.Object([member("Restart", strings([made, "prefab/start"]))])
+		commands = commands_of(send!(first, Step({}))?)?
+		# The Editor writes the path in the way of the system.
+		is_new = list_text(commands).replace_each("\\\\", "/") == list_text([want]).replace_each("\\\\", "/")
+		check!(is_new, "new project: the Editor restarts on the new project: ${list_text(commands)}")?
+		again = reconnect!(io, port)?
+		_ = send!(again, Step({ count: 3 }))?
+		shows!(again, { words: "Oak", what: "the starting Prefab is open" })?
+		_ = send!(again, Screenshot(beside(shot, "-launcher-new-opened")))?
+		_ = send!(again, Quit)?
+		Ok({})
+	}
+	Checks.run!(
+		{ ..io, free_port!: || Ok(port) },
+		{
+			label: "the Editor makes a new project",
+			binary: "editor/app/editor${suffix}",
+			dir: "editor/app",
+			args: no_args,
+			env: [{ name: "ROCCO_STORE", value: "${log_dir}/new-store" }, { name: "ROCCO_START_FOLDER", value: games }],
+			log: "${log_dir}/new-project.log",
+			drive!,
+		},
+	)?
+	tool = Project.make!({ folder: "${games}/by-tool", name: Name("Orchard Run"), engine: Released })
+	check!(tool.is_ok(), "new project: tools.roc project new: ${Str.inspect(tool)}")?
+	same = Project.tree!(path_of(made))? == Project.tree!(path_of("${games}/by-tool"))?
+	check!(same, "new project: the Editor and tools.roc project new make the same files")?
+	left = Path.list!(path_of(games))?.map(|path| path.filename().map_ok(Path.display) ?? "").sort_with(Text.compare)
+	check!(left == ["by-tool", "orchard", "orchard-run"], "new project: nothing else is left in the parent folder: ${Str.inspect(left)}")
 }
 
 no_values : List({ key : Str, value : Str })

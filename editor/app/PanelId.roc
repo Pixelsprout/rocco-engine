@@ -61,8 +61,8 @@ PanelId := [].{
 	prefabs = { list: 64, thumb: 65, open: 66 }
 
 	## The launcher shows no project, so its cards need no Path.
-	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64 }
-	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93 }
+	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64, new_form : U64, name : U64, parent : U64, copy : U64, released : U64, local : U64 }
+	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93, new_form: 94, name: 95, parent: 96, copy: 97, released: 98, local: 99 }
 
 	## The id for the card of one project, by its place in the list. No screen
 	## shows it beside a `prefab`.
@@ -159,6 +159,12 @@ expect {
 		PanelId.launcher.holder,
 		PanelId.launcher.open_query,
 		PanelId.launcher.clear_query,
+		PanelId.launcher.new_form,
+		PanelId.launcher.name,
+		PanelId.launcher.parent,
+		PanelId.launcher.copy,
+		PanelId.launcher.released,
+		PanelId.launcher.local,
 		PanelId.card(0),
 		PanelId.card(1),
 	]

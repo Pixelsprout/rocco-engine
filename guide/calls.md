@@ -124,6 +124,8 @@ assets:
   [Saving and restarting](saving.md).
 - `CheckFolder` asks what a folder is. See
   [Ask what a folder is](saving.md#ask-what-a-folder-is).
+- `MakeProject` makes a new game from a Template. See
+  [Make a new project](saving.md#make-a-new-project).
 
 Use a Command only for something that happens once. For something that
 must stay true at each step, such as the mouse lock, use a field of the

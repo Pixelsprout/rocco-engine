@@ -104,6 +104,7 @@ Quotes around a path, `file://` before it and a slash after it do not matter.
 | `/`, Cmd+F or Ctrl+F | Go to the search |
 | Down, in the search | Go to the cards |
 | Enter | Open the chosen project |
+| N | Show the form for a new project |
 | O | Show the form for a path |
 | Delete or Backspace | Remove the chosen project from the list |
 | Escape | Close the form, or clear the search |
@@ -111,6 +112,35 @@ Quotes around a path, `file://` before it and a slash after it do not matter.
 
 A double click on a card opens its project. Removing a project takes it out of
 the list only. Its files stay.
+
+### Make a new project
+
+**New project** asks for a name and a parent folder. The first parent folder is
+the one that you run the Editor from. The form shows the new folder: the name in
+lower case with `-` between the words. **Make project** copies the Template to
+that folder and opens its Prefab. If the folder has files, the form says so and
+nothing changes. If those files are a project, the form offers to open it.
+
+With **Released**, the game names the platform and the packages of a release by
+URL. With **Local copy**, it uses the engine at the path that you type. Build
+that engine first with `roc scripts/build.roc host` and `inputs`, or with
+`worktree setup` in a new worktree. A new project with a release can lag behind
+this Editor. The game does not load a Prefab with a part that its release does
+not know, such as the scale of a Group in v0.18.0.
+
+Run `roc main.roc` in the new folder to play the game. This command makes the
+same project without the Editor:
+
+```sh
+roc scripts/tools.roc project new ../orchard-run --name "Orchard Run"
+```
+
+The Template is in [assets/template](assets/template). It is a whole game, so
+`roc main.roc` runs there too.
+[ADR 0076](../../docs/adr/0076-a-new-project-is-a-copy-of-one-template.md) gives
+the rules of the copy.
+
+### The list of projects
 
 The Editor also remembers a project that you open from the command line. The list
 keeps the full path, so `editor/app/editor.bin examples/village` opens the same
@@ -125,7 +155,7 @@ many there are. A window shows the list as it was when that window opened.
 
 Set `ROCCO_STORE` to an empty folder to try the launcher without your own list.
 `roc scripts/tools.roc bridge-check` does that and drives the launcher from a
-first run to a removed project.
+first run to a removed project. It also makes a new project.
 
 ## Type a rotation
 
