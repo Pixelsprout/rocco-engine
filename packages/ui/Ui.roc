@@ -336,8 +336,7 @@ fit_str = |{ str: text, size, font, .. }, width| {
 	var $index = 0
 	var $prefix_end = Empty
 	for byte in bytes {
-		is_char_start = byte.bitwise_and(0xC0) != 0x80
-		if is_char_start and $prefix_end != Space {
+		if !Pen.is_inside(byte) and $prefix_end != Space {
 			dotted = $pen.byte('.').byte('.').byte('.')
 			if dotted.x() * scale <= width {
 				$kept = Prefix($index)

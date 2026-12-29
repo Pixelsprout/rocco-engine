@@ -1,4 +1,5 @@
 import Button
+import FieldBox
 import Focus
 import Font
 import KeyRepeat
@@ -56,13 +57,13 @@ TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : Ke
 				all = if (is_shortcut(A)) select_all(pointed) else pointed
 				pasted = input.pastes.fold(
 					insert(all, input.text),
-					|before, paste| match paste {
-						Pasted(text) => insert(before, one_line(text))
-						TooLarge => before
+					|typing_now, paste| match paste {
+						Pasted(text) => insert(typing_now, one_line(text))
+						TooLarge => typing_now
 					},
 				)
 				modifiers = modifiers_of(line.system, input)
-				typed = reveal(keys.fired.fold(pasted, |before, code| press_key(before, { code, modifiers })), slot)
+				typed = reveal(keys.fired.fold(pasted, |typing_now, code| press_key(typing_now, { code, modifiers })), slot)
 				copied = selected(typed)
 				is_cut = is_shortcut(X)
 				is_copy = !copied.is_empty() and (is_cut or is_shortcut(C))
@@ -90,18 +91,7 @@ TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : Ke
 	## The box of a field. `is_bad` gives the text of an edit the error colour.
 	view : TextLine, { field : Field, is_bad : (Str -> Bool), buttons : Button, focus : Focus, theme : Ui.Theme } -> Ui.Node
 	view = |line, { field, is_bad, buttons, focus, theme }| {
-		config = {
-			..Ui.default_panel,
-			id: field.id,
-			width: Fixed(field.width),
-			pad: theme.pad.field,
-			gap: label_gap,
-			child_align: { x: Start, y: Center },
-			background: theme.field,
-			radius: theme.radius.field,
-			border: theme.border,
-			overflow: Clip,
-		}
+		config = { ..FieldBox.config(theme), id: field.id, width: Fixed(field.width) }
 		slot = slot_of(field, theme)
 		content = |parts| field.label.map(|text| Text(text)).append(Panel({ ..Ui.default_panel, child_align: { x: Start, y: Center } }, parts))
 		match line.edit {
@@ -165,9 +155,6 @@ PointerNow : { x : F32, corner : F32, is_pressed : Bool, is_held : Bool, is_rele
 
 Modifiers : { shift : Bool, word : Bool, line : Bool, system : Widget.System }
 
-label_gap : F32
-label_gap = 7.0
-
 caret_width : F32
 caret_width = 2.0
 
@@ -188,7 +175,7 @@ editing_keys = [Backspace, Delete, Left, Right, Home, End, Up, Down].map(Seam.ke
 # front of the first one.
 slot_of : TextLine.Field, Ui.Theme -> Slot
 slot_of = |{ label, font, width, .. }, theme| {
-	labels = label.fold(0.0, |sum, text| sum + Ui.measure_text(text).width + label_gap)
+	labels = label.fold(0.0, |sum, text| sum + Ui.measure_text(text).width + FieldBox.gap)
 	from = theme.pad.field.left + labels + caret_width
 	{ font, start: from, room: width - from - theme.pad.field.right }
 }
@@ -220,15 +207,12 @@ modifiers_of = |system, input| {
 	}
 }
 
-is_inside : U8 -> Bool
-is_inside = |byte| byte.bitwise_and(0xC0) == 0x80
-
 # The start of the character before a place, and of the one after it.
 before : List(U8), U64 -> U64
-before = |bytes, at| bytes.take_first(at).find_last_index(|byte| !is_inside(byte)) ?? 0
+before = |bytes, at| bytes.take_first(at).find_last_index(|byte| !Pen.is_inside(byte)) ?? 0
 
 after : List(U8), U64 -> U64
-after = |bytes, at| match bytes.drop_first(at + 1).find_first_index(|byte| !is_inside(byte)) {
+after = |bytes, at| match bytes.drop_first(at + 1).find_first_index(|byte| !Pen.is_inside(byte)) {
 	Ok(more) => at + 1 + more
 	Err(_) => bytes.len()
 }
@@ -357,7 +341,7 @@ stops = |{ bytes, left, .. }, { font, room, .. }| {
 	scale = font.body / Font.bake_size
 	{ pen, found } = bytes.drop_first(left).fold_with_index_until(
 		{ pen: Pen.start(Font.face(font.face)), found: [] },
-		|walked, byte, index| if is_inside(byte) {
+		|walked, byte, index| if Pen.is_inside(byte) {
 			Continue(walked)
 		} else {
 			stop = { at: left + index, x: walked.pen.kerned(byte).x() * scale }
@@ -561,4 +545,35 @@ parts_of = |typing, { slot, theme, color, is_open }| {
 		if (is_followed) [part, bar(to)] else [part]
 	}
 	[bar(left)].concat(parts.join_map(drawn))
+}
+
+# An edit of `text` with the caret after `at` bytes.
+typing_at : Str, U64 -> Typing
+typing_at = |text, at| { ..start({ id: 1, text, label: [], font: Ui.dark.fonts.text, width: 120.0, press: PlacesCaret }), caret: at, anchor: at }
+
+## The caret goes over a whole character of one, two, three or four bytes, both ways.
+expect {
+	bytes = "a\u(e9)\u(4e2d)\u(1f600)".to_utf8()
+	walk = |from, next| List.repeat({}, 5).fold([from], |seen, _| seen.append(next(bytes, seen.last() ?? from)))
+	(walk(0, after), walk(10, before)) == ([0, 1, 3, 6, 10, 10], [10, 6, 3, 1, 0, 0])
+}
+
+## A word ends at a space and at a mark. An underscore, a digit and a character outside ASCII belong to a word.
+expect {
+	bytes = "a_1\u(e9) -- b".to_utf8()
+	right = |system| [0, 5, 6].map(|at| word_right(bytes, { at, system }))
+	([MacOS, Windows].map(right), [5, 6, 8, 10].map(|at| word_left(bytes, at))) == ([[5, 8, 8], [6, 6, 9]], [0, 0, 6, 9])
+}
+
+## A change of the text moves `left` back to the change, so it stays at the start of a character.
+expect {
+	changed = |low, high| put({ ..typing_at("The old inn", 11), left: 6 }, { low, high, new: "\u(4e2d)".to_utf8() }).left
+	[changed(1, 11), changed(6, 11), changed(9, 11)] == [1, 6, 6]
+}
+
+## An edit that puts the first text back is still a change, so the field can compare its real value.
+expect {
+	done = |typing| finish(typing, { reason: Apply, focus: Focus.on(1), accepts: |_, _| True }).applied
+	same = insert(select_all(typing_at("4.0", 3)), "4.0")
+	(done(same), done(typing_at("4.0", 3))) == (Applied({ id: 1, text: "4.0", first: "4.0" }), Unchanged)
 }

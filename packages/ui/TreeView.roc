@@ -1,4 +1,5 @@
 import Button
+import Drag
 import Focus
 import KeyRepeat
 import Scroll
@@ -48,12 +49,10 @@ TreeView :: { id : U64, scroll : Scroll, repeat : KeyRepeat }.{
 		if fired.is_empty() {
 			return still
 		}
-		from = match (clicked, selected) {
-			(Selected(id), _) => id
-			(Unchanged, Selected(id)) => id
-			(Unchanged, NoSelection) => 0
+		start = match (clicked, selected) {
+			(Selected(id), _) | (Unchanged, Selected(id)) => rows.find_first_index(|row| is_pickable(row) and row.id == id)
+			(Unchanged, NoSelection) => Err(NotFound)
 		}
-		start = if (from == 0) Err(NotFound) else rows.find_first_index(|row| row.id == from)
 		picked = fired.fold(start, |at, code| beside(rows, { at, way: if (code == Seam.key_code(Down)) Below else Above }))
 		match picked {
 			Ok(index) => {
@@ -85,7 +84,7 @@ TreeView :: { id : U64, scroll : Scroll, repeat : KeyRepeat }.{
 		active = Button.themed(theme, Active)
 		drawn = rows.sublist({ start: first, len }).map(
 			|row| {
-				is_selected = row.id != 0 and selected == Selected(row.id)
+				is_selected = is_pickable(row) and selected == Selected(row.id)
 				row_view(row, { buttons, width, theme: if (is_selected) active else flat, state: if (is_selected) Active else Idle })
 			},
 		)
@@ -121,10 +120,12 @@ gap = 2.0
 pitch : F32
 pitch = 36.0
 
+is_pickable : TreeView.Row -> Bool
+is_pickable = |row| row.id != 0
+
 # The next row that takes a click. At the end of the rows it stays.
 beside : List(TreeView.Row), { at : Try(U64, [NotFound]), way : [Above, Below] } -> Try(U64, [NotFound])
 beside = |rows, { at, way }| {
-	is_pickable = |row| row.id != 0
 	found = match (at, way) {
 		(Ok(index), Below) => rows.drop_first(index + 1).find_first_index(is_pickable).map_ok(|offset| index + 1 + offset)
 		(Ok(index), Above) => rows.take_first(index).find_last_index(is_pickable)
@@ -290,10 +291,9 @@ expect {
 
 ## A drag of the thumb scrolls the list.
 expect {
-	at = |y, held, pressed| { ..Seam.input, pointer: { ..Seam.input.pointer, y, held, pressed } }
 	results = { ..sized(long), ui: { ..sized(long).ui, over: [41] } }
 	drag = |before, input| before.update({ rows: long, selected: NoSelection, input, results, events: [], focus: Focus.none, dt: 0.0 }).tree
-	dragged = drag(drag(tree, at(0.0, [0], [0])), at(400.0, [0], []))
+	dragged = drag(drag(tree, Drag.input_at({ x: 0.0, y: 0.0 }, Press)), Drag.input_at({ x: 0.0, y: 400.0 }, Hold))
 	drawn({ ..start, tree: dragged }, long).labels.last() == Ok("Row 5000")
 }
 

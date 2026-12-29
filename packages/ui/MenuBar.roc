@@ -60,7 +60,7 @@ MenuBar :: [Closed, Open(U64)].{
 	## menu is at least 220 pixels wide.
 	view : MenuBar, { menus : List(Menu), buttons : Button, focus : Focus, theme : Ui.Theme } -> Ui.Node
 	view = |bar, { menus, buttons, focus, theme }| {
-		rounded = { ..theme, radius: { ..theme.radius, button: theme.radius.field } }
+		rounded = Button.field_corners(theme)
 		titles = with_items(menus).map(
 			|{ id, label, items }| {
 				title = |look| buttons.tool({ id, label, look, theme: rounded, focus })

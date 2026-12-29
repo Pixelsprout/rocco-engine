@@ -15,9 +15,13 @@ import Widget
 ## `sizes` of the outer Split.
 Split :: { handle : U64, axis : [Row, Col], ratio : F32, min : { first : F32, second : F32 }, drag : Drag }.{
 
+	## The pixels that the handle takes along the axis, between the two Panes.
+	handle_size : F32
+	handle_size = 6.0
+
 	## `handle` tags the handle. A `Row` puts the Panes side by side, and a
 	## `Col` puts the first one above the second. `ratio` is the part of the
-	## room, without the 6 pixels of the handle, that the first Pane gets, from 0 to 1. `min`
+	## room, without the handle, that the first Pane gets, from 0 to 1. `min`
 	## has the fewest pixels of each Pane.
 	new : { handle : U64, axis : [Row, Col], ratio : F32, min : { first : F32, second : F32 } } -> Split
 	new = |{ handle, axis, ratio, min }| { handle, axis, ratio, min, drag: Drag.idle }
@@ -90,14 +94,10 @@ Split :: { handle : U64, axis : [Row, Col], ratio : F32, min : { first : F32, se
 place : Split, { size : F32, first : F32 } -> Split
 place = |split, { size, first }| {
 	{ min, .. } = split
-	room = size - handle_size
+	room = size - Split.handle_size
 	wanted = first.max(min.first).min(room - min.second)
 	if (room <= min.first + min.second or wanted == split.sizes(size).first) split else { ..split, ratio: wanted / room }
 }
-
-# The width in pixels of the handle, which lies between the two Panes.
-handle_size : F32
-handle_size = 6.0
 
 # 400 pixels of room, half for each Pane.
 halves = Split.new({ handle: 7, axis: Row, ratio: 0.5, min: { first: 100.0, second: 50.0 } })

@@ -13,7 +13,7 @@ Degrees := [].{
 		# Near x = 90 the F32 quaternion holds y and z only to a hundredth of a
 		# degree. So take the roundest degrees that give the same quaternion.
 		tried = [0.0, 1.0, 2.0, 3.0].join_map(
-			|yz| [0.0, 1.0, 2.0, 3.0].map(|x| { x: round(exact.x, x), y: round(exact.y, yz), z: round(exact.z, yz) }),
+			|yz| [0.0, 1.0, 2.0, 3.0].map(|x| { x: round({ angle: exact.x, places: x }), y: round({ angle: exact.y, places: yz }), z: round({ angle: exact.z, places: yz }) }),
 		)
 		found = tried.find_first(|degrees| is_same_turn(compose(degrees), unit)) ?? exact
 		narrow({ x: found.x, y: wrap(found.y), z: wrap(found.z) })
@@ -79,8 +79,8 @@ is_same_turn = |a, b| {
 	is_near(1.0) or is_near(-1.0)
 }
 
-round : F64, F64 -> F64
-round = |angle, places| {
+round : { angle : F64, places : F64 } -> F64
+round = |{ angle, places }| {
 	unit = (10.0.F64).pow(places)
 	(angle * unit + 0.5).div_floor_by(1.0) / unit
 }

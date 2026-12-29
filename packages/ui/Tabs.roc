@@ -35,7 +35,7 @@ Tabs :: { tabs : List({ id : U64, label : Str }), selected : U64 }.{
 	## does not change under the pointer.
 	view : Tabs, { buttons : Button, focus : Focus, theme : Ui.Theme } -> Ui.Node
 	view = |tabs, { buttons, focus, theme }| {
-		plain = { ..theme, radius: { ..theme.radius, button: theme.radius.field } }
+		plain = Button.field_corners(theme)
 		chosen = { ..plain, pressed: theme.hover }
 		Panel(
 			{ ..Ui.default_panel, gap: theme.gap.items },

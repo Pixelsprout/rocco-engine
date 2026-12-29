@@ -77,7 +77,7 @@ Panes := [].{
 		number: NumberField.new(system),
 		tree: TreeView.new({ id: tree_id, thumb: tree_id + 1 }),
 		# The first Tree column is 291 of the 1440 pixels of the first window.
-		split: Split.new({ handle: split_id, axis: Row, ratio: 291.0 / 1434.0, min: { first: 207.0, second: 540.0 } }),
+		split: Split.new({ handle: split_id, axis: Row, ratio: 291.0 / (1440.0 - Split.handle_size), min: { first: 207.0, second: 540.0 } }),
 	}
 
 	## Gives the clicks of the pointer and the keys, the Group that the person
@@ -196,10 +196,10 @@ Panes := [].{
 	split_id = 63
 }
 
-# The handle of the Split has 6 pixels in the middle of the margin between the
+# The handle of the Split is in the middle of the margin between the
 # Tree and the Scene pane. Each Pane draws the rest of that margin.
 inner_margin : F32
-inner_margin = (ScenePane.margin - 6.0) / 2.0
+inner_margin = (ScenePane.margin - Split.handle_size) / 2.0
 
 # The Tree instance owns these ids. A reordered row keeps its hit target.
 row_id : Editor.Path -> U64
@@ -603,7 +603,7 @@ side_card = |ui, children| Panel({ ..in_parent(Card.panel(ui), { at: RightTop, o
 # A button that fills its row, for the cards.
 wide_button : Button, { ui : Ui.Theme, id : U64, title : Ui.Text } -> Ui.Node
 wide_button = |buttons, { ui, id, title }| {
-	theme = Button.themed({ ..ui, radius: { ..ui.radius, button: ui.radius.field } }, Raised)
+	theme = Button.themed(Button.field_corners(ui), Raised)
 	Panel(
 		{
 			..buttons.panel({ id, width: Ui.grow, theme, focus: Focus.none }),

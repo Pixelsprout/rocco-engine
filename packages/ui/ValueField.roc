@@ -1,3 +1,4 @@
+import FieldBox
 import Ui
 
 ## A box that shows one value of a Card, such as a number or a path. It fills
@@ -10,16 +11,7 @@ ValueField := [].{
 	view : Ui.Theme, { label : [NoLabel, Label({ str : Str, color : Ui.Rgba })], value : Str } -> Ui.Node
 	view = |theme, { label, value }| {
 		text = |str, color| Text(Ui.text_in(theme.fonts.code, { str, size: Body, color }))
-		config = {
-			..Ui.default_panel,
-			width: Ui.grow,
-			pad: theme.pad.field,
-			gap: 7.0,
-			background: theme.field,
-			radius: theme.radius.field,
-			border: theme.border,
-			overflow: Clip,
-		}
+		config = { ..FieldBox.config(theme), width: Ui.grow }
 		match label {
 			NoLabel => Panel(config, [text(value, theme.text)])
 			Label({ str, color }) => Panel(config, [text(str, color), text(value, theme.text)])

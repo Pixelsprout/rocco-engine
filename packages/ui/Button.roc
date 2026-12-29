@@ -19,6 +19,11 @@ Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 	##   the accent under the pointer.
 	Look : [Flat, Raised, Active]
 
+	## `theme` with buttons that have the corners of a field, for a tab, a menu
+	## title or a button beside fields.
+	field_corners : Ui.Theme -> Ui.Theme
+	field_corners = |theme| { ..theme, radius: { ..theme.radius, button: theme.radius.field } }
+
 	## No Panel under the pointer and the left button up.
 	idle : Button
 	idle = { hover: Nowhere, press: Up }
