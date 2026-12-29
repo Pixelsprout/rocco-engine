@@ -50,8 +50,8 @@ TextField :: { line : TextLine }.{
 	update = |{ line }, { input, results, events, focus, fields, is_finished, theme, dt }| {
 		next = line.update({ input, results, events, focus, fields: fields.map(|field| line_of(field, theme)), accepts: |_, _| True, is_finished, theme, dt })
 		applied = match next.applied {
-			Applied({ id, text, .. }) => Applied({ id, text })
-			Unchanged => Unchanged
+			Applied({ id, text, first }) if text != first => Applied({ id, text })
+			_ => Unchanged
 		}
 		{ text: { line: next.line }, focus: next.focus, applied, copies: next.copies }
 	}
@@ -406,6 +406,6 @@ expect {
 expect {
 	long = press(open(Other, "The house on the far side of the mill, beside the old inn and its yard"), [Home, Right])
 	selected = press_with(long, { held: [LeftShift], keys: List.repeat(Right, 40) })
-	typed = |lead| look(type_text(tap(paste(selected, [Pasted("${lead}${Str.repeat("\u(4e2d)", 12)}")]), 110.0), "Z"))
+	typed = |lead| look(type_text(tap(paste(selected, [Pasted("${lead}${"\u(4e2d)".repeat(12)}")]), 110.0), "Z"))
 	["", "a", "ab"].map(typed).map(|text| (text.contains("Z|"), text.contains("\u(fffd)"))) == List.repeat((True, False), 3)
 }

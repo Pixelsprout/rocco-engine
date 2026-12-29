@@ -40,8 +40,9 @@ NumberField :: { line : TextLine }.{
 	## it too, and so does a focus that moved away. Set `is_finished` to apply it
 	## for a reason of your own, such as the keys of a save.
 	##
-	## `applied` holds the new number. It is `Unchanged` if the person typed no
-	## other number. Text that is not a number in the limit never applies: the
+	## `applied` holds the new number. It is `Unchanged` if the person typed
+	## nothing, or typed the number that the field has. The box rounds a number,
+	## so 4 is a new one for a field with 4.0004. Text that is not a number in the limit never applies: the
 	## edit stays open, and a press elsewhere drops it. An edit ends when its
 	## field leaves `fields`.
 	##
@@ -56,24 +57,22 @@ NumberField :: { line : TextLine }.{
 				TooLarge => TooLarge
 			},
 		)
-		value_of = |id, text| match fields.find_first(|field| field.id == id) {
-			Ok({ limit, .. }) => parse(text, limit)
-			Err(NotFound) => Err(NotInLimit)
-		}
+		field_of = |id| fields.find_first(|field| field.id == id)
 		next = line.update({
 			input: { ..input, text: typed, pastes },
 			results,
 			events,
 			focus,
 			fields: fields.map(|field| line_of(field, theme)),
-			accepts: |id, text| value_of(id, text).is_ok(),
+			accepts: |id, text| field_of(id).map_ok(|{ limit, .. }| parse(text, limit).is_ok()) ?? False,
 			is_finished,
 			theme,
 			dt,
 		})
 		applied = match next.applied {
-			Applied({ id, text, first }) => match value_of(id, text) {
-				Ok(value) if F32.from_str(first) != Ok(value) => Applied({ id, value })
+			Applied({ id, text, .. }) => match field_of(id).map_ok(|{ limit, value, .. }| { typed_value: parse(text, limit), value }) {
+				# The box rounds the number, so compare with the real one.
+				Ok({ typed_value: Ok(typed_value), value }) if typed_value != value => Applied({ id, value: typed_value })
 				_ => Unchanged
 			}
 			Unchanged => Unchanged
@@ -313,4 +312,21 @@ expect {
 	long = type_text(edit(begin, 1), "123456789")
 	{ at_end, at_start } = { at_end: drawn(long, 1).text, at_start: drawn(press(long, [Home]), 1).text }
 	(at_end.ends_with("56789|"), at_end.contains("4.0"), at_start.starts_with("x|4.0123")) == (True, False, True)
+}
+
+## A typed number replaces one that only looks the same, because the box rounds it. A field that the person did not change applies nothing.
+expect {
+	close = [{ ..(fields.first() ?? crash "fields: there are three"), value: 4.0004 }]
+	step = |state, { events, text, key }| {
+		input = { ..Seam.input, text, pressed: key.map(Seam.key_code) }
+		next = state.number.update({ input, results: { ui: { corner: { x: 0.0, y: 0.0 } } }, events, focus: Focus.on(1), fields: close, is_finished: False, theme: Ui.dark, dt: 0.01 })
+		{ number: next.number, applied: next.applied }
+	}
+	enter = |text| {
+		opened = step({ number: NumberField.new(Other), applied: Unchanged }, { events: [Clicked(1)], text: "", key: [] })
+		typed = step(opened, { events: [], text, key: [] })
+		[Enter, Tab].map(|key| step(typed, { events: [], text: "", key: [key] }).applied)
+	}
+	new = Applied({ id: 1, value: 4.0 })
+	["4", "4.0", ""].map(enter) == [[new, new], [new, new], [Unchanged, Unchanged]]
 }

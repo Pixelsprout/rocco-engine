@@ -28,7 +28,8 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 	is_editing = |line| line.edit != NoEdit
 
 	## `applied` has the text now and the `first` one, from the start of the
-	## edit. Enter and Tab keep an edit open while `accepts` refuses its text.
+	## edit. The two can be equal, if the person typed the same text again.
+	## Enter and Tab keep an edit open while `accepts` refuses its text.
 	update : TextLine, { input : Input(_, _), results : Results(_, _), events : List(Widget.Event), focus : Focus, fields : List(Field), accepts : (U64, Str -> Bool), is_finished : Bool, theme : Ui.Theme, dt : F32 } -> { line : TextLine, focus : Focus, applied : [Applied({ id : U64, text : Str, first : Str }), Unchanged], copies : List(Str) }
 	update = |line, { input, results, events, focus, fields, accepts, is_finished, theme, dt }| {
 		open = match line.edit {
@@ -138,7 +139,8 @@ TextLine :: { system : System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat
 
 # `caret`, `anchor` and `left` are byte offsets at the start of a character or
 # at the end. The selection goes from `anchor` to `caret`. `left` is the first
-# character that shows. `is_cut` waits for the result of the Copy.
+# character that shows. `is_changed` is true once the person put in or removed a
+# character, also if the text is the first one again. `is_cut` waits for the result of the Copy.
 Typing : {
 	id : U64,
 	first : Str,
@@ -147,6 +149,7 @@ Typing : {
 	caret : U64,
 	anchor : U64,
 	left : U64,
+	is_changed : Bool,
 	is_cut : Bool,
 	drag : [NoDrag, Dragging({ text_x : F32, wait : F32 })],
 	tap : [NoTap, Tap({ x : F32, wait : F32 })],
@@ -191,7 +194,7 @@ slot_of = |{ label, font, width, .. }, theme| {
 start : TextLine.Field -> Typing
 start = |{ id, text, press, .. }| {
 	bytes = text.to_utf8()
-	{ id, first: text, press, bytes, caret: bytes.len(), anchor: 0, left: 0, is_cut: False, drag: NoDrag, tap: NoTap }
+	{ id, first: text, press, bytes, caret: bytes.len(), anchor: 0, left: 0, is_changed: False, is_cut: False, drag: NoDrag, tap: NoTap }
 }
 
 is_edit_of : [NoEdit, Edit(Typing)], U64 -> Bool
@@ -294,7 +297,14 @@ select_all = |typing| { ..typing, anchor: 0, caret: typing.bytes.len() }
 put : Typing, { low : U64, high : U64, new : List(U8) } -> Typing
 put = |typing, { low, high, new }| {
 	at = low + new.len()
-	{ ..typing, bytes: List.join([typing.bytes.take_first(low), new, typing.bytes.drop_first(high)]), caret: at, anchor: at, left: typing.left.min(low) }
+	{
+		..typing,
+		bytes: List.join([typing.bytes.take_first(low), new, typing.bytes.drop_first(high)]),
+		caret: at,
+		anchor: at,
+		left: typing.left.min(low),
+		is_changed: typing.is_changed or low < high or !new.is_empty(),
+	}
 }
 
 insert : Typing, Str -> Typing
@@ -499,9 +509,9 @@ finish = |typing, { reason, focus, accepts }| {
 	{ id, first, .. } = typing
 	own = Focus.on(id)
 	text = text_of(typing)
-	is_same = text == first
-	is_good = is_same or accepts(id, text)
-	applied = if (is_same or !is_good) Unchanged else Applied({ id, text, first })
+	is_accepted = accepts(id, text)
+	is_good = text == first or is_accepted
+	applied = if (typing.is_changed and is_accepted) Applied({ id, text, first }) else Unchanged
 	match reason {
 		Stay => { edit: Edit(typing), focus, applied: Unchanged }
 		Cancel => { edit: NoEdit, focus: own, applied: Unchanged }
