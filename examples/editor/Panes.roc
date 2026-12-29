@@ -33,8 +33,8 @@ Panes := [].{
 		)
 	}
 
-	view : Shell.View, { buttons : Button, source : [NoSource, Source(Str)], document : Document } -> List(Element)
-	view = |panes, { buttons, source, document }| {
+	view : Shell.View, { buttons : Button, source : [NoSource, Source(Str)], document : Document, controls : List({ id : U64, title : Str, state : [Normal, Highlighted] }) } -> List(Element)
+	view = |panes, { buttons, source, document, controls }| {
 		tree = panes.tree
 		rows = tree.rows.map(
 			|row| {
@@ -65,7 +65,7 @@ Panes := [].{
 								},
 							),
 						]
-						Village => []
+						Village => List.join([[caption("VILLAGE PLACEMENT")], controls.map(|control| button(buttons, control))])
 					},
 				]),
 			),

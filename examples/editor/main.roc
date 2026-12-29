@@ -7,6 +7,7 @@ app [init, launch, loaded, step, view] {
 	ui: "../../packages/ui/main.roc",
 }
 
+import Placement
 import Panes
 import Preview
 import editor.Editor
@@ -29,6 +30,7 @@ village = "prefab/village"
 
 Model : {
 	shell : Shell,
+	placement : Placement,
 	preview : [Loading, Missing, Ready(U32)],
 	manifest : Manifest,
 	buttons : Button,
@@ -92,6 +94,7 @@ open_prefab = |manifest, destination| {
 	)
 	{
 		shell,
+		placement: Placement.init({}).model,
 		preview: match Mesh.resolve(manifest, prefab.name) {
 			0 => Missing
 			id => Ready(id)
@@ -199,7 +202,11 @@ step = |model, input, results, _dt| {
 		Open(_) => { tree: [], properties: [] }
 		Edit(edits) => edits
 	}
-	next = model.shell.step(routed)
+	placement = model.placement.step({
+		context: model.shell.view().preview,
+		input: if (model.document == Village) pointer.events else [],
+	})
+	next = model.shell.step_with(routed, placement.commands)
 	updated = match action {
 		Open(destination) => open_prefab(model.manifest, destination)
 		Edit(_) => {
@@ -211,6 +218,7 @@ step = |model, input, results, _dt| {
 			{
 				..model,
 				shell: next.model,
+				placement: placement.model,
 				buttons: pointer.buttons,
 				changes,
 			}
@@ -237,6 +245,10 @@ view = |model| {
 	}
 	panes = model.shell.view()
 	placement = Prefab.identity
+	guide = match model.document {
+		Village => model.placement.view(panes.preview)
+		House(_) => { controls: [], nodes: [] }
+	}
 	{
 		..Scene.empty,
 		camera: model.camera,
@@ -254,59 +266,63 @@ view = |model| {
 				buttons: model.buttons,
 				source: source_for(model, panes.preview.selection),
 				document: model.document,
+				controls: guide.controls,
 			},
 		),
-		nodes: [
-			Light(
-				Light.ambient({
-					r: 0.55,
-					g: 0.60,
-					b: 0.72,
-				}),
-			),
-			Light(
-				Light.sun(
-					{
-						x: -0.45,
-						y: -0.85,
-						z: -0.35,
-					},
-					{
-						r: 3.0,
-						g: 2.8,
-						b: 2.5,
-					},
+		nodes: List.join([
+			[
+				Light(
+					Light.ambient({
+						r: 0.55,
+						g: 0.60,
+						b: 0.72,
+					}),
 				),
-			),
-			Draw({
-				..Draw.default,
-				id: 1,
-				mesh: Mesh.primitive(Plane),
-				pos: {
-					x: 0.0,
-					y: -0.02,
-					z: 0.0,
-				},
-				scale: {
-					x: 100.0,
-					y: 1.0,
-					z: 100.0,
-				},
-				tint: {
-					r: 0.18,
-					g: 0.26,
-					b: 0.17,
-				},
-			}),
-			Prefab({
-				id: 2,
-				prefab: id,
-				pos: placement.pos,
-				rot: placement.rot,
-				scale: placement.scale,
-				changes: model.changes,
-			}),
-		],
+				Light(
+					Light.sun(
+						{
+							x: -0.45,
+							y: -0.85,
+							z: -0.35,
+						},
+						{
+							r: 3.0,
+							g: 2.8,
+							b: 2.5,
+						},
+					),
+				),
+				Draw({
+					..Draw.default,
+					id: 1,
+					mesh: Mesh.primitive(Plane),
+					pos: {
+						x: 0.0,
+						y: -0.02,
+						z: 0.0,
+					},
+					scale: {
+						x: 100.0,
+						y: 1.0,
+						z: 100.0,
+					},
+					tint: {
+						r: 0.18,
+						g: 0.26,
+						b: 0.17,
+					},
+				}),
+				Prefab({
+					id: 2,
+					prefab: id,
+					pos: placement.pos,
+					rot: placement.rot,
+					scale: placement.scale,
+					changes: model.changes,
+				}),
+			],
+			guide.nodes,
+		]),
 	}
 }
 
@@ -683,4 +699,24 @@ expect {
 		$current = click($current, "Scale -")?
 	}
 	labels(view($current).ui, 0).any(|line| line.text == "0.125   0.125   0.125")
+}
+
+## HouseA starts at (4, 2, 1). At spacing 2 the halfway Z rounds up.
+expect {
+	selected = click(opened, "HouseA")?
+	grid = click(selected, "Grid 2")?
+	snapped = click(grid, "Snap")?
+	again = click(snapped, "Snap")?
+	expected = click(click(selected, "Z +")?, "Z +")?
+	markers = view(grid).nodes.keep_oks(
+		|node| match node {
+			Draw(d) if d.id == 3 => Ok(d.pos)
+			_ => Err(Other)
+		},
+	)
+	expected_pos = { x: 4.0.F32, y: 2.0.F32, z: 2.0.F32 }
+	markers == [expected_pos] and
+		labels(view(snapped).ui, 0).any(|line| line.text == "4   2   2") and
+			village_changes(view(snapped)) == village_changes(view(expected)) and
+				view(again) == view(snapped)
 }
