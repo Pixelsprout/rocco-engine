@@ -1,7 +1,9 @@
 import Editor
 import ui.Button
 import ui.Card
+import ui.DoubleClick
 import ui.Focus
+import ui.GridKeys
 import ui.KeyRepeat
 import ui.Scroll
 import ui.Shortcut
@@ -20,7 +22,7 @@ Assets :: {
 	scroll : Scroll,
 	repeat : KeyRepeat,
 	shortcut : Shortcut,
-	tap : [NoTap, Tap({ name : Str, wait : F32 })],
+	clicks : DoubleClick,
 	turn : Assets.Turn,
 	drag : [NoDrag, Drag({ x : F32, y : F32, from : Assets.Turn })],
 }.{
@@ -57,7 +59,7 @@ Assets :: {
 			scroll: Scroll.new({ id: ids.grid, thumb: ids.thumb, line: cell_height + gap, stick: NoStick }),
 			repeat: KeyRepeat.idle,
 			shortcut: Shortcut.idle,
-			tap: NoTap,
+			clicks: DoubleClick.idle,
 			turn: { yaw: 0.0, pitch: 0.0 },
 			drag: NoDrag,
 		},
@@ -180,9 +182,6 @@ Line : { top : F32, height : F32, columns : Columns, content : [Caption(Str), Ce
 
 Columns : { count : U64, width : F32 }
 
-double_click_seconds : F32
-double_click_seconds = 0.4
-
 gap : F32
 gap = 4.0
 
@@ -235,20 +234,6 @@ key = {
 	end: 269.U16,
 	kp_enter: 335.U16,
 }
-
-ways : List({ code : U16, way : Way })
-ways = [
-	{ code: key.right, way: Right },
-	{ code: key.left, way: Left },
-	{ code: key.down, way: Down },
-	{ code: key.up, way: Up },
-	{ code: key.page_up, way: PageBack },
-	{ code: key.page_down, way: PageForward },
-	{ code: key.home, way: First },
-	{ code: key.end, way: Last },
-]
-
-Way : [Left, Right, Up, Down, PageBack, PageForward, First, Last]
 
 kinds : List({ prefix : Str, title : Str })
 kinds = [
@@ -314,8 +299,8 @@ open_chosen = |model, assets| match chosen_of(model, sections_of(model.query, as
 	_ => []
 }
 
-columns_of : F32, F32 -> Columns
-columns_of = |width, least| {
+columns_of : { width : F32, least : F32 } -> Columns
+columns_of = |{ width, least }| {
 	room = (width - track_width).max(1.0)
 	count = ((room + gap) / (least + gap)).to_u64_wrap().max(1)
 	{ count, width: ((room + gap) / count.to_f32() - gap).to_i64_wrap().to_f32() }
@@ -327,8 +312,8 @@ lines_of = |sections, width| {
 	contents = sections.join_map(
 		|{ title, cells, look }| {
 			{ columns, height } = match look {
-				Pictures => { columns: columns_of(width, picture_cell.width), height: picture_cell.height }
-				Names => { columns: columns_of(width, min_cell_width), height: cell_height }
+				Pictures => { columns: columns_of({ width, least: picture_cell.width }), height: picture_cell.height }
+				Names => { columns: columns_of({ width, least: min_cell_width }), height: cell_height }
 			}
 			rows = cells.chunks_of(columns.count).map(|row| { content: Cells(row), columns, height })
 			[{ content: Caption(title), columns, height: caption_height }].concat(rows)
@@ -374,12 +359,8 @@ Acting : { model : Assets, focus : Focus, is_opening : Bool }
 # The pointer. The first click on a cell chooses it, and a second one opens it.
 click : Assets, { shown : Assets.Shown, events : List(Widget.Event), focus : Focus, dt : F32 } -> Acting
 click = |{ ids, .. } as model, { shown: { assets, .. }, events, focus, dt }| {
-	tap = match model.tap {
-		Tap({ name, wait }) if wait > dt => Tap({ name, wait: wait - dt })
-		_ => NoTap
-	}
 	events.fold(
-		{ model: { ..model, tap }, focus, is_opening: False },
+		{ model: { ..model, clicks: model.clicks.wait(dt) }, focus, is_opening: False },
 		|acting, event| match event {
 			Clicked(id) if id == ids.clear => { ..acting, model: search(acting.model, ""), focus: Focus.on(ids.filter) }
 			# The button is gone after it opened a Prefab, so the grid takes its focus.
@@ -387,12 +368,8 @@ click = |{ ids, .. } as model, { shown: { assets, .. }, events, focus, dt }| {
 			Clicked(id) if id == ids.grid => { ..acting, focus: Focus.on(ids.grid) }
 			Clicked(id) if id >= ids.first => match assets.get(id - ids.first) {
 				Ok({ name, .. }) => {
-					is_second = match acting.model.tap {
-						Tap(first) => first.name == name
-						NoTap => False
-					}
-					next = if (is_second) NoTap else Tap({ name, wait: double_click_seconds })
-					{ model: { ..acting.model, chosen: Named(name), tap: next }, focus: Focus.on(ids.grid), is_opening: is_second }
+					{ clicks, is_second } = acting.model.clicks.click(name)
+					{ model: { ..acting.model, chosen: Named(name), clicks }, focus: Focus.on(ids.grid), is_opening: is_second }
 				}
 				Err(_) => acting
 			}
@@ -413,11 +390,16 @@ turn = |model, { input: { pointer: { x, y, held, pressed, .. }, .. }, results }|
 		Drag({ x: start_x, y: start_y, from }) => {
 			yaw = from.yaw - (x - start_x) * radians_per_pixel
 			pitch = from.pitch + (y - start_y) * radians_per_pixel
-			{ ..model, turn: { yaw, pitch: pitch.max(-0.75).min(1.05) } }
+			{ ..model, turn: { yaw, pitch: pitch.max(pitch_limits.low).min(pitch_limits.high) } }
 		}
 		NoDrag => model
 	}
 }
+
+# The picture looks down by 0.45 radians, so the Camera stays between a little
+# under the floor and almost straight above.
+pitch_limits : { low : F32, high : F32 }
+pitch_limits = { low: -0.75, high: 1.05 }
 
 radians_per_pixel : F32
 radians_per_pixel = 0.01
@@ -451,7 +433,7 @@ filter_keys = |{ model, .. } as acting, { shown, input }| {
 grid_keys : Acting, { shown : Assets.Shown, input : Assets.Input(_, _), dt : F32 } -> Acting
 grid_keys = |{ model, focus, .. } as acting, { shown, input, dt }| {
 	is_here = focus.is_on(model.ids.grid)
-	{ repeat, fired } = model.repeat.update({ input, keys: if (is_here) ways.map(|each| each.code) else [], dt })
+	{ repeat, fired } = model.repeat.update({ input, keys: if (is_here) GridKeys.codes else [], dt })
 	still = { ..acting, model: { ..model, repeat } }
 	if !is_here {
 		still
@@ -460,12 +442,11 @@ grid_keys = |{ model, focus, .. } as acting, { shown, input, dt }| {
 	} else if is_pressed(input, [key.enter, key.kp_enter]) {
 		{ ..still, is_opening: True }
 	} else {
-		gone = ways.keep_if(|each| fired.contains(each.code))
-		{ ..still, model: gone.fold(still.model, |at, { way, .. }| move(at, { shown, way })) }
+		{ ..still, model: GridKeys.ways(fired).fold(still.model, |at, way| move(at, { shown, way })) }
 	}
 }
 
-move : Assets, { shown : Assets.Shown, way : Way } -> Assets
+move : Assets, { shown : Assets.Shown, way : GridKeys.Way } -> Assets
 move = |model, { shown: { assets, room }, way }| {
 	sections = sections_of(model.query, assets)
 	placed = lines_of(sections, grid_room(room).width).keep_oks(
@@ -480,13 +461,13 @@ move = |model, { shown: { assets, room }, way }| {
 		Ok(cell) => cell.id
 		Err(NoAsset) => return model
 	}
-	index = cells.find_first_index(|cell| cell.id == at) ?? 0
-	row = rows.find_first_index(|each| each.any(|cell| cell.id == at)) ?? 0
-	column = (rows.get(row) ?? []).find_first_index(|cell| cell.id == at) ?? 0
-	top = placed.get(row).map_ok(|line| line.top) ?? 0.0
+	index = cells.find_first_index(|cell| cell.id == at) ?? crash "Assets.move: the chosen cell is in the cells"
+	row = rows.find_first_index(|each| each.any(|cell| cell.id == at)) ?? crash "Assets.move: the chosen cell is in a row"
+	{ row: chosen_row, top } = placed.get(row) ?? crash "Assets.move: the row is in the lines"
+	column = chosen_row.find_first_index(|cell| cell.id == at) ?? crash "Assets.move: the chosen cell is in its row"
 	page = grid_room(room).height
 	in_row = |to| {
-		cells_there = rows.get(to.min(rows.len() - 1)) ?? []
+		cells_there = rows.get(to.min(rows.len() - 1)) ?? crash "Assets.move: there is a row"
 		cells_there.get(column.min(cells_there.len() - 1))
 	}
 	to = match way {
@@ -494,15 +475,13 @@ move = |model, { shown: { assets, room }, way }| {
 		Right => cells.get((index + 1).min(cells.len() - 1))
 		Up => in_row(if (row == 0) 0 else row - 1)
 		Down => in_row(row + 1)
-		PageBack => in_row((placed.find_first_index(|line| line.top > top - page) ?? 0).min(if (row == 0) 0 else row - 1))
+		PageBack => in_row((placed.find_first_index(|line| line.top > top - page) ?? crash "Assets.move: the row itself is below the start of the page").min(if (row == 0) 0 else row - 1))
 		PageForward => in_row(placed.count_if(|line| line.top < top + page).max(row + 2) - 1)
 		First => cells.first()
 		Last => cells.last()
 	}
-	match to {
-		Ok({ asset, .. }) => { ..model, chosen: Named(asset.name) }
-		Err(_) => model
-	}
+	{ asset, .. } = to ?? crash "Assets.move: each way goes to a cell"
+	{ ..model, chosen: Named(asset.name) }
 }
 
 # The filter with the focus always has its edit open. So `filter_keys` has the

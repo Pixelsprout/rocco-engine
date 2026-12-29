@@ -1,6 +1,7 @@
 import Bar
 import ProjectPath
 import Recents
+import ui.GridKeys
 import ui.Widget
 
 ## The cards of the launcher: how many fit in a window, which ones match a
@@ -48,10 +49,10 @@ Gallery := [].{
 		head = if (is_tight) row_height * 2.0 + 8.0 else row_height
 		strip = if (is_narrow) gap + strip_height else 0.0
 		height = (window.height - Bar.height - pad * 2.0 - head - row_height - gap * 2.0 - strip).max(120.0)
-		columns = fits(width, if (is_tight) 170.0 else 240.0)
+		columns = fits({ room: width, part: if (is_tight) 170.0 else 240.0 })
 		card_width = share(width, columns)
 		picture = card_width - 20.0
-		rows = fits(height, picture * 0.54 + names_height)
+		rows = fits({ room: height, part: picture * 0.54 + names_height })
 		{
 			window,
 			pad,
@@ -89,10 +90,8 @@ Gallery := [].{
 	## A place in the cards: the `index` of the chosen one of `count`.
 	Place : { index : U64, count : U64 }
 
-	Way : [Left, Right, Up, Down, First, Last, PageBack, PageForward]
-
 	## Where a key goes from a place. `Up` from the first row goes to the search.
-	move : Place, { layout : Layout, way : Way } -> [To(U64), Search]
+	move : Place, { layout : Layout, way : GridKeys.Way } -> [To(U64), Search]
 	move = |{ index, count }, { layout: { columns, rows, .. }, way }| {
 		last = if (count == 0) 0 else count - 1
 		size = columns * rows
@@ -124,8 +123,8 @@ names_height : F32
 names_height = 62.0
 
 # How many parts of at least one size fit side by side.
-fits : F32, F32 -> U64
-fits = |room, part| ((room + Gallery.gap) / (part + Gallery.gap)).to_u64_wrap().max(1)
+fits : { room : F32, part : F32 } -> U64
+fits = |{ room, part }| ((room + Gallery.gap) / (part + Gallery.gap)).to_u64_wrap().max(1)
 
 share : F32, U64 -> F32
 share = |room, count| whole((room - Gallery.gap * (count - 1).to_f32()) / count.to_f32())
@@ -185,7 +184,7 @@ expect Gallery.matches([at("C:\\games\\village")], { query: "c:/games/vil", syst
 two_by_two : Gallery.Layout
 two_by_two = { ..Gallery.layout({ width: 1440.0, height: 900.0 }), columns: 2, rows: 2 }
 
-moved : U64, List(Gallery.Way) -> List([To(U64), Search])
+moved : U64, List(GridKeys.Way) -> List([To(U64), Search])
 moved = |index, ways| ways.map(|way| Gallery.move({ index, count: 9 }, { layout: two_by_two, way }))
 
 ## The arrows cross a page edge and stop at the ends. Down goes to the last card when the last row is short, and stays in the last row.

@@ -12,7 +12,9 @@ import pf.Input
 import pf.QueryResults
 import pf.Vocabulary
 import ui.Button
+import ui.DoubleClick
 import ui.Focus
+import ui.GridKeys
 import ui.KeyRepeat
 import ui.MenuBar
 import ui.Shortcut
@@ -42,7 +44,7 @@ Launcher :: {
 	opening : [Idle, Asking({ path : Str, from : Asker }), Making(NewProject.Order), Opening(Str)],
 	failure : [NoFailure, NotSaved(Str), NotOpened(Str)],
 	widgets : Widgets,
-	tap : [NoTap, Tap({ path : Str, wait : F32 })],
+	clicks : DoubleClick,
 	requests : List(Request),
 }.{
 
@@ -124,7 +126,7 @@ Launcher :: {
 				repeat: KeyRepeat.idle,
 				shortcut: Shortcut.idle,
 			},
-			tap: NoTap,
+			clicks: DoubleClick.idle,
 			requests: [],
 		}
 		settle(launcher)
@@ -205,7 +207,7 @@ Action : [
 	FocusSearch,
 	ClearSearch,
 	FocusCards,
-	Go(Gallery.Way),
+	Go(GridKeys.Way),
 	Pick(Str),
 	OpenChosen,
 	OpenQuery,
@@ -472,9 +474,9 @@ step = |launcher, { input, results, dt }| {
 	pointer = buttons.update({ input, results })
 	keyed = focus.update({ input, order: focus_order(view) })
 	opened = menu.update({ input, events: pointer.events.concat(keyed.events), focus: keyed.focus, menus: view.menus })
-	repeated = repeat.update({ input, keys: ways.map(|way| way.code), dt })
+	repeated = repeat.update({ input, keys: GridKeys.codes, dt })
 	commanded = shortcut.update({ input, keys: [Key.code(F)], command: CmdOrCtrl })
-	{ pressed, tap } = taps(pointer.events, { view, tap: launcher.tap, dt })
+	{ pressed, clicks } = presses(pointer.events, { view, clicks: launcher.clicks.wait(dt) })
 	pushed = keyed.events.join_map(|event| button_actions(event, view))
 	typed = if menu.is_open() {
 		[]
@@ -485,7 +487,7 @@ step = |launcher, { input, results, dt }| {
 	}
 	routed = {
 		..launcher,
-		tap,
+		clicks,
 		widgets: { ..launcher.widgets, buttons: pointer.buttons, focus: opened.focus, menu: opened.bar, repeat: repeated.repeat, shortcut: commanded.shortcut },
 	}
 	acted = List.join([pressed, pushed, typed]).fold(routed, act)
@@ -495,48 +497,21 @@ step = |launcher, { input, results, dt }| {
 	if (is_entered) enter(written, focus) else written
 }
 
-ways : List({ code : U16, way : Gallery.Way })
-ways = [
-	{ code: Key.code(Left), way: Left },
-	{ code: Key.code(Right), way: Right },
-	{ code: Key.code(Up), way: Up },
-	{ code: Key.code(Down), way: Down },
-	{ code: Key.code(Home), way: First },
-	{ code: Key.code(End), way: Last },
-	{ code: Key.code(PageUp), way: PageBack },
-	{ code: Key.code(PageDown), way: PageForward },
-]
-
-double_click_seconds : F32
-double_click_seconds = 0.4
-
 # A second click on one card opens it. The first one has chosen it.
-taps : List(Widget.Event), { view : Launcher.View, tap : [NoTap, Tap({ path : Str, wait : F32 })], dt : F32 } -> { pressed : List(Action), tap : [NoTap, Tap({ path : Str, wait : F32 })] }
-taps = |events, { view, tap, dt }| {
-	waiting = match tap {
-		Tap({ path, wait }) if wait > dt => Tap({ path, wait: wait - dt })
-		_ => NoTap
-	}
-	events.fold(
-		{ pressed: [], tap: waiting },
-		|acc, event| match event {
-			Clicked(id) => match view.cards.find_first(|card| card.id == id) {
-				Ok({ path, .. }) => {
-					is_second = match acc.tap {
-						Tap(first) => first.path == path
-						NoTap => False
-					}
-					{
-						pressed: acc.pressed.concat(if (is_second) [Pick(path), OpenChosen] else [Pick(path)]),
-						tap: if (is_second) NoTap else Tap({ path, wait: double_click_seconds }),
-					}
-				}
-				Err(_) => { ..acc, pressed: acc.pressed.concat(button_actions(event, view)) }
+presses : List(Widget.Event), { view : Launcher.View, clicks : DoubleClick } -> { pressed : List(Action), clicks : DoubleClick }
+presses = |events, { view, clicks: waiting }| events.fold(
+	{ pressed: [], clicks: waiting },
+	|{ pressed, clicks }, event| match event {
+		Clicked(id) => match view.cards.find_first(|card| card.id == id) {
+			Ok({ path, .. }) => {
+				next = clicks.click(path)
+				{ pressed: pressed.concat(if (next.is_second) [Pick(path), OpenChosen] else [Pick(path)]), clicks: next.clicks }
 			}
-			Pressed(_) => acc
-		},
-	)
-}
+			Err(_) => { pressed: pressed.concat(button_actions(event, view)), clicks }
+		}
+		Pressed(_) => { pressed, clicks }
+	},
+)
 
 button_actions : Widget.Event, Launcher.View -> List(Action)
 button_actions = |event, view| {
@@ -572,7 +547,7 @@ key_actions = |{ view, input, fired }| {
 	is_pressed = |key| input.pressed.contains(Key.code(key))
 	is_modified = [LeftSuper, RightSuper, LeftControl, RightControl, LeftAlt, RightAlt].any(|key| input.held.contains(Key.code(key)))
 	is_writing = is_on(PanelId.launcher.search) or form_ids.any(is_on)
-	gone = ways.keep_if(|{ code, .. }| fired.contains(code)).map(|{ way, .. }| way)
+	ways = GridKeys.ways(fired)
 	pasted = input.pastes.keep_oks(
 		|paste| match paste {
 			Pasted(text) => Ok(text.replace_each("\r", " ").replace_each("\n", " ").trim())
@@ -588,7 +563,7 @@ key_actions = |{ view, input, fired }| {
 			[FocusCards]
 		}
 	} else if is_writing {
-		if (is_on(PanelId.launcher.search)) gone.join_map(
+		if (is_on(PanelId.launcher.search)) ways.join_map(
 			|way| match way {
 				Down if view.count > 0 => [FocusCards]
 				PageBack | PageForward => [Go(way), FocusSearch]
@@ -611,9 +586,9 @@ key_actions = |{ view, input, fired }| {
 	} else if is_pressed(N) {
 		[OpenNew]
 	} else if is_on(PanelId.launcher.cards) {
-		if (is_pressed(Delete) or is_pressed(Backspace)) [Remove] else gone.map(|way| Go(way))
+		if (is_pressed(Delete) or is_pressed(Backspace)) [Remove] else ways.map(|way| Go(way))
 	} else {
-		gone.keep_if(|way| way == PageBack or way == PageForward).map(|way| Go(way))
+		ways.keep_if(|way| way == PageBack or way == PageForward).map(|way| Go(way))
 	}
 }
 

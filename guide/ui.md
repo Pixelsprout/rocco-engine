@@ -194,9 +194,11 @@ The ui package also gives widgets, one module each. Import them as
 | [`Slider`][Slider] | A track with a thumb that picks a number. |
 | [`Split`][Split] | Two Panes with a handle between them to drag. |
 
-Three more modules draw nothing. [`Focus`][Focus] moves the keys from widget
+Five more modules draw nothing. [`Focus`][Focus] moves the keys from widget
 to widget, [`KeyRepeat`][KeyRepeat] repeats a held key, and
-[`Shortcut`][Shortcut] reads a key with Cmd or Ctrl.
+[`Shortcut`][Shortcut] reads a key with Cmd or Ctrl. For a list or a grid of
+your own, [`GridKeys`][GridKeys] turns the arrow keys into ways to move, and
+[`DoubleClick`][DoubleClick] finds the second click on one item.
 [`Widget`][Widget] holds the types that the widgets share, and small Nodes
 such as a `label`, a `row` and a `column`.
 
@@ -986,6 +988,8 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Button]: https://pixelsprout.dev/projects/rocco/api/ui/Button/
 [KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
 [Shortcut]: https://pixelsprout.dev/projects/rocco/api/ui/Shortcut/
+[GridKeys]: https://pixelsprout.dev/projects/rocco/api/ui/GridKeys/
+[DoubleClick]: https://pixelsprout.dev/projects/rocco/api/ui/DoubleClick/
 [Focus]: https://pixelsprout.dev/projects/rocco/api/ui/Focus/
 [Dropdown]: https://pixelsprout.dev/projects/rocco/api/ui/Dropdown/
 [MenuBar]: https://pixelsprout.dev/projects/rocco/api/ui/MenuBar/

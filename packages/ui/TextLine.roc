@@ -1,4 +1,5 @@
 import Button
+import DoubleClick
 import FieldBox
 import Focus
 import Font
@@ -175,9 +176,6 @@ Modifiers : { shift : Bool, word : Bool, line : Bool, system : Widget.System }
 
 caret_width : F32
 caret_width = 2.0
-
-double_click_seconds : F32
-double_click_seconds = 0.4
 
 double_click_reach : F32
 double_click_reach = 4.0
@@ -401,7 +399,7 @@ reveal = |typing, { font, room, .. }| {
 # The press that starts an edit. A later one always places the caret.
 press_first : Typing, { slot : Slot, now : PointerNow } -> Typing
 press_first = |typing, { slot, now }| if now.is_pressed and typing.press == SelectsAll {
-	{ ..typing, tap: Tap({ x: now.x, wait: double_click_seconds }) }
+	{ ..typing, tap: Tap({ x: now.x, wait: DoubleClick.seconds }) }
 } else {
 	point(typing, { slot, now })
 }
@@ -414,7 +412,7 @@ point = |typing, { slot, now }| {
 	}
 	if now.is_pressed {
 		text_x = now.corner + slot.start
-		first = { x: now.x, wait: double_click_seconds }
+		first = { x: now.x, wait: DoubleClick.seconds }
 		is_second = match tap {
 			Tap({ x, .. }) => (x - now.x).abs() < double_click_reach
 			NoTap => False
