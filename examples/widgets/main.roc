@@ -8,12 +8,15 @@ import ui.Ui
 import ui.Accordion
 import ui.Button
 import ui.Card
+import ui.Checkbox
 import ui.Dropdown
 import ui.Focus
 import ui.KeyRepeat
 import ui.MenuBar
 import ui.NumberField
 import ui.Scroll
+import ui.Slider
+import ui.Split
 import ui.Tabs
 import ui.TreeView
 import ui.ValueField
@@ -47,6 +50,10 @@ Model : {
 	position : List(NumberField.Field),
 	selected : [NoSelection, Selected(U64)],
 	tool : U64,
+	lit : Checkbox,
+	brightness : Slider,
+	panes : Split,
+	rows : Split,
 }
 
 # The Bridge check points at these ids, at the 960 by 540 window of
@@ -103,6 +110,19 @@ tree_id = 40
 # The x, the y and the z of the Values tab.
 start_position : List(NumberField.Field)
 start_position = [{ id: 50, value: 4.0, limit: NoLimit }, { id: 51, value: 0.5, limit: NoLimit }, { id: 52, value: -2.0, limit: NoLimit }]
+
+lit_id : U64
+lit_id = 70
+
+brightness_ids : { track : U64, fill : U64, thumb : U64 }
+brightness_ids = { track: 71, fill: 72, thumb: 73 }
+
+# The handle between the settings and the lamp, and the one under the lamp.
+panes_id : U64
+panes_id = 74
+
+rows_id : U64
+rows_id = 75
 
 # Eight lamps of five rows each. The ids start at 100, and a Light takes no
 # click.
@@ -173,6 +193,10 @@ init = |_config| {
 		position: start_position,
 		selected: NoSelection,
 		tool: 35,
+		lit: Checkbox.new({ id: lit_id, mark: Checked }),
+		brightness: Slider.new({ ids: brightness_ids, min: 0.0, max: 100.0, step: 5.0, value: 50.0 }),
+		panes: Split.new({ handle: panes_id, axis: Row, ratio: 0.5, min: { first: 160.0, second: 80.0 } }),
+		rows: Split.new({ handle: rows_id, axis: Col, ratio: 0.7, min: { first: 40.0, second: 44.0 } }),
 	}
 	{ model, commands: [Load({ pack: "widgets", assets: ["image/sheet"] })] }
 }
@@ -194,6 +218,7 @@ focus_order = |model| List.join([
 	model.tabs.focus_order(),
 	[tree_id],
 	number_ids(model),
+	[lit_id, brightness_ids.track],
 ])
 
 # region: widgets-step
@@ -207,11 +232,14 @@ step = |model, input, results, dt| {
 	number = model.number.update({ input, events, focus: keys.focus, fields: model.position, is_finished: False, dt })
 	menu = model.menu.update({ input, events, focus: number.focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
-	# An open menu and the edit of a number use the arrows.
-	arrows = model.repeat.update({ input, keys: if (model.menu.is_open() or model.number.is_editing()) [] else [Key.code(Left), Key.code(Right)], dt })
+	panes = model.panes.update({ input, results, size: lamp_size.width })
+	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
+	# An open menu, the edit of a number and a focused Slider use the arrows.
+	is_taken = model.menu.is_open() or model.number.is_editing() or brightness.focus.is_on(brightness_ids.track)
+	arrows = model.repeat.update({ input, keys: if (is_taken) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		buttons: pointer.buttons,
-		focus: tree.focus,
+		focus: brightness.focus,
 		filter: picked.dropdown,
 		details: model.details.update(events),
 		log: model.log.update({ input, results, focus: tree.focus }),
@@ -239,6 +267,10 @@ step = |model, input, results, dt| {
 			Unchanged => model.selected
 		},
 		tool: tools.find_first(|tool| is_clicked(tool.id)).map_ok(|tool| tool.id) ?? model.tool,
+		lit: model.lit.update(events),
+		brightness: brightness.slider,
+		panes,
+		rows: model.rows.update({ input, results, size: lamp_size.height }),
 	}
 	{ model: next, commands: tells(events, picked.selection) }
 }
@@ -279,7 +311,7 @@ view = |model| {
 	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
 	pictures = if (model.sheet == 0 or model.pictures == Hidden) [] else [images(model)]
 	# The menu bar is last, so its open menu is on top.
-	{ ..Scene.empty, ui: List.join([[element(panel)], pictures, [element(lamp_card(model)), element(menu_bar(model))]]) }
+	{ ..Scene.empty, ui: List.join([[element(panel)], pictures, [element(lamp_panes(model)), element(lamp_card(model)), element(menu_bar(model))]]) }
 }
 
 # endregion
@@ -354,6 +386,42 @@ lamp_card = |model| {
 
 # endregion
 
+# region: widgets-split
+# The whole Split in pixels. Its Panes follow from it.
+lamp_size : { width : F32, height : F32 }
+lamp_size = { width: 420.0, height: 236.0 }
+
+# The first Pane has 12 pixels of padding on each side of the Slider.
+slider_width : Split -> F32
+slider_width = |panes| panes.sizes(lamp_size.width).first - 24.0
+
+# The settings of a lamp beside a second Split, with the lamp above its size.
+lamp_panes : Model -> Ui.Node
+lamp_panes = |model| {
+	{ buttons, focus, lit, brightness, panes, rows, .. } = model
+	pane = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow, direction: Col, pad: Ui.pad_all(12.0), gap: 12.0, background: theme.surface }
+	settings = Panel(
+		pane,
+		[
+			lit.view({ label: "Lamp on", buttons, focus, theme }),
+			Widget.label(theme, "Brightness ${brightness.value().to_str()}"),
+			brightness.view({ width: slider_width(panes), focus, theme }),
+		],
+	)
+	light = if (lit.is_checked()) brightness.value() / 100.0 else 0.0
+	lamp = Panel({ ..pane, background: { ..theme.accent, a: light } }, [])
+	{ second: width, .. } = panes.sizes(lamp_size.width)
+	{ first: height, .. } = rows.sizes(lamp_size.height)
+	caption = Panel(pane, [Widget.label(theme, "${width.to_str()} x ${height.to_str()}")])
+	right = rows.view({ first: lamp, second: caption, size: lamp_size.height, buttons, theme })
+	Panel(
+		{ ..Ui.float_at(LeftBottom, { x: 16.0, y: -16.0 }), width: Fixed(lamp_size.width), height: Fixed(lamp_size.height), background: theme.window },
+		[panes.view({ first: settings, second: right, size: lamp_size.width, buttons, theme })],
+	)
+}
+
+# endregion
+
 # region: widgets-images
 # An icon Button, a tinted icon, the whole sheet fit into a square, and one
 # frame of the sheet.
@@ -398,9 +466,10 @@ expect {
 	step(opened, click, over([11, menu_id]), 0.0).commands == [Port.tell("widgets", "clicked 11"), Port.tell("widgets", "selected 1")]
 }
 
-# The two menu titles, the tools, the tabs and the tree.
+# The two menu titles, the tools, the tabs, the tree, the Checkbox and the
+# Slider.
 card_order : List(U64)
-card_order = [20, 21, 35, 36, 37, 30, 31, 40]
+card_order = [20, 21, 35, 36, 37, 30, 31, 40, 70, 71]
 
 ## The focus order holds the items only while the menu is open.
 expect (focus_order(start), focus_order(step(start, click, over([filter_id]), 0.0).model)) == ([1, 2, 4, 5, 7].concat(card_order), [1, 2, 10, 11, 12, 13, 4, 5, 7].concat(card_order))
@@ -412,13 +481,13 @@ expect step(start, click, over([icon_id]), 0.0).commands == [Port.tell("widgets"
 expect {
 	sheet = Image.resolve([{ name: "image/sheet", id: 65537, duration: 0.0, size: { w: 64, h: 16 }, clips: [], scatters: [], content: Plain }], "image/sheet")
 	match view(loaded(start, "widgets", [{ name: "image/sheet", id: sheet, duration: 0.0, size: { w: 64, h: 16 }, clips: [], scatters: [], content: Plain }])).ui {
-		[_, Panel(_, [Panel(icon, []), _, _, _]), _, _] => icon.id == icon_id and icon.image == Show({ ..Image.default, id: 65537, region: Px({ x: 0, y: 0, w: 16, h: 16 }), filter: Nearest }, Fit)
+		[_, Panel(_, [Panel(icon, []), _, _, _]), _, _, _] => icon.id == icon_id and icon.image == Show({ ..Image.default, id: 65537, region: Px({ x: 0, y: 0, w: 16, h: 16 }), filter: Nearest }, Fit)
 		_ => Bool.False
 	}
 }
 
 ## No Image row shows before the sheet loads.
-expect view(start).ui.len() == 3
+expect view(start).ui.len() == 4
 
 ## The view tags the two buttons of the first row.
 expect
@@ -467,6 +536,21 @@ expect {
 expect {
 	after = step(step(start, click, over([36]), 0.0).model, click, over([values_tab_id]), 0.0).model
 	(after.tool, after.tabs.selected()) == (36, values_tab_id)
+}
+
+## Space turns the lamp off. With the focus on the Slider, Right raises the brightness and not the level.
+expect {
+	off = press_keys({ ..start, focus: Focus.on(lit_id) }, [Space])
+	brighter = press_keys(off, [Tab, Right])
+	(off.lit.is_checked(), brighter.brightness.value(), brighter.level) == (False, 55.0, 0)
+}
+
+## The Slider is as wide as its Pane allows after a drag of the handle.
+expect {
+	at = |x, pressed| { ..Input.empty, pointer: { ..Input.empty.pointer, x, held: [left], pressed } }
+	held = step(start, at(226.0, [left]), over([panes_id]), 0.0).model
+	wide = step(held, at(276.0, []), over([]), 0.0).model
+	[start, wide].map(|model| slider_width(model.panes)) == [183.0, 233.0]
 }
 
 ## Click a field, type and press Tab: the number applies and the edit goes on in the next field. The arrows move the caret and not the level.

@@ -15,6 +15,7 @@ import ui.Card
 import ui.Focus
 import ui.MenuBar
 import ui.NumberField
+import ui.Split
 import ui.Tabs
 import ui.TreeView
 import ui.Ui
@@ -39,8 +40,9 @@ Panes := [].{
 	Controls : { mode : Mode, axes : ScenePane.Axes, framing : Framing }
 
 	## The state of the widgets. `focus` moves along the menu titles, the Tree
-	## and the fields of the Properties card.
-	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, number : NumberField, tree : TreeView }
+	## and the fields of the Properties card. `split` has the handle between the
+	## Tree and the Scene pane.
+	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, number : NumberField, tree : TreeView, split : Split }
 
 	## What the start arguments name: the project folder and the Root.
 	Project : { folder : Str, root : Str }
@@ -72,6 +74,8 @@ Panes := [].{
 		menu: MenuBar.closed,
 		number: NumberField.idle,
 		tree: TreeView.new({ id: tree_id, thumb: tree_id + 1 }),
+		# The first Tree column is 291 of the 1440 pixels of the first window.
+		split: Split.new({ handle: split_id, axis: Row, ratio: 291.0 / 1434.0, min: { first: 207.0, second: 540.0 } }),
 	}
 
 	## Gives the clicks of the pointer and the keys, the Group that the person
@@ -79,7 +83,7 @@ Panes := [].{
 	## that the last `view` drew. `is_saving` ends the edit of a number, so the
 	## save holds it.
 	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : List([Click(Editor.Path)]), typed : Properties.Input }
-	update = |{ context, widgets: { buttons, focus, menu, number, tree }, input, results, is_saving, dt }| {
+	update = |{ context, widgets: { buttons, focus, menu, number, tree, split }, input, results, is_saving, dt }| {
 		shown = menus(context)
 		values = match context.shell.properties {
 			NoSelection => []
@@ -104,7 +108,7 @@ Panes := [].{
 			Unchanged => []
 		}
 		{
-			widgets: { buttons: pointer.buttons, focus: moved.focus, menu: opened.bar, number: entered.number, tree: moved.tree },
+			widgets: { buttons: pointer.buttons, focus: moved.focus, menu: opened.bar, number: entered.number, tree: moved.tree, split: split.update({ input, results, size: input.window.width }) },
 			events,
 			tree: picked,
 			typed,
@@ -152,7 +156,15 @@ Panes := [].{
 				Panel({ ..Ui.default_panel, height: Fixed(ScenePane.bar_height) }, []),
 				Panel(
 					{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow },
-					[tree_pane(context, widgets), scene_pane(context, { widgets, icons })],
+					[
+						widgets.split.view({
+							first: tree_pane(context, widgets),
+							second: scene_pane(context, { widgets, icons }),
+							size: width,
+							buttons: widgets.buttons,
+							theme: theme_of(context).ui,
+						}),
+					],
 				),
 				# The last floating Panel is on top, so an open menu covers the Panes.
 				menu_bar(context, { widgets, icons, width }),
@@ -161,9 +173,21 @@ Panes := [].{
 		[root.build({ panel: |config, children| Panel(config, children), text: |text| Text(text) })]
 	}
 
+	## The left edge of the Scene pane in a window of `width` pixels.
+	scene_left : Widgets, F32 -> F32
+	scene_left = |{ split, .. }, width| width - split.sizes(width).second + inner_margin
+
 	tree_id : U64
 	tree_id = 60
+
+	split_id : U64
+	split_id = 63
 }
+
+# The handle of the Split has 6 pixels in the middle of the margin between the
+# Tree and the Scene pane. Each Pane draws the rest of that margin.
+inner_margin : F32
+inner_margin = (ScenePane.margin - 6.0) / 2.0
 
 # The Tree instance owns these ids. A reordered row keeps its hit target.
 row_id : Editor.Path -> U64
@@ -408,11 +432,10 @@ tree_pane = |context, { buttons, focus, tree, .. }| {
 	Panel(
 		{
 			..Ui.default_panel,
-			# The frame of the Scene pane draws the last margin.
-			width: Fixed(ScenePane.left - ScenePane.margin),
+			width: Ui.grow,
 			height: Ui.grow,
 			background: ui.window,
-			pad: { ..Ui.pad_all(ScenePane.margin), right: 0.0 },
+			pad: { ..Ui.pad_all(ScenePane.margin), right: inner_margin },
 		},
 		[
 			Panel(
@@ -482,14 +505,15 @@ in_parent = |config, { at, offset }| {
 	}),
 }
 
-# Two thick borders cover the Scene around the Scene pane. The inner one rounds
-# the pane's corners, and the square one covers what its outer corners leave open.
+# Two borders cover the Scene around the Scene pane. The inner one rounds the
+# pane's corners, and the square one covers what its outer corners leave open.
+# Strips cover the rest of the margin on the three sides without the handle.
 scene_pane : Panes.Context, { widgets : Panes.Widgets, icons : U32 } -> Ui.Node
 scene_pane = |context, { widgets, icons }| {
 	{ buttons, .. } = widgets
 	ui = theme_of(context).ui
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
-	border = { width: ScenePane.margin, color: ui.window }
+	border = { width: inner_margin, color: ui.window }
 	floats = match context.document {
 		Source({ node_count, .. }) => [source_card(context, { node_count, buttons })]
 		Root => [mode_rail(context.controls.mode, { ui, buttons, icons })].concat(
@@ -503,13 +527,15 @@ scene_pane = |context, { widgets, icons }| {
 	rounded = Panel(
 		{
 			..fill,
-			pad: Ui.pad_all(ScenePane.margin),
-			radius: ui.radius.card + ScenePane.margin,
+			pad: Ui.pad_all(inner_margin),
+			radius: ui.radius.card + inner_margin,
 			border,
 		},
 		[surface],
 	)
-	Panel({ ..fill, border }, [rounded])
+	strip = Panel({ ..fill, height: Fixed(ScenePane.margin - inner_margin), background: ui.window }, [])
+	side = Panel({ ..fill, width: Fixed(ScenePane.margin - inner_margin), background: ui.window }, [])
+	Panel({ ..fill, direction: Col }, [strip, Panel(fill, [Panel({ ..fill, border }, [rounded]), side]), strip])
 }
 
 mode_rail : Panes.Mode, { ui : Ui.Theme, buttons : Button, icons : U32 } -> Ui.Node

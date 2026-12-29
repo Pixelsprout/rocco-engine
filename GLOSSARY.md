@@ -385,6 +385,11 @@ A pure Roc helper module of `packages/ui`, such as a button, whose state lives
 in the Model. It is not Vocabulary.
 _Avoid_: control, component
 
+**Split**:
+A Widget with two Panes and a handle between them. Its ratio is in the Model,
+and each Pane has a minimum size.
+_Avoid_: divider, splitter, sash, dock
+
 **Focus**:
 Which tagged Panel the keys act on, kept in the Model by `packages/ui`. Not the
 window's focus.

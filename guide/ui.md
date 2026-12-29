@@ -191,6 +191,9 @@ The ui package also gives widgets, one module each. Import them as
 | [`Card`][Card] | A bordered Panel, with headings and sections to put in it. |
 | [`ValueField`][ValueField] | A box that shows one value. |
 | [`NumberField`][NumberField] | A box that shows a number and lets the person type another. |
+| [`Checkbox`][Checkbox] | A box with a label that turns on and off. |
+| [`Slider`][Slider] | A track with a thumb that picks a number. |
+| [`Split`][Split] | Two Panes with a handle between them to drag. |
 
 Two more modules draw nothing. [`Focus`][Focus] moves the keys from widget
 to widget, and [`KeyRepeat`][KeyRepeat] repeats a held key.
@@ -249,11 +252,14 @@ step = |model, input, results, dt| {
 	number = model.number.update({ input, events, focus: keys.focus, fields: model.position, is_finished: False, dt })
 	menu = model.menu.update({ input, events, focus: number.focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
-	# An open menu and the edit of a number use the arrows.
-	arrows = model.repeat.update({ input, keys: if (model.menu.is_open() or model.number.is_editing()) [] else [Key.code(Left), Key.code(Right)], dt })
+	panes = model.panes.update({ input, results, size: lamp_size.width })
+	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
+	# An open menu, the edit of a number and a focused Slider use the arrows.
+	is_taken = model.menu.is_open() or model.number.is_editing() or brightness.focus.is_on(brightness_ids.track)
+	arrows = model.repeat.update({ input, keys: if (is_taken) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		buttons: pointer.buttons,
-		focus: tree.focus,
+		focus: brightness.focus,
 		filter: picked.dropdown,
 		details: model.details.update(events),
 		log: model.log.update({ input, results, focus: tree.focus }),
@@ -281,6 +287,10 @@ step = |model, input, results, dt| {
 			Unchanged => model.selected
 		},
 		tool: tools.find_first(|tool| is_clicked(tool.id)).map_ok(|tool| tool.id) ?? model.tool,
+		lit: model.lit.update(events),
+		brightness: brightness.slider,
+		panes,
+		rows: model.rows.update({ input, results, size: lamp_size.height }),
 	}
 	{ model: next, commands: tells(events, picked.selection) }
 }
@@ -315,7 +325,7 @@ view = |model| {
 	panel = Panel({ ..Ui.float_at(LeftTop, { x: 16.0, y: 16.0 }), direction: Col, gap: 8.0 }, [Panel({ ..Ui.default_panel, gap: 8.0 }, [add, filter]), details, log, level])
 	pictures = if (model.sheet == 0 or model.pictures == Hidden) [] else [images(model)]
 	# The menu bar is last, so its open menu is on top.
-	{ ..Scene.empty, ui: List.join([[element(panel)], pictures, [element(lamp_card(model)), element(menu_bar(model))]]) }
+	{ ..Scene.empty, ui: List.join([[element(panel)], pictures, [element(lamp_panes(model)), element(lamp_card(model)), element(menu_bar(model))]]) }
 }
 ```
 <!-- endregion -->
@@ -469,6 +479,77 @@ and Enter belong to the field during an edit: check `is_editing` before you
 read them for something else, as the example does for its level.
 
 The field has no selection, copy or paste.
+
+### Checkboxes, sliders and split Panes
+
+A `Checkbox` changes with a click on its box or its label, and with Enter or
+Space while it has the focus. `is_checked` reads it.
+
+A `Slider` picks a number between `min` and `max`. A drag of the thumb moves
+it, and a press on the track moves it a tenth of the way toward the pointer.
+Either one gives it the focus. The arrows then move it one `step` and repeat
+while held, and Home and End go to the ends. If your game also uses the arrows,
+leave them alone while the Slider has the focus, as the example's `step` does.
+The Slider has three ids: one for the whole track, which goes in the focus
+order, one for the part before the thumb, and one for the thumb.
+
+A `Split` puts two Panes side by side in a `Row`, or one above the other in a
+`Col`, with a handle between them. It keeps a ratio, so both Panes grow with
+the window, and each has a minimum size that a drag cannot pass. In a window
+too small for both minimums, the Panes share the room in the proportion of
+their minimums. That does not change the ratio, so a larger window brings the
+old sizes back. The handle works with the pointer only and takes no focus.
+
+The host does not tell your game how wide a Panel came out. So a `Split` and a
+`Slider` take their size from you, and it must be the same one in `update` and
+in `view`. For a `Split` over the whole window, give the width or the height of
+`input.window`. `sizes` then says how many pixels each Pane has, which is also
+what a `Split` or a `Slider` inside that Pane needs:
+
+<!-- region: examples/widgets/main.roc#widgets-split -->
+```roc
+# The whole Split in pixels. Its Panes follow from it.
+lamp_size : { width : F32, height : F32 }
+lamp_size = { width: 420.0, height: 236.0 }
+
+# The first Pane has 12 pixels of padding on each side of the Slider.
+slider_width : Split -> F32
+slider_width = |panes| panes.sizes(lamp_size.width).first - 24.0
+
+# The settings of a lamp beside a second Split, with the lamp above its size.
+lamp_panes : Model -> Ui.Node
+lamp_panes = |model| {
+	{ buttons, focus, lit, brightness, panes, rows, .. } = model
+	pane = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow, direction: Col, pad: Ui.pad_all(12.0), gap: 12.0, background: theme.surface }
+	settings = Panel(
+		pane,
+		[
+			lit.view({ label: "Lamp on", buttons, focus, theme }),
+			Widget.label(theme, "Brightness ${brightness.value().to_str()}"),
+			brightness.view({ width: slider_width(panes), focus, theme }),
+		],
+	)
+	light = if (lit.is_checked()) brightness.value() / 100.0 else 0.0
+	lamp = Panel({ ..pane, background: { ..theme.accent, a: light } }, [])
+	{ second: width, .. } = panes.sizes(lamp_size.width)
+	{ first: height, .. } = rows.sizes(lamp_size.height)
+	caption = Panel(pane, [Widget.label(theme, "${width.to_str()} x ${height.to_str()}")])
+	right = rows.view({ first: lamp, second: caption, size: lamp_size.height, buttons, theme })
+	Panel(
+		{ ..Ui.float_at(LeftBottom, { x: 16.0, y: -16.0 }), width: Fixed(lamp_size.width), height: Fixed(lamp_size.height), background: theme.window },
+		[panes.view({ first: settings, second: right, size: lamp_size.width, buttons, theme })],
+	)
+}
+```
+<!-- endregion -->
+
+The nested `Split` works on the other axis with its own handle id. A `Split`
+fills the Panel that you put it in. A Pane does not cut what is too large for
+it, so give it a minimum that its content fits in.
+
+If something else in your game depends on a Pane, such as a camera that aims
+at the middle of one, read the same `sizes`. The Editor does this for the
+Scene pane beside its Tree.
 
 ### Held keys
 
@@ -802,5 +883,8 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Card]: https://pixelsprout.dev/projects/rocco/api/ui/Card/
 [ValueField]: https://pixelsprout.dev/projects/rocco/api/ui/ValueField/
 [NumberField]: https://pixelsprout.dev/projects/rocco/api/ui/NumberField/
+[Checkbox]: https://pixelsprout.dev/projects/rocco/api/ui/Checkbox/
+[Slider]: https://pixelsprout.dev/projects/rocco/api/ui/Slider/
+[Split]: https://pixelsprout.dev/projects/rocco/api/ui/Split/
 [Accordion]: https://pixelsprout.dev/projects/rocco/api/ui/Accordion/
 [Scroll]: https://pixelsprout.dev/projects/rocco/api/ui/Scroll/
