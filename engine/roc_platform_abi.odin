@@ -2179,11 +2179,11 @@ Roc_VocabularyElement_Panel :: struct {
 	_1: Roc_List(Roc_VocabularyElement),
 }
 
-#assert(size_of(Roc_VocabularyElement_Panel) == (184 when ROC_POINTER_64 else 176))
+#assert(size_of(Roc_VocabularyElement_Panel) == (200 when ROC_POINTER_64 else 192))
 #assert(align_of(Roc_VocabularyElement_Panel) == 8)
 #assert(offset_of(Roc_VocabularyElement_Panel, _0) == 0)
-#assert(size_of(type_of(Roc_VocabularyElement_Panel{}._0)) == 160)
-#assert(offset_of(Roc_VocabularyElement_Panel, _1) == 160)
+#assert(size_of(type_of(Roc_VocabularyElement_Panel{}._0)) == 176)
+#assert(offset_of(Roc_VocabularyElement_Panel, _1) == 176)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel{}._1)) == (24 when ROC_POINTER_64 else 12))
 
 Roc_VocabularyElement_Tag :: enum u8 {
@@ -2201,13 +2201,14 @@ Roc_VocabularyElement :: struct {
 	tag: Roc_VocabularyElement_Tag,
 }
 
-#assert(size_of(Roc_VocabularyElement) == (192 when ROC_POINTER_64 else 184))
+#assert(size_of(Roc_VocabularyElement) == (208 when ROC_POINTER_64 else 200))
 #assert(align_of(Roc_VocabularyElement) == 8)
-#assert(offset_of(Roc_VocabularyElement, tag) == (184 when ROC_POINTER_64 else 176))
+#assert(offset_of(Roc_VocabularyElement, tag) == (200 when ROC_POINTER_64 else 192))
 
 Roc_VocabularyElement_Panel_0 :: struct {
 	id: u64,
 	background: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	border: Roc_VocabularyElement_Panel_0_Border,
 	floating: Roc_VocabularyElement_Panel_0_Floating,
 	gap: f32,
 	height: Roc_VocabularyElement_Panel_0_Height,
@@ -2220,34 +2221,49 @@ Roc_VocabularyElement_Panel_0 :: struct {
 	direction: Roc_VocabularyElement_Panel_0_Direction,
 }
 
-#assert(size_of(Roc_VocabularyElement_Panel_0) == 160)
+#assert(size_of(Roc_VocabularyElement_Panel_0) == 176)
 #assert(align_of(Roc_VocabularyElement_Panel_0) == 8)
 #assert(offset_of(Roc_VocabularyElement_Panel_0, id) == 0)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.id)) == 8)
 #assert(offset_of(Roc_VocabularyElement_Panel_0, background) == 8)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.background)) == 16)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, floating) == 24)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, border) == 24)
+#assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.border)) == 20)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, floating) == 44)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.floating)) == 16)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, gap) == 40)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, gap) == 60)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.gap)) == 4)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, height) == 44)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, height) == 64)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.height)) == 12)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, image) == 56)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, image) == 76)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.image)) == 52)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, overflow) == 108)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, overflow) == 128)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.overflow)) == 12)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, pad) == 120)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, pad) == 140)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.pad)) == 16)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, radius) == 136)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, radius) == 156)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.radius)) == 4)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, width) == 140)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, width) == 160)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.width)) == 12)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, child_align) == 152)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, child_align) == 172)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.child_align)) == 2)
-#assert(offset_of(Roc_VocabularyElement_Panel_0, direction) == 154)
+#assert(offset_of(Roc_VocabularyElement_Panel_0, direction) == 174)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0{}.direction)) == 1)
 
 Roc_VocabularyElement_Panel_0_Background :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyElement_Panel_0_Border :: struct {
+	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	width: f32,
+}
+
+#assert(size_of(Roc_VocabularyElement_Panel_0_Border) == 20)
+#assert(align_of(Roc_VocabularyElement_Panel_0_Border) == 4)
+#assert(offset_of(Roc_VocabularyElement_Panel_0_Border, color) == 0)
+#assert(size_of(type_of(Roc_VocabularyElement_Panel_0_Border{}.color)) == 16)
+#assert(offset_of(Roc_VocabularyElement_Panel_0_Border, width) == 16)
+#assert(size_of(type_of(Roc_VocabularyElement_Panel_0_Border{}.width)) == 4)
+
+Roc_VocabularyElement_Panel_0_Border_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
 Roc_VocabularyElement_Panel_0_Floating_Tag :: enum u8 {
 	Float = 0,
 	NoFloat = 1,
@@ -2521,6 +2537,7 @@ Roc_VocabularyElement_Text :: struct {
 	str: Roc_Str,
 	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
 	size: f32,
+	font: Roc_VocabularyElement_Text_Font,
 	wrap: Roc_VocabularyElement_Text_Wrap,
 }
 
@@ -2532,10 +2549,21 @@ Roc_VocabularyElement_Text :: struct {
 #assert(size_of(type_of(Roc_VocabularyElement_Text{}.color)) == 16)
 #assert(offset_of(Roc_VocabularyElement_Text, size) == (40 when ROC_POINTER_64 else 28))
 #assert(size_of(type_of(Roc_VocabularyElement_Text{}.size)) == 4)
-#assert(offset_of(Roc_VocabularyElement_Text, wrap) == (44 when ROC_POINTER_64 else 32))
+#assert(offset_of(Roc_VocabularyElement_Text, font) == (44 when ROC_POINTER_64 else 32))
+#assert(size_of(type_of(Roc_VocabularyElement_Text{}.font)) == 1)
+#assert(offset_of(Roc_VocabularyElement_Text, wrap) == (45 when ROC_POINTER_64 else 33))
 #assert(size_of(type_of(Roc_VocabularyElement_Text{}.wrap)) == 1)
 
 Roc_VocabularyElement_Text_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyElement_Text_Font :: enum u8 {
+	AtkinsonHyperlegible = 0,
+	JetBrainsMono = 1,
+	SpaceGrotesk = 2,
+}
+
+#assert(size_of(Roc_VocabularyElement_Text_Font) == 1)
+#assert(align_of(Roc_VocabularyElement_Text_Font) == 1)
+
 Roc_VocabularyElement_Text_Wrap :: enum u8 {
 	None = 0,
 	Words = 1,

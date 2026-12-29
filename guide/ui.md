@@ -153,9 +153,10 @@ starting values and a few small helpers:
 
 - [`Ui.default_panel`][Ui.default_panel] is the PanelConfig to start from. It
   holds Clay's defaults: it fits its children, with no padding, no gap, no
-  background and no Image, and lays them out in a `Row`.
+  background, no border and no Image, and lays them out in a `Row`.
 - [`Ui.default_text`][Ui.default_text] is the Text to start from: an
-  empty string, 24 pixels high, opaque white, that wraps between words.
+  empty string in the default font, 24 pixels high, opaque white, that
+  wraps between words.
 - [`Ui.label(str)`][Ui.label] is a `default_text` that shows `str`. Change
   the rest with a record update, such as
   `Text({ ..Ui.label("Paused"), size: 40.0 })`.
@@ -165,7 +166,8 @@ starting values and a few small helpers:
   with padding, a see-through black background and round corners.
 - [`Ui.pad_all(n)`][Ui.pad_all] gives the same padding on all four sides.
 - [`Ui.measure`][Ui.measure], [`Ui.fit`][Ui.fit] and [`Ui.wrap`][Ui.wrap]
-  measure, cut and wrap text with the host's numbers. See "Measure, fit
+  measure, cut and wrap text with the host's numbers, and each has a
+  `_text` form for the other fonts. See "Measure, fit
   and wrap" below.
 - [`Ui.Node`][Ui.Node] is a UI tree that the widget modules build. See
   "Widgets" below.
@@ -268,8 +270,7 @@ that name its own ids. An open menu floats, so it hides the Panels under
 it, and a click on an item does not also reach the header under it.
 
 Agent Town's log is a `Scroll` with `StickToBottom` and a `line` of 18,
-for text of size 18. With the engine's one font, a Text's line height is
-its size. The log stays at the bottom as lines arrive, one step after
+for text of size 18. A Text's line height is its size, in every font. The log stays at the bottom as lines arrive, one step after
 their size arrives. When the person scrolls up, it keeps its place, and it
 sticks again when they scroll back to the bottom.
 
@@ -352,6 +353,22 @@ furthest that `y` goes is `view.height - content.height`. A Scroll Panel
 needs an `id`. Without one, the host logs once, still scrolls the Panel, but
 lists no sizes for it.
 
+## Borders
+
+A Panel's `border` is a line inside its edges, with a `width` and a
+`color`. It follows the Panel's `radius`. A `width` of 0, the default,
+draws none:
+
+```roc
+card : Ui.PanelConfig
+card = { ..Ui.panel(RightTop, { x: -16.0, y: 16.0 }), radius: 14.0, border: { width: 1.0, color: { r: 0.04, g: 0.05, b: 0.06, a: 1.0 } } }
+```
+
+The host draws the border over the Panel's background, its Image and its
+children. The border takes no room in the layout, as in Clay, so give the
+Panel a `pad` of at least the border's width. The host rounds the width to
+whole pixels, after the DPI scale.
+
 ## Images
 
 A Panel can show an Image from a Pack. Set its `image` to `Show(image, fit)`.
@@ -403,14 +420,32 @@ sprite sheet for many icons draws fastest.
 
 ## Text
 
-The host draws all Text in one font, Atkinson Hyperlegible. The font has
-the ASCII characters 32 to 126, and the host draws `?` for any other
-character. The host rounds the size of a Text to a whole number of pixels,
-after the DPI scale.
+A Text has a `font`:
+
+- `AtkinsonHyperlegible`, the default, suits a game's HUD and menus.
+- `SpaceGrotesk` is a medium weight for the labels and titles of a tool.
+- `JetBrainsMono` is a medium weight too, and gives every character the same
+  width, so numbers, paths and ids line up.
+
+```roc
+Text({ ..Ui.label("0x9057650765bacd2f"), font: JetBrainsMono, size: 15.0 })
+```
+
+Each font has the ASCII characters 32 to 126, and the host draws `?` for any
+other character. There is one weight for each font, so set a title apart
+with its size and its colour.
+
+`size` is the height of a line, from the font's ascent to its descent, and
+not the em size that CSS uses. Texts of the same size share a line height
+in every font, and their baselines are less than one pixel apart at the
+sizes of a UI. To match a CSS `font-size`, multiply it by 1.28 for
+`SpaceGrotesk` or by 1.32 for `JetBrainsMono` and round: 13 pixels in CSS is
+a `size` of 17 in both. The host rounds the size of a Text to a whole number
+of pixels, after the DPI scale.
 
 ### Measure, fit and wrap
 
-The ui package carries a copy of the host's font table, so your game can
+The ui package carries a copy of the host's font tables, so your game can
 measure text in pure Roc and get the host's numbers.
 
 [`Ui.measure(text, size)`][Ui.measure] gives the width and the height of
@@ -431,6 +466,17 @@ In Agent Town this replaces the feed's cut at 48 characters.
 draws for a `Words` Text, where `width` is the room for the text: the Panel
 width minus its padding. A word wider than `width` takes a line of its
 own, and the other lines then wrap at that word's width.
+
+These three functions use the default font. For any font, give the whole
+Text to [`Ui.measure_text(text)`][Ui.measure_text],
+[`Ui.fit_text(text, width)`][Ui.fit_text] or
+[`Ui.wrap_text(text, width)`][Ui.wrap_text]. They read its `str`, `size` and
+`font`, so you measure the same Text that you draw. `fit_text` gives the
+Text back with its `str` cut:
+
+```roc
+Text(Ui.fit_text({ ..Ui.label(path), font: JetBrainsMono, size: 16.0, wrap: None }, 240.0))
+```
 
 The numbers match the host for whole-pixel sizes at a whole DPI scale. At
 a fractional DPI scale the host rounds the size, so the drawn text can
@@ -476,6 +522,9 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Ui.measure]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.measure
 [Ui.fit]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.fit
 [Ui.wrap]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.wrap
+[Ui.measure_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.measure_text
+[Ui.fit_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.fit_text
+[Ui.wrap_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.wrap_text
 [Ui.Node]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.Node
 [Widget]: https://pixelsprout.dev/projects/rocco/api/ui/Widget/
 [Button]: https://pixelsprout.dev/projects/rocco/api/ui/Button/

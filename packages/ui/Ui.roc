@@ -33,13 +33,26 @@ Ui := [].{
 	## `Image.default` in the platform. See `Vocabulary.Image`.
 	Image : { id : U32, region : [Whole, Px({ x : U32, y : U32, w : U32, h : U32 })], tint : Rgba, filter : [Linear, Nearest] }
 
+	## A line inside a Panel's edges that follows its `radius`. The host rounds
+	## `width` to whole pixels, after the DPI scale. It takes no room in the
+	## layout, so give the Panel a `pad` of at least the width. A `width` of 0
+	## draws none.
+	Border : { width : F32, color : Rgba }
+
+	## The font of a Text. Each has the ASCII characters 32 to 126.
+	##
+	## - `AtkinsonHyperlegible`: the default.
+	## - `JetBrainsMono`: every character has the same width.
+	## - `SpaceGrotesk`: a medium weight, for the UI of a tool.
+	TextFont : [AtkinsonHyperlegible, JetBrainsMono, SpaceGrotesk]
+
 	## The layout and look of a Panel. Start from `default_panel`. See
 	## `Vocabulary.PanelConfig`.
-	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : Padding, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, overflow : [Visible, Clip, Scroll(Offset)], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : Offset })], image : [NoImage, Show(Image, [Stretch, Fit])] }
+	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : Padding, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : Border, overflow : [Visible, Clip, Scroll(Offset)], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : Offset })], image : [NoImage, Show(Image, [Stretch, Fit])] }
 
 	## One string at a size and a colour. Start from `default_text` or `label`.
-	## See `Vocabulary.Text`.
-	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None] }
+	## `size` is the height of a line in every font. See `Vocabulary.Text`.
+	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None], font : TextFont }
 
 	## A UI tree that a package can build. It has the shape of the
 	## Vocabulary's `Element`, which only the platform and the game can name.
@@ -69,8 +82,8 @@ Ui := [].{
 	}
 
 	## Clay's defaults: not tagged, fits its children, no padding, no gap, a
-	## `Row`, children at the start, no background, square corners, children
-	## drawn past the edges, not floating and no Image.
+	## `Row`, children at the start, no background, square corners, no border,
+	## children drawn past the edges, not floating and no Image.
 	default_panel : PanelConfig
 	default_panel = {
 		id: 0,
@@ -82,15 +95,16 @@ Ui := [].{
 		child_align: { x: Start, y: Start },
 		background: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
 		radius: 0.0,
+		border: { width: 0.0, color: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } },
 		overflow: Visible,
 		floating: NoFloat,
 		image: NoImage,
 	}
 
-	## An empty string, 24 pixels high, opaque white, that breaks lines between
-	## words.
+	## An empty string in Atkinson Hyperlegible, 24 pixels high, opaque white,
+	## that breaks lines between words.
 	default_text : Text
-	default_text = { str: "", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words }
+	default_text = { str: "", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words, font: AtkinsonHyperlegible }
 
 	## A `default_text` that shows `str`.
 	label : Str -> Text
@@ -110,19 +124,25 @@ Ui := [].{
 	pad_all : F32 -> Padding
 	pad_all = |n| { left: n, right: n, top: n, bottom: n }
 
-	## The size of one line of `text` at `size`, in logical pixels, as the host
-	## measures it. A newline measures as `?`, so use `wrap` for more than one
+	## The size of one line of `text` at `size` in the default font, in logical
+	## pixels, as the host measures it. `measure_text` takes any font. A newline measures as `?`, so use `wrap` for more than one
 	## line. The host rounds `size` times the DPI scale to whole pixels, so a
 	## fractional size, or a whole size at a fractional DPI scale, can drift
 	## from the drawn text by a fraction of a pixel per character. Use
 	## whole-pixel sizes.
 	measure : Str, F32 -> { width : F32, height : F32 }
-	measure = |text, size| {
+	measure = |text, size| measure_text({ ..default_text, str: text, size })
+
+	## `measure` for the `str`, the `size` and the `font` of a Text.
+	measure_text : Text -> { width : F32, height : F32 }
+	measure_text = |{ str, size, font, .. }| {
+		face = Font.face(font)
 		scale = size / Font.bake_size
-		{ width: pen_width(text.to_utf8()) * scale, height: Font.line_height * scale }
+		{ width: pen_width(face, str.to_utf8()) * scale, height: face.line_height * scale }
 	}
 
-	## Cuts one line of `text` to `width` at `size` and ends it with `...`. A
+	## Cuts one line of `text` to `width` at `size` in the default font and ends
+	## it with `...`. `fit_text` takes any font. A
 	## string that fits comes back unchanged. The cut never leaves a space
 	## before the `...`. With no room for `...`, it gives `""`. Use a
 	## whole-pixel `size` and leave a few pixels of margin in `width`, because
@@ -131,91 +151,108 @@ Ui := [].{
 	## For example, a HUD line in a 420 pixel Panel:
 	## `Text({ ..Ui.label(Ui.fit(line, { size: 18.0, width: 416.0 })), size: 18.0, wrap: None })`
 	fit : Str, { size : F32, width : F32 } -> Str
-	fit = |text, { size, width }| {
-		scale = size / Font.bake_size
-		bytes = text.to_utf8()
-		if pen_width(bytes) * scale <= width {
-			return text
-		}
-		# The pen before byte i has walked the whole prefix of i bytes, so three
-		# dots from it sum the same floats as measure("${prefix}...", size).
-		var $pen = pen_start
-		var $kept = NoRoom
-		var $index = 0
-		var $prefix_end = Empty
-		for byte in bytes {
-			is_char_start = byte.bitwise_and(0xC0) != 0x80
-			if is_char_start and $prefix_end != Space {
-				dotted = pen_byte(pen_byte(pen_byte($pen, '.'), '.'), '.')
-				if dotted.x * scale <= width {
-					$kept = Prefix($index)
-				}
-			}
-			$pen = pen_byte($pen, byte)
-			$index = $index + 1
-			$prefix_end = if (byte == ' ') Space else Other
-		}
-		match $kept {
-			NoRoom => ""
-			Prefix(len) =>
-				match Str.from_utf8(bytes.sublist({ start: 0, len })) {
-					Ok(prefix) => "${prefix}..."
-					Err(_) => crash "Ui.fit: a cut at a character start is valid UTF-8"
-				}
-		}
-	}
+	fit = |text, { size, width }| fit_text({ ..default_text, str: text, size }, width).str
+
+	## `fit` for a Text of any font. It cuts the `str` and keeps the rest.
+	##
+	## For example, `Text(Ui.fit_text({ ..Ui.label(path), font: JetBrainsMono, size: 16.0, wrap: None }, 240.0))`
+	fit_text : Text, F32 -> Text
+	fit_text = |text, width| { ..text, str: fit_str(text, width) }
 
 	## The lines that the host draws for a `Words` Text of `text` at `size` in
-	## a Panel whose room for the text is `width`: the Panel width minus its
-	## padding. The host breaks lines at spaces and newlines with Clay's rule.
-	## A word wider than `width` takes a line of its own, and the other lines
-	## then wrap at that word's width. A line can end with a space, as Clay
-	## draws it.
+	## the default font, in a Panel whose room for the text is `width`: the
+	## Panel width minus its padding. The host breaks lines at spaces and
+	## newlines with Clay's rule. A word wider than `width` takes a line of its
+	## own, and the other lines then wrap at that word's width. A line can end
+	## with a space, as Clay draws it. `wrap_text` takes any font.
 	wrap : Str, { size : F32, width : F32 } -> List(Str)
-	wrap = |text, { size, width }| {
-		bytes = text.to_utf8()
-		{ pieces, min_width, preferred } = split_pieces(bytes, size / Font.bake_size)
-		# Clay shrinks a Text in a narrow parent, but not below its widest word,
-		# and not at all when the overflow is within its epsilon of 0.01.
-		overflow = width - preferred
-		box = if (overflow < -0.01) F32.max(min_width, preferred + overflow) else preferred
-		if preferred <= box and !text.contains("\n") {
-			return [text]
+	wrap = |text, { size, width }| wrap_text({ ..default_text, str: text, size }, width)
+
+	## `wrap` for a Text of any font. It reads the Text as `Words`.
+	wrap_text : Text, F32 -> List(Str)
+	wrap_text = |text, width| wrap_lines(text, width)
+}
+
+fit_str : Ui.Text, F32 -> Str
+fit_str = |{ str: text, size, font, .. }, width| {
+	face = Font.face(font)
+	scale = size / Font.bake_size
+	bytes = text.to_utf8()
+	if pen_width(face, bytes) * scale <= width {
+		return text
+	}
+	# The pen before byte i has walked the whole prefix of i bytes, so three
+	# dots from it sum the same floats as measure("${prefix}...", size).
+	var $pen = pen_start
+	var $kept = NoRoom
+	var $index = 0
+	var $prefix_end = Empty
+	for byte in bytes {
+		is_char_start = byte.bitwise_and(0xC0) != 0x80
+		if is_char_start and $prefix_end != Space {
+			dotted = pen_byte(face, pen_byte(face, pen_byte(face, $pen, '.'), '.'), '.')
+			if dotted.x * scale <= width {
+				$kept = Prefix($index)
+			}
 		}
-		var $lines = []
-		var $line_width = 0.0
-		var $line_len = 0
-		var $line_start = 0
-		for piece in pieces {
-			match piece {
-				Break({ start }) => {
+		$pen = pen_byte(face, $pen, byte)
+		$index = $index + 1
+		$prefix_end = if (byte == ' ') Space else Other
+	}
+	match $kept {
+		NoRoom => ""
+		Prefix(len) =>
+			match Str.from_utf8(bytes.sublist({ start: 0, len })) {
+				Ok(prefix) => "${prefix}..."
+				Err(_) => crash "Ui.fit: a cut at a character start is valid UTF-8"
+			}
+	}
+}
+
+wrap_lines : Ui.Text, F32 -> List(Str)
+wrap_lines = |{ str: text, size, font, .. }, width| {
+	bytes = text.to_utf8()
+	{ pieces, min_width, preferred } = split_pieces(Font.face(font), bytes, size / Font.bake_size)
+	# Clay shrinks a Text in a narrow parent, but not below its widest word,
+	# and not at all when the overflow is within its epsilon of 0.01.
+	overflow = width - preferred
+	box = if (overflow < -0.01) F32.max(min_width, preferred + overflow) else preferred
+	if preferred <= box and !text.contains("\n") {
+		return [text]
+	}
+	var $lines = []
+	var $line_width = 0.0
+	var $line_len = 0
+	var $line_start = 0
+	for piece in pieces {
+		match piece {
+			Break({ start }) => {
+				$lines = $lines.append(line_text(bytes, { start: $line_start, len: $line_len }, Trimmed))
+				$line_width = 0.0
+				$line_len = 0
+				$line_start = start
+			}
+			Word(word) => {
+				if $line_len > 0 and $line_width + word.width > box {
 					$lines = $lines.append(line_text(bytes, { start: $line_start, len: $line_len }, Trimmed))
 					$line_width = 0.0
 					$line_len = 0
-					$line_start = start
+					$line_start = word.start
 				}
-				Word(word) => {
-					if $line_len > 0 and $line_width + word.width > box {
-						$lines = $lines.append(line_text(bytes, { start: $line_start, len: $line_len }, Trimmed))
-						$line_width = 0.0
-						$line_len = 0
-						$line_start = word.start
-					}
-					if $line_len == 0 and word.width > box {
-						$lines = $lines.append(line_text(bytes, { start: word.start, len: word.len }, Whole))
-						$line_start = word.start + word.len
-					} else {
-						$line_width = $line_width + word.width
-						$line_len = $line_len + word.len
-					}
+				if $line_len == 0 and word.width > box {
+					$lines = $lines.append(line_text(bytes, { start: word.start, len: word.len }, Whole))
+					$line_start = word.start + word.len
+				} else {
+					$line_width = $line_width + word.width
+					$line_len = $line_len + word.len
 				}
 			}
 		}
-		if $line_len > 0 {
-			$lines = $lines.append(line_text(bytes, { start: $line_start, len: $line_len }, Whole))
-		}
-		$lines
 	}
+	if $line_len > 0 {
+		$lines = $lines.append(line_text(bytes, { start: $line_start, len: $line_len }, Whole))
+	}
+	$lines
 }
 
 # The pen walks a line the way font_pen_next does in engine/font.odin. x is in
@@ -227,17 +264,17 @@ pen_start = { x: 0.0, prev: LineStart }
 
 # Takes one byte of UTF-8. A character outside the font stands in as '?', so a
 # continuation byte adds nothing. The kern goes before the advance, as in the host.
-pen_byte : Pen, U8 -> Pen
-pen_byte = |pen, byte|
+pen_byte : Font.Face, Pen, U8 -> Pen
+pen_byte = |face, pen, byte|
 	if byte.bitwise_and(0xC0) == 0x80 {
 		pen
 	} else {
 		char = if (byte >= Font.first and byte <= Font.last) byte else '?'
 		kerned = match pen.prev {
 			LineStart => pen.x
-			After(prev) => pen.x + kern(prev, char)
+			After(prev) => pen.x + kern(face, prev, char)
 		}
-		{ x: kerned + advance(char), prev: After(char) }
+		{ x: kerned + advance(face, char), prev: After(char) }
 	}
 
 # A Word holds its trailing space, if it has one. A Break is a newline, and
@@ -246,9 +283,9 @@ Piece : [Word({ start : U64, len : U64, width : F32 }), Break({ start : U64 })]
 
 # Splits the text into Clay's measured words (clay.h, Clay__MeasureTextCached).
 # Each word is measured alone, then the space is added, in Clay's float order.
-split_pieces : List(U8), F32 -> { pieces : List(Piece), min_width : F32, preferred : F32 }
-split_pieces = |bytes, scale| {
-	space = pen_width([' ']) * scale
+split_pieces : Font.Face, List(U8), F32 -> { pieces : List(Piece), min_width : F32, preferred : F32 }
+split_pieces = |face, bytes, scale| {
+	space = pen_width(face, [' ']) * scale
 	var $pieces = []
 	var $start = 0
 	var $index = 0
@@ -258,7 +295,7 @@ split_pieces = |bytes, scale| {
 	for byte in bytes {
 		if byte == ' ' or byte == '\n' {
 			len = $index - $start
-			width = if (len > 0) pen_width(bytes.sublist({ start: $start, len })) * scale else 0.0
+			width = if (len > 0) pen_width(face, bytes.sublist({ start: $start, len })) * scale else 0.0
 			$min_width = F32.max(width, $min_width)
 			if byte == ' ' {
 				$pieces = $pieces.append(Word({ start: $start, len: len + 1, width: width + space }))
@@ -278,7 +315,7 @@ split_pieces = |bytes, scale| {
 	}
 	len = $index - $start
 	if len > 0 {
-		width = pen_width(bytes.sublist({ start: $start, len })) * scale
+		width = pen_width(face, bytes.sublist({ start: $start, len })) * scale
 		$pieces = $pieces.append(Word({ start: $start, len, width }))
 		$line = $line + width
 		$min_width = F32.max(width, $min_width)
@@ -300,22 +337,22 @@ line_text = |bytes, { start, len }, trim| {
 	}
 }
 
-pen_width : List(U8) -> F32
-pen_width = |bytes| bytes.fold(pen_start, pen_byte).x
+pen_width : Font.Face, List(U8) -> F32
+pen_width = |face, bytes| bytes.fold(pen_start, |pen, byte| pen_byte(face, pen, byte)).x
 
-advance : U8 -> F32
-advance = |char| match Font.advances.get((char - Font.first).to_u64()) {
+advance : Font.Face, U8 -> F32
+advance = |face, char| match face.advances.get((char - Font.first).to_u64()) {
 	Ok(found) => found
 	Err(_) => crash "Ui.advance: a font character is inside the table"
 }
 
-kern : U8, U8 -> F32
-kern = |first, second| match Font.kerns.get((first - Font.first).to_u64()) {
+kern : Font.Face, U8, U8 -> F32
+kern = |face, first, second| match face.kerns.get((first - Font.first).to_u64()) {
 	Ok(row) => row.find_first(|pair| pair.second == second).map_ok(|pair| pair.advance) ?? 0.0
 	Err(_) => crash "Ui.kern: a font character is inside the table"
 }
 
-expect Ui.label("Keys") == { str: "Keys", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words }
+expect Ui.label("Keys") == { str: "Keys", size: 24.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, wrap: Words, font: AtkinsonHyperlegible }
 
 expect Ui.label("") == Ui.default_text
 
@@ -333,6 +370,7 @@ expect Ui.panel(LeftTop, { x: 16.0, y: 16.0 }) == {
 	child_align: { x: Start, y: Start },
 	background: { r: 0.0, g: 0.0, b: 0.0, a: 0.5 },
 	radius: 8.0,
+	border: { width: 0.0, color: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } },
 	overflow: Visible,
 	floating: Float({ to: Window, attach: LeftTop, on: LeftTop, offset: { x: 16.0, y: 16.0 } }),
 	image: NoImage,
@@ -353,6 +391,18 @@ expect {
 	av_kern : F32
 	av_kern = -1.7290323
 	Ui.measure("AV", 32.0).width == a + av_kern + 15.2 and Ui.measure("AB", 32.0).width == a + 15.974194
+}
+
+## A monospaced font gives every character one width: 600 of the 1320 units in a line.
+expect {
+	mono = |str| Ui.measure_text({ ..Ui.label(str), font: JetBrainsMono, size: 32.0 })
+	mono("iiii") == mono("AVWA") and mono("i") == { width: 14.545454, height: 32.0 }
+}
+
+## fit_text cuts with the widths of its font and keeps the other fields.
+expect {
+	text = { ..Ui.label("Hello world"), font: JetBrainsMono, size: 16.0, wrap: None }
+	Ui.fit_text(text, Ui.measure_text({ ..text, str: "Hello..." }).width) == { ..text, str: "Hello..." }
 }
 
 ## An empty string is zero wide and one line high.

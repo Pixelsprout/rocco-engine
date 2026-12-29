@@ -40,7 +40,7 @@ Widget := [].{
 
 	## One line of `str` in the look's size and text colour. It does not wrap.
 	label : Look, Str -> Ui.Node
-	label = |look, str| Text({ str, size: look.size, color: look.text, wrap: None })
+	label = |look, str| Text({ ..Ui.label(str), size: look.size, color: look.text, wrap: None })
 }
 
 look : Widget.Look
@@ -62,4 +62,4 @@ expect Widget.hit({ ..Seam.results, ui: { over: [11, 3], scroll: [] } }) == Over
 expect Widget.hit(Seam.results) == Nowhere
 
 ## A label is one line of text in the look's size and colour.
-expect Widget.label(look, "Go") == Text({ str: "Go", size: 18.0, color: look.text, wrap: None })
+expect Widget.label(look, "Go") == Text({ str: "Go", size: 18.0, color: look.text, wrap: None, font: AtkinsonHyperlegible })

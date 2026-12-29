@@ -360,7 +360,7 @@ The area of a projected triangle carrying a sign, computed as one [cross product
 
 ## SDF text {#sdf-text}
 
-Text drawn from a signed distance field: a texture that stores, for each texel, the distance to the nearest glyph edge instead of the glyph's coverage. The fragment shader turns distance into alpha with a `smoothstep` around the edge. So one atlas baked at one size draws sharp at many sizes, where a coverage atlas blurs when scaled up. It costs a little shader work and loses sharp corners at very large sizes. stb_truetype bakes one glyph at a time with `stbtt_GetCodepointSDF`. This engine bakes one font, ASCII 32 to 126, into `engine/font_baked.odin`, and [Clay](#clay) lays out the text.
+Text drawn from a signed distance field: a texture that stores, for each texel, the distance to the nearest glyph edge instead of the glyph's coverage. The fragment shader turns distance into alpha with a `smoothstep` around the edge. So one atlas baked at one size draws sharp at many sizes, where a coverage atlas blurs when scaled up. It costs a little shader work and loses sharp corners at very large sizes. stb_truetype bakes one glyph at a time with `stbtt_GetCodepointSDF`. This engine bakes three fonts, ASCII 32 to 126, into one atlas in `engine/font_baked.odin`, and [Clay](#clay) lays out the text.
 
 ## Shader {#shader}
 

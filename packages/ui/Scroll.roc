@@ -13,7 +13,7 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content
 
 	## A Scroll at the top, with no sizes yet. `id` tags the Scroll Panel and
 	## `thumb` tags the scrollbar thumb. `line` is the pixels per wheel step:
-	## give the height of one row. With the engine's one font, a Text's line
+	## give the height of one row. In every font, a Text's line
 	## height is its size. `StickToBottom` starts at the bottom.
 	new : { id : U64, thumb : U64, line : F32, stick : [StickToBottom, NoStick] } -> Scroll
 	new = |{ id, thumb, line, stick }| {
