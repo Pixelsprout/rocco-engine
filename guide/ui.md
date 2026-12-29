@@ -579,6 +579,10 @@ clicks = |input, results| if MouseButton.released(input, Left) and List.contains
 Give each tagged Panel its own id. If two Panels share an id, the host logs
 once and only the first Panel is ever in `over`.
 
+`results.ui.corner` is the top-left corner of the first Panel in `over`. Take
+it from `input.pointer` to know where in the Panel the pointer is, such as
+which character of a text a press lands on.
+
 A floating Panel hides the Panels under it when it, or any Panel inside it, has
 an id. So an open menu over a button gives only the menu's ids, and a click
 on a menu item does not also reach the button. A floating Panel with no

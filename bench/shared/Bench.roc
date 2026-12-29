@@ -38,7 +38,7 @@ Bench := [].{
 	spread = |s, limit| ((s.shr_zf_wrap(40) % 1000).to_f32() / 500.0 - 1.0) * limit
 
 	no_args : Config
-	no_args = { seed: 0, assets: [], args: [] }
+	no_args = { seed: 0, assets: [], args: [], system: Other }
 
 	with_n : U64 -> Config
 	with_n = |n| { ..no_args, args: [n.to_str()] }

@@ -30,6 +30,7 @@ foreign env {
 	rocco_web_args :: proc(out: [^]u8, size: i32) ---
 	rocco_web_fetch :: proc(path: cstring) ---
 	rocco_web_copy :: proc(text: cstring) -> i32 ---
+	rocco_web_system :: proc() -> Person_System ---
 	rocco_web_paste_guard_open :: proc(limit: i32) ---
 	rocco_web_paste_guard_close :: proc() ---
 	access :: proc(path: cstring, mode: i32) -> i32 ---
@@ -71,6 +72,10 @@ platform_clipboard_put :: proc(text: cstring) -> bool {
 
 platform_clipboard_owned :: proc() -> bool {
 	return false
+}
+
+platform_person_system :: proc() -> Person_System {
+	return rocco_web_system()
 }
 
 // sokol puts a whole paste on the wasm stack before it cuts it, so the page

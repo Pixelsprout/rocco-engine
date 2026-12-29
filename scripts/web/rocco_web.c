@@ -92,6 +92,14 @@ EM_JS(int, rocco_web_copy, (const char *text), {
 	return took ? 1 : 0;
 });
 
+// The Roc_Init_Arg0_System of the person: 0 is MacOS, 1 is Other, 2 is Windows.
+// An iPad has a Mac's keys, and a browser can name an iPad a Mac.
+EM_JS(uint8_t, rocco_web_system, (void), {
+	var data = navigator.userAgentData;
+	var name = (data && data.platform) || navigator.platform || "";
+	return /^(mac|ip)/i.test(name) ? 0 : /^win/i.test(name) ? 2 : 1;
+});
+
 // Runs before sokol's paste listener. A paste of more than limit bytes of
 // UTF-8 stops here.
 EM_JS(void, rocco_web_paste_guard_open, (int limit), {

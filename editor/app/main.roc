@@ -563,7 +563,7 @@ tap : Model, List(U64) -> Model
 tap = |model, over| tap_with(model, { input: press, over }).model
 
 tap_with : Model, { input : Vocabulary.Input, over : List(U64) } -> { model : Model, commands : List(Command) }
-tap_with = |model, { input, over }| step(model, input, { ..QueryResults.empty, ui: { over, scroll: [] } }, 0.01)
+tap_with = |model, { input, over }| step(model, input, { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over } }, 0.01)
 
 still : Vocabulary.Input
 still = { ..Input.empty, window: { width: 1440.0, height: 900.0 } }

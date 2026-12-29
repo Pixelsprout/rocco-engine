@@ -554,8 +554,30 @@ test_ui_hit_a_tagged_floating_panel_blocks_the_panels_under_it :: proc(t: ^testi
 	}
 
 	expect_over(t, ui_test_over(&f, roots, {65, 65}), {5})
+	testing.expect_value(t, f.ui.corner, [2]f32{60, 60})
 	expect_over(t, ui_test_over(&f, roots, {55, 55}), {4, 3})
 	expect_over(t, ui_test_over(&f, roots, {180, 180}), {1})
+}
+
+@(test)
+test_ui_corner_is_the_corner_of_the_innermost_tagged_panel :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	f.window.dpi = 2
+	outer := ui_tagged(1, 200, 200)
+	outer.pad = {left = 30, top = 20}
+	roots := []Element{ui_panel_of(outer, ui_panel_of(ui_tagged(2, 100, 100), ui_panel_of(ui_rect(50, 50))))}
+
+	cases := []struct {
+		pos, want: [2]f32,
+	}{{{40, 40}, {30, 20}}, {{10, 10}, {0, 0}}, {{100, 90}, {30, 20}}, {{300, 300}, {0, 0}}}
+	for c in cases {
+		ui_test_over(&f, roots, c.pos)
+		testing.expect_value(t, f.ui.corner, c.want)
+	}
 }
 
 @(test)

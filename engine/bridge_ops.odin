@@ -20,7 +20,7 @@ import "core:strings"
 // 13: the step reply gained loaded.
 // 14: step takes text and paste, inject takes them as events, and commands
 // gained Copy.
-BRIDGE_PROTOCOL :: 14
+BRIDGE_PROTOCOL :: 15
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.

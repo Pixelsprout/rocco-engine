@@ -376,7 +376,7 @@ left = MouseButton.code(Left)
 click = { ..Input.empty, pointer: { ..Input.empty.pointer, pressed: [left], released: [left] } }
 
 over : List(U64) -> Vocabulary.QueryResults
-over = |ids| { ..QueryResults.empty, ui: { over: ids, scroll: [] } }
+over = |ids| { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over: ids } }
 
 start = init(Config.empty).model
 

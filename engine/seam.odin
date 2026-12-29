@@ -341,6 +341,9 @@ seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
 	placements := make([]Prefab_Placement, len(groups), context.temp_allocator)
 	for g, i in groups {
 		p := Prefab_Placement{id = g.id, pos = seam_save_vec3(g.pos), scale = seam_save_vec3(g.scale)}
+		if g.name.tag == .Set {
+			p.name = roc_str_string(&groups[i].name.payload.set)
+		}
 		if g.rot.tag == .Set {
 			rot := g.rot.payload.set
 			p.rot = [4]f32{rot.x, rot.y, rot.z, rot.w}

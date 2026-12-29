@@ -179,9 +179,10 @@ Roc_Init_Arg0 :: struct {
 	seed: u64,
 	args: Roc_List(Roc_Str),
 	assets: Roc_List(Roc_Str),
+	system: Roc_Init_Arg0_System,
 }
 
-#assert(size_of(Roc_Init_Arg0) == (56 when ROC_POINTER_64 else 32))
+#assert(size_of(Roc_Init_Arg0) == (64 when ROC_POINTER_64 else 40))
 #assert(align_of(Roc_Init_Arg0) == 8)
 #assert(offset_of(Roc_Init_Arg0, seed) == 0)
 #assert(size_of(type_of(Roc_Init_Arg0{}.seed)) == 8)
@@ -189,6 +190,17 @@ Roc_Init_Arg0 :: struct {
 #assert(size_of(type_of(Roc_Init_Arg0{}.args)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Init_Arg0, assets) == (32 when ROC_POINTER_64 else 20))
 #assert(size_of(type_of(Roc_Init_Arg0{}.assets)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Arg0, system) == (56 when ROC_POINTER_64 else 32))
+#assert(size_of(type_of(Roc_Init_Arg0{}.system)) == 1)
+
+Roc_Init_Arg0_System :: enum u8 {
+	MacOS = 0,
+	Other = 1,
+	Windows = 2,
+}
+
+#assert(size_of(Roc_Init_Arg0_System) == 1)
+#assert(align_of(Roc_Init_Arg0_System) == 1)
 
 Roc_Init :: struct {
 	commands: Roc_List(Roc_Init_Commands),
@@ -335,21 +347,42 @@ Roc_Init_Commands_SavePrefab :: struct {
 
 Roc_Init_Commands_SavePrefab_Groups :: struct {
 	id: u64,
+	name: Roc_Init_Commands_SavePrefab_Groups_Name,
 	pos: Roc_Init_Commands_SavePrefab_Groups_Pos,
 	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
 	scale: Roc_Init_Commands_SavePrefab_Groups_Pos,
 }
 
-#assert(size_of(Roc_Init_Commands_SavePrefab_Groups) == 64)
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups) == (96 when ROC_POINTER_64 else 80))
 #assert(align_of(Roc_Init_Commands_SavePrefab_Groups) == 8)
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, id) == 0)
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.id)) == 8)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, pos) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, name) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.name)) == (32 when ROC_POINTER_64 else 16))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, pos) == (40 when ROC_POINTER_64 else 24))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.pos)) == 16)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, rot) == 24)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, rot) == (56 when ROC_POINTER_64 else 40))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.rot)) == 20)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, scale) == 44)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, scale) == (76 when ROC_POINTER_64 else 60))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.scale)) == 16)
+
+Roc_Init_Commands_SavePrefab_Groups_Name_Tag :: enum u8 {
+	Keep = 0,
+	Set = 1,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Name_Payload :: struct #raw_union {
+	set: Roc_Str,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Name :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Groups_Name_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Groups_Name_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups_Name) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Groups_Name) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Name, tag) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Init_Commands_SavePrefab_Groups_Pos_Tag :: enum u8 {
 	Keep = 0,
@@ -421,6 +454,7 @@ Roc_Init_Commands_Tell :: struct {
 #assert(size_of(type_of(Roc_Init_Commands_Tell{}.port)) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Launch_Arg0 :: Roc_Init_Arg0
+Roc_Launch_Arg0_System :: Roc_Init_Arg0_System
 Roc_Launch :: struct {
 	assets: Roc_Str,
 	window: Roc_Launch_Window,
@@ -1250,7 +1284,7 @@ Roc_Step_Arg2 :: struct {
 	ui: Roc_Step_Arg2_Ui,
 }
 
-#assert(size_of(Roc_Step_Arg2) == (144 when ROC_POINTER_64 else 72))
+#assert(size_of(Roc_Step_Arg2) == (152 when ROC_POINTER_64 else 80))
 #assert(align_of(Roc_Step_Arg2) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg2, contacts) == 0)
 #assert(size_of(type_of(Roc_Step_Arg2{}.contacts)) == (24 when ROC_POINTER_64 else 12))
@@ -1261,7 +1295,7 @@ Roc_Step_Arg2 :: struct {
 #assert(offset_of(Roc_Step_Arg2, rays) == (72 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Step_Arg2{}.rays)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Step_Arg2, ui) == (96 when ROC_POINTER_64 else 48))
-#assert(size_of(type_of(Roc_Step_Arg2{}.ui)) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Step_Arg2{}.ui)) == (56 when ROC_POINTER_64 else 32))
 
 Roc_Step_Arg2_Contacts :: struct {
 	a: u64,
@@ -1327,14 +1361,17 @@ Roc_Step_Arg2_Rays_Point :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Arg2_Ui :: struct {
 	over: Roc_List(u64),
 	scroll: Roc_List(Roc_Step_Arg2_Ui_Scroll),
+	corner: Roc_Step_Arg1_Gamepads_LeftStick,
 }
 
-#assert(size_of(Roc_Step_Arg2_Ui) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(Roc_Step_Arg2_Ui) == (56 when ROC_POINTER_64 else 32))
 #assert(align_of(Roc_Step_Arg2_Ui) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg2_Ui, over) == 0)
 #assert(size_of(type_of(Roc_Step_Arg2_Ui{}.over)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Step_Arg2_Ui, scroll) == (24 when ROC_POINTER_64 else 12))
 #assert(size_of(type_of(Roc_Step_Arg2_Ui{}.scroll)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg2_Ui, corner) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Step_Arg2_Ui{}.corner)) == 8)
 
 Roc_Step_Arg2_Ui_Scroll :: struct {
 	id: u64,
@@ -1353,6 +1390,7 @@ Roc_Step_Arg2_Ui_Scroll :: struct {
 
 Roc_Step_Arg2_Ui_Scroll_Content :: Roc_Step_Arg1_Window
 Roc_Step_Arg2_Ui_Scroll_View :: Roc_Step_Arg1_Window
+Roc_Step_Arg2_Ui_Corner :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_Step :: Roc_Init
 Roc_Step_Commands :: Roc_Init_Commands
 Roc_Step_Commands_Burst :: Roc_Init_Commands_Burst
@@ -1363,6 +1401,7 @@ Roc_Step_Commands_Play_At_At :: Roc_Init_Commands_Play_At_At
 Roc_Step_Commands_Play_At_At_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab :: Roc_Init_Commands_SavePrefab
 Roc_Step_Commands_SavePrefab_Groups :: Roc_Init_Commands_SavePrefab_Groups
+Roc_Step_Commands_SavePrefab_Groups_Name :: Roc_Init_Commands_SavePrefab_Groups_Name
 Roc_Step_Commands_SavePrefab_Groups_Pos :: Roc_Init_Commands_SavePrefab_Groups_Pos
 Roc_Step_Commands_SavePrefab_Groups_Pos_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab_Groups_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
@@ -3007,6 +3046,17 @@ roc_init_commands_saveprefab_decref :: proc(value: Roc_Init_Commands_SavePrefab)
 	roc_str_decref(value.prefab)
 }
 
+roc_init_commands_saveprefab_groups_decref :: proc(value: Roc_Init_Commands_SavePrefab_Groups) {
+	roc_init_commands_saveprefab_groups_name_decref(value.name)
+}
+
+roc_init_commands_saveprefab_groups_name_decref :: proc(value: Roc_Init_Commands_SavePrefab_Groups_Name) {
+	#partial switch value.tag {
+	case .Set:
+		roc_str_decref(value.payload.set)
+	}
+}
+
 roc_init_commands_tell_decref :: proc(value: Roc_Init_Commands_Tell) {
 	roc_str_decref(value.msg)
 	roc_str_decref(value.port)
@@ -3360,11 +3410,11 @@ roc_list_from_slice_roc_init_commands :: proc(elems: []Roc_Init_Commands) -> Roc
 }
 
 roc_list_decref_roc_init_commands_saveprefab_groups :: proc(list: Roc_List(Roc_Init_Commands_SavePrefab_Groups)) {
-	roc_list_decref_flat(list)
+	roc_list_decref_elements(list, roc_init_commands_saveprefab_groups_decref)
 }
 
 roc_list_from_slice_roc_init_commands_saveprefab_groups :: proc(elems: []Roc_Init_Commands_SavePrefab_Groups) -> Roc_List(Roc_Init_Commands_SavePrefab_Groups) {
-	return roc_list_from_slice_with(elems, false)
+	return roc_list_from_slice_with(elems, true)
 }
 
 roc_list_decref_roc_loaded_arg2 :: proc(list: Roc_List(Roc_Loaded_Arg2)) {
@@ -3646,6 +3696,8 @@ roc_decref :: proc {
 	roc_init_commands_decref,
 	roc_init_commands_load_decref,
 	roc_init_commands_saveprefab_decref,
+	roc_init_commands_saveprefab_groups_decref,
+	roc_init_commands_saveprefab_groups_name_decref,
 	roc_init_commands_tell_decref,
 	roc_launch_decref,
 	roc_launch_window_decref,

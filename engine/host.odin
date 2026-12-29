@@ -129,5 +129,5 @@ asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Im
 // launch and init get an equal Config. Each call consumes its own.
 @(private = "file")
 host_config :: proc(s: ^State, options: Host_Options) -> Config {
-	return config_make(options.seed, s.packs.on_disk, options.args)
+	return config_make(options.seed, s.packs.on_disk, options.args, person_system())
 }

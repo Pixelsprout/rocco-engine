@@ -194,21 +194,23 @@ node that has it.
 
 ### Save a Prefab
 
-An editing tool can write the Pose of a Group back into the Prefab file.
+An editing tool can write the name and the Pose of a Group back into the
+Prefab file.
 Send `SavePrefab` with the name of a loaded Prefab and the Groups to change.
-This one moves a Group and leaves its rotation and scale alone:
+This one moves a Group and leaves its name, rotation and scale alone:
 
 ```roc
 SavePrefab({
 	prefab: "prefab/village",
-	groups: [{ id, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep }],
+	groups: [{ id, name: Keep, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep }],
 })
 ```
 
-`id` is the Group's local id, the last id of its Path. A `Set` value is local
-to the parent node. The host changes only those fields in
+`id` is the Group's local id, the last id of its Path. A `Set` Pose is local
+to the parent node. A name can hold any text. The host writes it as a JSON
+string, and it does not check that another node has the same one. The host changes only those fields in
 `assets/prefabs/village.json`. The other nodes, the ids and the line layout
-stay as they are, so a diff shows only the placement.
+stay as they are, so a diff shows only the edit.
 
 Send `Set` only for the fields that the person changed. The host reads the
 file from disk when it saves, and `Keep` leaves what is there, so a scale

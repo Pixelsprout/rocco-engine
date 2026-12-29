@@ -27,7 +27,11 @@ Vocabulary := [].{
 	## - `assets`: the names of the asset files on disk, with no ids.
 	## - `args`: the words after the game's name on the command line, in the
 	##   order typed. The host does not parse them.
-	Config : { seed : U64, assets : List(Str), args : List(Str) }
+	## - `system`: whose shortcuts and editing keys the person expects, such as
+	##   Cmd+C on `MacOS` and Ctrl+C elsewhere. On the web it is the person's
+	##   system, not the server's. `Other` is Linux, and a web page that cannot
+	##   tell. Use it for keys only.
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other] }
 
 	## What your game decides before the window opens. The host reads a Launch
 	## once, before `init`, and never again. Start from `Launch.default`.
@@ -392,11 +396,14 @@ Vocabulary := [].{
 	##
 	## `ui.over` lists the tagged Panels under the pointer, innermost first, from
 	## the layout that the window last showed. A floating Panel that blocks the
-	## pointer hides the Panels under it. `ui.scroll` lists each tagged `Scroll`
-	## Panel with its `view` size and its `content` size in logical pixels. Both
+	## pointer hides the Panels under it. `ui.corner` is the top-left corner of
+	## the first Panel of `ui.over`, in logical window pixels, and (0, 0) while
+	## `ui.over` is empty. Take it from `Input.pointer` to get the place in that
+	## Panel. `ui.scroll` lists each tagged `Scroll`
+	## Panel with its `view` size and its `content` size in logical pixels. All
 	## arrive every step, with no Query, one step after the Scene that drew
 	## them.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
 
 	## A value in `Scene.queries` that asks the engine about the Colliders. The
 	## host runs it against that Scene and gives the QueryResults to the next
@@ -780,7 +787,7 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
-	## - `SavePrefab`: write placements of Groups into the file of a loaded
+	## - `SavePrefab`: write names and placements of Groups into the file of a loaded
 	##   Prefab, such as `prefab/village`. `id` is the Group's local id, the
 	##   last id of its Path. `Set` gives a field its value, local to the
 	##   parent, and `Keep` leaves what the file holds. The rest of the file
@@ -801,7 +808,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

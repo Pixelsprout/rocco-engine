@@ -12,6 +12,7 @@ package engine
 // id and Pose) and _1 (the children). A Draw's pose is a Draw_Pose, because the host's
 // Pose is a position and a rot.
 Config :: Roc_Init_Arg0
+Person_System :: Roc_Init_Arg0_System
 Launch :: Roc_Launch
 Window :: Roc_Launch_Window
 Msaa :: Roc_Launch_Window_Samples

@@ -169,7 +169,7 @@ expect view({ heard: [], aim: Idle }).queries == [Port.listen("echo")]
 
 released = { ..Input.empty, pointer: { ..Input.empty.pointer, released: [MouseButton.code(Left)] } }
 
-over_button = { ..QueryResults.empty, ui: { over: [7], scroll: [] } }
+over_button = { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over: [7] } }
 
 expect clicks(released, over_button) == [Port.tell("click", "7")]
 expect clicks(released, QueryResults.empty) == []

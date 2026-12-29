@@ -95,6 +95,15 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_copies :
 json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
 	json_key(b, "id", first = true)
 	strings.write_u64(b, group.id)
+	json_key(b, "name")
+	switch group.name.tag {
+	case .Keep:
+		json_write_tag(b, group.name.tag)
+	case .Set:
+		json_key(b, "Set", first = true)
+		json_write_roc_str(b, &group.name.payload.set)
+		strings.write_byte(b, '}')
+	}
 	json_key(b, "pos")
 	json_write_save_vec3(b, group.pos)
 	json_key(b, "rot")
@@ -250,6 +259,12 @@ json_write_query_results :: proc(b: ^strings.Builder, results: ^Query_Results) {
 json_write_ui_results :: proc(b: ^strings.Builder, ui: ^Ui_Results) {
 	json_key(b, "over", first = true)
 	json_write_ids(b, ui.over)
+	json_key(b, "corner")
+	json_key(b, "x", first = true)
+	json_write_f32(b, ui.corner.x)
+	json_key(b, "y")
+	json_write_f32(b, ui.corner.y)
+	strings.write_byte(b, '}')
 	json_key(b, "scroll")
 	json_write_list(b, ui.scroll, json_write_scroll_size)
 	strings.write_byte(b, '}')

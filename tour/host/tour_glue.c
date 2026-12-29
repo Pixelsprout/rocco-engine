@@ -13,13 +13,13 @@
 #include <string.h>
 
 #define ROC_TYPE(name, size) typedef struct { uint8_t b[size]; } name
-ROC_TYPE(Roc_Init_Arg0, 32);
+ROC_TYPE(Roc_Init_Arg0, 40);
 ROC_TYPE(Roc_Init, 16);
 ROC_TYPE(Roc_Launch, 80);
 ROC_TYPE(Roc_Str, 12);
 ROC_TYPE(Roc_List, 12);
 ROC_TYPE(Roc_Step_Arg1, 156);
-ROC_TYPE(Roc_Step_Arg2, 72);
+ROC_TYPE(Roc_Step_Arg2, 80);
 ROC_TYPE(Roc_View, 228);
 
 extern void roc_entrypoint_from_image(uint32_t entry, void *ops, void *ret, void *args, void *image, size_t image_len);
@@ -154,14 +154,14 @@ void roc_drop_model(void *model) {
 }
 
 Roc_Init roc_init(Roc_Init_Arg0 config) {
-	_Alignas(16) uint8_t args[32] = {0}, ret[sizeof(Roc_Init)] = {0};
+	_Alignas(16) uint8_t args[sizeof config] = {0}, ret[sizeof(Roc_Init)] = {0};
 	memcpy(args, &config, sizeof config);
 	call(E_INIT, ret, args);
 	RETURN(Roc_Init, ret);
 }
 
 Roc_Launch roc_launch(Roc_Init_Arg0 config) {
-	_Alignas(16) uint8_t args[32] = {0}, ret[sizeof(Roc_Launch)] = {0};
+	_Alignas(16) uint8_t args[sizeof config] = {0}, ret[sizeof(Roc_Launch)] = {0};
 	memcpy(args, &config, sizeof config);
 	call(E_LAUNCH, ret, args);
 	RETURN(Roc_Launch, ret);
