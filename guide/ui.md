@@ -190,6 +190,7 @@ The ui package also gives widgets, one module each. Import them as
 | [`TreeView`][TreeView] | A scrolling list of indented rows with one selected. |
 | [`Card`][Card] | A bordered Panel, with headings and sections to put in it. |
 | [`ValueField`][ValueField] | A box that shows one value. |
+| [`NumberField`][NumberField] | A box that shows a number and lets the person type another. |
 | [`Checkbox`][Checkbox] | A box with a label that turns on and off. |
 | [`Slider`][Slider] | A track with a thumb that picks a number. |
 | [`Split`][Split] | Two Panes with a handle between them to drag. |
@@ -248,12 +249,13 @@ step = |model, input, results, dt| {
 	events = List.join([pointer.events, keys.events])
 	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
-	menu = model.menu.update({ input, events, focus: keys.focus, menus: menus(model) })
+	number = model.number.update({ input, events, focus: keys.focus, fields: model.position, is_finished: False, dt })
+	menu = model.menu.update({ input, events, focus: number.focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
 	panes = model.panes.update({ input, results, size: lamp_size.width })
 	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
-	# An open menu and a focused Slider use the arrows.
-	is_taken = model.menu.is_open() or brightness.focus.is_on(brightness_ids.track)
+	# An open menu, the edit of a number and a focused Slider use the arrows.
+	is_taken = model.menu.is_open() or model.number.is_editing() or brightness.focus.is_on(brightness_ids.track)
 	arrows = model.repeat.update({ input, keys: if (is_taken) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		buttons: pointer.buttons,
@@ -275,6 +277,11 @@ step = |model, input, results, dt| {
 		pictures: if (is_clicked(pictures_item_id)) (if (model.pictures == Shown) Hidden else Shown) else model.pictures,
 		tabs: model.tabs.update(events),
 		tree: tree.tree,
+		number: number.number,
+		position: match number.applied {
+			Applied({ id, value }) => model.position.map(|field| if (field.id == id) { ..field, value } else field)
+			Unchanged => model.position
+		},
 		selected: match tree.selection {
 			Selected(id) => Selected(id)
 			Unchanged => model.selected
@@ -415,8 +422,8 @@ lamp_card = |model| {
 		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
 		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
 	} else {
-		axis = |str, color, value| ValueField.view(theme, { label: Label({ str, color }), value })
-		position = [axis("x", theme.error, "4.0"), axis("y", theme.success, "0.5"), axis("z", theme.accent, "-2.0")]
+		axes = [{ str: "x", color: theme.error }, { str: "y", color: theme.success }, { str: "z", color: theme.accent }]
+		position = model.position.map2(axes, |field, label| model.number.view({ field, label, width: 124.0, buttons, focus, theme }))
 		Widget.column(
 			12.0,
 			[
@@ -442,6 +449,36 @@ Panel. `Card.section` puts a caption over its children, and `Card.divided`
 draws a line above a section. A `ValueField` only shows its value. An axis or
 another mark has its own colour, which no role of the UI theme names, so you
 pass that colour in the label.
+
+### Number fields
+
+A `NumberField` lets the person type a number. Keep one in your Model for all
+the number fields of a UI, and keep the numbers themselves in your Model too.
+You give `update` a list of fields, each with an id and its number now, and it
+says when one of them has a new number. The Values tab of the example has
+three.
+
+A click on a field starts an edit with the caret at the end of the number.
+The characters come from [typed text](input.md#typed-text), so a minus and a
+period work on every keyboard layout. The field takes digits, a minus and a
+period, and ignores the rest. Left and Right move the caret, and Backspace and
+Delete remove a character. These four keys repeat while they are held.
+
+Enter applies the number and Escape goes back to the old one. A press elsewhere
+applies it. Tab applies it and starts an edit of the next field, if the ids of
+the fields are in the focus order. For a key of your own that should apply the
+number first, such as a save, set `is_finished` in the step of that key.
+
+While the text is not a finite number, the field has the error colour and
+nothing applies. Enter and Tab then keep the edit open, and a press elsewhere
+drops it. A field with the limit `AboveZero` refuses zero and less too.
+
+The box shows a number to a thousandth. If the person changes nothing, `update`
+gives no new number, so the digits that do not show are safe. The arrows, Space
+and Enter belong to the field during an edit: check `is_editing` before you
+read them for something else, as the example does for its level.
+
+The field has no selection, copy or paste.
 
 ### Checkboxes, sliders and split Panes
 
@@ -508,9 +545,11 @@ lamp_panes = |model| {
 
 The nested `Split` works on the other axis with its own handle id. A `Split`
 fills the Panel that you put it in. A Pane does not cut what is too large for
-it, so give it a minimum that its content fits in. If something else in your game depends on a Pane, such as a camera that aims at
-the middle of one, read the same `sizes`. The Editor does this for the Scene
-pane beside its Tree.
+it, so give it a minimum that its content fits in.
+
+If something else in your game depends on a Pane, such as a camera that aims
+at the middle of one, read the same `sizes`. The Editor does this for the
+Scene pane beside its Tree.
 
 ### Held keys
 
@@ -520,7 +559,8 @@ arrows with it. See [Repeat a held key](input.md#repeat-a-held-key).
 
 Up and Down also repeat in a tree. The arrows do not move along tabs or
 through a `Dropdown`: use Tab there. Nothing draws the focus of a tree or a
-`Scroll`. The widgets have no text input and no kinetic scrolling.
+`Scroll`. The widgets have no field for text other than a number,
+and no kinetic scrolling.
 
 ## UI themes
 
@@ -838,6 +878,7 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [TreeView]: https://pixelsprout.dev/projects/rocco/api/ui/TreeView/
 [Card]: https://pixelsprout.dev/projects/rocco/api/ui/Card/
 [ValueField]: https://pixelsprout.dev/projects/rocco/api/ui/ValueField/
+[NumberField]: https://pixelsprout.dev/projects/rocco/api/ui/NumberField/
 [Checkbox]: https://pixelsprout.dev/projects/rocco/api/ui/Checkbox/
 [Slider]: https://pixelsprout.dev/projects/rocco/api/ui/Slider/
 [Split]: https://pixelsprout.dev/projects/rocco/api/ui/Split/

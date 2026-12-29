@@ -1,4 +1,4 @@
-package [Accordion, Button, Card, Checkbox, Dropdown, Focus, KeyRepeat, MenuBar, Scroll, Slider, Split, Tabs, TreeView, Ui, ValueField, Widget] {}
+package [Accordion, Button, Card, Checkbox, Dropdown, Focus, KeyRepeat, MenuBar, NumberField, Scroll, Slider, Split, Tabs, TreeView, Ui, ValueField, Widget] {}
 
 import Accordion
 import Button
@@ -8,6 +8,7 @@ import Dropdown
 import Focus
 import KeyRepeat
 import MenuBar
+import NumberField
 import Scroll
 import Slider
 import Split

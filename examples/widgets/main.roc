@@ -13,6 +13,7 @@ import ui.Dropdown
 import ui.Focus
 import ui.KeyRepeat
 import ui.MenuBar
+import ui.NumberField
 import ui.Scroll
 import ui.Slider
 import ui.Split
@@ -45,6 +46,8 @@ Model : {
 	pictures : [Shown, Hidden],
 	tabs : Tabs,
 	tree : TreeView,
+	number : NumberField,
+	position : List(NumberField.Field),
 	selected : [NoSelection, Selected(U64)],
 	tool : U64,
 	lit : Checkbox,
@@ -103,6 +106,10 @@ tools = [{ id: 35, image: 0 }, { id: 36, image: 1 }, { id: 37, image: 2 }]
 
 tree_id : U64
 tree_id = 40
+
+# The x, the y and the z of the Values tab.
+start_position : List(NumberField.Field)
+start_position = [{ id: 50, value: 4.0, limit: NoLimit }, { id: 51, value: 0.5, limit: NoLimit }, { id: 52, value: -2.0, limit: NoLimit }]
 
 lit_id : U64
 lit_id = 70
@@ -182,6 +189,8 @@ init = |_config| {
 		pictures: Shown,
 		tabs: Tabs.new({ tabs: [{ id: tree_tab_id, label: "Tree" }, { id: values_tab_id, label: "Values" }], selected: tree_tab_id }),
 		tree: TreeView.new({ id: tree_id, thumb: tree_id + 1 }),
+		number: NumberField.idle,
+		position: start_position,
 		selected: NoSelection,
 		tool: 35,
 		lit: Checkbox.new({ id: lit_id, mark: Checked }),
@@ -195,6 +204,10 @@ init = |_config| {
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, manifest| { ..model, sheet: Image.resolve(manifest, "image/sheet") }
 
+# An open menu uses the arrows, so Tab does not start an edit under it.
+number_ids : Model -> List(U64)
+number_ids = |model| if (model.tabs.selected() == values_tab_id and !model.menu.is_open()) model.position.map(|field| field.id) else []
+
 focus_order : Model -> List(U64)
 focus_order = |model| List.join([
 	[add_id],
@@ -203,7 +216,9 @@ focus_order = |model| List.join([
 	model.menu.focus_order(menus(model)),
 	tools.map(|tool| tool.id),
 	model.tabs.focus_order(),
-	[tree_id, lit_id, brightness_ids.track],
+	[tree_id],
+	number_ids(model),
+	[lit_id, brightness_ids.track],
 ])
 
 # region: widgets-step
@@ -214,12 +229,13 @@ step = |model, input, results, dt| {
 	events = List.join([pointer.events, keys.events])
 	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
-	menu = model.menu.update({ input, events, focus: keys.focus, menus: menus(model) })
+	number = model.number.update({ input, events, focus: keys.focus, fields: model.position, is_finished: False, dt })
+	menu = model.menu.update({ input, events, focus: number.focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
 	panes = model.panes.update({ input, results, size: lamp_size.width })
 	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
-	# An open menu and a focused Slider use the arrows.
-	is_taken = model.menu.is_open() or brightness.focus.is_on(brightness_ids.track)
+	# An open menu, the edit of a number and a focused Slider use the arrows.
+	is_taken = model.menu.is_open() or model.number.is_editing() or brightness.focus.is_on(brightness_ids.track)
 	arrows = model.repeat.update({ input, keys: if (is_taken) [] else [Key.code(Left), Key.code(Right)], dt })
 	next = {
 		buttons: pointer.buttons,
@@ -241,6 +257,11 @@ step = |model, input, results, dt| {
 		pictures: if (is_clicked(pictures_item_id)) (if (model.pictures == Shown) Hidden else Shown) else model.pictures,
 		tabs: model.tabs.update(events),
 		tree: tree.tree,
+		number: number.number,
+		position: match number.applied {
+			Applied({ id, value }) => model.position.map(|field| if (field.id == id) { ..field, value } else field)
+			Unchanged => model.position
+		},
 		selected: match tree.selection {
 			Selected(id) => Selected(id)
 			Unchanged => model.selected
@@ -343,8 +364,8 @@ lamp_card = |model| {
 		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
 		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
 	} else {
-		axis = |str, color, value| ValueField.view(theme, { label: Label({ str, color }), value })
-		position = [axis("x", theme.error, "4.0"), axis("y", theme.success, "0.5"), axis("z", theme.accent, "-2.0")]
+		axes = [{ str: "x", color: theme.error }, { str: "y", color: theme.success }, { str: "z", color: theme.accent }]
+		position = model.position.map2(axes, |field, label| model.number.view({ field, label, width: 124.0, buttons, focus, theme }))
 		Widget.column(
 			12.0,
 			[
@@ -530,4 +551,12 @@ expect {
 	held = step(start, at(226.0, [left]), over([panes_id]), 0.0).model
 	wide = step(held, at(276.0, []), over([]), 0.0).model
 	[start, wide].map(|model| slider_width(model.panes)) == [183.0, 233.0]
+}
+
+## Click a field, type and press Tab: the number applies and the edit goes on in the next field. The arrows move the caret and not the level.
+expect {
+	values = step(start, click, over([values_tab_id]), 0.0).model
+	typed = step(step(values, click, over([50]), 0.0).model, { ..Input.empty, text: "5" }, QueryResults.empty, 0.0).model
+	next = press_keys(press_keys(typed, [Left, Backspace, Tab]), [Enter])
+	(next.position.map(|field| field.value), next.focus, next.number.is_editing(), next.level) == ([4.5, 0.5, -2.0], Focus.on(51), False, 0)
 }
