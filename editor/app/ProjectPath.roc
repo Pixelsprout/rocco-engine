@@ -22,8 +22,8 @@ ProjectPath := [].{
 	}
 
 	## The whole path of one that starts at the folder `from`, such as the start
-	## argument `examples/village`. A `..` after a name is `NotFull`, because the
-	## name can be a link to another place.
+	## argument `examples/village`. A `..` stays, because the name before it can be
+	## a link to another place, which only the host knows.
 	whole : Str, { from : Str, system : Widget.System } -> Try(Str, [Empty, NoHome, NotFull])
 	whole = |text, { from, system }| match read(text, system) {
 		Err(NotFull) => {
@@ -32,13 +32,10 @@ ProjectPath := [].{
 			# Windows reads \a and C:a from the current drive.
 			is_drive = is_windows and (path.starts_with("\\") or path.starts_with("/") or path.contains(":"))
 			names = (if (is_windows) parts(path) else path.split_on("/")).drop_if(|part| part == "" or part == ".")
-			ups = names.take_first(names.find_first_index(|part| part != "..") ?? names.len())
-			rest = names.drop_first(ups.len())
-			if from == "" or is_drive or rest.contains("..") {
+			if from == "" or is_drive {
 				Err(NotFull)
 			} else {
-				top = ups.fold(from, |folder, _| parent(folder))
-				Ok(rest.fold(drop_end(top), |folder, part| inside(folder, { name: part, system })))
+				Ok(names.fold(drop_end(from), |folder, part| inside(folder, { name: part, system })))
 			}
 		}
 		done => done
@@ -196,17 +193,16 @@ expect {
 ## A relative path starts at the folder of the start. A full one stays as it is.
 expect {
 	from = |folder, system| |text| ProjectPath.whole(text, { from: folder, system })
-	texts = ["examples/village", "./examples//village/", ".", "..", "../../other", "../../../../..", "/games/orchard"]
-	texts.map(from("/home/pip/rocco", MacOS)) == [Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco"), Ok("/home/pip"), Ok("/home/other"), Ok("/"), Ok("/games/orchard")]
-		and ["games", "../games"].map(from("/", Other)) == [Ok("/games"), Ok("/games")]
-		and ["examples/village", "..\\orchard", "a\\b", "D:\\games"].map(from("C:\\rocco", Windows)) == [Ok("C:\\rocco\\examples\\village"), Ok("C:\\orchard"), Ok("C:\\rocco\\a\\b"), Ok("D:\\games")]
+	texts = ["examples/village", "./examples//village/", ".", "../../x/../other", "/games/orchard"]
+	texts.map(from("/home/pip/rocco", MacOS)) == [Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco/examples/village"), Ok("/home/pip/rocco"), Ok("/home/pip/rocco/../../x/../other"), Ok("/games/orchard")]
+		and ["games", "../games"].map(from("/", Other)) == [Ok("/games"), Ok("/../games")]
+		and ["examples/village", "..\\orchard", "a\\b", "D:\\games"].map(from("C:\\rocco", Windows)) == [Ok("C:\\rocco\\examples\\village"), Ok("C:\\rocco\\..\\orchard"), Ok("C:\\rocco\\a\\b"), Ok("D:\\games")]
 }
 
-## A path stays without a whole one when no folder is known, after a link, or on another drive of Windows.
+## A path has no whole one when no folder is known, or on another drive of Windows.
 expect {
 	windows = ["\\games", "/games", "D:games"].map(|text| ProjectPath.whole(text, { from: "C:\\rocco", system: Windows }))
-	others = [("games", ""), ("a/../b", "/home/pip")].map(|(text, from)| ProjectPath.whole(text, { from, system: MacOS }))
-	List.join([windows, others]) == List.repeat(Err(NotFull), 5) and ProjectPath.whole("~/games", { from: "/home/pip", system: MacOS }) == Err(NoHome)
+	(windows, ProjectPath.whole("games", { from: "", system: MacOS }), ProjectPath.whole("~/games", { from: "/home/pip", system: MacOS })) == (List.repeat(Err(NotFull), 3), Err(NotFull), Err(NoHome))
 }
 
 ## A search text is a path only by its start.

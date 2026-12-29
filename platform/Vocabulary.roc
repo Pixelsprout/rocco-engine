@@ -324,15 +324,17 @@ Vocabulary := [].{
 	## What a `CheckFolder` found.
 	##
 	## - `Missing`: the path does not exist, or it is not a folder.
-	## - `Empty`: the folder holds nothing.
-	## - `HasAssets`: the folder holds a folder with the name `assets`.
-	## - `HasFiles`: the folder holds something, also a hidden file, but no
-	##   `assets` folder.
+	## - `Found`: `real` is the real path of the folder: it has no link and no
+	##   `..` in it, and the letter case of the disk. So two paths of one folder
+	##   give the same `real`. `holds` says what is in the folder:
+	##   - `Nothing`: it is empty.
+	##   - `Assets`: a folder with the name `assets`.
+	##   - `Files`: something, also a hidden file, but no `assets` folder.
 	## - `Failed(BadPath)`: the path is not absolute, or it holds a zero byte.
 	## - `Failed(NotSupported)`: a web page cannot look at a folder.
 	## - `Failed(Unreadable)`: the system did not let the host look. The `Str`
 	##   says why.
-	FolderCheck : [Missing, Empty, HasAssets, HasFiles, Failed([BadPath, NotSupported, Unreadable(Str)])]
+	FolderCheck : [Missing, Found({ real : Str, holds : [Nothing, Assets, Files] }), Failed([BadPath, NotSupported, Unreadable(Str)])]
 
 	## Why a `MakeProject` made nothing. A folder that was there is as it was.
 	##

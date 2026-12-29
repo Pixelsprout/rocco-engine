@@ -31,13 +31,13 @@ project_make :: proc(assets_dir: string, order: Project_Order) -> Project_Answer
 	parent, last := project_split(order.folder, person)
 	look, look_err := system.look_at_folder(parent)
 	if look_err != nil { return project_failure(look_err) }
-	if look == .Missing { return {problem = .No_Parent} }
+	if look.holds == .Missing { return {problem = .No_Parent} }
 	info, info_err := system.lstat(order.folder, context.temp_allocator)
 	if info_err == nil {
 		if info.type != .Directory { return {problem = .Not_Empty} }
 		look, look_err = system.look_at_folder(order.folder)
 		if look_err != nil { return project_failure(look_err) }
-		if look != .Empty { return {problem = .Not_Empty} }
+		if look.holds != .Nothing { return {problem = .Not_Empty} }
 	} else if info_err != .Not_Exist {
 		return project_failure(info_err)
 	}

@@ -188,12 +188,15 @@ the rules of the copy.
 ### The list of projects
 
 The Editor also remembers a project that you open from the command line. The list
-keeps the full path, so `editor/app/editor.bin examples/village` opens the same
-folder later from any place.
+keeps the real path of the folder, so `editor/app/editor.bin examples/village`
+opens the same folder later from any place. A path through a link or with a `..`
+is the same project. The list keeps the last Prefab that opened. If the Editor
+cannot remember a project, the menu bar says why.
 
 The list and the UI theme are in the [Store](../../guide/saving.md) with the name
-`editor`. Each project has a value of its own, so two open Editors keep each
-other's projects. The last Editor to change the UI theme wins.
+`editor`. Each project has values of its own, so two open Editors keep each
+other's projects, and neither puts back one that the other removed. The last
+Editor to change the UI theme wins.
 [Recents.roc](Recents.roc) describes the value. The Editor never writes over a
 value that it cannot read or that a newer Editor wrote, and the menu bar says how
 many there are. A window shows the list as it was when that window opened.

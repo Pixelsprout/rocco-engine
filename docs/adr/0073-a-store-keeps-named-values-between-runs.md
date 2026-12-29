@@ -64,8 +64,12 @@ on each machine.
 ### What a folder is
 
 - `CheckFolder(path)` asks about one absolute path. `Input.folders` gives
-  `Missing`, `Empty`, `HasAssets`, `HasFiles` or `Failed` with a reason, beside
-  the path. It names no file and reads no file.
+  `Missing`, `Found` or `Failed` with a reason, beside the path. It names no file
+  and reads no file.
+- `Found` says if the folder holds nothing, an `assets` folder or other files. It
+  also gives the real path: no link, no `..`, and the letter case of the disk. So
+  two paths of one folder give one real path. A game cannot find it from the text,
+  because only the system knows its links.
 - The host looks at each folder on a thread of its own, at most 16 together. A
   drive that does not answer can hold a call for minutes. It holds up no Frame,
   no Load and no other folder.
@@ -104,6 +108,26 @@ on each machine.
   has a name that is not UTF-8.
 - A replay log holds the Config, and thus this path.
 
+### Two runs with one Store
+
+- The Store has no lock and no read after the start. So `Config.saved` is as old
+  as the start of the run, and `SaveValue` replaces a value without a look at it.
+  If two runs write one key, the later write wins.
+- So a program must write only what it knows is new, and give each fact a key of
+  its own. The Editor does this for a project:
+  - It writes the value of the project only when it opens the project. An Editor
+    that is open for a while cannot bring back its older time.
+  - The last Prefab has another key, which is no project alone. So a change of the
+    Prefab cannot put back a project that another Editor removed.
+  - The key follows the real path. If two old values have one real path, the
+    Editor keeps the newer one and removes the other.
+- These limits stay:
+  - If an Editor opens a project at the moment when another one removes it, the
+    project stays or goes by the order of the writes.
+  - The launcher shows the list as it was when it started.
+  - After a remove, a Prefab change in another Editor leaves a value of a few bytes
+    in the Store. The next open of that project uses it.
+
 ## Considered options
 
 - One file for all values. Rejected: one bad byte loses every value, and two
@@ -115,7 +139,9 @@ on each machine.
 - An error in place of a kept value in a Lockstep run. Rejected: the game would
   take other steps than in a real run.
 - A list of the names in a folder. Rejected: a game could then read the disk of
-  the person. The launcher needs only four answers.
+  the person. The launcher needs only a few answers.
+- A lock, or a write that fails if the value changed. Rejected for now: each game
+  would need code for the refusal, and only the Editor shares a Store today.
 - A look at the folders on the Load workers. Rejected: one dead drive would hold
   up the Loads, and `ROCCO_LOAD_WORKERS=0` has no worker.
 

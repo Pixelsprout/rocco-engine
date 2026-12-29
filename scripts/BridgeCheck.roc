@@ -28,10 +28,12 @@ BridgeCheck := [].{
 		\\                        a folder with no assets, a project by its path,
 		\\                        an edit that the way back saves, the recent
 		\\                        project, a missing folder and a remove. A second
-		\\                        run opens a project by a relative path. A third
-		\\                        makes a new project, which must have the files
-		\\                        of tools.roc project new, and refuses a folder
-		\\                        that has a file
+		\\                        run opens a project by a relative path. Three more
+		\\                        open a Prefab, one that does not load and one
+		\\                        argument too many, and the Store keeps the good
+		\\                        one. The last makes a new project, which must
+		\\                        have the files of tools.roc project new, and
+		\\                        refuses a folder that has a file
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -598,18 +600,24 @@ drive_echo! = |bridge| {
 restart_args : List(Str)
 restart_args = ["", "two words", "say \"hi\"", "C:\\a b\\", "é"]
 
+# The path that the host gives for a folder that exists.
+real_folder! = |folder| Ok(Path.canonicalize!(path_of(folder))?.display().drop_prefix("\\\\?\\"))
+
 # Asks about each folder in one step. The next step has every answer.
 check_folders! = |bridge, folder| {
 	for name in ["project/assets", "files/src", "empty"] {
 		Path.create_all!(path_of("${folder}/${name}"))?
 	}
-	paths = ["${folder}/project", "${folder}/files", "${folder}/empty", "${folder}/none", "project"]
+	found! = |name, holds| Ok(Str.inspect(Found({ real: real_folder!("${folder}/${name}")?, holds })))
+	paths = ["${folder}/project", "${folder}/files/../project", "${folder}/files", "${folder}/empty", "${folder}/none", "project"]
 	for path in paths {
 		_ = send!(bridge, Tell({ port: "folder", message: path }))?
 	}
 	_ = send!(bridge, Step({}))?
 	answers = tell_messages(commands_of(send!(bridge, Step({}))?)?, "folder")
-	want = paths.map2(["HasAssets", "HasFiles", "Empty", "Missing", "Failed(BadPath)"], |path, answer| "${path} ${answer}")
+	project = found!("project", Assets)?
+	results = [project, project, found!("files", Files)?, found!("empty", Nothing)?, "Missing", "Failed(BadPath)"]
+	want = paths.map2(results, |path, result| "${path} ${result}")
 	check!(answers == want, "folders: the next step gets one answer for each path: ${Str.inspect(answers)}")
 }
 
@@ -668,12 +676,12 @@ check_restart! = |{ io, suffix, log_dir }| {
 # same port. The keys alone do it, so no step names a point of the layout.
 check_launcher! = |{ io, suffix, log_dir }, shot| {
 	port = (io.free_port!)()?
-	project = "${log_dir}/yard-project"
+	Path.create_all!(path_of("${log_dir}/yard-project"))?
+	project = real_folder!("${log_dir}/yard-project")?
 	bare = "${log_dir}/no-project"
 	store = "${log_dir}/editor-store"
 	first_run = "Paste the path of a folder that you have."
 	yard = path_of("${project}/assets/prefabs/yard.json")
-	Path.create_all!(path_of(project))?
 	Path.create_all!(path_of("${bare}/src"))?
 	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${project}/assets"))?
 
@@ -718,10 +726,10 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 		shows!(first, { words: "has no assets folder", what: "a folder with no assets says so and does not open" })?
 		_ = tap!(first, "Escape")?
 		_ = tap!(first, "Enter")?
-		_ = send!(first, Step({ text: project }))?
+		_ = send!(first, Step({ text: "${bare}/../yard-project" }))?
 		opened = tap!(first, "Enter")?
 
-		folder = next_run!(first, { reply: opened, args: [project], what: "the path of a project" })?
+		folder = next_run!(first, { reply: opened, args: [project], what: "another path of a project" })?
 		shows!(folder, { words: "PREFABS | tree | yard", what: "a folder alone lists its Prefabs" })?
 		_ = tap!(folder, "Right")?
 		_ = tap!(folder, "Enter")?
@@ -794,10 +802,22 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 	check!(names == ["value-theme"], "launcher: the Store keeps the UI theme and no removed project: ${Str.inspect(names)}")?
 	wait_for_free_port!(io, port)?
 	check_relative_project!({ io, suffix, log_dir })?
+	check_project_starts!({ io, suffix, log_dir }, shot)?
 	check_new_project!({ io, suffix, log_dir }, shot)
 }
 
-# Opens a project by a relative path and looks for its whole path in the Store.
+# The values in a Store of the Editor whose key starts with a text.
+store_values! = |store, start| {
+	var $values = []
+	for path in Path.list!(path_of("${store}/rocco-editor"))? {
+		if path.display().contains("value-${start}") {
+			$values = $values.append(Path.read_utf8!(path)?)
+		}
+	}
+	Ok($values)
+}
+
+# Opens a project by a relative path and looks for its real path in the Store.
 check_relative_project! = |{ io, suffix, log_dir }| {
 	store = "${log_dir}/relative-store"
 	start = Env.cwd!()?.join("editor").join("app")
@@ -807,7 +827,7 @@ check_relative_project! = |{ io, suffix, log_dir }| {
 			label: "the Editor with a relative project",
 			binary: "editor/app/editor${suffix}",
 			dir: "editor/app",
-			args: ["../../examples/prefabs", "prefab/yard"],
+			args: ["../../examples/pong/../prefabs", "prefab/yard"],
 			env: [{ name: "ROCCO_STORE", value: store }, { name: "ROCCO_START_FOLDER", value: start.display() }],
 			log: "${log_dir}/relative-project.log",
 			drive!: |bridge| {
@@ -818,12 +838,61 @@ check_relative_project! = |{ io, suffix, log_dir }| {
 			},
 		},
 	)?
-	var $values = []
-	for path in Path.list!(path_of("${store}/rocco-editor"))? {
-		$values = $values.append(Path.read_utf8!(path)?)
+	values = store_values!(store, "project-")?
+	real = Json.to_str(real_folder!("examples/prefabs")?)
+	check!(values.len() == 1 and values.all(|value| value.contains(real)), "relative project: the Store keeps ${real}: ${Str.inspect(values)}")
+}
+
+# Starts the Editor three times with one Store: with a good Prefab, with one that
+# does not load by another path of the project, and with an argument too many.
+check_project_starts! = |{ io, suffix, log_dir }, shot| {
+	store = "${log_dir}/starts-store"
+	games = "${log_dir}/starts"
+	Path.create_all!(path_of("${games}/yard"))?
+	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${games}/yard/assets"))?
+	Path.write_utf8!(path_of("${games}/yard/assets/prefabs/broken.json"), "{ not JSON")?
+	run! = |{ name, args, drive! }| {
+		Checks.run!(
+			io,
+			{
+				label: "the Editor with ${name}",
+				binary: "editor/app/editor${suffix}",
+				dir: "editor/app",
+				args,
+				env: [{ name: "ROCCO_STORE", value: store }],
+				log: "${log_dir}/starts.log",
+				drive!: |bridge| {
+					_ = send!(bridge, Hello({}))?
+					_ = send!(bridge, Step({ count: 40 }))?
+					drive!(bridge, Str.join_with(ui_strings(widgets_ui!(bridge)?), " | "))?
+					_ = send!(bridge, Quit)?
+					Ok({})
+				},
+			},
+		)?
+		values = store_values!(store, "project-")?
+		real = Json.to_str(real_folder!("${games}/yard")?)
+		check!(values.len() == 1 and values.all(|value| value.contains(real)), "starts: after ${name}, the Store has the project once: ${Str.inspect(values)}")?
+		lasts = store_values!(store, "prefab-")?
+		check!(lasts == ["prefab/yard"], "starts: after ${name}, the last Prefab is the yard: ${Str.inspect(lasts)}")
 	}
-	whole = Env.cwd!()?.join("examples").join("prefabs").display()
-	check!($values.len() == 1 and $values.all(|value| value.contains(whole)), "relative project: the Store keeps ${whole}: ${Str.inspect($values)}")
+	run!({ name: "a Prefab", args: ["${games}/yard", "prefab/yard"], drive!: |_, texts| check!(texts.contains("Trees"), "starts: the yard is open: ${texts}") })?
+	run!({
+		name: "a Prefab that does not load",
+		args: ["${games}/yard/assets/../../yard", "prefab/broken"],
+		drive!: |bridge, texts| {
+			check!(texts.contains("Cannot open prefab/broken"), "starts: the Editor says that the Prefab does not open: ${texts}")?
+			check!(texts.contains("This Prefab did not load."), "starts: the preview says that the Prefab did not load: ${texts}")?
+			_ = send!(bridge, Screenshot(beside(shot, "-broken-prefab")))?
+			drawn = Checks.items_at(send!(bridge, Scene)?, ["results", "ui", "drawn"])?
+			check!(drawn.len() == 2, "starts: the two other Prefabs have a picture: ${Str.inspect(drawn.map(|id| id.to_compact_str()))}")
+		},
+	})?
+	run!({
+		name: "an argument too many",
+		args: ["${games}/yard", "prefab/tree", "prefab/yard"],
+		drive!: |_, texts| check!(texts.contains("takes two arguments") and texts.contains("Open project") and !texts.contains("PREFABS"), "starts: a refused start opens the launcher: ${texts}"),
+	})
 }
 
 # Fills in the New project form. The folder of the check has the name of a real

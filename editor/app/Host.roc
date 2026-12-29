@@ -24,7 +24,7 @@ Host := [].{
 				Failed(error) => NotMade({ folder, failure: failure_of(error) })
 			},
 		),
-		input.folders.map(|{ path, result }| Folder({ path, found: found(result) })),
+		input.folders.map(|{ path, result }| Folder({ path, real: real_path(result) ?? path, found: found(result) })),
 	])
 
 	command : Launcher.Request -> Command
@@ -47,6 +47,14 @@ Host := [].{
 		},
 	)
 
+	## Why the host could not look at a folder.
+	folder_failure : [BadPath, NotSupported, Unreadable(Str)] -> Str
+	folder_failure = |error| match error {
+		BadPath => "It is not a full path."
+		NotSupported => "This system has no folders."
+		Unreadable(why) => why
+	}
+
 	## Why the program did not start again.
 	restart_failures : Vocabulary.Input -> List(Str)
 	restart_failures = |input| input.restarts.map(
@@ -60,12 +68,16 @@ Host := [].{
 
 found : Vocabulary.FolderCheck -> Launcher.Found
 found = |check| match check {
-	HasAssets => Project
-	Empty | HasFiles => NoAssets
+	Found({ holds: Assets, .. }) => Project
+	Found(_) => NoAssets
 	Missing => Missing
-	Failed(BadPath) => Unreadable("It is not a full path.")
-	Failed(NotSupported) => Unreadable("This system has no folders.")
-	Failed(Unreadable(why)) => Unreadable(why)
+	Failed(error) => Unreadable(Host.folder_failure(error))
+}
+
+real_path : Vocabulary.FolderCheck -> Try(Str, [NoFolder])
+real_path = |check| match check {
+	Found({ real, .. }) => Ok(real)
+	_ => Err(NoFolder)
 }
 
 failure_of : Vocabulary.ProjectError -> NewProject.Failure
@@ -98,11 +110,11 @@ expect [Prefab("prefab/yard"), NoPrefab].map(|last| Host.command(Open({ folder: 
 expect {
 	input = {
 		..Input.empty,
-		folders: [{ path: "/a", result: HasAssets }, { path: "/b", result: HasFiles }, { path: "/c", result: Failed(Unreadable("Access denied")) }],
+		folders: [{ path: "/a", result: Found({ real: "/real", holds: Assets }) }, { path: "/b", result: Found({ real: "/b", holds: Files }) }, { path: "/c", result: Failed(Unreadable("Access denied")) }],
 		restarts: [StartFailed("No file")],
 		values: [{ key: "theme", result: Saved }, { key: "k", result: Removed }, { key: "theme", result: Failed(WriteFailed("C:\\Store\\value-theme: permission denied")) }],
 	}
-	Host.answers(input) == [Removed("k"), NotSaved("permission denied"), NotOpened("No file"), Folder({ path: "/a", found: Project }), Folder({ path: "/b", found: NoAssets }), Folder({ path: "/c", found: Unreadable("Access denied") })]
+	Host.answers(input) == [Removed("k"), NotSaved("permission denied"), NotOpened("No file"), Folder({ path: "/a", real: "/real", found: Project }), Folder({ path: "/b", real: "/b", found: NoAssets }), Folder({ path: "/c", real: "/c", found: Unreadable("Access denied") })]
 }
 
 ## A new project comes back made, or with what the person can change. A part that stays has its path in the reason.

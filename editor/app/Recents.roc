@@ -2,21 +2,29 @@
 ## that keep them between two runs.
 ##
 ## Each project has a value of its own, so two open Editors do not undo each
-## other's writes. The key is `project-` and a hash of the path. The value has a
-## line for its format and version, then one JSON object:
+## other's writes. The key is `project-` and a hash of the path. An Editor writes
+## it only when it opens the project. The value has a line for its format and
+## version, then one JSON object:
 ##
 ## ```
 ## rocco-project 1
 ## {"opened":1798639200,"path":"/home/pip/village","prefab":"prefab/village"}
 ## ```
 ##
-## `opened` is in seconds from 1970 in UTC, and an empty `prefab` is none. A
-## person or another program can change a value, so any text must read. The
+## `opened` is in seconds from 1970 in UTC, and an empty `prefab` is none. The
+## last Prefab can change while the project is open, and then it goes in another
+## value: the key has `prefab-` in place of `project-`, and the value is the name
+## alone. That one counts before `prefab`. It is no project by itself, so an open
+## Editor cannot put back a project that another one removed.
+##
+## A person or another program can change a value, so any text must read. The
 ## Editor never writes over a value that it does not read. A change that an old
 ## Editor would lose, such as a new field, needs a new version.
 Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 
-	Project : { path : Str, last : [NoPrefab, Prefab(Str)], opened : I64 }
+	Project : { path : Str, last : Last, opened : I64 }
+
+	Last : [NoPrefab, Prefab(Str)]
 
 	Saved : { key : Str, value : Str }
 
@@ -26,8 +34,20 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 	## Reads the values of the Store and leaves out the ones of other keys.
 	read : List(Saved) -> Recents
 	read = |saved| Recents.(
-		saved.keep_if(|{ key, .. }| key.starts_with(prefix)).map(|{ key, value }| { key, value: read_value(value) }),
+		saved.keep_if(|{ key, .. }| key.starts_with(prefix)).map(
+			|{ key, value }| {
+				lasts = saved.keep_if(|each| each.key == last_key(key)).keep_oks(|each| read_last(each.value))
+				match (read_value(value), lasts) {
+					(Known(project), [last, ..]) => { key, value: Known({ ..project, last }) }
+					(other, _) => { key, value: other }
+				}
+			},
+		),
 	)
+
+	## The first value of a project in a Store without it.
+	new_value : Project -> Saved
+	new_value = |project| { key: free_key([], project.path), value: write_value(project) }
 
 	## A project that has two values shows once, with the newer one.
 	projects : Recents -> List(Project)
@@ -43,21 +63,60 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 		unread: entries.keep_if(|{ value, .. }| value == Unread).len(),
 	}
 
-	## Remembers a project, and gives the value to save. It takes the place of the
-	## value with the same path.
-	open : Recents, Project -> { recents : Recents, saved : Saved }
-	open = |recents, project| {
+	## Remembers that a project is open, and gives the value to save. It takes the
+	## place of the value with the same path and keeps the last Prefab.
+	open : Recents, { path : Str, opened : I64 } -> { recents : Recents, saved : Saved }
+	open = |recents, { path, opened }| {
 		Recents.(entries) = recents
-		key = keys(recents, project.path).first() ?? free_key(entries.map(|entry| entry.key), project.path)
+		key = newest_key(recents, path) ?? free_key(entries.map(|entry| entry.key), path)
+		project = { path, last: recents.last_of(path), opened }
 		{
 			recents: Recents.(entries.drop_if(|entry| entry.key == key).append({ key, value: Known(project) })),
 			saved: { key, value: write_value(project) },
 		}
 	}
 
+	last_of : Recents, Str -> Last
+	last_of = |recents, path| recents.projects().find_first(|project| project.path == path).map_ok(|project| project.last) ?? NoPrefab
+
+	## Remembers the last Prefab of a project, and gives the value to save.
+	keep_last : Recents, { path : Str, last : Last } -> Try({ recents : Recents, saved : Saved }, [NoProject])
+	keep_last = |recents, { path, last }| {
+		Recents.(entries) = recents
+		key = newest_key(recents, path) ? |_| NoProject
+		changed = entries.map(
+			|entry| match entry.value {
+				Known(project) if entry.key == key => { key, value: Known({ ..project, last }) }
+				_ => entry
+			},
+		)
+		Ok({ recents: Recents.(changed), saved: { key: last_key(key), value: name_of(last) } })
+	}
+
+	## The list after the host said that the folder at `path` is the one at `real`.
+	## The newest value of that folder stays. `gone` are the keys of the others,
+	## to remove from the Store.
+	at_real : Recents, { path : Str, real : Str } -> { recents : Recents, gone : List(Str) }
+	at_real = |recents, { path, real }| if path == real {
+		{ recents, gone: [] }
+	} else {
+		Recents.(entries) = recents
+		moved = Recents.(
+			entries.map(
+				|entry| match entry.value {
+					Known(project) if project.path == path => { ..entry, value: Known({ ..project, path: real }) }
+					_ => entry
+				},
+			),
+		)
+		kept = newest_key(moved, real)
+		older = known(moved).keep_if(|{ key, project }| project.path == real and Ok(key) != kept).map(|{ key, .. }| key)
+		{ recents: older.fold(moved, Recents.without), gone: older.join_map(with_last) }
+	}
+
 	## The keys to remove so that a project is gone.
 	keys : Recents, Str -> List(Str)
-	keys = |recents, path| known(recents).keep_if(|{ project, .. }| project.path == path).map(|{ key, .. }| key)
+	keys = |recents, path| known(recents).keep_if(|{ project, .. }| project.path == path).join_map(|{ key, .. }| with_last(key))
 
 	## The list after the Store removed a key.
 	without : Recents, Str -> Recents
@@ -67,6 +126,15 @@ Recents :: List({ key : Str, value : [Known(Project), Newer, Unread] }).{
 }
 
 prefix = "project-"
+
+last_key : Str -> Str
+last_key = |key| "prefab-${key.drop_prefix(prefix)}"
+
+with_last : Str -> List(Str)
+with_last = |key| [key, last_key(key)]
+
+newest_key : Recents, Str -> Try(Str, [NotFound])
+newest_key = |recents, path| known(recents).keep_if(|{ project, .. }| project.path == path).sort_with(|a, b| newest_first(a.project, b.project)).first().map_ok(|{ key, .. }| key).map_err(|_| NotFound)
 
 known : Recents -> List({ key : Str, project : Recents.Project })
 known = |Recents.(entries)| entries.keep_oks(
@@ -101,12 +169,19 @@ read_value = |text| match text.split_on("\n").keep_if(|line| line.trim() != "") 
 }
 
 write_value : Recents.Project -> Str
-write_value = |{ path, last, opened }| {
-	prefab = match last {
-		NoPrefab => ""
-		Prefab(name) => name
-	}
-	"rocco-project 1\n${Json.to_str({ path, prefab, opened })}"
+write_value = |{ path, last, opened }| "rocco-project 1\n${Json.to_str({ path, prefab: name_of(last), opened })}"
+
+name_of : Recents.Last -> Str
+name_of = |last| match last {
+	NoPrefab => ""
+	Prefab(name) => name
+}
+
+read_last : Str -> Try(Recents.Last, [NotOurs])
+read_last = |text| match text.trim() {
+	"" => Ok(NoPrefab)
+	name if name.starts_with("prefab/") and !name.contains("\n") => Ok(Prefab(name))
+	_ => Err(NotOurs)
 }
 
 version_of : Str -> Try(U64, [NotOurs])
@@ -141,21 +216,28 @@ village_value = {
 		\\{"opened":1798639200,"path":"/home/pip/village","prefab":"prefab/village"}
 }
 
-# Opens each project in turn, and gives the values of the Store after that.
+# The Store after a write.
+put : List(Recents.Saved), Recents.Saved -> List(Recents.Saved)
+put = |store, saved| store.drop_if(|{ key, .. }| key == saved.key).append(saved)
+
+# The Store after an Editor opened a project with a Prefab.
+opens : List(Recents.Saved), Recents.Project -> List(Recents.Saved)
+opens = |store, { path, last, opened }| {
+	open = Recents.read(store).open({ path, opened })
+	match open.recents.keep_last({ path, last }) {
+		Ok({ saved, .. }) => put(put(store, open.saved), saved)
+		Err(NoProject) => []
+	}
+}
+
 store_of : List(Recents.Project) -> List(Recents.Saved)
-store_of = |projects| projects.fold(
-	{ recents: Recents.none, store: [] },
-	|{ recents, store }, project| {
-		next = recents.open(project)
-		{ recents: next.recents, store: store.drop_if(|{ key, .. }| key == next.saved.key).append(next.saved) }
-	},
-).store
+store_of = |projects| projects.fold([], opens)
 
 ## A value reads and writes back the same, also with the line ends of Windows.
 expect {
 	recents = Recents.read([village_value, { key: "theme", value: "light" }])
 	windows = Recents.read([{ ..village_value, value: village_value.value.replace_each("\n", "\r\n") }])
-	(recents.projects(), recents.problems(), recents.open(village).saved, windows == recents) == ([village], { newer: 0, unread: 0 }, village_value, True)
+	(recents.projects(), recents.problems(), recents.open({ path: village.path, opened: village.opened }).saved, windows == recents) == ([village], { newer: 0, unread: 0 }, village_value, True)
 }
 
 ## A path keeps its spaces, quotes, backslashes, line breaks and characters outside ASCII. Its key fits in 64 bytes.
@@ -166,27 +248,64 @@ expect {
 	(paths.all(|path| read.contains(path)), read.len(), store.all(|{ key, .. }| key.count_utf8_bytes() <= 64)) == (True, 5, True)
 }
 
-## The newest project is first. A second open puts a project first once, with its new Prefab and time and in the same value.
+## The newest project is first. A second open puts a project first once, with its new Prefab and time and in the same values.
 expect {
-	recents = Recents.read(store_of([moss, village]))
 	again = { ..moss, last: Prefab("prefab/moss"), opened: 1798639300 }
-	(recents.projects(), recents.open(again).recents.projects(), store_of([moss, village, again]).len()) == ([village, moss], [again, village], 2)
+	(Recents.read(store_of([moss, village])).projects(), Recents.read(store_of([moss, village, again])).projects(), store_of([moss, village, again]).len()) == ([village, moss], [again, village], 4)
 }
 
 ## Two Editors that start with one list keep each other's projects.
 expect {
 	start = Recents.read(store_of([moss]))
-	ours = start.open(village).saved
-	theirs = start.open({ ..moss, path: "/home/pip/reef", opened: 5 }).saved
+	ours = start.open({ path: village.path, opened: village.opened }).saved
+	theirs = start.open({ path: "/home/pip/reef", opened: 5 }).saved
 	Recents.read(store_of([moss]).concat([ours, theirs])).projects().map(|project| project.path) == [village.path, moss.path, "/home/pip/reef"]
+}
+
+## An Editor that is open for a while changes only the last Prefab. The newer time of another Editor stays, and so does the removal of the project.
+expect {
+	last = { path: village.path, last: Prefab("prefab/inn") }
+	store = store_of([village])
+	old = Recents.read(store)
+	saved = old.keep_last(last)?.saved
+	later = put(opens(store, { ..village, opened: village.opened + 60 }), saved)
+	removed = old.keys(village.path).fold(store, |all, key| all.drop_if(|value| value.key == key))
+	(Recents.read(later).projects(), removed, Recents.read(put(removed, saved)) == Recents.none) == ([{ ..village, last: last.last, opened: village.opened + 60 }], [], True)
+}
+
+## A value of the last Prefab that does not read leaves the one of the project. An empty one is none.
+expect {
+	last_with = |text| Recents.read([village_value, { key: "prefab-by-hand", value: text }]).last_of(village.path)
+	["prefab/inn\n", "", "mesh/lantern", "prefab/a\nprefab/b"].map(last_with) == [Prefab("prefab/inn"), NoPrefab, village.last, village.last]
+}
+
+## Two values whose folders are one folder become one project with the newer value, and the key of the other one goes. The next open writes the real path there.
+expect {
+	link = { ..village, path: "/home/pip/link", last: Prefab("prefab/inn"), opened: village.opened + 60 }
+	recents = Recents.read(store_of([village, link, moss]))
+	key_of = |path| Recents.new_value({ ..village, path }).key
+	merged = recents.at_real({ path: link.path, real: village.path })
+	turned = Recents.read(store_of([link, { ..village, opened: link.opened + 60 }])).at_real({ path: link.path, real: village.path })
+	actual =
+		\\Projects: ${Str.inspect(merged.recents.projects() == [{ ..link, path: village.path }, moss])}
+		\\Old value goes: ${Str.inspect(merged.gone == with_last(key_of(village.path)))}
+		\\Next open: ${Str.inspect(merged.recents.open({ path: village.path, opened: 1 }).saved.key == key_of(link.path))}
+		\\Old link goes: ${Str.inspect((turned.gone == with_last(key_of(link.path)), turned.recents.projects().map(|project| project.path)))}
+		\\One path: ${Str.inspect(recents.at_real({ path: village.path, real: village.path }) == { recents, gone: [] })}
+	actual ==
+		\\Projects: True
+		\\Old value goes: True
+		\\Next open: True
+		\\Old link goes: (True, ["/home/pip/village"])
+		\\One path: True
 }
 
 ## A project with two values, such as a copied file, shows once with the newer one. All its keys go with it.
 expect {
 	old = { ..village, opened: 1, last: NoPrefab }
-	recents = Recents.read([{ ..Recents.none.open(old).saved, key: "project-copy" }, village_value])
+	recents = Recents.read([{ ..Recents.new_value(old), key: "project-copy" }, village_value])
 	both = recents.keys(village.path)
-	(recents.projects(), both, both.fold(recents, Recents.without) == Recents.none, recents.keys("/nowhere")) == ([village], ["project-copy", "project-by-hand"], True, [])
+	(recents.projects(), both, both.fold(recents, Recents.without) == Recents.none, recents.keys("/nowhere")) == ([village], ["project-copy", "prefab-copy", "project-by-hand", "prefab-by-hand"], True, [])
 }
 
 ## Any broken value reads as a problem and hides no other project.
@@ -199,9 +318,9 @@ expect {
 
 ## A project whose own value is broken or from a newer Editor gets another key, so the old value stays.
 expect {
-	{ key, .. } = Recents.none.open(village).saved
+	{ key, .. } = Recents.new_value(village)
 	lost = [{ key, value: "rocco-project 2\nx" }, { key: "${key}-2", value: "broken" }]
 	recents = Recents.read(lost)
-	next = recents.open(village)
-	(recents.problems(), next.saved.key == "${key}-3", next.recents.problems(), next.recents.projects()) == ({ newer: 1, unread: 1 }, True, { newer: 1, unread: 1 }, [village])
+	next = recents.open({ path: village.path, opened: 5 })
+	(recents.problems(), next.saved.key == "${key}-3", next.recents.problems(), next.recents.projects()) == ({ newer: 1, unread: 1 }, True, { newer: 1, unread: 1 }, [{ ..village, last: NoPrefab, opened: 5 }])
 }

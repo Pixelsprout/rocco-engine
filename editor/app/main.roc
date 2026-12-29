@@ -933,8 +933,8 @@ expect {
 	open_form = click(shown, "Open project")?
 	typed = send(open_form, { ..still, text: "/games/orchard" }).model
 	entered = send(typed, { ..still, pressed: [Key.code(Enter)] })
-	refused = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: Empty }] })
-	opens = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: HasAssets }] })
+	refused = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: Found({ real: "/games/orchard", holds: Nothing }) }] })
+	opens = send(entered.model, { ..still, folders: [{ path: "/games/orchard", result: Found({ real: "/games/orchard", holds: Assets }) }] })
 	light = click(click(shown, "View")?, "Light theme")?
 	actual =
 		\\Loads: ${Str.inspect(start.commands)}
@@ -1604,18 +1604,27 @@ expect {
 at_home : Model
 at_home = {
 	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, started: { unix_seconds: 900, utc_offset_minutes: 0 } })
-	send(loaded(start.model, "prefab 1", assets), { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] }).model
+	send(loaded(start.model, "prefab 1", assets), { ..still, folders: [{ path: "/home/pip/village", result: Found({ real: "/home/pip/village", holds: Assets }) }] }).model
+}
+
+# What the Editor saves when that project opens, and for its last Prefab.
+home_value : Recents.Last -> Command
+home_value = |last| SaveValue(Recents.new_value({ path: "/home/pip/village", last, opened: 900 }))
+
+home_last : Str -> Command
+home_last = |name| match Recents.none.open({ path: "/home/pip/village", opened: 900 }).recents.keep_last({ path: "/home/pip/village", last: Prefab(name) }) {
+	Ok({ saved, .. }) => SaveValue(saved)
+	Err(NoProject) => crash "home_last: the project is open"
 }
 
 ## A Prefab that loads or did not open does not take the place of the last good one.
 expect {
-	last = Recents.none.open({ path: "/home/pip/village", last: Prefab("prefab/house_a"), opened: 5 }).saved
+	last = Recents.new_value({ path: "/home/pip/village", last: Prefab("prefab/house_a"), opened: 5 })
 	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, saved: [last], started: { unix_seconds: 900, utc_offset_minutes: 0 } })
-	known = send(start.model, { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] })
+	known = send(start.model, { ..still, folders: [{ path: "/home/pip/village", result: Found({ real: "/home/pip/village", holds: Assets }) }] })
 	missing = send(loaded(known.model, "prefab 1", []), still)
 	good = send(loaded(known.model, "prefab 1", assets), still)
-	value = |name| [SaveValue(Recents.none.open({ path: "/home/pip/village", last: Prefab(name), opened: 900 }).saved)]
-	[known, missing, good].map(|{ commands, .. }| but_pictures(commands)) == [value("prefab/house_a"), [], value(village)]
+	[known, missing, good].map(|{ commands, .. }| but_pictures(commands)) == [[home_value(Prefab("prefab/house_a"))], [], [home_last(village)]]
 }
 
 leave : Model -> Try({ model : Model, commands : List(Command) }, [NotFound])
@@ -1624,10 +1633,10 @@ leave = |model| Ok(tap_with(click(model, "Project")?, { input: press, over: [Pan
 ## The Editor remembers a project from the start arguments with its Prefab, and starts with the saved UI theme. A new UI theme is saved.
 expect {
 	start = init({ ..config, args: ["/home/pip/village", village], system: MacOS, saved: [{ key: "theme", value: "light" }], started: { unix_seconds: 900, utc_offset_minutes: 0 } })
-	known = send(loaded(start.model, "prefab 1", assets), { ..still, folders: [{ path: "/home/pip/village", result: HasAssets }] })
+	known = send(loaded(start.model, "prefab 1", assets), { ..still, folders: [{ path: "/home/pip/village", result: Found({ real: "/home/pip/village", holds: Assets }) }] })
 	dark = tap_with(click(known.model, "View")?, { input: press, over: [PanelId.theme] })
-	project = Recents.none.open({ path: "/home/pip/village", last: Prefab(village), opened: 900 }).saved
-	(start.commands.last(), theme_of(known.model) == Editor.light, but_pictures(known.commands), but_pictures(dark.commands)) == (Ok(CheckFolder("/home/pip/village")), True, [SaveValue(project)], [SaveValue({ key: "theme", value: "dark" })])
+
+	(start.commands.last(), theme_of(known.model) == Editor.light, but_pictures(known.commands), but_pictures(dark.commands)) == (Ok(CheckFolder("/home/pip/village")), True, [home_value(NoPrefab), home_last(village)], [SaveValue({ key: "theme", value: "dark" })])
 }
 
 ## With nothing unsaved, the menu item goes back to the launcher at once. A write in the same step delays that until its result.
@@ -1636,7 +1645,7 @@ expect {
 	theme = tap(click(at_home, "View")?, [PanelId.theme])
 	new = loaded(init({ ..config, args: ["/home/pip/village", village], system: MacOS }).model, "prefab 1", assets)
 	menu = click(new, "Project")?
-	writes = step(menu, { ..press, folders: [{ path: "/home/pip/village", result: HasAssets }] }, { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over: [PanelId.leave.item] } }, 0.01)
+	writes = step(menu, { ..press, folders: [{ path: "/home/pip/village", result: Found({ real: "/home/pip/village", holds: Assets }) }] }, { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over: [PanelId.leave.item] } }, 0.01)
 	is_restart = |commands| commands.contains(Restart([]))
 	failed = send(writes.model, { ..still, values: [{ key: "k", result: Failed(WriteFailed("Disk full.")) }] })
 	(left.commands, is_restart(leave(theme)?.commands), is_restart(writes.commands), send(writes.model, still).commands, failed.commands, has_text(failed.model, "Not remembered. Disk full.")) == ([Restart([])], True, False, [Restart([])], [], True)
@@ -1687,7 +1696,7 @@ expect {
 	house = loaded(asked.model, "prefab 2", assets)
 	next = send(house, still)
 	menu = click(house, "Prefab")
-	remembered = Recents.none.open({ path: "/home/pip/village", last: Prefab("prefab/house_a"), opened: 900 }).saved
+
 	actual =
 		\\Asks: ${Str.inspect(has_text(asked.model, "Save village?"))}
 		\\Loads: ${Str.inspect(asked.commands)}
@@ -1697,7 +1706,7 @@ expect {
 		\\Camera: ${Str.inspect(house.camera == ScenePane.overview(assets, "prefab/house_a"))}
 		\\Kept: ${Str.inspect((house.controls.mode, scene_left(house), house.widgets.focus == Focus.on(PanelId.assets.grid)))}
 		\\Open: ${Str.inspect(house.assets.keep_if(|asset| asset.state == Open).map(|asset| asset.name))}
-		\\Then: ${Str.inspect(next.commands == [Unload("prefab 1"), SaveValue(remembered)])}
+		\\Then: ${Str.inspect(next.commands == [Unload("prefab 1"), home_last("prefab/house_a")])}
 	actual ==
 		\\Asks: False
 		\\Loads: [Load({ assets: ["prefab/house_a"], pack: "prefab 2" })]

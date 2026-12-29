@@ -15,6 +15,8 @@ FOLDER_TEST_ROOT :: "C:/" when ODIN_OS == .Windows else "/"
 Fake_Folder_Answer :: struct {
 	path:   string,
 	tag:    Folder_Answer_Tag,
+	real:   string,
+	holds:  Folder_Holds_Tag,
 	failed: Folder_Failure_Tag,
 	reason: string,
 }
@@ -45,9 +47,21 @@ test_each_folder_gets_its_answer_in_the_next_step_of_lockstep :: proc(t: ^testin
 	fake_host_init(&s, mode = .Lockstep)
 	defer fake_host_destroy(&s)
 	want := []struct {
-		name: string,
-		tag:  Folder_Answer_Tag,
-	}{{"project", .HasAssets}, {"files", .HasFiles}, {"fake", .HasFiles}, {"file", .Missing}, {"file/x", .Missing}, {"none", .Missing}, {"empty", .Empty}, {"é b", .Empty}, {"empty/", .Empty}, {"empty", .Empty}}
+		name:  string,
+		tag:   Folder_Answer_Tag,
+		holds: Folder_Holds_Tag,
+	} {
+		{"project", .Found, .Assets},
+		{"files", .Found, .Files},
+		{"fake", .Found, .Files},
+		{"file", .Missing, {}},
+		{"file/x", .Missing, {}},
+		{"none", .Missing, {}},
+		{"empty", .Found, .Nothing},
+		{"é b", .Found, .Nothing},
+		{"empty/", .Found, .Nothing},
+		{"empty", .Found, .Nothing},
+	}
 
 	commands := make([dynamic]Command, context.temp_allocator)
 	for w in want {
@@ -61,7 +75,10 @@ test_each_folder_gets_its_answer_in_the_next_step_of_lockstep :: proc(t: ^testin
 
 	if testing.expect_value(t, len(g_fake.folders), len(want) + 3) {
 		for w, i in want {
-			testing.expect_value(t, g_fake.folders[i], Fake_Folder_Answer{path = fmt.tprintf("%v/%v", dir, w.name), tag = w.tag})
+			got := g_fake.folders[i]
+			testing.expect_value(t, got.path, fmt.tprintf("%v/%v", dir, w.name))
+			testing.expect_value(t, got.tag, w.tag)
+			testing.expect_value(t, got.holds, w.holds)
 		}
 		for path, i in ([]string{"project", "", FOLDER_TEST_ROOT + "a\x00b"}) {
 			testing.expect_value(t, g_fake.folders[len(want) + i], Fake_Folder_Answer{path = path, tag = .Failed, failed = .BadPath})
@@ -69,6 +86,30 @@ test_each_folder_gets_its_answer_in_the_next_step_of_lockstep :: proc(t: ^testin
 	}
 	frame_run(&s, fake_platform(s.clock.fixed_dt))
 	testing.expect_value(t, len(g_fake.folders), 0)
+}
+
+@(test)
+test_each_path_of_a_folder_gives_one_real_path :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	dir := folder_test_dir(t, "games/village/assets/a.png", "games/reef/main.roc")
+	defer os.remove_all(dir)
+	village := fmt.tprintf("%v/games/village", dir)
+	paths := make([dynamic]string, context.temp_allocator)
+	append(&paths, fmt.tprintf("%v/", village), fmt.tprintf("%v/games/reef/../village", dir))
+	// Windows can refuse a link, and most disks of Linux keep the letter case.
+	if os.symlink(village, fmt.tprintf("%v/link", dir)) == nil {
+		append(&paths, fmt.tprintf("%v/link", dir), fmt.tprintf("%v/link/../village", dir))
+	}
+	if other := fmt.tprintf("%v/GAMES/Village", dir); os.exists(other) { append(&paths, other) }
+
+	want, err := system.look_at_folder(village)
+	testing.expect_value(t, err, nil)
+	normal, _ := strings.replace_all(want.real, `\`, "/", context.temp_allocator)
+	testing.expectf(t, folder_path_ok(want.real, person_system()) && strings.has_suffix(normal, "/games/village"), "%v", want.real)
+	for path in paths {
+		got, got_err := system.look_at_folder(path)
+		testing.expectf(t, got_err == nil && got == want, "%v: %v, not %v", path, got.real, want.real)
+	}
 }
 
 @(test)
@@ -80,7 +121,7 @@ test_an_unreadable_folder_gives_the_reason :: proc(t: ^testing.T) {
 	fake_host_init(&s, mode = .Lockstep)
 	defer fake_host_destroy(&s)
 	s.seam.folders.look = proc(path: string) -> (Folder_Look, system.Error) {
-		return .Missing, .Permission_Denied
+		return {}, .Permission_Denied
 	}
 
 	g_fake.next_commands = {fake_check_folder(FOLDER_TEST_ROOT + "locked")}
@@ -119,7 +160,7 @@ test_a_slow_folder_holds_up_nothing_else :: proc(t: ^testing.T) {
 	f := Folder_Checks {
 		look = proc(path: string) -> (Folder_Look, system.Error) {
 			if path == FOLDER_TEST_ROOT + "slow" { sync.sema_wait(&g_folder_test_gate) }
-			return .Empty, nil
+			return {holds = .Nothing, real = path}, nil
 		},
 	}
 	folder_checks_send(&f, FOLDER_TEST_ROOT + "slow")
@@ -145,7 +186,7 @@ test_more_folders_than_threads_all_get_an_answer :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	f := Folder_Checks {
 		wait = true,
-		look = proc(path: string) -> (Folder_Look, system.Error) {return .Empty, nil},
+		look = proc(path: string) -> (Folder_Look, system.Error) {return {holds = .Nothing, real = path}, nil},
 	}
 	defer folder_checks_close(&f)
 	for i in 0 ..< 3 * FOLDER_THREADS {
@@ -156,6 +197,7 @@ test_more_folders_than_threads_all_get_an_answer :: proc(t: ^testing.T) {
 	if testing.expect_value(t, len(got), 3 * FOLDER_THREADS) {
 		for answer, i in got {
 			testing.expect_value(t, answer.path, fmt.tprintf("%v%v", FOLDER_TEST_ROOT, i))
+			testing.expect_value(t, answer.look.real, answer.path)
 		}
 	}
 }

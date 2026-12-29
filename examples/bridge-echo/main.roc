@@ -256,4 +256,4 @@ expect host_calls(idle, ports_of("save", "a\n1\n2")) == [SaveValue({ key: "a", v
 expect host_calls(idle, ports_of("remove", "a")) == [RemoveValue("a")]
 expect host_calls(idle, ports_of("folder", "/a")) == [CheckFolder("/a")]
 expect host_calls(idle, ports_of("restart", "a b\n")) == [Restart(["a b", ""])]
-expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs], folders: [{ path: "/a", result: Empty }] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs"), Port.tell("folder", "/a Empty")]
+expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs], folders: [{ path: "/a", result: Missing }] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs"), Port.tell("folder", "/a Missing")]

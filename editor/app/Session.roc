@@ -6,52 +6,48 @@ import pf.Input
 import pf.Vocabulary exposing [Command]
 
 ## The open project as the list of recent projects keeps it. The Editor
-## remembers a folder by its whole path, because a relative one names another
-## folder from another place.
+## remembers a folder by its real path, which the host gives, so two paths of one
+## folder are one project.
 Session :: {
 	recents : Recents,
 	opened : I64,
 	prefabs : List(Str),
-	project : [NotKept, Asked(Str), Kept({ path : Str, last : Last })],
+	project : [NotKept, Asked(Str), Kept(Str)],
 	failures : List(Str),
 }.{
-
-	Last : [NoPrefab, Prefab(Str)]
 
 	## `folder` is the project folder of the start arguments, and `prefabs` are
 	## the ones in it.
 	start : Vocabulary.Config, { folder : Str, prefabs : List(Str) } -> { session : Session, commands : List(Command) }
 	start = |config, { folder, prefabs }| {
-		{ project, commands } = match ProjectPath.whole(folder, { from: config.folder, system: config.system }) {
-			Ok(path) => { project: Asked(path), commands: [CheckFolder(path)] }
-			Err(_) => { project: NotKept, commands: [] }
+		{ project, commands, failures } = match ProjectPath.whole(folder, { from: config.folder, system: config.system }) {
+			Ok(path) => { project: Asked(path), commands: [CheckFolder(path)], failures: [] }
+			# A run that keeps nothing has no start folder, so there is nothing to say.
+			Err(NotFull) if config.folder == "" => { project: NotKept, commands: [], failures: [] }
+			Err(Empty) => { project: NotKept, commands: [], failures: [] }
+			Err(NoHome) | Err(NotFull) => { project: NotKept, commands: [], failures: [not_kept("Start the Editor with the whole path of the project.")] }
 		}
-		{ session: { recents: Recents.read(config.saved), opened: config.started.unix_seconds, prefabs, project, failures: [] }, commands }
+		{ session: { recents: Recents.read(config.saved), opened: config.started.unix_seconds, prefabs, project, failures }, commands }
 	}
 
-	## Remembers the project once the host says that it is one, and again when
-	## `root` changes. With no Prefab open, the last one stays while the project
-	## still has it.
-	update : Session, { input : Vocabulary.Input, root : Last } -> { session : Session, commands : List(Command) }
+	## Remembers the project once the host says that it is one, and its Prefab
+	## when `root` changes. With no Prefab open, the last one stays while the
+	## project still has it.
+	update : Session, { input : Vocabulary.Input, root : Recents.Last } -> { session : Session, commands : List(Command) }
 	update = |session, { input, root }| {
-		failures = Host.value_failures(input).map(|reason| "Not remembered. ${reason}").concat(Host.restart_failures(input).map(|reason| "The launcher did not open. ${reason}"))
+		failures = Host.value_failures(input).map(not_kept).concat(Host.restart_failures(input).map(|reason| "The launcher did not open. ${reason}"))
 		heard = if (failures.is_empty()) session else { ..session, failures }
-		last = |path| match root {
-			Prefab(_) => root
-			NoPrefab => match session.recents.projects().find_first(|project| project.path == path) {
-				Ok({ last: Prefab(name), .. }) if session.prefabs.contains(name) => Prefab(name)
-				_ => NoPrefab
-			}
-		}
-		match session.project {
+		opened = match session.project {
 			Asked(path) => match input.folders.find_first(|folder| folder.path == path) {
-				Ok({ result: HasAssets, .. }) => keep(heard, { path, last: last(path) })
+				Ok({ result: Found({ real, holds: Assets }), .. }) => open(heard, { path, real })
+				Ok({ result: Failed(error), .. }) => { session: { ..heard, project: NotKept, failures: [not_kept(Host.folder_failure(error))] }, commands: [] }
 				Ok(_) => { session: { ..heard, project: NotKept }, commands: [] }
 				Err(_) => { session: heard, commands: [] }
 			}
-			Kept(kept) if last(kept.path) != kept.last => keep(heard, { ..kept, last: last(kept.path) })
 			_ => { session: heard, commands: [] }
 		}
+		followed = follow(opened.session, root)
+		{ session: followed.session, commands: opened.commands.concat(followed.commands) }
 	}
 
 	## Drops the failures, before a new try.
@@ -62,53 +58,92 @@ Session :: {
 	problems = |session| session.failures
 }
 
-keep : Session, { path : Str, last : Session.Last } -> { session : Session, commands : List(Command) }
-keep = |session, { path, last }| {
-	{ recents, saved } = session.recents.open({ path, last, opened: session.opened })
-	{ session: { ..session, recents, project: Kept({ path, last }) }, commands: [SaveValue(saved)] }
+not_kept : Str -> Str
+not_kept = |reason| "Not remembered. ${reason}"
+
+open : Session, { path : Str, real : Str } -> { session : Session, commands : List(Command) }
+open = |session, { path, real }| {
+	merged = session.recents.at_real({ path, real })
+	{ recents, saved } = merged.recents.open({ path: real, opened: session.opened })
+	{ session: { ..session, recents, project: Kept(real) }, commands: [SaveValue(saved)].concat(merged.gone.map(|key| RemoveValue(key))) }
+}
+
+follow : Session, Recents.Last -> { session : Session, commands : List(Command) }
+follow = |session, root| match session.project {
+	Kept(path) => {
+		old = session.recents.last_of(path)
+		last = match (root, old) {
+			(Prefab(_), _) => root
+			(NoPrefab, Prefab(name)) if session.prefabs.contains(name) => old
+			_ => NoPrefab
+		}
+		match session.recents.keep_last({ path, last }) {
+			Ok({ recents, saved }) if last != old => { session: { ..session, recents }, commands: [SaveValue(saved)] }
+			_ => { session, commands: [] }
+		}
+	}
+	_ => { session, commands: [] }
 }
 
 village = "/home/pip/village"
 
-begin : { folder : Str, last : Session.Last } -> { session : Session, commands : List(Command) }
+begin : { folder : Str, last : Recents.Last } -> { session : Session, commands : List(Command) }
 begin = |{ folder, last }| Session.start(
-	{ ..Config.empty, system: MacOS, saved: [Recents.none.open({ path: village, last, opened: 5 }).saved], started: { unix_seconds: 900, utc_offset_minutes: 0 } },
+	{ ..Config.empty, system: MacOS, saved: [Recents.new_value({ path: village, last, opened: 5 })], started: { unix_seconds: 900, utc_offset_minutes: 0 } },
 	{ folder, prefabs: ["prefab/inn", "prefab/yard"] },
 )
 
 is_project : Vocabulary.Input
-is_project = { ..Input.empty, folders: [{ path: village, result: HasAssets }] }
+is_project = { ..Input.empty, folders: [{ path: village, result: Found({ real: village, holds: Assets }) }] }
 
-value : Session.Last -> List(Command)
-value = |last| [SaveValue(Recents.none.open({ path: village, last, opened: 900 }).saved)]
+# The value of the village after it opened, and the one of its last Prefab.
+open_value : Recents.Last -> Command
+open_value = |last| SaveValue(Recents.new_value({ path: village, last, opened: 900 }))
 
-## The Editor remembers the project and its Prefab once, with the time of the start, and again after another Prefab.
+last_value : Str -> Command
+last_value = |name| SaveValue({ key: Recents.new_value({ path: village, last: NoPrefab, opened: 0 }).key.replace_first("project-", "prefab-"), value: name })
+
+## The Editor remembers the project once, with the time of the start, and its Prefab each time that another one opens.
 expect {
 	begun = begin({ folder: "${village}/", last: NoPrefab })
 	kept = begun.session.update({ input: is_project, root: Prefab("prefab/yard") })
 	still = kept.session.update({ input: Input.empty, root: Prefab("prefab/yard") })
 	other = still.session.update({ input: Input.empty, root: Prefab("prefab/inn") })
-	[begun.commands, kept.commands, still.commands, other.commands] == [[CheckFolder(village)], value(Prefab("prefab/yard")), [], value(Prefab("prefab/inn"))]
+	[begun.commands, kept.commands, still.commands, other.commands] == [[CheckFolder(village)], [open_value(NoPrefab), last_value("prefab/yard")], [], [last_value("prefab/inn")]]
 }
 
-## A folder alone keeps the last Prefab while the project has it.
-expect [Prefab("prefab/yard"), Prefab("prefab/gone"), NoPrefab].map(
-	|last| begin({ folder: village, last }).session.update({ input: is_project, root: NoPrefab }).commands,
-) == [value(Prefab("prefab/yard")), value(NoPrefab), value(NoPrefab)]
-
-## A relative path is remembered as the whole one, from the folder of the start.
+## With no Prefab open, the last one stays while the project has it.
 expect {
-	start = Session.start({ ..Config.empty, system: MacOS, folder: "/home/pip/games", started: { unix_seconds: 900, utc_offset_minutes: 0 } }, { folder: "../village", prefabs: ["prefab/yard"] })
-	kept = start.session.update({ input: is_project, root: Prefab("prefab/yard") })
-	(start.commands, kept.commands) == ([CheckFolder(village)], value(Prefab("prefab/yard")))
+	keeps = |last| begin({ folder: village, last }).session.update({ input: is_project, root: NoPrefab }).commands
+	[Prefab("prefab/yard"), Prefab("prefab/gone"), NoPrefab].map(keeps) == [[open_value(Prefab("prefab/yard"))], [open_value(Prefab("prefab/gone")), last_value("")], [open_value(NoPrefab)]]
 }
 
-## A relative path from a folder that no one knows and a folder that is no project are not remembered.
+## A project is remembered under its real path, also from a relative one or a link. The value of the other path goes.
 expect {
-	relative = begin({ folder: "examples/village", last: NoPrefab })
-	missing = begin({ folder: village, last: NoPrefab }).session.update({ input: { ..Input.empty, folders: [{ path: village, result: Missing }] }, root: NoPrefab })
+	at = |path| { ..Input.empty, folders: [{ path, result: Found({ real: village, holds: Assets }) }] }
+	config = { ..Config.empty, system: MacOS, folder: "/home/pip/games", started: { unix_seconds: 900, utc_offset_minutes: 0 } }
+	relative = Session.start(config, { folder: "../x/../village", prefabs: [] })
+	old = [{ path: village, last: Prefab("prefab/inn"), opened: 5 }, { path: "/home/pip/link", last: Prefab("prefab/yard"), opened: 3 }].map(Recents.new_value)
+	link = Session.start({ ..config, saved: old }, { folder: "/home/pip/link", prefabs: ["prefab/inn"] })
+	gone = Recents.read(old).keys("/home/pip/link").map(|key| RemoveValue(key))
+	actual =
+		\\Relative: ${Str.inspect((relative.commands, relative.session.update({ input: at("/home/pip/games/../x/../village"), root: NoPrefab }).commands == [open_value(NoPrefab)]))}
+		\\Link: ${Str.inspect(link.session.update({ input: at("/home/pip/link"), root: NoPrefab }).commands == [open_value(Prefab("prefab/inn"))].concat(gone))}
+	actual ==
+		\\Relative: ([CheckFolder("/home/pip/games/../x/../village")], True)
+		\\Link: True
+}
+
+## The Editor says why it does not remember a project. A folder that is no project, and a run with no start folder, need no words.
+expect {
+	config = { ..Config.empty, system: Windows, folder: "C:\\work" }
+	starts = [("D:village", config), ("~/village", config), ("village", { ..config, folder: "" })].map(|(folder, from)| Session.start(from, { folder, prefabs: [] }))
+	answered = |result| begin({ folder: village, last: NoPrefab }).session.update({ input: { ..Input.empty, folders: [{ path: village, result }] }, root: NoPrefab })
+	missing = answered(Missing)
+	locked = answered(Failed(Unreadable("Access denied.")))
 	later = missing.session.update({ input: is_project, root: Prefab("prefab/inn") })
-	(relative.commands, missing.commands, later.commands) == ([], [], [])
+	hint = "Not remembered. Start the Editor with the whole path of the project."
+	(starts.map(|{ session, commands }| (session.problems(), commands)), missing.commands, missing.session.problems(), locked.commands, locked.session.problems(), later.commands) == ([([hint], []), ([hint], []), ([], [])], [], [], [], ["Not remembered. Access denied."], [])
 }
 
 ## A failed write and a failed restart say why until the next try.

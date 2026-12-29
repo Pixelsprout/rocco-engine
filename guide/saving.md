@@ -145,12 +145,16 @@ A tool that opens projects can ask about a folder before it offers it.
 `Input.folders`, with the `path` that you sent and a `result`:
 
 - `Missing`: there is nothing there, or it isn't a folder.
-- `Empty`: the folder has nothing in it.
-- `HasAssets`: it has a folder called `assets`.
-- `HasFiles`: it has something else in it, which can be a hidden file.
+- `Found({ real, holds })`: `holds` is `Nothing` for an empty folder, `Assets` if
+  it has a folder called `assets`, or `Files` if it has something else in it,
+  which can be a hidden file.
 - `Failed(BadPath)`: the path isn't absolute.
 - `Failed(Unreadable(why))`: the system doesn't let the game look.
 - `Failed(NotSupported)`: a web page can't look at folders.
+
+One folder can have many paths: through a link, with a `..`, or in other letters
+on a disk that ignores case. `real` is the same for all of them, so compare and
+save that one.
 
 The host never tells you the names of the files. Send as many as you need in
 one step. A network drive can take a long time to answer, so the host looks in

@@ -25,10 +25,10 @@ Folder_Job :: struct {
 	thread:  Load_Thread,
 	started: bool,
 	// The thread writes the rest, and done last.
-	result:  Folder_Look,
+	look:    Folder_Look,
 	err:     system.Error,
 	done:    bool,
-	look:    proc(path: string) -> (Folder_Look, system.Error),
+	run:     proc(path: string) -> (Folder_Look, system.Error),
 }
 
 folder_checks_send :: proc(f: ^Folder_Checks, path: string) {
@@ -36,7 +36,7 @@ folder_checks_send :: proc(f: ^Folder_Checks, path: string) {
 	job := new(Folder_Job, heap)
 	job.path = strings.clone(path, heap)
 	job.bad = !folder_path_ok(path, person_system())
-	job.look = f.look if f.look != nil else system.look_at_folder
+	job.run = f.look if f.look != nil else system.look_at_folder
 	if f.jobs == nil { f.jobs = make([dynamic]^Folder_Job, heap) }
 	append(&f.jobs, job)
 	folder_checks_start(f)
@@ -52,7 +52,8 @@ folder_checks_take :: proc(f: ^Folder_Checks) -> []Folder_Answer {
 			continue
 		}
 		if job.started { load_thread_join(job.thread) }
-		answer := Folder_Answer{path = strings.clone(job.path, context.temp_allocator), look = job.result}
+		answer := Folder_Answer{path = strings.clone(job.path, context.temp_allocator), look = job.look}
+		answer.look.real = strings.clone(job.look.real, context.temp_allocator)
 		if job.bad {
 			answer.problem = .Bad_Path
 		} else if job.err != nil {
@@ -101,6 +102,7 @@ folder_checks_start :: proc(f: ^Folder_Checks) {
 folder_job_free :: proc(job: ^Folder_Job) {
 	heap := runtime.heap_allocator()
 	delete(job.path, heap)
+	delete(job.look.real, heap)
 	free(job, heap)
 }
 
@@ -111,6 +113,7 @@ folder_job_run :: proc(job: ^Folder_Job) {
 	defer runtime.arena_destroy(&arena)
 	context.allocator = runtime.heap_allocator()
 	context.temp_allocator = runtime.arena_allocator(&arena)
-	job.result, job.err = job.look(job.path)
+	job.look, job.err = job.run(job.path)
+	job.look.real = strings.clone(job.look.real)
 	sync.atomic_store_explicit(&job.done, true, .Release)
 }

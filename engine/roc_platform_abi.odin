@@ -1214,15 +1214,14 @@ Roc_Step_Arg1_Folders :: struct {
 #assert(size_of(type_of(Roc_Step_Arg1_Folders{}.result)) == (40 when ROC_POINTER_64 else 20))
 
 Roc_Step_Arg1_Folders_Result_Tag :: enum u8 {
-	Empty = 0,
-	Failed = 1,
-	HasAssets = 2,
-	HasFiles = 3,
-	Missing = 4,
+	Failed = 0,
+	Found = 1,
+	Missing = 2,
 }
 
 Roc_Step_Arg1_Folders_Result_Payload :: struct #raw_union {
 	failed: Roc_Step_Arg1_Folders_Result_Failed,
+	found: Roc_Step_Arg1_Folders_Result_Found,
 }
 
 Roc_Step_Arg1_Folders_Result :: struct {
@@ -1252,6 +1251,27 @@ Roc_Step_Arg1_Folders_Result_Failed :: struct {
 #assert(size_of(Roc_Step_Arg1_Folders_Result_Failed) == (32 when ROC_POINTER_64 else 16))
 #assert(align_of(Roc_Step_Arg1_Folders_Result_Failed) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg1_Folders_Result_Failed, tag) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Step_Arg1_Folders_Result_Found :: struct {
+	real: Roc_Str,
+	holds: Roc_Step_Arg1_Folders_Result_Found_Holds,
+}
+
+#assert(size_of(Roc_Step_Arg1_Folders_Result_Found) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Step_Arg1_Folders_Result_Found) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Step_Arg1_Folders_Result_Found, real) == 0)
+#assert(size_of(type_of(Roc_Step_Arg1_Folders_Result_Found{}.real)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1_Folders_Result_Found, holds) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Step_Arg1_Folders_Result_Found{}.holds)) == 1)
+
+Roc_Step_Arg1_Folders_Result_Found_Holds :: enum u8 {
+	Assets = 0,
+	Files = 1,
+	Nothing = 2,
+}
+
+#assert(size_of(Roc_Step_Arg1_Folders_Result_Found_Holds) == 1)
+#assert(align_of(Roc_Step_Arg1_Folders_Result_Found_Holds) == 1)
 
 Roc_Step_Arg1_Gamepads :: struct {
 	held: Roc_List(u8),
@@ -3552,6 +3572,8 @@ roc_step_arg1_folders_result_decref :: proc(value: Roc_Step_Arg1_Folders_Result)
 	#partial switch value.tag {
 	case .Failed:
 		roc_step_arg1_folders_result_failed_decref(value.payload.failed)
+	case .Found:
+		roc_step_arg1_folders_result_found_decref(value.payload.found)
 	}
 }
 
@@ -3560,6 +3582,10 @@ roc_step_arg1_folders_result_failed_decref :: proc(value: Roc_Step_Arg1_Folders_
 	case .Unreadable:
 		roc_str_decref(value.payload.unreadable)
 	}
+}
+
+roc_step_arg1_folders_result_found_decref :: proc(value: Roc_Step_Arg1_Folders_Result_Found) {
+	roc_str_decref(value.real)
 }
 
 roc_step_arg1_gamepads_decref :: proc(value: Roc_Step_Arg1_Gamepads) {
@@ -4215,6 +4241,7 @@ roc_decref :: proc {
 	roc_step_arg1_folders_decref,
 	roc_step_arg1_folders_result_decref,
 	roc_step_arg1_folders_result_failed_decref,
+	roc_step_arg1_folders_result_found_decref,
 	roc_step_arg1_gamepads_decref,
 	roc_step_arg1_pastes_decref,
 	roc_step_arg1_pointer_decref,

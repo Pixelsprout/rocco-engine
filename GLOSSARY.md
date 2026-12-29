@@ -680,7 +680,7 @@ _Avoid_: relaunch, reload, exec
 
 **Folder check**:
 The question of a `CheckFolder` Command: what the folder at one path is. Its
-answer in `Input.folders` names no file.
+answer in `Input.folders` names no file. It gives the folder's real path.
 _Avoid_: directory listing, folder scan, stat
 
 **Template**:

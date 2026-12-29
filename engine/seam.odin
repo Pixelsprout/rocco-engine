@@ -391,15 +391,19 @@ seam_folder_entries :: proc(answers: []Folder_Answer) -> Roc_List(Folder_Entry) 
 		failed := &entry.result.payload.failed
 		switch answer.problem {
 		case .None:
-			switch answer.look {
-			case .Missing:
+			if answer.look.holds == .Missing {
 				entry.result.tag = .Missing
-			case .Empty:
-				entry.result.tag = .Empty
-			case .Has_Assets:
-				entry.result.tag = .HasAssets
-			case .Has_Files:
-				entry.result.tag = .HasFiles
+				continue
+			}
+			entry.result = {tag = .Found, payload = {found = {real = roc_str_from_slice(answer.look.real)}}}
+			found := &entry.result.payload.found
+			#partial switch answer.look.holds {
+			case .Nothing:
+				found.holds = .Nothing
+			case .Assets:
+				found.holds = .Assets
+			case .Files:
+				found.holds = .Files
 			}
 		case .Bad_Path:
 			failed.tag = .BadPath

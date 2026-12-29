@@ -379,6 +379,10 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 		fake := &g_fake.folders[i]
 		fake.path = strings.clone(roc_str_string(&entry.path), context.temp_allocator)
 		fake.tag = entry.result.tag
+		if fake.tag == .Found {
+			found := &entry.result.payload.found
+			fake.real, fake.holds = strings.clone(roc_str_string(&found.real), context.temp_allocator), found.holds
+		}
 		if fake.tag != .Failed { continue }
 		failed := &entry.result.payload.failed
 		fake.failed = failed.tag

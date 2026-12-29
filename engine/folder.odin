@@ -8,7 +8,7 @@ FOLDER_THREADS :: 16
 
 Folder_Look :: system.Folder_Look
 
-// path and why live in the temp allocator.
+// Its strings live in the temp allocator.
 Folder_Answer :: struct {
 	path:    string,
 	problem: Folder_Problem,

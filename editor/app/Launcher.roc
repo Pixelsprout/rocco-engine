@@ -58,9 +58,10 @@ Launcher :: {
 	## - `Copy`: put a text on the clipboard.
 	Request : [Check(Str), Open({ folder : Str, last : [NoPrefab, Prefab(Str)] }), Make(NewProject.Order), Save(Recents.Saved), Remove(Str), Copy(Str)]
 
-	## `path` is the one of the `Check`, and `folder` is the one of the `Make`.
-	## The Str of `Removed` is the key. The Str of the others says why.
-	Answer : [Folder({ path : Str, found : Found }), Made(Str), NotMade({ folder : Str, failure : NewProject.Failure }), Removed(Str), NotSaved(Str), NotOpened(Str)]
+	## `path` is the one of the `Check`, and `real` is the real path of its
+	## folder, or `path` again when there is none. `folder` is the one of the
+	## `Make`. The Str of `Removed` is the key. The Str of the others says why.
+	Answer : [Folder({ path : Str, real : Str, found : Found }), Made(Str), NotMade({ folder : Str, failure : NewProject.Failure }), Removed(Str), NotSaved(Str), NotOpened(Str)]
 
 	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, search : TextField, path : TextField, repeat : KeyRepeat, shortcut : Shortcut }
 
@@ -400,17 +401,13 @@ take = |launcher, answer| match answer {
 		}
 		_ => launcher
 	}
-	Folder({ path, found }) => {
-		folders = launcher.folders.drop_if(|folder| folder.path == path).append({ path, state: Found(found) })
-		known = { ..launcher, folders }
+	Folder({ path, real, found }) => {
+		known = looked(launcher, { path, real, found })
 		match launcher.opening {
 			Asking(asked) if asked.path == path => {
 				idle = { ..known, opening: Idle }
 				match (found, asked.from) {
-					(Project, _) => {
-						last = launcher.recents.projects().find_first(|project| project.path == path).map_ok(|project| project.last) ?? NoPrefab
-						send({ ..known, opening: Opening(path) }, Open({ folder: path, last }))
-					}
+					(Project, _) => send({ ..known, opening: Opening(real) }, Open({ folder: real, last: known.recents.last_of(real) }))
 					# The card and the side card show what is wrong with a project.
 					(_, Cards) => idle
 					_ => { ..idle, refusal: At(path, found) }
@@ -422,6 +419,18 @@ take = |launcher, answer| match answer {
 			}
 		}
 	}
+}
+
+# Two cards with one real path become one.
+looked : Launcher, { path : Str, real : Str, found : Launcher.Found } -> Launcher
+looked = |launcher, { path, real, found }| {
+	{ recents, gone } = launcher.recents.at_real({ path, real })
+	moved = |each| if (each == path) real else each
+	folders = launcher.folders.drop_if(|folder| folder.path == path or folder.path == real).append({ path: real, state: Found(found) })
+	gone.fold(
+		{ ..launcher, recents, folders, selected: moved(launcher.selected), kept: moved(launcher.kept) },
+		|all, key| send(all, Remove(key)),
+	)
 }
 
 # The Prefab that the Template starts with.
@@ -797,7 +806,7 @@ village = "/home/pip/games/village"
 # The first path is the newest.
 saved : List(Str) -> List(Recents.Saved)
 saved = |paths| paths.map_with_index(
-	|path, index| Recents.none.open({ path, last: Prefab("prefab/${ProjectPath.name(path)}"), opened: 1000 - index.to_i64_wrap() }).saved,
+	|path, index| Recents.new_value({ path, last: Prefab("prefab/${ProjectPath.name(path)}"), opened: 1000 - index.to_i64_wrap() }),
 )
 
 numbered : U64 -> List(Str)
@@ -932,7 +941,7 @@ expect {
 disk : List(Launcher.Request), List((Str, Launcher.Found)) -> List(Launcher.Answer)
 disk = |requests, places| requests.keep_oks(
 	|request| match request {
-		Check(path) => Ok(Folder({ path, found: places.find_first(|(at, _)| at == path).map_ok(|(_, found)| found) ?? Missing }))
+		Check(path) => Ok(Folder({ path, real: path, found: places.find_first(|(at, _)| at == path).map_ok(|(_, found)| found) ?? Missing }))
 		_ => Err(NoAnswer)
 	},
 )
@@ -971,7 +980,28 @@ expect {
 ## An answer that comes after the person went on opens nothing.
 expect {
 	went = play(two, [Keys([Enter]), Keys([Right])])
-	went.launcher.receive([Folder({ path: village, found: Project })]).requests == []
+	went.launcher.receive([Folder({ path: village, real: village, found: Project })]).requests == []
+}
+
+## Two cards whose folder is one folder become one card with the real path, and the older value leaves the Store. A link that the person types opens the project too, with its last Prefab.
+expect {
+	link = "/home/pip/link"
+	start = begin([link, "/a/reef", village])
+	is_link = Folder({ path: link, real: village, found: Project })
+	merged = play(start, [Wait(0.01)]).launcher.receive([is_link])
+	typed = play(two, [Keys([O]), Type(link), Keys([Enter])]).launcher.receive([is_link])
+	actual =
+		\\Before: ${Str.inspect(start.shown().cards.map(|card| card.path))}
+		\\After: ${Str.inspect(merged.launcher.shown().cards.map(|card| card.path))}
+		\\Chosen: ${Str.inspect(seen(merged.launcher).chosen)}
+		\\Removes: ${Str.inspect(merged.requests == start.recents.keys(village).map(|key| Remove(key)))}
+		\\Opens: ${Str.inspect(typed.requests)}
+	actual ==
+		\\Before: ["/home/pip/link", "/a/reef", "/home/pip/games/village"]
+		\\After: ["/home/pip/games/village", "/a/reef"]
+		\\Chosen: "village"
+		\\Removes: True
+		\\Opens: [Open({ folder: "/home/pip/games/village", last: Prefab("prefab/village") })]
 }
 
 ## After Open, a failed start gives the launcher back with the reason, and the keys wait until then.
@@ -1108,7 +1138,7 @@ expect {
 	delete = two.update({ input: { ..still, pressed: [Key.code(Delete)] }, results: QueryResults.empty, dt: 0.01 })
 	failed = delete.launcher.receive([NotSaved("Disk full.")]).launcher
 	entered = play(two, [Keys([Enter])]).launcher
-	stopped = entered.receive([NotSaved("Disk full."), Folder({ path: village, found: Project })])
+	stopped = entered.receive([NotSaved("Disk full."), Folder({ path: village, real: village, found: Project })])
 	(seen(failed), failed.shown().problems, stopped.requests, stopped.launcher.shown().problems) == ({ chosen: "village", page: 1, count: 2 }, ["Not saved. Disk full."], [], ["Not saved. Disk full."])
 }
 
@@ -1180,8 +1210,8 @@ expect {
 ## A folder with files keeps the form with the reason. If a project is there, the form offers to open it.
 expect {
 	refused = after(named, [Keys([Enter])]).receive([NotMade({ folder: orchard.folder, failure: NotEmpty })])
-	files = refused.launcher.receive([Folder({ path: orchard.folder, found: NoAssets })]).launcher
-	project = refused.launcher.receive([Folder({ path: orchard.folder, found: Project })]).launcher
+	files = refused.launcher.receive([Folder({ path: orchard.folder, real: orchard.folder, found: NoAssets })]).launcher
+	project = refused.launcher.receive([Folder({ path: orchard.folder, real: orchard.folder, found: Project })]).launcher
 	opened = answered(project, { turns: [Click(ids.holder)], places: [(orchard.folder, Project)] })
 	says = "/home/pip/games/orchard-run has files in it. Nothing changed. Use another name or parent folder."
 	(refused.requests, files.shown().refusal, project.shown().refusal, is_focused(project, ids.name), focus_order(files.shown()).contains(ids.holder), opened.requests) == (
