@@ -65,7 +65,8 @@ value_reason = |error| match error {
 	BadKey => "The key is not valid."
 	NoStore => "The Editor has no Store."
 	TooLarge => "The value is too large."
-	WriteFailed(why) => why
+	# The host names the whole path of its file first. The bar has no room for it.
+	WriteFailed(why) => why.split_on(": ").last() ?? why
 }
 
 ## A project opens with its last Prefab, or with its folder alone.
@@ -77,7 +78,7 @@ expect {
 		..Input.empty,
 		folders: [{ path: "/a", result: HasAssets }, { path: "/b", result: HasFiles }, { path: "/c", result: Failed(Unreadable("Access denied")) }],
 		restarts: [StartFailed("No file")],
-		values: [{ key: "theme", result: Saved }, { key: "k", result: Removed }, { key: "theme", result: Failed(WriteFailed("Disk full")) }],
+		values: [{ key: "theme", result: Saved }, { key: "k", result: Removed }, { key: "theme", result: Failed(WriteFailed("C:\\Store\\value-theme: permission denied")) }],
 	}
-	Host.answers(input) == [Removed("k"), NotSaved("Disk full"), NotOpened("No file"), Folder({ path: "/a", found: Project }), Folder({ path: "/b", found: NoAssets }), Folder({ path: "/c", found: Unreadable("Access denied") })]
+	Host.answers(input) == [Removed("k"), NotSaved("permission denied"), NotOpened("No file"), Folder({ path: "/a", found: Project }), Folder({ path: "/b", found: NoAssets }), Folder({ path: "/c", found: Unreadable("Access denied") })]
 }
