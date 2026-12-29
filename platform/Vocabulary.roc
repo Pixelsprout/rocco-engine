@@ -275,7 +275,11 @@ Vocabulary := [].{
 	## One thing to draw in a Scene. Start from `Draw.default`.
 	##
 	## - `id`: the draw id. The host pairs a Draw with the Draw of the same id
-	##   in the previous Scene and interpolates between them.
+	##   in the previous Scene and interpolates between them. It is optional:
+	##   id 0 means no id. The host pairs a Draw with id 0 by its place among
+	##   the Draws with id 0 in the same Group, so a new one ahead of it shifts
+	##   it. Give an id to anything that comes, goes or moves between lists. An
+	##   Attach cannot name id 0. Only the nodes of a placed Prefab set bit 63.
 	## - `mesh`: a mesh id from a Manifest. An id that the engine does not know
 	##   draws the Fallback mesh.
 	## - `pos`: the position in the space of the Draw's Group, or in the world
@@ -331,7 +335,9 @@ Vocabulary := [].{
 	## `Collider.sphere` or `Collider.capsule`.
 	##
 	## - `id`: the draw id of the Collider. A Query skips the Collider whose id
-	##   is the Query's owner.
+	##   is the Query's owner. A Collider with id 0 collides, and Contacts and
+	##   hits report it as id 0. As with every id, only the first Collider with
+	##   id 0 collides.
 	## - `pos`, `rot`: the Pose in the space of the Collider's Group. `rot` turns
 	##   the shape and is a unit quaternion. The host composes the world Pose
 	##   from the current Scene before it answers the Queries.
@@ -465,7 +471,11 @@ Vocabulary := [].{
 	##
 	## - `Group`: a Group id, a Pose and the children. The children's Poses are
 	##   local to the Group. The host pairs a Group with the first Group of the
-	##   same id in the previous Scene. Group ids and draw ids are apart.
+	##   same id in the previous Scene. Group ids and draw ids are apart. The
+	##   id is optional: id 0 means no id. The host pairs a Group with id 0 by
+	##   its place among the Groups with id 0 in the same parent. If that
+	##   parent has id 0 too, its own place counts, up to the nearest Group
+	##   with an id. Only the nodes of a placed Prefab set bit 63.
 	##   `selected` includes all descendant Draws in one coverage and nearest-depth union.
 	##   The current Scene supplies selection membership without interpolation.
 	## - `Attach`: a draw id, a joint name and the children. The children's
@@ -473,7 +483,7 @@ Vocabulary := [].{
 	##   Joint's position and rot, never its scale. The parent of the Attach
 	##   does not move it. The joint is the node name in the .glb. If the Draw,
 	##   its Skin or the Joint is missing, the host logs once and omits the
-	##   children.
+	##   children. It does the same for draw id 0.
 	## - `Draw`, `Light`, `Collider`, `Speaker`, `Emitter`: the leaves.
 	## - `Prefab`: places a Prefab. `id` is the placement id. `prefab` is the
 	##   Prefab's id from a Manifest, as a Draw's `mesh` is a mesh id. `pos`,

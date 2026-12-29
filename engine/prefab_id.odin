@@ -21,7 +21,7 @@ prefab_hash_step :: proc(hash, id: u64) -> u64 {
 }
 
 prefab_hash_end :: proc(hash: u64) -> u64 {
-	return hash | (1 << 63)
+	return hash | RESERVED_ID_BIT
 }
 
 // Keep in step with splitmix in platform/Prefab.roc. Odin's u64 arithmetic
