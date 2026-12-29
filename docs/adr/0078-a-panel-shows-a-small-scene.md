@@ -102,6 +102,10 @@ one of its Prefabs, which is what happens after a save. An edit in another progr
 shows only when a Pack loads that Prefab again, because the host does not watch
 files.
 
+The preview is one of the 64 Small Scenes, so the Pane has at most 63 pictures.
+Those in view come first, and the oldest others go. A window that shows more than
+63 Prefabs leaves the last ones blank until they come nearer to the top.
+
 The Manifest has no mesh sizes, so the Editor guesses how far the Camera must be
 from the places of the Draws. A mesh has no picture for the same reason.
 

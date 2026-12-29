@@ -133,9 +133,9 @@ Pictures :: { count : U64, clear : Rgb, entries : List(Entry) }.{
 
 prefix = "picture "
 
-# The host has room for 64 Small Scenes.
+# The host has room for 64 Small Scenes, and the preview is one of them.
 limit : U64
-limit = 48
+limit = 63
 
 File : { name : Str, nodes : List(PrefabNode) }
 
@@ -362,19 +362,19 @@ expect {
 		\\Another theme at once: ([Unload("picture 1")], [])
 }
 
-## The host has room for 64 pictures, so the oldest ones go.
+## The host has room for 64 pictures. So a view of 63 Prefabs has one of each beside the preview, and the pictures outside a view go first.
 expect {
-	many = List.repeat({}, 60).map_with_index(|_, index| { id: index + 10, name: "prefab/${index.to_str()}" })
-	pictures = many.fold(
-		Pictures.none,
-		|all, each| {
-			loading = all.step(shows(each, [])).pictures
-			pack = "picture ${(each.id - 9).to_str()}"
-			loading.loaded({ pack, manifest: file({ ..each, id: 1 }, Vec3.zero) }).step(shows(each, [])).pictures.step({ ..shows(each, []), drawn: [each.id] }).pictures
-		},
-	)
-	kept = asks(pictures, tree).map(|{ id, .. }| id)
-	(kept.len(), kept.contains(69), kept.contains(10)) == (48, True, False)
+	many = List.repeat({}, 70).map_with_index(|_, index| { id: index + 10, name: "prefab/${index.to_str()}" })
+	draw = |all, { each, list }| {
+		loading = all.step(shows(each, list)).pictures
+		pack = "picture ${loading.count.to_str()}"
+		loading.loaded({ pack, manifest: file({ ..each, id: 1 }, Vec3.zero) }).step(shows(each, list)).pictures.step({ ..shows(each, list), drawn: [each.id] }).pictures
+	}
+	seen = many.take_first(63)
+	in_view = seen.fold(Pictures.none, |all, each| draw(all, { each, list: seen }))
+	later = many.drop_first(63).fold(in_view, |all, each| draw(all, { each, list: many.drop_first(63) }))
+	ids = |pictures, chosen| asks(pictures, chosen).map(|{ id, .. }| id)
+	(ids(in_view, many.get(62) ?? tree).len(), ids(later, many.last() ?? tree).len(), many.drop_first(63).all(|{ id, .. }| ids(later, tree).contains(id))) == (64, 64, True)
 }
 
 ## The camera looks at the middle of the Prefab from far enough to see all of it, and a drag turns it around that point.
