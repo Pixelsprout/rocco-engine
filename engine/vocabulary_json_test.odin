@@ -60,6 +60,20 @@ test_json_write_commands_joins_a_second_list :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_json_writes_a_copy_command_with_its_text :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	command := fake_copy("a \"q\"\nü")
+	defer roc_decref(command)
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_command(&b, &command)
+
+	expect_json_text(t, &b, `{"Copy":"a \"q\"\nü"}`)
+}
+
+@(test)
 test_json_writes_a_tell_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
@@ -81,7 +95,7 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	groups := []Save_Prefab_Group{{id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}}
+	groups := []Save_Prefab_Group{{id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}, {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}}
 	command := Command {
 		tag = .SavePrefab,
 		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), groups = roc_list_from_slice(groups)}},
@@ -91,7 +105,7 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 
 	json_write_command(&b, &command)
 
-	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}]}}`)
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"},{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}]}}`)
 }
 
 @(test)
@@ -302,7 +316,7 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 		&b,
 		`{"contacts":[{"a":1,"b":2,"normal":{"x":1,"y":0,"z":0},"depth":0.5}],` +
 		`"rays":[{"owner":1,"slot":2,"id":3,"point":{"x":1,"y":2,"z":3},"normal":{"x":0,"y":1,"z":0},"distance":4}],` +
-		`"overlaps":[{"owner":1,"slot":3,"id":2}],"ports":[],"ui":{"over":[],"scroll":[]}}`,
+		`"overlaps":[{"owner":1,"slot":3,"id":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}`,
 	)
 }
 
@@ -326,7 +340,7 @@ test_json_writes_the_ports_of_query_results :: proc(t: ^testing.T) {
 	json_write_query_results(&b, &results)
 
 	got := strings.to_string(b)
-	testing.expectf(t, strings.has_suffix(got, `,"ports":[{"port":"town","msg":"1"},{"port":"town","msg":""}],"ui":{"over":[],"scroll":[]}}`), "got %s", got)
+	testing.expectf(t, strings.has_suffix(got, `,"ports":[{"port":"town","msg":"1"},{"port":"town","msg":""}],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}`), "got %s", got)
 	_, err := json.parse_string(strings.concatenate({"[", got, "]"}, context.temp_allocator), allocator = context.temp_allocator)
 	testing.expect_value(t, err, nil)
 }
@@ -337,14 +351,14 @@ test_json_writes_the_ui_of_query_results :: proc(t: ^testing.T) {
 	over := []u64{7, 1}
 	scroll := []Scroll_Size{{id = 9, view = {width = 200, height = 100}, content = {width = 200, height = 200}}}
 	results := Query_Results {
-		ui = {over = json_test_list(over), scroll = json_test_list(scroll)},
+		ui = {over = json_test_list(over), scroll = json_test_list(scroll), corner = {30, 20.5}},
 	}
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_query_results(&b, &results)
 
 	got := strings.to_string(b)
-	want := `,"ui":{"over":[7,1],"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}`
+	want := `,"ui":{"over":[7,1],"corner":{"x":30,"y":20.5},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}`
 	testing.expectf(t, strings.has_suffix(got, want), "got %s", got)
 }
 

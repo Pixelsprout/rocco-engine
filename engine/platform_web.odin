@@ -29,6 +29,10 @@ foreign env {
 	rocco_web_dispatch_ready :: proc() ---
 	rocco_web_args :: proc(out: [^]u8, size: i32) ---
 	rocco_web_fetch :: proc(path: cstring) ---
+	rocco_web_copy :: proc(text: cstring) -> i32 ---
+	rocco_web_system :: proc() -> Person_System ---
+	rocco_web_paste_guard_open :: proc(limit: i32) ---
+	rocco_web_paste_guard_close :: proc() ---
 	access :: proc(path: cstring, mode: i32) -> i32 ---
 	unlink :: proc(path: cstring) -> i32 ---
 }
@@ -60,6 +64,26 @@ platform_read_target_later :: proc(color: sg.Image, size: [2]i32, done: Read_Don
 	return ""
 }
 
+// The browser copies only soon after the person presses a key or clicks. This
+// runs in a frame callback, which is soon enough. False when it refused.
+platform_clipboard_put :: proc(text: cstring) -> bool {
+	return rocco_web_copy(text) != 0
+}
+
+platform_clipboard_owned :: proc() -> bool {
+	return false
+}
+
+platform_person_system :: proc() -> Person_System {
+	return rocco_web_system()
+}
+
+// sokol puts a whole paste on the wasm stack before it cuts it, so the page
+// stops a paste past the limit first.
+platform_clipboard_open :: proc() {
+	rocco_web_paste_guard_open(CLIPBOARD_LIMIT)
+}
+
 // The page can hide its loading screen once the canvas shows the game.
 platform_first_frame :: proc() {
 	rocco_web_dispatch_ready()
@@ -67,6 +91,7 @@ platform_first_frame :: proc() {
 
 // The page decides what the player sees after the run.
 platform_run_ended :: proc() {
+	rocco_web_paste_guard_close()
 	rocco_web_dispatch_quit()
 }
 
@@ -98,5 +123,14 @@ web_fetch_done :: proc "c" (file: cstring, ok: i32) {
 	context.allocator = {libc_allocator_proc, nil}
 	if g_web_packs != nil {
 		pack_fetch_arrived(g_web_packs, strings.trim_prefix(string(file), "/"), ok != 0)
+	}
+}
+
+// The page's paste guard calls this in place of sokol's paste event.
+@(export, link_name = "rocco_web_paste_too_large")
+web_paste_too_large :: proc "c" () {
+	context = g_state.ctx
+	if !g_state.bridge.on || bridge_devices_on(&g_state.bridge) {
+		input_on_paste_too_large(&g_state.input)
 	}
 }

@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":15,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":15,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":13,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":15,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -184,6 +184,8 @@ that are down for every step. `tap` lists keys pressed and let go before
 the first step. `mouse` is the mouse movement `[dx, dy]` of the first step.
 `gamepads` connects pads, as the [gamepads](#gamepads) section shows.
 `pointer` sets the pointer, as the [pointer](#pointer) section shows.
+`text` types and `paste` pastes, as the [text and paste](#text-and-paste)
+section shows.
 [The Input rules](#the-input-rules) say how the host turns these fields
 into the Input that `step` gets.
 
@@ -298,6 +300,33 @@ pointer fails the request, and no step runs:
 {"ok":false,"error":"unknown MouseButton \"Back\" in \"held\""}
 ```
 
+### text and paste
+
+`text` is a string that the game gets in `Input.text`, and `paste` is a string
+that it gets in `Input.pastes`. Both arrive in the first step of the request.
+They need no keyboard and no clipboard. bridge-echo Tells what it gets, in a
+Headless run too:
+
+```
+{"op":"step","text":"hé","paste":"two\nlines"}
+{"ok":true,"steps":1,"commands":[{"Tell":{"port":"typed","msg":"hé"}},{"Tell":{"port":"paste","msg":"two\nlines"}}],"loaded":[],"alloc":{"step":1,"allocs":13,"deallocs":10,"reallocs":0,"live":7,"step_us":36.2,"view_us":49.6}}
+```
+
+`text` cannot hold control characters, because a keyboard gives none to the
+game. Put Enter in `tap`. A `paste` can hold line breaks and tabs. A `paste` of
+more than 65,536 bytes gives the game `TooLarge`, and an empty `paste` is a
+paste of no text.
+
+A `Copy` that the game returns shows in the reply as `{"Copy":"text"}`. With
+`devices` off it does not reach the system clipboard, so a test never changes
+what you copied, and the next step gets `Copied`. In a Headless run that is so
+too. bridge-echo copies the last line that it heard on Ctrl+C:
+
+```
+{"op":"step","held":["LeftControl"],"tap":["C"]}
+{"ok":true,"steps":3,"commands":[{"Copy":"heard"}],"loaded":[],"alloc":{"step":3,"allocs":15,"deallocs":15,"reallocs":0,"live":9,"step_us":20.3,"view_us":19.2}}
+```
+
 ## scene
 
 `scene` replies with the Scene of the last step, the one the window shows,
@@ -318,7 +347,7 @@ host sends it on one line, and it is split into lines here:
    "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
   "shadow":{"distance":0,"normal_bias":0.05,"depth_bias":0,"distribution":0.5,"blend":0.1,"filter":"Pcf3"},
   "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false}},
- "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
+ "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}}
 ```
 
 The fields and the tags have the names you use in the game, from the
@@ -365,7 +394,7 @@ trimmed to the `queries` and the `results`:
 {"op":"step","n":27,"held":["W"]}
 {"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":8,"deallocs":7,"reallocs":3,"live":6,"step_us":1.8,"view_us":8.0}}
 {"op":"scene"}
-{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
+{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}}
 ```
 
 The game sees this Contact in its next step, and the pickup's Draw is then
@@ -390,12 +419,13 @@ To find a string in the HUD, walk `children` down from each root, as a Roc
 test matches the tree with a pattern.
 
 `results.ui` holds the tagged Panels under the pointer of the last step, in
-`over`, and the sizes of the tagged Scroll Panels, in `scroll`. After the
+`over`, the top-left corner of the first of them, in `corner`, and the sizes
+of the tagged Scroll Panels, in `scroll`. After the
 first step of the [pointer](#pointer) example, bridge-echo's results are:
 
 ```
 {"op":"scene"}
-{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[7],"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}}
+{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}}
 ```
 
 The `debug` field holds the [debug drawing](scene.md#debug-drawing) of the
@@ -556,6 +586,8 @@ give the click Tell, through the same merge as a person's real click:
   physical pixels. A move adds no mouse movement.
 - `{"type":"mouse_down","button":"Left"}` and
   `{"type":"mouse_up","button":"Left"}`, with a name from `pf.MouseButton`.
+- `{"type":"text","text":"hi"}` types, and `{"type":"paste","text":"hi"}`
+  pastes that text. Neither reads the system clipboard.
 
 The host reads every event first. If one is bad, it feeds none. The reply
 gives the count of events. With `devices` off, `inject` fails:
@@ -594,6 +626,7 @@ The host builds the Input of each step from the `step` request:
   position outside the window gives `inside: false`. A request with no
   `pointer` gives a pointer that is not inside, at (0, 0), with no button
   held, unless devices are on.
+- **Text and paste**: the `text` and the `paste`, in the first step only.
 - **Window**: not in the request. A Headless run gets the Launch width and
   height. A windowed run gets the size of its window in logical pixels.
 
@@ -653,6 +686,11 @@ request, step by step:
   buttons merge like keys: Held is the union, and Pressed and Released
   follow from it. A real click between two steps is Pressed and Released
   in the next step.
+
+- **Text and paste**: the request's `text` comes before the text that the
+  person typed, and its `paste` before the person's pastes. A `Copy` from the
+  game reaches the system clipboard, because the person can press its keys.
+  With `devices` off, the host does not read or write the system clipboard.
 
 While the run pauses, the real devices keep what happens. The next step
 takes the real taps and clicks, and the whole mouse movement of the pause.
@@ -810,7 +848,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 13. |
+| `protocol` | The version of the requests and replies. Today it is 15. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -836,7 +874,7 @@ Two things differ from a native run:
 | `loaded` | The pack names whose `loaded` fired in the steps, in order. |
 | `alloc` | `step`, `allocs`, `deallocs`, `reallocs`, `live`, `step_us` and `view_us` of the last step. |
 | `scene` | The Scene of the last step: `camera`, `nodes`, `cursor`, `environment`, `ui` and `queries`. `nodes` mirrors the tree with local Poses. `environment` holds `sky`, `clear`, `tone_map`, `exposure`, `fog` and `bloom`. |
-| `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over` and `scroll`. |
+| `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over`, `corner` and `scroll`. |
 | `path` | The PNG file. The host writes it, from the game's folder. |
 | `physical` | `[width, height]` of the PNG, in pixels. |
 | `logical` | `[width, height]` in the window's units. |

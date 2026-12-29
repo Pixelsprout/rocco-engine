@@ -1,0 +1,183 @@
+import Groups
+import PanelId
+import ScenePane
+import SideCard
+import editor.Editor
+import editor.Properties
+import linalg.Quat
+import linalg.Vec3
+import ui.Button
+import ui.Card
+import ui.Focus
+import ui.NumberField
+import ui.TextField
+import ui.Ui
+import ui.ValueField
+import ui.Widget
+
+## The card of the selected Group: its name and nine numbers, which the person
+## can type, and the step buttons of the Edit mode.
+PropertiesCard := [].{
+
+	## The Edit mode. `Select` shows the values alone. Each other one adds its
+	## steps to the card.
+	Mode : [Select, Move, Rotate, Scale]
+
+	## The selected Group, with its rotation in degrees.
+	Shown : { group : Editor.Group, degrees : Vec3.Vec3 }
+
+	## A number of the card and the edit that a new one makes.
+	AxisField : { kind : [Position, Rotation, Scale], field : NumberField.Field, edit : F32 -> Properties.Edit }
+
+	name_field : Editor.Group, Ui.Theme -> TextField.Field
+	name_field = |{ path, name, .. }, ui| { id: PanelId.of(path, Name), text: name, width: SideCard.inner_width(ui) }
+
+	## The nine fields in Tab order. An edit changes one axis and keeps the others.
+	axis_fields : Shown, Editor.Theme -> List(AxisField)
+	axis_fields = |{ group, degrees }, { ui, axes: colors, .. }| {
+		width = (SideCard.inner_width(ui) - ui.gap.parts * 2.0) / 3.0
+		axes = |{ kind, vec, limit }, edit| {
+			field = |{ axis, value, str, color }| { id: PanelId.of(group.path, Field(kind, axis)), value, limit, label: { str, color }, width }
+			[
+				{ kind, field: field({ axis: X, value: vec.x, str: "x", color: colors.x }), edit: |x| edit({ ..vec, x }) },
+				{ kind, field: field({ axis: Y, value: vec.y, str: "y", color: colors.y }), edit: |y| edit({ ..vec, y }) },
+				{ kind, field: field({ axis: Z, value: vec.z, str: "z", color: colors.z }), edit: |z| edit({ ..vec, z }) },
+			]
+		}
+		List.join([
+			axes({ kind: Position, vec: group.pos, limit: NoLimit }, |pos| Position(pos)),
+			axes({ kind: Rotation, vec: degrees, limit: NoLimit }, |turned| Degrees(turned)),
+			axes({ kind: Scale, vec: group.scale, limit: AboveZero }, |scale| Scale(scale)),
+		])
+	}
+
+	## The edits of the step buttons that got a click.
+	edits : Editor.Group, { mode : Mode, axes : ScenePane.Axes, events : List(Widget.Event) } -> Properties.Input
+	edits = |group, { mode, axes, events }| steps(group, { mode, axes }).keep_oks(
+		|step| if (events.contains(Clicked(step.id))) Ok(step.edit) else Err(Idle),
+	)
+
+	## `facts` is missing for a Group that the last loaded file does not have.
+	view : Shown, { prefab : Editor.Prefab, facts : Try(Groups.Facts, [NotFound]), mode : Mode, axes : ScenePane.Axes, theme : Editor.Theme, widgets : { name : TextField, number : NumberField, buttons : Button, focus : Focus, ..widgets } } -> Ui.Node
+	view = |shown, { prefab, facts, mode, axes, theme, widgets: { name, number, buttons, focus, .. } }| {
+		{ ui, .. } = theme
+		{ group, .. } = shown
+		values = axis_fields(shown, theme)
+		row = |kind| Widget.row(
+			ui.gap.parts,
+			values.keep_if(|value| value.kind == kind).map(|{ field, .. }| number.view({ field, buttons, focus, theme: ui })),
+		)
+		step_row = |step_mode| if (mode == step_mode) step_rows(steps(group, { mode, axes }), { ui, buttons }) else []
+		pose = Groups.world(prefab, group.path)
+		line = |str| Text(Ui.text_in(ui.fonts.code, { str, size: Small, color: ui.detail_text }))
+		divided = |{ title, gap }, children| Card.divided(ui, Card.section({ theme: ui, title, gap }, children))
+		sections = match facts {
+			Err(NotFound) => []
+			Ok({ source, draws, box, .. }) => List.join([
+				match source {
+					NoSource => []
+					Source(source_name) => [
+						divided(
+							{ title: "Prefab", gap: 6.0 },
+							[
+								ValueField.view(ui, { label: NoLabel, value: source_name }),
+								SideCard.button(buttons, { ui, id: PanelId.of(group.path, OpenSource), title: Ui.text_in(ui.fonts.text, { str: "Open source Prefab", size: Body, color: ui.text }) }),
+							],
+						),
+					]
+				},
+				if (draws == 0) [] else [divided({ title: "Draw", gap: 4.0 }, [line("${draws.to_str()} Draws")])],
+				match box {
+					NoBox => []
+					Box(size) => {
+						world = Vec3.mul(size, pose.scale)
+						text = "Box ${NumberField.show(world.x)} x ${NumberField.show(world.y)} x ${NumberField.show(world.z)}"
+						[divided({ title: "Collider", gap: 4.0 }, [line(text)])]
+					}
+				},
+			])
+		}
+		SideCard.view(
+			ui,
+			List.join([
+				[
+					Widget.column(
+						ui.gap.parts,
+						[
+							name.view({ field: name_field(group, ui), buttons, focus, theme: ui }),
+							Card.details(ui, ["Group", "[${Str.join_with(group.path.map(hex), ", ")}]"]),
+						],
+					),
+					Card.section({ theme: ui, title: "Position", gap: ui.gap.parts }, [row(Position)].concat(step_row(Move))),
+					Card.section({ theme: ui, title: "Rotation", gap: ui.gap.parts }, [row(Rotation)].concat(step_row(Rotate))),
+					Card.section({ theme: ui, title: "Scale", gap: ui.gap.parts }, [row(Scale)].concat(step_row(Scale))),
+					divided(
+						{ title: "World Pose", gap: 4.0 },
+						[
+							line("pos ${NumberField.show(pose.pos.x)}, ${NumberField.show(pose.pos.y)}, ${NumberField.show(pose.pos.z)}"),
+							line("rot ${NumberField.show(pose.rot.x)}, ${NumberField.show(pose.rot.y)}, ${NumberField.show(pose.rot.z)}, ${NumberField.show(pose.rot.w)}"),
+						],
+					),
+				],
+				sections,
+			]),
+		)
+	}
+}
+
+Step : { id : U64, title : Str, edit : Properties.Edit }
+
+# One pair of buttons for each axis, below that axis.
+step_rows : List(Step), { ui : Ui.Theme, buttons : Button } -> List(Ui.Node)
+step_rows = |found, { ui, buttons }| {
+	button = |step| SideCard.button(buttons, { ui, id: step.id, title: Ui.text_in(ui.fonts.code, { str: step.title, size: Small, color: ui.text }) })
+	if (found.is_empty()) [] else [Widget.row(ui.gap.parts, found.chunks_of(2).map(|pair| Widget.row(4.0, pair.map(button))))]
+}
+
+# Drawing and hit routing use the same Path and edit pair.
+steps : Editor.Group, { mode : PropertiesCard.Mode, axes : ScenePane.Axes } -> List(Step)
+steps = |group, { mode, axes }| {
+	pair = |{ kind, amount, adjust }| [
+		{ id: PanelId.of(group.path, Step(kind, Less)), title: "-${amount}", edit: adjust(-1.0) },
+		{ id: PanelId.of(group.path, Step(kind, More)), title: "+${amount}", edit: adjust(1.0) },
+	]
+	move = |axis, dir| {
+		along = if (axes == Local) Quat.rotate(dir, group.rot) else dir
+		pair({ kind: Move(axis), amount: "0.5", adjust: |sign| Position(Vec3.add(group.pos, Vec3.scale(along, sign * 0.5))) })
+	}
+	match mode {
+		Select => []
+		Move => List.join([
+			move(X, { x: 1.0, y: 0.0, z: 0.0 }),
+			move(Y, { x: 0.0, y: 1.0, z: 0.0 }),
+			move(Z, { x: 0.0, y: 0.0, z: 1.0 }),
+		])
+		Rotate => pair({ kind: Turn, amount: "15 deg yaw", adjust: |sign| Rotation(turn(group.rot, sign)) })
+		Scale => pair({
+			kind: Size,
+			amount: "0.125",
+			adjust: |sign| {
+				next = Vec3.add(group.scale, Vec3.scale(Vec3.one, sign * 0.125))
+				Scale(if (next.x > 0.0 and next.y > 0.0 and next.z > 0.0) next else group.scale)
+			},
+		})
+	}
+}
+
+# Keep the authored quaternion unit length across repeated 15 degree steps.
+turn : Quat.Quat, F32 -> Quat.Quat
+turn = |rot, step| Quat.normalize(Quat.mul(rot, Quat.from_yaw(step * 3.1415927 / 12.0)))
+
+hex : U64 -> Str
+hex = |id| {
+	digits = List.from_iter((0.U8).to(15)).map(
+		|index| {
+			nibble = id.shr_zf_wrap(60 - index * 4).bitwise_and(15).to_u8_wrap()
+			if (nibble < 10) '0' + nibble else 'a' + nibble - 10
+		},
+	)
+	"0x${Str.from_utf8_lossy(digits)}"
+}
+
+## An id shows all its 16 digits.
+expect hex(0x9057650765bacd2f) == "0x9057650765bacd2f"

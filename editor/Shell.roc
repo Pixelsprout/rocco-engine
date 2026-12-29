@@ -15,9 +15,9 @@ Shell :: {
 		preview : Editor.Context,
 	}
 
-	init : Editor.Prefab -> Shell
-	init = |prefab| {
-		context = { prefab, selection: NoSelection }
+	init : { prefab : Editor.Prefab, theme : Editor.Theme } -> Shell
+	init = |{ prefab, theme }| {
+		context = { prefab, selection: NoSelection, theme }
 		compose(context, { tree: Tree.init({}), properties: Properties.init({}), extra: [] }).model
 	}
 
@@ -47,14 +47,15 @@ Shell :: {
 	}
 
 	## Put a newer copy of the open Prefab in its place. The Mods keep their
-	## Models, and the selection stays while its Group is still there.
+	## Models, the UI theme stays, and the selection stays while its Group is
+	## still there.
 	reload : Shell, Editor.Prefab -> Shell
 	reload = |shell, prefab| {
 		selection = match shell.context.selection {
 			Selected(path) if Editor.resolve(prefab, path).is_ok() => Selected(path)
 			_ => NoSelection
 		}
-		{ ..shell, context: { prefab, selection } }
+		{ ..shell, context: { ..shell.context, prefab, selection } }
 	}
 
 	view : Shell -> View
@@ -93,8 +94,10 @@ apply = |context, command| {
 			Ok(_) => { ..context, selection: Selected(path) }
 			Err(NotFound) => context
 		}
+		SetName(path, name) => edit(path, |group| { ..group, name })
 		SetPosition(path, pos) => edit(path, |group| { ..group, pos })
 		SetRotation(path, rot) => edit(path, |group| { ..group, rot })
 		SetScale(path, scale) => edit(path, |group| { ..group, scale })
+		SetTheme(theme) => { ..context, theme }
 	}
 }

@@ -18,7 +18,10 @@ import "core:strings"
 // 11: hello gained web.
 // 12: the scene reply gained the Prefab Node, as the game sent it.
 // 13: the step reply gained loaded.
-BRIDGE_PROTOCOL :: 13
+// 14: step takes text and paste, inject takes them as events, and commands
+// gained Copy.
+// 15: the ui in the scene reply gained corner, and SavePrefab gained name.
+BRIDGE_PROTOCOL :: 15
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -38,6 +41,17 @@ BRIDGE_OPS := [?]Bridge_Op_Entry {
 	{"ask", bridge_op_not_yet},
 	{"listen", bridge_op_not_yet},
 }
+
+// One event of the inject op. sokol has no event that holds a whole text, and
+// its paste event does not hold the pasted text.
+Bridge_Event :: union {
+	sapp.Event,
+	Bridge_Typed,
+	Bridge_Pasted,
+}
+
+Bridge_Typed :: distinct string
+Bridge_Pasted :: distinct string
 
 // Writes its reply fields with bridge_reply_field, or returns an error.
 // bridge_reply_op writes the ok and closes the object.
@@ -131,6 +145,7 @@ bridge_op_step :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 	mouse: [2]f32
 	gamepads: [GAMEPAD_SLOTS]Bridge_Gamepad
 	pointer: Bridge_Pointer
+	text, paste: string
 	held, error = bridge_read_keys(request, "held")
 	if error == "" {
 		tap, error = bridge_read_keys(request, "tap")
@@ -144,6 +159,12 @@ bridge_op_step :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 	if error == "" {
 		pointer, error = bridge_read_pointer(request)
 	}
+	if error == "" && "text" in request {
+		text, error = bridge_read_typed(request)
+	}
+	if error == "" && "paste" in request {
+		paste, error = bridge_read_text(request, "paste")
+	}
 	if error != "" {
 		return .Read, error
 	}
@@ -153,6 +174,9 @@ bridge_op_step :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 	s.bridge.mouse = mouse
 	s.bridge.gamepads = gamepads
 	s.bridge.pointer = pointer
+	text_drop(&s.bridge.text)
+	bridge_type(&s.bridge.text, text)
+	text_on_paste(&s.bridge.text, paste)
 	s.bridge.owed_steps = int(n)
 	return .Hold, ""
 }
@@ -279,15 +303,22 @@ bridge_op_inject :: proc(s: ^State, request: json.Object, reply: ^strings.Builde
 	if !is_array {
 		return .Read, `"events" must be a list of objects`
 	}
-	events := make([]sapp.Event, len(list), context.temp_allocator)
+	events := make([]Bridge_Event, len(list), context.temp_allocator)
 	for item, i in list {
 		events[i], error = bridge_read_event(item, s.window.dpi)
 		if error != "" {
 			return .Read, error
 		}
 	}
-	for &e in events {
-		input_on_event(&s.input, &e)
+	for &event in events {
+		switch &e in event {
+		case sapp.Event:
+			input_on_event(&s.input, &e)
+		case Bridge_Typed:
+			bridge_type(&s.input.text, string(e))
+		case Bridge_Pasted:
+			input_on_paste(&s.input, string(e))
+		}
 	}
 	bridge_reply_field(reply, "events", len(events))
 	return .Read, ""
@@ -300,12 +331,55 @@ bridge_op_not_yet :: proc(s: ^State, request: json.Object, reply: ^strings.Build
 // x and y are in logical pixels, and the window gives physical ones. A move
 // adds no mouse delta.
 @(private = "file")
-bridge_read_event :: proc(value: json.Value, dpi: f32) -> (e: sapp.Event, error: string) {
+bridge_read_event :: proc(value: json.Value, dpi: f32) -> (event: Bridge_Event, error: string) {
 	fields, is_object := value.(json.Object)
 	if !is_object {
-		return e, `"events" must be a list of objects`
+		return nil, `"events" must be a list of objects`
 	}
 	type, _ := fields["type"].(json.String)
+	switch type {
+	case "text":
+		text: string
+		text, error = bridge_read_typed(fields)
+		return Bridge_Typed(text), error
+	case "paste":
+		text: string
+		text, error = bridge_read_text(fields, "text")
+		return Bridge_Pasted(text), error
+	}
+	return bridge_read_device_event(fields, type, dpi)
+}
+
+@(private = "file")
+bridge_type :: proc(latch: ^Text_Latch, text: string) {
+	for char in text {
+		text_on_char(latch, u32(char), 0)
+	}
+}
+
+@(private = "file")
+bridge_read_text :: proc(fields: json.Object, field: string) -> (text, error: string) {
+	value, is_string := fields[field].(json.String)
+	if !is_string {
+		return "", fmt.tprintf("%q must be a string", field)
+	}
+	return value, ""
+}
+
+// A keyboard gives no control character as text, so a Driver cannot either.
+@(private = "file")
+bridge_read_typed :: proc(fields: json.Object) -> (text, error: string) {
+	text, error = bridge_read_text(fields, "text")
+	for char in text {
+		if text_is_control(char) {
+			return "", `"text" must have no control characters`
+		}
+	}
+	return
+}
+
+@(private = "file")
+bridge_read_device_event :: proc(fields: json.Object, type: string, dpi: f32) -> (e: sapp.Event, error: string) {
 	switch type {
 	case "key_down", "key_up":
 		name, is_string := fields["key"].(json.String)

@@ -1,0 +1,70 @@
+import Seam
+import Widget
+
+## Tells when a person pressed a shortcut, such as Cmd+S or Ctrl+S. Keep one
+## Shortcut in your Model for your own shortcuts and call `update` once per
+## step. A text field reads its own.
+Shortcut :: { held : List(U16) }.{
+
+	## What the person holds with the key.
+	##
+	## - `OfSystem(system)`: Cmd on `MacOS` and Ctrl on the others. Give it
+	##   `Config.system`.
+	## - `CmdOrCtrl`: either one on each system.
+	Command : [OfSystem(Widget.System), CmdOrCtrl]
+
+	## No modifier is down yet.
+	idle : Shortcut
+	idle = { held: [] }
+
+	## Gives the codes of `keys` that were pressed in this step while the
+	## command key was down. A modifier counts as down if it was down at any
+	## time in the step, so a quick Cmd+S works when Cmd goes up first. Nothing
+	## fires while Alt is down, because AltGr is Ctrl and Alt on Windows.
+	update : Shortcut, { input : { held : List(U16), pressed : List(U16), ..input }, keys : List(U16), command : Command } -> { shortcut : Shortcut, fired : List(U16) }
+	update = |{ held }, { input, keys, command }| {
+		# A key that went up in this step was still held at the end of the last one.
+		is_down = |modifiers| Seam.is_down(input, modifiers) or modifiers.any(|key| held.contains(Seam.key_code(key)))
+		is_command = match command {
+			OfSystem(MacOS) => is_down(cmd)
+			OfSystem(_) => is_down(ctrl)
+			CmdOrCtrl => is_down(cmd) or is_down(ctrl)
+		}
+		fired = if (is_command and !is_down(alt)) input.pressed.keep_if(|code| keys.contains(code)) else []
+		modifiers = List.join([cmd, ctrl, alt]).map(Seam.key_code)
+		{ shortcut: { held: input.held.keep_if(|code| modifiers.contains(code)) }, fired }
+	}
+
+	## Two Shortcuts are equal when their states are equal.
+	is_eq : _
+}
+
+cmd : List(Seam.Key)
+cmd = [LeftSuper, RightSuper]
+
+ctrl : List(Seam.Key)
+ctrl = [LeftControl, RightControl]
+
+alt : List(Seam.Key)
+alt = [LeftAlt, RightAlt]
+
+# The step that presses S after a step that held `before`.
+press_s : Shortcut.Command, { before : List(Seam.Key), held : List(Seam.Key), pressed : List(Seam.Key) } -> List(U16)
+press_s = |command, { before, held, pressed }| {
+	step = |shortcut, keys| shortcut.update({ input: { ..Seam.input, held: keys.held.map(Seam.key_code), pressed: keys.pressed.map(Seam.key_code).append(83) }, keys: [83], command })
+	step(step(Shortcut.idle, { held: before, pressed: [] }).shortcut, { held, pressed }).fired
+}
+
+## The command key counts when it is held, when it went up in the step of the key, and when it went down and up in it.
+expect {
+	cases = [{ before: [], held: [LeftSuper], pressed: [] }, { before: [RightSuper], held: [], pressed: [] }, { before: [], held: [], pressed: [LeftSuper] }, { before: [], held: [], pressed: [] }]
+	cases.map(|each| press_s(CmdOrCtrl, each)) == [[83], [83], [83], []]
+}
+
+## Each system has its own command key. AltGr fires nothing, also when it goes up in the step of the key.
+expect {
+	down = |key| { before: [], held: [key], pressed: [] }
+	fired = |system| [LeftSuper, LeftControl].map(|key| !press_s(OfSystem(system), down(key)).is_empty())
+	altgr = [LeftControl, RightAlt]
+	([MacOS, Windows, Other].map(fired), press_s(CmdOrCtrl, { before: altgr, held: [], pressed: [] }), press_s(CmdOrCtrl, { before: [], held: altgr, pressed: [] })) == ([[True, False], [False, True], [False, True]], [], [])
+}

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check_prefabs(manifest, directory):
     """Return the text of each Prefab file. A Group can have any placement."""
-    prefabs = {name: (directory / name).read_text() for name in manifest['prefab_sha256']}
+    prefabs = {name: (directory / name).read_text(encoding='utf-8') for name in manifest['prefab_sha256']}
     assert {name: generated_digest(text) for name, text in prefabs.items()} == manifest['prefab_sha256'], 'Stale generated Prefabs'
     assert set(prefabs) == {p.name for p in directory.glob('*.json')}, 'Unlisted Prefab files'
     return prefabs

@@ -1,9 +1,15 @@
-package [Editor, Properties, Shell, Tree] { linalg: "../packages/linalg/main.roc" }
+package
+	[Editor, Properties, Shell, Tree]
+	{
+		linalg: "../packages/linalg/main.roc",
+		ui: "../packages/ui/main.roc",
+	}
 
 import Editor
 import Shell
 import linalg.Quat
 import linalg.Vec3
+import ui.Ui
 
 # Authored Paths from prefab/village. The Group numbers 10 and 20 are
 # game properties. Distinct local transforms make a wrong target visible.
@@ -42,6 +48,10 @@ house_b = {
 	scale: Vec3.one,
 }
 
+# The rotation of HouseA in degrees.
+half_turn : Vec3.Vec3
+half_turn = { x: 0.0, y: 180.0, z: 0.0 }
+
 village : Editor.Prefab
 village = { name: "prefab/village", groups: [house_a, house_b] }
 
@@ -69,22 +79,23 @@ rows = [
 selected_a : Shell.View
 selected_a = {
 	tree: { rows, selection: Selected(house_a.path) },
-	properties: Group(house_a),
-	preview: { prefab: village, selection: Selected(house_a.path) },
+	properties: Group({ group: house_a, degrees: half_turn }),
+	preview: { prefab: village, selection: Selected(house_a.path), theme: Editor.dark },
 }
 
 selected_b : Shell.View
 selected_b = {
 	tree: { rows, selection: Selected(house_b.path) },
-	properties: Group(house_b),
+	properties: Group({ group: house_b, degrees: Vec3.zero }),
 	preview: {
+		theme: Editor.dark,
 		selection: Selected(house_b.path),
 		prefab: { ..village, groups: [{ ..house_a, pos: moved }, house_b] },
 	},
 }
 
 start : Shell
-start = Shell.init(village)
+start = Shell.init({ prefab: village, theme: Editor.dark })
 
 change : Shell.Step
 change = start.step(select_a).model.step(switch_and_move)
@@ -131,8 +142,8 @@ expect {
 	forward = selected.step({ ..idle, properties: [Position(Vec3.zero), Position(moved)] })
 	backward = selected.step({ ..idle, properties: [Position(moved), Position(Vec3.zero)] })
 	{ forward: forward.model.view().properties, backward: backward.model.view().properties } == {
-		forward: Group({ ..house_a, pos: moved }),
-		backward: Group({ ..house_a, pos: Vec3.zero }),
+		forward: Group({ group: { ..house_a, pos: moved }, degrees: half_turn }),
+		backward: Group({ group: { ..house_a, pos: Vec3.zero }, degrees: half_turn }),
 	}
 }
 
@@ -140,12 +151,12 @@ expect {
 expect {
 	input = { tree: [Click(house_a.path), Click([42])], properties: [Position(moved)] }
 	view = start.step(input).model.view()
-	view.preview == { prefab: village, selection: Selected(house_a.path) }
+	view.preview == { prefab: village, selection: Selected(house_a.path), theme: Editor.dark }
 }
 
 replay : List(Shell.Input) -> List({ view : Shell.View, commands : List(Editor.Command) })
 replay = |inputs| {
-	var $shell = Shell.init(village)
+	var $shell = start
 	var $frames = []
 	for input in inputs {
 		result = $shell.step(input)
@@ -174,12 +185,12 @@ expect {
 expect {
 	left = { ..house_a, path: [1, 5] }
 	right = { ..house_b, path: [2, 5] }
-	nested = Shell.init({ ..village, groups: [right, left] })
+	nested = Shell.init({ prefab: { ..village, groups: [right, left] }, theme: Editor.dark })
 	selected = nested.step({ ..idle, tree: [Click(left.path)] })
 	edited = selected.model.step({ ..idle, properties: [Position(moved)] })
 	view = edited.model.view()
 	{ properties: view.properties, groups: view.preview.prefab.groups } == {
-		properties: Group({ ..left, pos: moved }),
+		properties: Group({ group: { ..left, pos: moved }, degrees: half_turn }),
 		groups: [right, { ..left, pos: moved }],
 	}
 }
@@ -192,9 +203,49 @@ expect {
 		properties: [Rotation(Quat.identity), Scale(Vec3.one)],
 	})
 	edited.model.view().preview == {
+		theme: Editor.dark,
 		selection: Selected(house_b.path),
 		prefab: { ..village, groups: [{ ..house_a, rot: Quat.identity, scale: Vec3.one }, house_b] },
 	}
+}
+
+turn_to : Shell, Vec3.Vec3 -> Shell
+turn_to = |shell, degrees| shell.step({ ..idle, properties: [Degrees(degrees)] }).model
+
+shown_degrees : Shell -> Vec3.Vec3
+shown_degrees = |shell| match shell.view().properties {
+	Group({ degrees, .. }) => degrees
+	NoSelection => crash "shown_degrees: no Group is selected"
+}
+
+## Typed degrees stay as typed, also at 90 and past it, where the quaternion alone gives others. A reload of the same rotation keeps them.
+expect {
+	typed = [{ x: 90.0, y: 30.0, z: 20.0 }, { x: 120.0, y: 30.0, z: 0.0 }, { x: 0.0, y: 270.0, z: -180.0 }]
+	selected = start.step(select_a).model
+	turned = typed.map(|degrees| turn_to(selected, degrees))
+	{ now: turned.map(shown_degrees), reloaded: turned.map(|shell| shown_degrees(shell.reload(shell.view().preview.prefab))) } == { now: typed, reloaded: typed }
+}
+
+## Typed degrees belong to one Group and one rotation. A step button or another Group shows the degrees of its own quaternion.
+expect {
+	typed = turn_to(start.step(select_a).model, { x: 120.0, y: 0.0, z: 0.0 })
+	stepped = typed.step({ ..idle, properties: [Rotation(Quat.identity)] }).model
+	other = typed.step({ ..idle, tree: [Click(house_b.path)] }).model
+	[stepped, other].map(shown_degrees) == [Vec3.zero, Vec3.zero]
+}
+
+## A typed name shows in the Tree and in Properties, without the spaces at its ends. A blank one changes nothing.
+expect {
+	selected = start.step(select_a).model
+	named = |text| {
+		view = selected.step({ ..idle, properties: [Name(text)] }).model.view()
+		shown = match view.properties {
+			Group({ group, .. }) => group.name
+			NoSelection => "nothing"
+		}
+		(view.tree.rows.map(|row| row.name), shown)
+	}
+	["  The Inn ", "   ", ""].map(named) == [(["The Inn", "HouseB"], "The Inn"), (["HouseA", "HouseB"], "HouseA"), (["HouseA", "HouseB"], "HouseA")]
 }
 
 ## Reloading the Prefab shows its new placements and keeps the selected Group, but not one that is gone.
@@ -202,7 +253,152 @@ expect {
 	selected = start.step(select_a).model
 	newer = { ..village, groups: [house_b, { ..house_a, pos: moved }] }
 	{ kept: selected.reload(newer).view().preview, gone: selected.reload({ ..village, groups: [house_b] }).view().properties } == {
-		kept: { prefab: newer, selection: Selected(house_a.path) },
+		kept: { prefab: newer, selection: Selected(house_a.path), theme: Editor.dark },
 		gone: NoSelection,
 	}
+}
+
+# A Mod of a project. It stands for any Mod outside the stock set.
+Swatch :: {}.{
+	View : { background : Ui.Rgba, x_axis : Ui.Rgba }
+
+	view : Editor.Context -> View
+	view = |{ theme, .. }| { background: theme.ui.accent, x_axis: theme.axes.x }
+}
+
+# A project's own UI theme, made from a stock one.
+paper : Editor.Theme
+paper = { ..Editor.light, ui: { ..Ui.light, accent: Ui.srgb(0x1559b0) } }
+
+## SetTheme reaches a project's own Mod in the same step as Tree and Properties, whichever Mod sends it.
+expect {
+	before = start.step(select_a).model
+	after = write(before, [SetTheme(paper)])
+	view = after.view()
+	actual =
+		\\Before: ${Str.inspect(Swatch.view(before.view().preview) == { background: Editor.dark.ui.accent, x_axis: Editor.dark.axes.x })}
+		\\After: ${Str.inspect(Swatch.view(view.preview) == { background: paper.ui.accent, x_axis: paper.axes.x })}
+		\\Same rest: ${Str.inspect(view == { ..selected_a, preview: { ..selected_a.preview, theme: paper } })}
+	actual ==
+		\\Before: True
+		\\After: True
+		\\Same rest: True
+}
+
+## A new copy of the Prefab keeps the UI theme.
+expect write(start, [SetTheme(paper)]).reload({ ..village, groups: [house_b] }).view().preview.theme == paper
+
+write : Shell, List(Editor.Command) -> Shell
+write = |shell, commands| shell.step_with({ input: idle, extra: commands }).model
+
+# HouseA is selected and nothing has its stock value, so a write that spills
+# into another field shows.
+laws_start : Editor.Context
+laws_start = {
+	prefab: { ..village, groups: [house_a, { ..house_b, pos: moved }] },
+	selection: Selected(house_a.path),
+	theme: paper,
+}
+
+# One setting Command: the value that is there, two others, the Context that
+# `second` must give, and the same write to a target that is not there.
+Law : {
+	name : Str,
+	current : Editor.Command,
+	first : Editor.Command,
+	second : Editor.Command,
+	expected : Editor.Context,
+	missing : List(Editor.Command),
+}
+
+# The values are ones that a clamp, a snap or a normalize would change.
+laws : List(Law)
+laws = {
+	path = house_a.path
+	gone = [house_a.path.first() ?? 0, 42]
+	with_a = |group| { ..laws_start, prefab: { ..laws_start.prefab, groups: [group, { ..house_b, pos: moved }] } }
+	pos = { x: 0.123, y: -7.77, z: 1000.5 }
+	rot = { x: 0.3, y: 0.0, z: -2.0, w: 0.7 }
+	scale = { x: 0.0, y: -1.5, z: 0.01 }
+	[
+		{
+			name: "Select",
+			current: Select(path),
+			first: Select(path),
+			second: Select(house_b.path),
+			expected: { ..laws_start, selection: Selected(house_b.path) },
+			missing: [Select(gone)],
+		},
+		{
+			name: "SetName",
+			current: SetName(path, house_a.name),
+			first: SetName(path, "Inn"),
+			second: SetName(path, " \"Old\" Inn "),
+			expected: with_a({ ..house_a, name: " \"Old\" Inn " }),
+			missing: [SetName(gone, "Inn")],
+		},
+		{
+			name: "SetPosition",
+			current: SetPosition(path, house_a.pos),
+			first: SetPosition(path, Vec3.one),
+			second: SetPosition(path, pos),
+			expected: with_a({ ..house_a, pos }),
+			missing: [SetPosition(gone, pos)],
+		},
+		{
+			name: "SetRotation",
+			current: SetRotation(path, house_a.rot),
+			first: SetRotation(path, Quat.identity),
+			second: SetRotation(path, rot),
+			expected: with_a({ ..house_a, rot }),
+			missing: [SetRotation(gone, rot)],
+		},
+		{
+			name: "SetScale",
+			current: SetScale(path, house_a.scale),
+			first: SetScale(path, Vec3.one),
+			second: SetScale(path, scale),
+			expected: with_a({ ..house_a, scale }),
+			missing: [SetScale(gone, scale)],
+		},
+		{
+			name: "SetTheme",
+			current: SetTheme(paper),
+			first: SetTheme(Editor.dark),
+			second: SetTheme(Editor.light),
+			expected: { ..laws_start, theme: Editor.light },
+			# There is always a UI theme, so this write has no missing target.
+			missing: [],
+		},
+	]
+}
+
+## Every setting Command obeys the lens laws. `expected` is a whole Context, so it also shows that a write stays in its field.
+expect {
+	shell = write(
+		Shell.init({ prefab: laws_start.prefab, theme: laws_start.theme }),
+		[Select(house_a.path)],
+	)
+	after = |from, commands| write(from, commands).view().preview
+	broken = laws.join_map(
+		|{ name, current, first, second, expected, missing }| [
+			{ law: "${name} writes what it read", holds: after(shell, [current]) == laws_start },
+			{ law: "${name} reads what it wrote", holds: after(shell, [second]) == expected },
+			{ law: "${name} keeps the last write of one step", holds: after(shell, [first, second]) == expected },
+			{ law: "${name} keeps the last write of two steps", holds: after(write(shell, [first]), [second]) == expected },
+			{ law: "${name} changes nothing without its target", holds: after(shell, missing) == laws_start },
+		],
+	).keep_if(|{ holds, .. }| !holds).map(|{ law, .. }| law)
+	broken == []
+}
+
+## The axis letters read on a field, and each mark shows in the Tree, in both stock UI themes.
+expect {
+	[Editor.dark, Editor.light].all(
+		|{ ui, axes, nodes, .. }| {
+			letters = [axes.x, axes.y, axes.z]
+			marks = [nodes.group, nodes.prefab, nodes.draw, nodes.collider, nodes.other]
+			letters.all(|letter| Ui.contrast(letter, ui.field) >= 4.5) and marks.all(|mark| Ui.contrast(mark, ui.surface) >= 3.0)
+		},
+	)
 }

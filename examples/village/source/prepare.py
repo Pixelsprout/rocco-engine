@@ -173,7 +173,7 @@ def old_prefab_nodes():
                 ids[node['name']] = node['id']
             walk(file, node.get('children', []))
     for path in sorted(PREFAB_DIR.glob('*.json')):
-        walk(path.name, json.loads(path.read_text())['nodes'])
+        walk(path.name, json.loads(path.read_text(encoding='utf-8'))['nodes'])
     return ids, groups
 
 def generated_digest(text):
@@ -198,7 +198,7 @@ def prefab_text(nodes):
     def lines(node, depth):
         indent = '  ' * depth
         children = node.get('children')
-        text = json.dumps({k: v for k, v in node.items() if k != 'children'})
+        text = json.dumps({k: v for k, v in node.items() if k != 'children'}, ensure_ascii=False)
         if children is None:
             return [indent + text]
         return [indent + text[:-1] + ', "children": ['] + siblings(children, depth + 1) + [indent + ']}']
@@ -220,10 +220,10 @@ def write_prefabs(rows, info, boxes):
                 taken.add(fresh)
                 return fresh
     names = set()
-    def node(name, id=None, **fields):
+    def node(name, **fields):
         assert name not in names, f'Two Prefab nodes are named {name}'
         names.add(name)
-        return {'id': id or node_id(name), 'name': name, **fields}
+        return {'id': node_id(name), 'name': name, **fields}
     def pose(row):
         return {'pos': list(row['pos'].values()), 'rot': list(row['rot'].values())}
     def draw(row):
@@ -248,14 +248,15 @@ def write_prefabs(rows, info, boxes):
         children = [node('prefab/' + stem, prefab='prefab/' + stem)] + [draw(row) for row in rows if row['group'] == group and shaded(row)]
         kept = groups.get(group, {'id': None, 'name': name})
         placement = {field: kept[field] for field in ('pos', 'rot', 'scale') if field in kept}
-        village.append(node(kept['name'], kept['id'], properties=[{'name': 'group', 'i64': group}], **placement, group={}, children=children))
+        # A person can give a Group any name, also one that another node has.
+        village.append({'id': kept['id'] or node_id(name), 'name': kept['name']} | dict(properties=[{'name': 'group', 'i64': group}], **placement, group={}, children=children))
     files['village'] = village
     PREFAB_DIR.mkdir(exist_ok=True)
     digests = {}
     for stem, nodes in sorted(files.items()):
         path = PREFAB_DIR / f'{stem}.json'
-        path.write_text(prefab_text(nodes))
-        digests[f'{stem}.json'] = generated_digest(path.read_text())
+        path.write_text(prefab_text(nodes), encoding='utf-8')
+        digests[f'{stem}.json'] = generated_digest(path.read_text(encoding='utf-8'))
     return digests
 
 def write_field(field_rows):

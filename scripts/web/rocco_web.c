@@ -1,6 +1,6 @@
 // The browser calls of the web host that are simpler in C than in Odin: the
-// Bridge's WebSocket, the page's location, the quit event, the asset fetch
-// and the WebGPU read-back of the screenshot target.
+// Bridge's WebSocket, the page's location, the quit event, the asset fetch,
+// the clipboard and the WebGPU read-back of the screenshot target.
 #include <emscripten/em_js.h>
 #include <emscripten/websocket.h>
 #include <emscripten/wget.h>
@@ -10,7 +10,7 @@
 #include <string.h>
 #include <webgpu/webgpu.h>
 
-EM_JS_DEPS(rocco_web, "$stringToUTF8");
+EM_JS_DEPS(rocco_web, "$stringToUTF8,$UTF8ToString");
 
 enum { ROCCO_SOCKET_OPEN, ROCCO_SOCKET_MESSAGE, ROCCO_SOCKET_CLOSED };
 
@@ -70,6 +70,52 @@ EM_JS(void, rocco_web_dispatch_quit, (void), {
 
 EM_JS(void, rocco_web_dispatch_ready, (void), {
 	window.dispatchEvent(new Event("rocco:ready"));
+});
+
+// Returns 1 when the browser took the text. execCommand works from a frame
+// callback for a short time after a key press or a click, also on a page that
+// is not secure and in an iframe. navigator.clipboard works in neither, and
+// answers only later.
+EM_JS(int, rocco_web_copy, (const char *text), {
+	var area = document.createElement("textarea");
+	area.value = UTF8ToString(text);
+	area.setAttribute("readonly", "");
+	area.style.position = "fixed";
+	area.style.left = "-100px";
+	var focused = document.activeElement;
+	document.body.appendChild(area);
+	area.select();
+	var took = false;
+	try { took = document.execCommand("copy"); } catch (e) {}
+	area.remove();
+	if (focused) { focused.focus({ preventScroll: true }); }
+	return took ? 1 : 0;
+});
+
+// The person's Person_System: 0 is MacOS, 1 is Other, 2 is Windows. An #assert
+// in engine/vocabulary.odin fails the build if the enum changes.
+// An iPad has a Mac's keys, and a browser can name an iPad a Mac.
+EM_JS(uint8_t, rocco_web_system, (void), {
+	var data = navigator.userAgentData;
+	var name = (data && data.platform) || navigator.platform || "";
+	return /^(mac|ip)/i.test(name) ? 0 : /^win/i.test(name) ? 2 : 1;
+});
+
+// Runs before sokol's paste listener. A paste of more than limit bytes of
+// UTF-8 stops here.
+EM_JS(void, rocco_web_paste_guard_open, (int limit), {
+	Module.rocco_paste_guard = function (event) {
+		var text = event.clipboardData ? event.clipboardData.getData("text") : "";
+		if (text.length > limit || new TextEncoder().encode(text).length > limit) {
+			event.stopImmediatePropagation();
+			_rocco_web_paste_too_large();
+		}
+	};
+	window.addEventListener("paste", Module.rocco_paste_guard, true);
+});
+
+EM_JS(void, rocco_web_paste_guard_close, (void), {
+	window.removeEventListener("paste", Module.rocco_paste_guard, true);
 });
 
 static void rocco_fetch_loaded(const char *file) {

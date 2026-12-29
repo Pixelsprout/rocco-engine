@@ -61,7 +61,7 @@ fake_save_groups :: proc(prefab: string, groups: []Save_Prefab_Group) -> Command
 
 // Sets every field.
 fake_placement :: proc(id: u64, pos: [3]f32 = 0, rot: [4]f32 = {0, 0, 0, 1}, scale: [3]f32 = 1) -> Prefab_Placement {
-	return {id, pos, rot, scale}
+	return {id = id, pos = pos, rot = rot, scale = scale}
 }
 
 expect_prefab_save_text :: proc(t: ^testing.T, placements: []Prefab_Placement, want: string, loc := #caller_location) {
@@ -176,7 +176,69 @@ test_a_saved_group_reads_back_with_its_placement :: proc(t: ^testing.T) {
 	testing.expect_value(t, reason, "")
 	if len(asset.nodes) == 0 { return }
 	got := asset.nodes[0]
-	testing.expect_value(t, Prefab_Placement{got.id, got.pos, got.rot, got.scale}, want)
+	testing.expect_value(t, Prefab_Placement{id = got.id, pos = got.pos, rot = got.rot, scale = got.scale}, want)
+}
+
+@(test)
+test_a_rename_changes_the_name_alone :: proc(t: ^testing.T) {
+	want, _ := strings.replace(PREFAB_SAVE_HOUSE, `"Shed"`, `"Inn"`, 1, context.temp_allocator)
+	expect_prefab_save_text(t, {{id = 0xab, name = "Inn"}}, want)
+	// The same name in other escapes is no change.
+	expect_prefab_save_text(t, {{id = 1, name = `House {"id"}`}, {id = 0xab, name = "Shed"}}, PREFAB_SAVE_HOUSE)
+}
+
+@(test)
+test_a_rename_and_a_move_of_one_group_both_reach_the_file :: proc(t: ^testing.T) {
+	want, _ := strings.replace(PREFAB_SAVE_HOUSE, `"House {\"id\"}"`, `"Inn"`, 1, context.temp_allocator)
+	want, _ = strings.replace(want, `"i64": 10}]`, `"i64": 10}], "pos": [5, 0, 0]`, 1, context.temp_allocator)
+	expect_prefab_save_text(t, {{id = 1, name = "Barn"}, {id = 1, pos = [3]f32{5, 0, 0}}, {id = 1, name = "Inn"}}, want)
+}
+
+@(test)
+test_a_saved_name_is_valid_json_and_reads_back_the_same :: proc(t: ^testing.T) {
+	Case :: struct {
+		name, json: string,
+	}
+	cases := []Case {
+		{`The "Old" Inn`, `"The \"Old\" Inn"`},
+		{`C:\new`, `"C:\\new"`},
+		{`","pos":[9,9,9],"x":"`, `"\",\"pos\":[9,9,9],\"x\":\""`},
+		{"Köln 宿屋 🏠", `"Köln 宿屋 🏠"`},
+		{"a/b\u2028", ""},
+		{"tab\tline\nbell\a", ""},
+		{"", `""`},
+	}
+	for c in cases {
+		text, err := prefab_save_text(PREFAB_SAVE_HOUSE, {{id = 0xab, name = c.name}})
+		testing.expect_value(t, err, nil)
+		if c.json != "" {
+			want, _ := strings.replace(PREFAB_SAVE_HOUSE, `"Shed"`, c.json, 1, context.temp_allocator)
+			testing.expect_value(t, text, want)
+		}
+		asset, reason := prefab_file_parse(text)
+		defer prefab_asset_destroy(asset)
+		testing.expect_value(t, reason, "")
+		if len(asset.nodes) != 3 { continue }
+		testing.expect_value(t, asset.nodes[2].name, c.name)
+		testing.expect_value(t, asset.nodes[0].name, `House {"id"}`)
+	}
+}
+
+@(test)
+test_a_rename_reaches_the_file_and_the_next_loaded :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+
+	name := "A \"long\" name that does not fit in a small Roc string"
+	fake_step_with(&s, fake_save_groups("prefab/yard", {{id = 1, name = {tag = .Set, payload = {set = roc_str_from_slice(name)}}}}))
+	want, _ := strings.replace(PREFAB_SAVE_YARD, `"House"`, `"A \"long\" name that does not fit in a small Roc string"`, 1, context.temp_allocator)
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), want)
+	testing.expect_value(t, g_fake.loaded_prefabs[0][0].name, name)
 }
 
 @(test)

@@ -27,7 +27,11 @@ Vocabulary := [].{
 	## - `assets`: the names of the asset files on disk, with no ids.
 	## - `args`: the words after the game's name on the command line, in the
 	##   order typed. The host does not parse them.
-	Config : { seed : U64, assets : List(Str), args : List(Str) }
+	## - `system`: whose shortcuts and editing keys the person expects, such as
+	##   Cmd+C on `MacOS` and Ctrl+C elsewhere. On the web it is the person's
+	##   system, not the server's. `Other` is Linux, and a web page that cannot
+	##   tell. Use it for keys only.
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other] }
 
 	## What your game decides before the window opens. The host reads a Launch
 	## once, before `init`, and never again. Start from `Launch.default`.
@@ -237,9 +241,28 @@ Vocabulary := [].{
 	##   game scales it. `mouse` stays for mouse look.
 	## - `saves`: the result of each `SavePrefab` that the previous step sent,
 	##   in the order sent.
+	## - `text`: the characters typed since the previous step, in order. The
+	##   system applies the keyboard layout, Shift, dead keys and its own key
+	##   repeat. It holds no control characters, such as Enter or Backspace,
+	##   and no shortcuts with Cmd or Ctrl. Read those from `pressed`.
+	## - `pastes`: one entry for each paste since the previous step, in order.
+	##   A paste comes only when the person pastes, with Cmd+V or Ctrl+V. The
+	##   game cannot read the clipboard at any other time. `TooLarge` is text
+	##   of more than 65,536 bytes of UTF-8, which the host does not cut.
+	## - `copies`: the result of each `Copy` that the previous step sent, in the
+	##   order sent.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+
+	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
+	##
+	## - `Copied`: the system clipboard holds the text.
+	## - `Refused`: the system did not take the text. A web page can copy only
+	##   soon after the person presses a key or clicks. A Headless run and
+	##   `init` have no clipboard. Text with a zero byte is refused too.
+	## - `TooLarge`: the text has more than 65,536 bytes of UTF-8.
+	CopyResult : [Copied, Refused, TooLarge]
 
 	## Why a `SavePrefab` did not save. The Prefab file did not change, and
 	## `loaded` does not follow. A `Str` says what went wrong.
@@ -373,11 +396,14 @@ Vocabulary := [].{
 	##
 	## `ui.over` lists the tagged Panels under the pointer, innermost first, from
 	## the layout that the window last showed. A floating Panel that blocks the
-	## pointer hides the Panels under it. `ui.scroll` lists each tagged `Scroll`
-	## Panel with its `view` size and its `content` size in logical pixels. Both
+	## pointer hides the Panels under it. `ui.corner` is the top-left corner of
+	## the first Panel of `ui.over`, in logical window pixels, and (0, 0) while
+	## `ui.over` is empty. Take it from `Input.pointer` to get the place in that
+	## Panel. `ui.scroll` lists each tagged `Scroll`
+	## Panel with its `view` size and its `content` size in logical pixels. All
 	## arrive every step, with no Query, one step after the Scene that drew
 	## them.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
 
 	## A value in `Scene.queries` that asks the engine about the Colliders. The
 	## host runs it against that Scene and gives the QueryResults to the next
@@ -761,7 +787,7 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
-	## - `SavePrefab`: write placements of Groups into the file of a loaded
+	## - `SavePrefab`: write names and placements of Groups into the file of a loaded
 	##   Prefab, such as `prefab/village`. `id` is the Group's local id, the
 	##   last id of its Path. `Set` gives a field its value, local to the
 	##   parent, and `Keep` leaves what the file holds. The rest of the file
@@ -769,6 +795,9 @@ Vocabulary := [].{
 	##   a save the host reads the Prefab again and calls `loaded` again for
 	##   each Pack that holds it, also if `groups` is empty. The Prefab keeps
 	##   its id.
+	## - `Copy`: put text on the system clipboard, for copy and cut. The next
+	##   step gets the result in `Input.copies`. For a cut, delete the text
+	##   after `Copied`, so a refused copy loses nothing.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -779,7 +808,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

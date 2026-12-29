@@ -137,6 +137,8 @@ Ui :: struct {
 	layers:         u32,
 	// The game ids under the pointer, innermost first. ui_hit_test fills it.
 	over:           [dynamic]u64,
+	// The top-left corner of over[0] in logical pixels.
+	corner:         [2]f32,
 	// The tagged Scroll Panels of the last layout, and their sizes after it.
 	scroll_panels:  [dynamic]Ui_Scroll_Panel,
 	scrolls:        [dynamic]Scroll_Size,
@@ -380,6 +382,7 @@ ui_has_hit_id :: proc(e: ^Element) -> bool {
 // root under the pointer. Reversing each layer's run gives innermost first.
 ui_hit_test :: proc(ui: ^Ui, pointer: Ui_Pointer, window: Ui_Window) {
 	clear(&ui.over)
+	ui.corner = 0
 	if !pointer.inside {
 		return
 	}
@@ -388,6 +391,7 @@ ui_hit_test :: proc(ui: ^Ui, pointer: Ui_Pointer, window: Ui_Window) {
 	ids := clay.GetPointerOverIds()
 	run_start := 0
 	run_layer: u32
+	innermost: clay.ElementId
 	for clay_id in ids.internalArray[:ids.length] {
 		hit, ok := ui.hits[clay_id.id]
 		if !ok {
@@ -399,13 +403,20 @@ ui_hit_test :: proc(ui: ^Ui, pointer: Ui_Pointer, window: Ui_Window) {
 		}
 		run_layer = hit.layer
 		append(&ui.over, hit.id)
+		if run_start == 0 {
+			innermost = clay_id
+		}
 	}
 	slice.reverse(ui.over[run_start:])
+	if len(ui.over) > 0 {
+		box := clay.GetElementData(innermost).boundingBox
+		ui.corner = [2]f32{box.x, box.y} / window.dpi
+	}
 }
 
 // Empty lists allocate nothing.
 ui_results :: proc(ui: ^Ui) -> Ui_Results {
-	return {over = roc_list_from_slice(ui.over[:]), scroll = roc_list_from_slice(ui.scrolls[:])}
+	return {over = roc_list_from_slice(ui.over[:]), scroll = roc_list_from_slice(ui.scrolls[:]), corner = {ui.corner.x, ui.corner.y}}
 }
 
 ui_declaration :: proc(config: Panel_Config, dpi: f32) -> clay.ElementDeclaration {

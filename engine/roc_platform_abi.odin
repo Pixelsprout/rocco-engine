@@ -179,9 +179,10 @@ Roc_Init_Arg0 :: struct {
 	seed: u64,
 	args: Roc_List(Roc_Str),
 	assets: Roc_List(Roc_Str),
+	system: Roc_Init_Arg0_System,
 }
 
-#assert(size_of(Roc_Init_Arg0) == (56 when ROC_POINTER_64 else 32))
+#assert(size_of(Roc_Init_Arg0) == (64 when ROC_POINTER_64 else 40))
 #assert(align_of(Roc_Init_Arg0) == 8)
 #assert(offset_of(Roc_Init_Arg0, seed) == 0)
 #assert(size_of(type_of(Roc_Init_Arg0{}.seed)) == 8)
@@ -189,6 +190,17 @@ Roc_Init_Arg0 :: struct {
 #assert(size_of(type_of(Roc_Init_Arg0{}.args)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Init_Arg0, assets) == (32 when ROC_POINTER_64 else 20))
 #assert(size_of(type_of(Roc_Init_Arg0{}.assets)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Arg0, system) == (56 when ROC_POINTER_64 else 32))
+#assert(size_of(type_of(Roc_Init_Arg0{}.system)) == 1)
+
+Roc_Init_Arg0_System :: enum u8 {
+	MacOS = 0,
+	Other = 1,
+	Windows = 2,
+}
+
+#assert(size_of(Roc_Init_Arg0_System) == 1)
+#assert(align_of(Roc_Init_Arg0_System) == 1)
 
 Roc_Init :: struct {
 	commands: Roc_List(Roc_Init_Commands),
@@ -204,17 +216,19 @@ Roc_Init :: struct {
 
 Roc_Init_Commands_Tag :: enum u8 {
 	Burst = 0,
-	Load = 1,
-	Log = 2,
-	Play = 3,
-	Quit = 4,
-	SavePrefab = 5,
-	Tell = 6,
-	Unload = 7,
+	Copy = 1,
+	Load = 2,
+	Log = 3,
+	Play = 4,
+	Quit = 5,
+	SavePrefab = 6,
+	Tell = 7,
+	Unload = 8,
 }
 
 Roc_Init_Commands_Payload :: struct #raw_union {
 	burst: Roc_Init_Commands_Burst,
+	copy: Roc_Str,
 	load: Roc_Init_Commands_Load,
 	log: Roc_Str,
 	play: Roc_Init_Commands_Play,
@@ -333,21 +347,42 @@ Roc_Init_Commands_SavePrefab :: struct {
 
 Roc_Init_Commands_SavePrefab_Groups :: struct {
 	id: u64,
+	name: Roc_Init_Commands_SavePrefab_Groups_Name,
 	pos: Roc_Init_Commands_SavePrefab_Groups_Pos,
 	rot: Roc_Init_Commands_SavePrefab_Groups_Rot,
 	scale: Roc_Init_Commands_SavePrefab_Groups_Pos,
 }
 
-#assert(size_of(Roc_Init_Commands_SavePrefab_Groups) == 64)
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups) == (96 when ROC_POINTER_64 else 80))
 #assert(align_of(Roc_Init_Commands_SavePrefab_Groups) == 8)
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, id) == 0)
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.id)) == 8)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, pos) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, name) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.name)) == (32 when ROC_POINTER_64 else 16))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, pos) == (40 when ROC_POINTER_64 else 24))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.pos)) == 16)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, rot) == 24)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, rot) == (56 when ROC_POINTER_64 else 40))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.rot)) == 20)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, scale) == 44)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups, scale) == (76 when ROC_POINTER_64 else 60))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Groups{}.scale)) == 16)
+
+Roc_Init_Commands_SavePrefab_Groups_Name_Tag :: enum u8 {
+	Keep = 0,
+	Set = 1,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Name_Payload :: struct #raw_union {
+	set: Roc_Str,
+}
+
+Roc_Init_Commands_SavePrefab_Groups_Name :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Groups_Name_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Groups_Name_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Groups_Name) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Groups_Name) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Groups_Name, tag) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Init_Commands_SavePrefab_Groups_Pos_Tag :: enum u8 {
 	Keep = 0,
@@ -419,6 +454,7 @@ Roc_Init_Commands_Tell :: struct {
 #assert(size_of(type_of(Roc_Init_Commands_Tell{}.port)) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Launch_Arg0 :: Roc_Init_Arg0
+Roc_Launch_Arg0_System :: Roc_Init_Arg0_System
 Roc_Launch :: struct {
 	assets: Roc_Str,
 	window: Roc_Launch_Window,
@@ -1027,31 +1063,49 @@ Roc_Loaded_Arg2_Size :: struct {
 #assert(size_of(type_of(Roc_Loaded_Arg2_Size{}.w)) == 4)
 
 Roc_Step_Arg1 :: struct {
+	copies: Roc_List(Roc_Step_Arg1_Copies),
 	gamepads: Roc_List(Roc_Step_Arg1_Gamepads),
 	held: Roc_List(u16),
+	pastes: Roc_List(Roc_Step_Arg1_Pastes),
 	pointer: Roc_Step_Arg1_Pointer,
 	pressed: Roc_List(u16),
 	saves: Roc_List(Roc_Step_Arg1_Saves),
+	text: Roc_Str,
 	mouse: Roc_Step_Arg1_Pointer_Wheel,
 	window: Roc_Step_Arg1_Window,
 }
 
-#assert(size_of(Roc_Step_Arg1) == (208 when ROC_POINTER_64 else 120))
+#assert(size_of(Roc_Step_Arg1) == (280 when ROC_POINTER_64 else 156))
 #assert(align_of(Roc_Step_Arg1) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Step_Arg1, gamepads) == 0)
+#assert(offset_of(Roc_Step_Arg1, copies) == 0)
+#assert(size_of(type_of(Roc_Step_Arg1{}.copies)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1, gamepads) == (24 when ROC_POINTER_64 else 12))
 #assert(size_of(type_of(Roc_Step_Arg1{}.gamepads)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, held) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1, held) == (48 when ROC_POINTER_64 else 24))
 #assert(size_of(type_of(Roc_Step_Arg1{}.held)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, pointer) == (48 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Step_Arg1, pastes) == (72 when ROC_POINTER_64 else 36))
+#assert(size_of(type_of(Roc_Step_Arg1{}.pastes)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1, pointer) == (96 when ROC_POINTER_64 else 48))
 #assert(size_of(type_of(Roc_Step_Arg1{}.pointer)) == (96 when ROC_POINTER_64 else 56))
-#assert(offset_of(Roc_Step_Arg1, pressed) == (144 when ROC_POINTER_64 else 80))
+#assert(offset_of(Roc_Step_Arg1, pressed) == (192 when ROC_POINTER_64 else 104))
 #assert(size_of(type_of(Roc_Step_Arg1{}.pressed)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, saves) == (168 when ROC_POINTER_64 else 92))
+#assert(offset_of(Roc_Step_Arg1, saves) == (216 when ROC_POINTER_64 else 116))
 #assert(size_of(type_of(Roc_Step_Arg1{}.saves)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg1, mouse) == (192 when ROC_POINTER_64 else 104))
+#assert(offset_of(Roc_Step_Arg1, text) == (240 when ROC_POINTER_64 else 128))
+#assert(size_of(type_of(Roc_Step_Arg1{}.text)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1, mouse) == (264 when ROC_POINTER_64 else 140))
 #assert(size_of(type_of(Roc_Step_Arg1{}.mouse)) == 8)
-#assert(offset_of(Roc_Step_Arg1, window) == (200 when ROC_POINTER_64 else 112))
+#assert(offset_of(Roc_Step_Arg1, window) == (272 when ROC_POINTER_64 else 148))
 #assert(size_of(type_of(Roc_Step_Arg1{}.window)) == 8)
+
+Roc_Step_Arg1_Copies :: enum u8 {
+	Copied = 0,
+	Refused = 1,
+	TooLarge = 2,
+}
+
+#assert(size_of(Roc_Step_Arg1_Copies) == 1)
+#assert(align_of(Roc_Step_Arg1_Copies) == 1)
 
 Roc_Step_Arg1_Gamepads :: struct {
 	held: Roc_List(u8),
@@ -1093,6 +1147,24 @@ Roc_Step_Arg1_Gamepads_LeftStick :: struct {
 #assert(size_of(type_of(Roc_Step_Arg1_Gamepads_LeftStick{}.y)) == 4)
 
 Roc_Step_Arg1_Gamepads_RightStick :: Roc_Step_Arg1_Gamepads_LeftStick
+Roc_Step_Arg1_Pastes_Tag :: enum u8 {
+	Pasted = 0,
+	TooLarge = 1,
+}
+
+Roc_Step_Arg1_Pastes_Payload :: struct #raw_union {
+	pasted: Roc_Str,
+}
+
+Roc_Step_Arg1_Pastes :: struct {
+	payload: Roc_Step_Arg1_Pastes_Payload,
+	tag: Roc_Step_Arg1_Pastes_Tag,
+}
+
+#assert(size_of(Roc_Step_Arg1_Pastes) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Step_Arg1_Pastes) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Step_Arg1_Pastes, tag) == (24 when ROC_POINTER_64 else 12))
+
 Roc_Step_Arg1_Pointer :: struct {
 	held: Roc_List(u8),
 	pressed: Roc_List(u8),
@@ -1212,7 +1284,7 @@ Roc_Step_Arg2 :: struct {
 	ui: Roc_Step_Arg2_Ui,
 }
 
-#assert(size_of(Roc_Step_Arg2) == (144 when ROC_POINTER_64 else 72))
+#assert(size_of(Roc_Step_Arg2) == (152 when ROC_POINTER_64 else 80))
 #assert(align_of(Roc_Step_Arg2) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg2, contacts) == 0)
 #assert(size_of(type_of(Roc_Step_Arg2{}.contacts)) == (24 when ROC_POINTER_64 else 12))
@@ -1223,7 +1295,7 @@ Roc_Step_Arg2 :: struct {
 #assert(offset_of(Roc_Step_Arg2, rays) == (72 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Step_Arg2{}.rays)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Step_Arg2, ui) == (96 when ROC_POINTER_64 else 48))
-#assert(size_of(type_of(Roc_Step_Arg2{}.ui)) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Step_Arg2{}.ui)) == (56 when ROC_POINTER_64 else 32))
 
 Roc_Step_Arg2_Contacts :: struct {
 	a: u64,
@@ -1289,14 +1361,17 @@ Roc_Step_Arg2_Rays_Point :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Arg2_Ui :: struct {
 	over: Roc_List(u64),
 	scroll: Roc_List(Roc_Step_Arg2_Ui_Scroll),
+	corner: Roc_Step_Arg1_Gamepads_LeftStick,
 }
 
-#assert(size_of(Roc_Step_Arg2_Ui) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(Roc_Step_Arg2_Ui) == (56 when ROC_POINTER_64 else 32))
 #assert(align_of(Roc_Step_Arg2_Ui) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg2_Ui, over) == 0)
 #assert(size_of(type_of(Roc_Step_Arg2_Ui{}.over)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Step_Arg2_Ui, scroll) == (24 when ROC_POINTER_64 else 12))
 #assert(size_of(type_of(Roc_Step_Arg2_Ui{}.scroll)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg2_Ui, corner) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Step_Arg2_Ui{}.corner)) == 8)
 
 Roc_Step_Arg2_Ui_Scroll :: struct {
 	id: u64,
@@ -1315,6 +1390,7 @@ Roc_Step_Arg2_Ui_Scroll :: struct {
 
 Roc_Step_Arg2_Ui_Scroll_Content :: Roc_Step_Arg1_Window
 Roc_Step_Arg2_Ui_Scroll_View :: Roc_Step_Arg1_Window
+Roc_Step_Arg2_Ui_Corner :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_Step :: Roc_Init
 Roc_Step_Commands :: Roc_Init_Commands
 Roc_Step_Commands_Burst :: Roc_Init_Commands_Burst
@@ -1325,6 +1401,7 @@ Roc_Step_Commands_Play_At_At :: Roc_Init_Commands_Play_At_At
 Roc_Step_Commands_Play_At_At_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab :: Roc_Init_Commands_SavePrefab
 Roc_Step_Commands_SavePrefab_Groups :: Roc_Init_Commands_SavePrefab_Groups
+Roc_Step_Commands_SavePrefab_Groups_Name :: Roc_Init_Commands_SavePrefab_Groups_Name
 Roc_Step_Commands_SavePrefab_Groups_Pos :: Roc_Init_Commands_SavePrefab_Groups_Pos
 Roc_Step_Commands_SavePrefab_Groups_Pos_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab_Groups_Rot :: Roc_Init_Commands_SavePrefab_Groups_Rot
@@ -2944,6 +3021,8 @@ roc_init_decref :: proc(value: Roc_Init) {
 
 roc_init_commands_decref :: proc(value: Roc_Init_Commands) {
 	#partial switch value.tag {
+	case .Copy:
+		roc_str_decref(value.payload.copy)
 	case .Load:
 		roc_init_commands_load_decref(value.payload.load)
 	case .Log:
@@ -2965,6 +3044,17 @@ roc_init_commands_load_decref :: proc(value: Roc_Init_Commands_Load) {
 roc_init_commands_saveprefab_decref :: proc(value: Roc_Init_Commands_SavePrefab) {
 	roc_list_decref_roc_init_commands_saveprefab_groups(value.groups)
 	roc_str_decref(value.prefab)
+}
+
+roc_init_commands_saveprefab_groups_decref :: proc(value: Roc_Init_Commands_SavePrefab_Groups) {
+	roc_init_commands_saveprefab_groups_name_decref(value.name)
+}
+
+roc_init_commands_saveprefab_groups_name_decref :: proc(value: Roc_Init_Commands_SavePrefab_Groups_Name) {
+	#partial switch value.tag {
+	case .Set:
+		roc_str_decref(value.payload.set)
+	}
 }
 
 roc_init_commands_tell_decref :: proc(value: Roc_Init_Commands_Tell) {
@@ -3074,16 +3164,26 @@ roc_loaded_arg2_scatters_meshes_decref :: proc(value: Roc_Loaded_Arg2_Scatters_M
 }
 
 roc_step_arg1_decref :: proc(value: Roc_Step_Arg1) {
+	roc_list_decref_roc_step_arg1_copies(value.copies)
 	roc_list_decref_roc_step_arg1_gamepads(value.gamepads)
 	roc_list_decref_u16(value.held)
+	roc_list_decref_roc_step_arg1_pastes(value.pastes)
 	roc_step_arg1_pointer_decref(value.pointer)
 	roc_list_decref_u16(value.pressed)
 	roc_list_decref_roc_step_arg1_saves(value.saves)
+	roc_str_decref(value.text)
 }
 
 roc_step_arg1_gamepads_decref :: proc(value: Roc_Step_Arg1_Gamepads) {
 	roc_list_decref_u8(value.held)
 	roc_list_decref_u8(value.pressed)
+}
+
+roc_step_arg1_pastes_decref :: proc(value: Roc_Step_Arg1_Pastes) {
+	#partial switch value.tag {
+	case .Pasted:
+		roc_str_decref(value.payload.pasted)
+	}
 }
 
 roc_step_arg1_pointer_decref :: proc(value: Roc_Step_Arg1_Pointer) {
@@ -3310,11 +3410,11 @@ roc_list_from_slice_roc_init_commands :: proc(elems: []Roc_Init_Commands) -> Roc
 }
 
 roc_list_decref_roc_init_commands_saveprefab_groups :: proc(list: Roc_List(Roc_Init_Commands_SavePrefab_Groups)) {
-	roc_list_decref_flat(list)
+	roc_list_decref_elements(list, roc_init_commands_saveprefab_groups_decref)
 }
 
 roc_list_from_slice_roc_init_commands_saveprefab_groups :: proc(elems: []Roc_Init_Commands_SavePrefab_Groups) -> Roc_List(Roc_Init_Commands_SavePrefab_Groups) {
-	return roc_list_from_slice_with(elems, false)
+	return roc_list_from_slice_with(elems, true)
 }
 
 roc_list_decref_roc_loaded_arg2 :: proc(list: Roc_List(Roc_Loaded_Arg2)) {
@@ -3397,6 +3497,14 @@ roc_list_from_slice_roc_loaded_arg2_scatters_meshes_points :: proc(elems: []Roc_
 	return roc_list_from_slice_with(elems, false)
 }
 
+roc_list_decref_roc_step_arg1_copies :: proc(list: Roc_List(Roc_Step_Arg1_Copies)) {
+	roc_list_decref_flat(list)
+}
+
+roc_list_from_slice_roc_step_arg1_copies :: proc(elems: []Roc_Step_Arg1_Copies) -> Roc_List(Roc_Step_Arg1_Copies) {
+	return roc_list_from_slice_with(elems, false)
+}
+
 roc_list_decref_roc_step_arg1_gamepads :: proc(list: Roc_List(Roc_Step_Arg1_Gamepads)) {
 	roc_list_decref_elements(list, roc_step_arg1_gamepads_decref)
 }
@@ -3411,6 +3519,14 @@ roc_list_decref_u8 :: proc(list: Roc_List(u8)) {
 
 roc_list_from_slice_u8 :: proc(elems: []u8) -> Roc_List(u8) {
 	return roc_list_from_slice_with(elems, false)
+}
+
+roc_list_decref_roc_step_arg1_pastes :: proc(list: Roc_List(Roc_Step_Arg1_Pastes)) {
+	roc_list_decref_elements(list, roc_step_arg1_pastes_decref)
+}
+
+roc_list_from_slice_roc_step_arg1_pastes :: proc(elems: []Roc_Step_Arg1_Pastes) -> Roc_List(Roc_Step_Arg1_Pastes) {
+	return roc_list_from_slice_with(elems, true)
 }
 
 roc_list_decref_roc_step_arg1_saves :: proc(list: Roc_List(Roc_Step_Arg1_Saves)) {
@@ -3580,6 +3696,8 @@ roc_decref :: proc {
 	roc_init_commands_decref,
 	roc_init_commands_load_decref,
 	roc_init_commands_saveprefab_decref,
+	roc_init_commands_saveprefab_groups_decref,
+	roc_init_commands_saveprefab_groups_name_decref,
 	roc_init_commands_tell_decref,
 	roc_launch_decref,
 	roc_launch_window_decref,
@@ -3600,6 +3718,7 @@ roc_decref :: proc {
 	roc_loaded_arg2_scatters_meshes_decref,
 	roc_step_arg1_decref,
 	roc_step_arg1_gamepads_decref,
+	roc_step_arg1_pastes_decref,
 	roc_step_arg1_pointer_decref,
 	roc_step_arg1_saves_decref,
 	roc_step_arg1_saves_result_decref,
@@ -3649,8 +3768,10 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_loaded_arg2_scatters,
 	roc_list_decref_roc_loaded_arg2_scatters_meshes,
 	roc_list_decref_roc_loaded_arg2_scatters_meshes_points,
+	roc_list_decref_roc_step_arg1_copies,
 	roc_list_decref_roc_step_arg1_gamepads,
 	roc_list_decref_u8,
+	roc_list_decref_roc_step_arg1_pastes,
 	roc_list_decref_roc_step_arg1_saves,
 	roc_list_decref_roc_step_arg2_contacts,
 	roc_list_decref_roc_step_arg2_overlaps,
@@ -3687,8 +3808,10 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_loaded_arg2_scatters,
 	roc_list_from_slice_roc_loaded_arg2_scatters_meshes,
 	roc_list_from_slice_roc_loaded_arg2_scatters_meshes_points,
+	roc_list_from_slice_roc_step_arg1_copies,
 	roc_list_from_slice_roc_step_arg1_gamepads,
 	roc_list_from_slice_u8,
+	roc_list_from_slice_roc_step_arg1_pastes,
 	roc_list_from_slice_roc_step_arg1_saves,
 	roc_list_from_slice_roc_step_arg2_contacts,
 	roc_list_from_slice_roc_step_arg2_overlaps,

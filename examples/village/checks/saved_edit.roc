@@ -176,7 +176,7 @@ save_in_editor! = |project| {
 			Village.step!(game, { count: 2 })?
 			opened = Village.screenshot!(game, project.join("editor-opened.png"))?
 			Village.require(opened.logical == { width: 1440, height: 900 }, "The Editor's window must be 1440 by 900: ${Str.inspect(opened.logical)}")?
-			for (x, y) in [(100, 157), (342, 136), (1183, 222), (342, 170), (1322, 283), (342, 204), (1322, 344)] {
+			for (x, y) in [(100, 157), (342, 136), (1183, 228), (342, 170), (1322, 289), (342, 204), (1322, 350)] {
 				click!(game, { x, y })?
 			}
 			Village.require(ui_texts(Village.scene!(game)?).contains("Unsaved"), "The Editor must show the edit as unsaved")?

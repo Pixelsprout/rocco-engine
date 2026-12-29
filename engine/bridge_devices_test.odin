@@ -507,6 +507,9 @@ test_bridge_inject_with_a_bad_event_feeds_none :: proc(t: ^testing.T) {
 		{`[{"type":"key_down","key":"W"},{"type":"key_up","key":3}]`, `"key" must be a Key name`},
 		{`[{"type":"key_down","key":"W"},{"type":"mouse_move","x":1}]`, `"x" and "y" must be numbers`},
 		{`[{"type":"key_down","key":"W"},{"type":"mouse_down","button":"Back"}]`, `unknown MouseButton "Back" in "button"`},
+		{`[{"type":"text","text":"a"},{"type":"text"}]`, `"text" must be a string`},
+		{`[{"type":"text","text":"a"},{"type":"text","text":"\t"}]`, `"text" must have no control characters`},
+		{`[{"type":"paste","text":"a"},{"type":"paste","text":1}]`, `"text" must be a string`},
 		{`[{"type":"key_down","key":"W"},{"type":"mouse_up"}]`, `"button" must be a MouseButton name`},
 	}
 	for c in cases {
@@ -515,6 +518,8 @@ test_bridge_inject_with_a_bad_event_feeds_none :: proc(t: ^testing.T) {
 		testing.expect_value(t, reply["ok"].(json.Boolean), false)
 		testing.expect_value(t, reply["error"].(json.String), c.error)
 		testing.expect(t, !r.s.input.held[.W])
+		testing.expect_value(t, len(r.s.input.text.typed), 0)
+		testing.expect_value(t, len(r.s.input.text.pastes), 0)
 	}
 }
 
@@ -537,4 +542,65 @@ test_bridge_inject_a_click_reaches_the_game_through_the_merge :: proc(t: ^testin
 	if testing.expect_value(t, g_fake.over_len, 1) {
 		testing.expect_value(t, g_fake.over[0], 7)
 	}
+}
+
+@(test)
+test_bridge_devices_real_text_follows_the_request_text :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	devices_run_open(t, &r)
+	defer step_run_close(&r)
+
+	reply := step_run_request(t, &r, `{"op":"inject","events":[{"type":"text","text":"c😀"},{"type":"paste","text":"real"}]}`)
+	testing.expect_value(t, reply["events"].(json.Integer), 2)
+	step_run_frame(&r)
+	step_run_request(t, &r, `{"op":"step","text":"ab","paste":"asked"}`)
+
+	testing.expect_value(t, g_fake.text, "abc😀")
+	if testing.expect_value(t, len(g_fake.pastes), 2) {
+		testing.expect_value(t, g_fake.pastes[0], Paste("asked"))
+		testing.expect_value(t, g_fake.pastes[1], Paste("real"))
+	}
+	step_run_request(t, &r, `{"op":"step"}`)
+	testing.expect_value(t, g_fake.text, "")
+	testing.expect_value(t, len(g_fake.pastes), 0)
+}
+
+@(test)
+test_bridge_with_devices_off_drops_the_real_text :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	step_run_open(t, &r)
+	defer step_run_close(&r)
+
+	type_text(&r.s.input, "real")
+	input_on_paste(&r.s.input, "real")
+	step_run_request(t, &r, `{"op":"step"}`)
+	testing.expect_value(t, g_fake.text, "")
+	testing.expect_value(t, len(g_fake.pastes), 0)
+
+	step_run_request(t, &r, `{"op":"hello","devices":true}`)
+	step_run_request(t, &r, `{"op":"step"}`)
+	testing.expect_value(t, g_fake.text, "")
+	testing.expect_value(t, len(g_fake.pastes), 0)
+}
+
+// With devices on, the person at the machine sent the copy.
+@(test)
+test_bridge_devices_let_a_copy_reach_the_system_clipboard :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	devices_run_open(t, &r)
+	defer step_run_close(&r)
+
+	g_fake.next_commands = {fake_copy("a")}
+	step_run_request(t, &r, `{"op":"step"}`)
+
+	testing.expect_value(t, len(g_fake_platform.copied), 1)
 }

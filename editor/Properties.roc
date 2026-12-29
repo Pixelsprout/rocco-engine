@@ -1,35 +1,63 @@
 import Editor
+import linalg.Degrees
 import linalg.Quat
 import linalg.Vec3
 
-Properties :: {}.{
-	Edit : [Position(Vec3.Vec3), Rotation(Quat.Quat), Scale(Vec3.Vec3)]
+## `turned` holds the degrees that the person last typed. Many degrees give one
+## quaternion, so without them an edit of one axis could change the other two.
+Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Quat, degrees : Vec3.Vec3 })] }.{
+
+	## `Degrees` is a rotation as the person types it: degrees about y, then
+	## about the turned x, then about the turned z. A `Name` loses the spaces at
+	## its ends, and a blank one changes nothing.
+	Edit : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Degrees(Vec3.Vec3), Scale(Vec3.Vec3)]
 	Input : List(Edit)
 	Step : Editor.Output(Properties, { observed : Editor.Selection })
-	View : [NoSelection, Group(Editor.Group)]
+
+	## `degrees` is the rotation of the Group. x is from -90 to 90 and y and z
+	## are from -180 to 180, unless the person typed others in this session.
+	View : [NoSelection, Group({ group : Editor.Group, degrees : Vec3.Vec3 })]
 
 	init : {} -> Editor.Output(Properties, {})
-	init = |_| { model: {}, commands: [] }
+	init = |_| { model: { turned: NotTurned }, commands: [] }
 
 	step : Properties, { context : Editor.Context, input : Input } -> Step
 	step = |model, { context, input }| {
 		commands = match context.selection {
 			NoSelection => []
-			Selected(path) => input.map(
+			Selected(path) => input.join_map(
 				|edit| match edit {
-					Position(pos) => SetPosition(path, pos)
-					Rotation(rot) => SetRotation(path, rot)
-					Scale(scale) => SetScale(path, scale)
+					Name(text) => if (text.trim() == "") [] else [SetName(path, text.trim())]
+					Position(pos) => [SetPosition(path, pos)]
+					Rotation(rot) => [SetRotation(path, rot)]
+					Degrees(degrees) => [SetRotation(path, Degrees.to_quat(degrees))]
+					Scale(scale) => [SetScale(path, scale)]
 				},
 			)
 		}
+		turned = input.fold(
+			model.turned,
+			|latest, edit| match (edit, context.selection) {
+				(Degrees(degrees), Selected(path)) => Turned({ path, rot: Degrees.to_quat(degrees), degrees })
+				_ => latest
+			},
+		)
 		{
-			model,
+			model: { turned },
 			observed: context.selection,
 			commands,
 		}
 	}
 
 	view : Properties, Editor.Context -> View
-	view = |_model, context| Editor.selected_group(context)
+	view = |model, context| match Editor.selected_group(context) {
+		NoSelection => NoSelection
+		Group(group) => {
+			degrees = match model.turned {
+				Turned(turned) if turned.path == group.path and turned.rot == group.rot => turned.degrees
+				_ => Degrees.from_quat(group.rot)
+			}
+			Group({ group, degrees })
+		}
+	}
 }

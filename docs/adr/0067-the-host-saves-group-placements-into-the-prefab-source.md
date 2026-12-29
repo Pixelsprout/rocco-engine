@@ -16,8 +16,8 @@ same file, so a save must not reformat it or drop their work.
 ## Decision
 
 - `SavePrefab({ prefab, groups })` names a loaded Prefab and gives a list
-  of Groups. Each has its local id, `pos`, `rot` and `scale`. Each of the
-  three fields is `Set(value)` or `Keep`. `Keep` leaves what the file holds.
+  of Groups. Each has its local id, `name`, `pos`, `rot` and `scale`. Each of
+  the four fields is `Set(value)` or `Keep`. `Keep` leaves what the file holds.
 - The app sends `Set` only for a field that the person changed. So a scale
   that an agent wrote stays when the person saves a move of the same Group.
   If both changed one field, the person's value wins.
@@ -30,8 +30,11 @@ same file, so a save must not reformat it or drop their work.
   without that Group. The new tree then has no such Group, and the Editor
   names each Group whose edit had no Group to go to.
 - The host edits the text. It replaces only a number that reads back as
-  another F32. It adds a field only when the value is not the one that the
-  node already has. All other bytes stay.
+  another F32, and a name that differs. It adds a field only when the value is
+  not the one that the node already has. All other bytes stay.
+- The host writes a name as a JSON string. It escapes quotes, backslashes and
+  control characters, and it writes other characters as UTF-8. It does not
+  check that a name is the only one, because a Path has ids and not names.
 - The host writes `<file>.tmp` beside the source, syncs it and renames it
   over the source. On a failure it removes the temporary file.
 - The name must be a Prefab that a loaded Pack holds. Those names come from
@@ -53,7 +56,9 @@ same file, so a save must not reformat it or drop their work.
 - `write_prefabs` in the village's `prepare.py` keeps the id, `name`, `pos`,
   `rot` and `scale` of each Group in the files. It finds a Group by its
   `group` property, which a rename does not change. It stops and writes
-  nothing if a file holds a Group that the source scene does not have.
+  nothing if a file holds a Group that the source scene does not have. A Group
+  can have the name of another node. A rename does not change the names of the
+  Group's children, such as a window that `prepare.py` finds by name.
 - The manifest digest of a Prefab leaves the names and placements of Groups
   out, so a save or a rename does not make `validate.py` fail.
 
@@ -73,7 +78,7 @@ same file, so a save must not reformat it or drop their work.
 - A second `loaded` with an error in it. Rejected: `loaded` reports what
   a Pack holds, and a failed save changes nothing there.
 - Save the whole Prefab from a tree that the app sends. Deferred until the
-  Editor edits more than Group placements.
+  Editor edits more than the names and placements of Groups.
 
 ## Consequences
 

@@ -16,13 +16,15 @@ radius or font.
 A UI theme is a plain record of roles, such as surface, text, accent and
 error. A role says what a value is for, not what it looks like.
 
-- `packages/ui` defines the base UI theme, and every widget takes it. It
-  replaces `Widget.Look`. A game can use it without the Editor.
-- The Editor's UI theme holds a base UI theme and the roles that only an
-  Editor needs: the axes, the selection outline, the grid and the colour
-  of each kind of node.
-- The Shell keeps the UI theme in the shared Context. A Mod reads it from
-  the Context that its `view` gets.
+- `packages/ui` defines the base UI theme as `Ui.Theme`, with the stock
+  `Ui.dark` and `Ui.light`. Every widget takes it. It replaces
+  `Widget.Look`. A game can use it without the Editor.
+- The Editor's UI theme is `Editor.Theme`, with the stock `Editor.dark` and
+  `Editor.light`. It holds a base UI theme in `ui` and the roles that only an
+  Editor needs: the axes, the selection outline, the floor and grid of the
+  Scene pane, the tint of the logo and the colour of each kind of node.
+- The Shell keeps the UI theme in the shared Context as `theme`. A Mod reads
+  it from the Context that its `view` gets.
 - `SetTheme` is a Command that carries the whole record. The Shell applies
   it with the other Commands, so every Pane changes in the same step.
 
@@ -32,10 +34,10 @@ more colour, it derives it from a role or keeps a field in its own Model.
 A project makes a UI theme by updating the stock one:
 
 ```roc
-light = { ..Editor.dark, ui: { ..Ui.dark, surface: paper, text: ink } }
+sepia = { ..Editor.light, ui: { ..Ui.light, surface: paper, text: ink } }
 ```
 
-The names in this example are a sketch. The ticket settles them.
+`Shell.init` takes the first UI theme with the Prefab.
 
 ## Alternatives
 

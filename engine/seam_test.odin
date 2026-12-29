@@ -201,6 +201,9 @@ Fake_Game :: struct {
 	loaded_order_len: int,
 	loaded_out:       rawptr,
 	saves:            []Fake_Save,
+	text:             string,
+	pastes:           []Paste,
+	copies:           []Copy_Result,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
 	images:           Image_Table,
@@ -258,6 +261,10 @@ fake_unload :: proc(pack: string) -> Command {
 
 fake_log :: proc(msg: string) -> Command {
 	return {tag = .Log, payload = {log = roc_str_from_slice(msg)}}
+}
+
+fake_copy :: proc(text: string) -> Command {
+	return {tag = .Copy, payload = {copy = roc_str_from_slice(text)}}
 }
 
 fake_play :: proc(sound: u32, gain, pitch: f32, at: Place) -> Command {
@@ -331,6 +338,16 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	fake_ptr.pressed_len = copy(fake_ptr.pressed[:], ptr.pressed.elements[:ptr.pressed.length])
 	fake_ptr.released_len = copy(fake_ptr.released[:], ptr.released.elements[:ptr.released.length])
 	fake_ptr.wheel = {ptr.wheel.dx, ptr.wheel.dy}
+	typed := input.text
+	g_fake.text = strings.clone(roc_str_string(&typed), context.temp_allocator)
+	g_fake.pastes = make([]Paste, input.pastes.length, context.temp_allocator)
+	for &paste, i in input.pastes.elements[:input.pastes.length] {
+		g_fake.pastes[i] = Paste_Too_Large{}
+		if paste.tag == .Pasted {
+			g_fake.pastes[i] = strings.clone(roc_str_string(&paste.payload.pasted), context.temp_allocator)
+		}
+	}
+	g_fake.copies = slice.clone(input.copies.elements[:input.copies.length], context.temp_allocator)
 	g_fake.saves = make([]Fake_Save, input.saves.length, context.temp_allocator)
 	for &save, i in input.saves.elements[:input.saves.length] {
 		failed := &save.result.payload.failed

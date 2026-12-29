@@ -7,17 +7,18 @@ import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
+import WebPage
 
 BridgeCheck := [].{
 	usage =
-		\\usage: roc scripts/tools.roc bridge-check [<out.png>]
+		\\usage: roc scripts/tools.roc bridge-check [--web [--headless]] [<out.png>]
 		\\
 		\\The Bridge check that CI runs. It starts each game below with the
 		\\Bridge on a free port, drives it and checks the replies and the
 		\\screenshots. Each game must already be linked for this machine.
 		\\
-		\\  bridge-echo           tells, ui.over, ui.scroll, picks, and a real click
-		\\                        injected with devices on
+		\\  bridge-echo           tells, ui.over, ui.scroll, picks, typed text, a paste,
+		\\                        a copy, and a real click injected with devices on
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -26,7 +27,10 @@ BridgeCheck := [].{
 		\\  primitives            each cylinder shows its tint on its axis
 		\\  animation             Grounding keeps the shoes level in a fade
 		\\  pong                  the scoreboard is a Panel tree; South pauses
-		\\  widgets               drag, wheel, focus, accordion, dropdown, icon
+		\\  widgets               drag, wheel, focus, accordion, dropdown, menus,
+		\\                        icon tools, tree, tabs, value fields, number
+		\\                        fields, a text field, icon, a held arrow
+		\\                        key that repeats, a checkbox, a slider and nested split Panes
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -36,6 +40,12 @@ BridgeCheck := [].{
 		\\                        and the log lines of a Load of a loading Pack,
 		\\                        an empty square and an Unload of the World
 		\\
+		\\  --web        drive only the text field of widgets, in its page from
+		\\               roc scripts/build.roc web widgets: typed text, pastes, a held
+		\\               key and a cut. It opens a Chrome window, and Chrome's output
+		\\               goes to chrome.log beside <out.png>.
+		\\  --headless   run Chrome headless, as screenshot --web --headless does
+		\\
 		\\It saves the first screenshot to <out.png>, by default in a temporary
 		\\folder, and each later one next to it with a suffix such as -walk. It
 		\\makes the folder of <out.png> if it is missing.
@@ -44,19 +54,27 @@ BridgeCheck := [].{
 		\\line in the Linux image. Keep your mouse off the windows during a local
 		\\run, because the real pointer moves the widgets.
 		\\
-		\\Exit status: 0 when every check passed, 1 when one failed.
+		\\Exit status: 0 when every check passed, 1 when one failed or the page is
+		\\not built.
 
-	Options : { out : [OutFile(Str), OutTemp] }
+	Options : { games : [Native, Web, Headless], out : [OutFile(Str), OutTemp] }
 
 	parse : List(Str) -> Try(Options, [Usage])
-	parse = |args| match args {
-		[] => Ok({ out: OutTemp })
-		[path] if !path.starts_with("-") => Ok({ out: OutFile(path) })
-		_ => Err(Usage)
+	parse = |args| {
+		(games, rest) = match args {
+			["--web", "--headless", .. as more] => (Headless, more)
+			["--web", .. as more] => (Web, more)
+			_ => (Native, args)
+		}
+		match rest {
+			[] => Ok({ games, out: OutTemp })
+			[path] if !path.starts_with("-") => Ok({ games, out: OutFile(path) })
+			_ => Err(Usage)
+		}
 	}
 
 	run! : Options => Try({}, [Exit(I32)])
-	run! = |{ out }| match check_games!(out) {
+	run! = |options| match check_games!(options) {
 		Ok({}) => {
 			Stdout.line!("PASS: bridge check") ?? {}
 			Ok({})
@@ -71,24 +89,51 @@ BridgeCheck := [].{
 
 check! = Checks.checker(|text| Stdout.line!(text) ?? {})
 
-check_games! = |out| {
-	suffix = Checks.binary_suffix!(BridgeIo.checks)?
+check_games! = |{ games, out }| {
 	tmp = Env.create_temp_dir!()?
-	result = drive_games!({ out, suffix, tmp })
-	Path.delete_all!(tmp) ?? {}
-	result
-}
-
-drive_games! = |{ out, suffix, tmp }| {
 	first = match out {
 		OutFile(path) => Path.absolute!(path_of(path))?
 		OutTemp => tmp.join("bridge-check.png")
 	}
-	match first.parent() {
-		Ok(folder) => Path.create_all!(folder)?
-		Err(NoParent) => {}
-	}
+	folder = first.parent() ?? tmp
+	Path.create_all!(folder)?
 	shot = first.display()
+	result = match games {
+		Native => drive_games!({ shot, tmp })
+		Web => drive_page!({ shot, folder, window: Windowed })
+		Headless => drive_page!({ shot, folder, window: Headless })
+	}
+	Path.delete_all!(tmp) ?? {}
+	result
+}
+
+# The Bridge sends Input past the browser's own keyboard and paste events, so
+# this checks the wasm build and not those events.
+drive_page! = |{ shot, folder, window }| {
+	port = (BridgeIo.checks.free_port!)()?
+	drive_field! = |bridge| {
+		_ = send!(bridge, Hello({}))?
+		_ = send!(bridge, Step({ count: 3 }))?
+		_ = tap_at!(bridge, values_point)?
+		drive_text!(bridge, shot)?
+		_ = send!(bridge, Quit)?
+		Ok({})
+	}
+	WebPage.run!({
+		game: "widgets",
+		port,
+		folder,
+		window,
+		drive!: |bridge| drive_field!(bridge).map_err(|problem| Failed(Checks.failure_text(problem))),
+	}).map_err(
+		|problem| match problem {
+			NotBuilt(why) | Failed(why) => CheckFailed(why)
+		},
+	)
+}
+
+drive_games! = |{ shot, tmp }| {
+	suffix = Checks.binary_suffix!(BridgeIo.checks)?
 	log_dir = tmp.display()
 	io = BridgeIo.checks
 	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
@@ -109,7 +154,7 @@ drive_games! = |{ out, suffix, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 13
+protocol = 15
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -300,7 +345,67 @@ thumb_point : Point
 thumb_point = { x: 432, y: 177 }
 
 empty_point : Point
-empty_point = { x: 700, y: 300 }
+empty_point = { x: 480, y: 300 }
+
+# The menu bar, at y 16 to 60. A menu opens at y 64.
+edit_point : Point
+edit_point = { x: 550, y: 38 }
+
+view_point : Point
+view_point = { x: 593, y: 38 }
+
+# The View menu's item, at y 70 to 102, covers the last pixels of the icon
+# Button, at y 24 to 72.
+pictures_point : Point
+pictures_point = { x: 744, y: 71 }
+
+heart_point : Point
+heart_point = { x: 705, y: 185 }
+
+values_point : Point
+values_point = { x: 612, y: 185 }
+
+# The tree shows its rows from y 213, one every 36 pixels. The Bulb is the
+# fourth.
+bulb_point : Point
+bulb_point = { x: 700, y: 338 }
+
+# The x of the Values tab, with its y and z to the right.
+number_point : Point
+number_point = { x: 590, y: 248 }
+
+name_id : I64
+name_id = 53
+
+name_point : Point
+name_point = { x: 690, y: 303 }
+
+tree_thumb_point : Point
+tree_thumb_point = { x: 924, y: 230 }
+
+widgets_tree_id : I64
+widgets_tree_id = 40
+
+# The lamp's Split, at x 16 to 436 and y 288 to 524. Its handle is at x 223 to
+# 229, and the inner one at y 449 to 455. The slider is at x 28 to 211, with
+# its thumb at x 111 to 127 for the first value, 50.
+lit_id : I64
+lit_id = 70
+
+slider_id : I64
+slider_id = 71
+
+lit_point : Point
+lit_point = { x: 60, y: 316 }
+
+slider_thumb_point : Point
+slider_thumb_point = { x: 119, y: 386 }
+
+panes_point : Point
+panes_point = { x: 226, y: 480 }
+
+rows_point : Point
+rows_point = { x: 332, y: 452 }
 
 # The icon Button is 48 pixels square, first in the Images row at the top right.
 icon_point : Point
@@ -462,6 +567,7 @@ drive_echo! = |bridge| {
 	check!(pick_at!(bridge, { x: 480, y: 270 })? == "1", "a click on the cube in the middle of the window picks it")?
 	check!(pick_at!(bridge, { x: 900, y: 300 })? == "none", "a click on empty sky picks nothing")?
 
+	drive_echo_text!(bridge)?
 	drive_echo_devices!(bridge)?
 	_ = send!(bridge, Quit)?
 	Ok({})
@@ -482,6 +588,23 @@ pick_at! = |bridge, point| {
 	Ok(pick)
 }
 
+# The step reply holds each Copy, and the system clipboard keeps its text.
+drive_echo_text! = |bridge| {
+	typed = commands_of(send!(bridge, Step({ text: "hé 😀", paste: Paste("a\n\"日本\"") }))?)?
+	check!(tell_messages(typed, "typed") == ["hé 😀"], "typed text reaches the game: ${list_text(typed)}")?
+	check!(tell_messages(typed, "paste") == ["a\n\"日本\""], "a paste reaches the game: ${list_text(typed)}")?
+	after = commands_of(send!(bridge, Step({}))?)?
+	check!(after.is_empty(), "the next step gets no text: ${list_text(after)}")?
+
+	large = commands_of(send!(bridge, Step({ paste: Paste("a".repeat(65_537)) }))?)?
+	check!(tell_messages(large, "paste") == ["too large"], "a paste past the limit is reported and not cut")?
+
+	copied = commands_of(send!(bridge, Step({ held: ["LeftControl"], tap: ["C"] }))?)?
+	check!(copied == [JsonValue.Object([member("Copy", JsonValue.String("a \"q\"\n\tü"))])], "Ctrl+C copies the HUD text: ${list_text(copied)}")?
+	result = commands_of(send!(bridge, Step({}))?)?
+	check!(tell_messages(result, "copy") == ["Copied"], "the next step gets the result of the copy: ${list_text(result)}")
+}
+
 # inject feeds the real devices, as the window does, so the click goes through
 # the merge with no OS input.
 drive_echo_devices! = |bridge| {
@@ -498,6 +621,11 @@ drive_echo_devices! = |bridge| {
 	_ = send!(bridge, Inject(click))?
 	clicked = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a real click on the button Tells click: ${clicked.to_compact_str()}")?
+
+	words = [json("{\"type\":\"text\",\"text\":\"real é\"}"), json("{\"type\":\"paste\",\"text\":\"real paste\"}")]
+	_ = send!(bridge, Inject(words))?
+	merged = commands_of(send!(bridge, Step({ text: "asked, " }))?)?
+	check!(tell_messages(merged, "typed") == ["asked, real é"] and tell_messages(merged, "paste") == ["real paste"], "the real text and paste reach the game: ${list_text(merged)}")?
 
 	_ = send!(bridge, Inject(click))?
 	plain = send!(bridge, Hello({}))?
@@ -1142,8 +1270,204 @@ drive_widgets! = |bridge, out| {
 	shows_frame = Checks.field(show, ["fit"])? == JsonValue.String("Fit") and Checks.field(show, ["image", "region"])?.same_as(frame) and Checks.number_at(show, ["image", "id"])? != 0
 	check!(shows_frame, "the icon Button shows the first frame of the loaded sheet: ${show.to_compact_str()}")?
 
+	drive_menus!(bridge, out)?
+	drive_tree!(bridge)?
+	drive_number!(bridge, out)?
+	drive_text!(bridge, out)?
+
+	_ = send!(bridge, Step({ held: ["Right"] }))?
+	check_level!(bridge, { level: 1, what: "a press of Right raises the level once" })?
+	_ = send!(bridge, Step({ count: 45, held: ["Right"] }))?
+	check_level!(bridge, { level: 1, what: "Right does not repeat before 0.4 s" })?
+	# 117 steps after the press is 0.975 s: the press, one repeat at 0.4 s, and
+	# 14 more at 0.04 s each.
+	_ = send!(bridge, Step({ count: 72, held: ["Right"] }))?
+	check_level!(bridge, { level: 16, what: "Right held for 0.975 s repeats 15 times" })?
+	_ = send!(bridge, Step({ count: 60 }))?
+	check_level!(bridge, { level: 16, what: "the level stays when Right goes up" })?
+	_ = send!(bridge, Step({ tap: ["Left"] }))?
+	check_level!(bridge, { level: 15, what: "a tap of Left lowers the level once" })?
+
+	drive_lamp!(bridge, out)?
+
 	_ = send!(bridge, Quit)?
 	Ok({})
+}
+
+drive_menus! = |bridge, out| {
+	edited = tells(tap_at!(bridge, edit_point)?)
+	check!(edited == ["clicked 20"] and ui_strings(widgets_ui!(bridge)?).contains("Clear the log"), "a click on Edit opens its menu: ${Str.inspect(edited)}")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-menus")))?
+	viewed = tells(tap_at!(bridge, view_point)?)
+	strings_now = ui_strings(widgets_ui!(bridge)?)
+	check!(viewed == ["clicked 21"] and strings_now.contains("Pictures") and !strings_now.contains("Clear the log"), "a click on View switches the menu: ${Str.inspect(viewed)}")?
+	hidden = tells(tap_at!(bridge, pictures_point)?)
+	check!(hidden == ["clicked 24"], "a click on Pictures, over the icon Button, reaches the menu item only: ${Str.inspect(hidden)}")?
+	ui = widgets_ui!(bridge)?
+	check!(find_panel(ui, widgets_icon_id).is_err() and !ui_strings(ui).contains("Pictures"), "the item turns the pictures off and closes the menu")?
+
+	_ = tap_at!(bridge, edit_point)?
+	_ = send!(bridge, Step({ tap: ["Escape"] }))?
+	check!(!ui_strings(widgets_ui!(bridge)?).contains("Clear the log"), "Escape closes the menu")?
+	_ = tap_at!(bridge, edit_point)?
+	for key in ["Down", "Right"] {
+		_ = send!(bridge, Step({ tap: [key] }))?
+	}
+	entered = tells(send!(bridge, Step({ tap: ["Enter"] }))?)
+	check!(entered == ["clicked 24"], "Down, Right and Enter click the item of the menu beside it: ${Str.inspect(entered)}")?
+	check!(find_panel(widgets_ui!(bridge)?, widgets_icon_id).is_ok(), "the pictures show again")
+}
+
+drive_tree! = |bridge| {
+	tooled = tells(tap_at!(bridge, heart_point)?)
+	check!(tooled == ["clicked 36"], "a click on an icon tool Tells it: ${Str.inspect(tooled)}")?
+
+	selected = tells(tap_at!(bridge, bulb_point)?)
+	check!(selected == ["clicked 103"] and ui_strings(widgets_ui!(bridge)?).contains("id 103"), "a click on the Bulb selects its row: ${Str.inspect(selected)}")?
+	_ = send!(bridge, Step({ tap: ["Down"] }))?
+	check!(ui_strings(widgets_ui!(bridge)?).contains("id 105"), "Down goes past the Light, which takes no click, to Lamp 2")?
+
+	_ = send!(bridge, hover(bulb_point))?
+	_ = send!(bridge, point_step(bulb_point, [member("wheel", ints([0, -2]))]))?
+	wheeled = tree_y(widgets_ui!(bridge)?)?
+	check!(wheeled == -72, "the wheel down by 2 steps scrolls the tree by two rows of 36: ${wheeled.to_str()}")?
+
+	_ = send!(bridge, hover(tree_thumb_point))?
+	_ = send!(bridge, point_step(tree_thumb_point, held_left))?
+	_ = send!(bridge, point_step({ x: tree_thumb_point.x, y: 520 }, held_left))?
+	_ = send!(bridge, hover({ x: tree_thumb_point.x, y: 520 }))?
+	ui = widgets_ui!(bridge)?
+	labels = ui_strings(ui)
+	rows = labels.keep_if(|label| label == "Group" or label == "Draw" or label == "Light").len()
+	check!(labels.contains("Lamp 8") and !labels.contains("Lamp 1"), "a drag of the thumb scrolls the tree to its last rows")?
+	check!(rows >= 8 and rows <= 12, "the tree draws only the rows that show, not all 40: ${rows.to_str()}")?
+
+	valued = tells(tap_at!(bridge, values_point)?)
+	page = ui_strings(widgets_ui!(bridge)?)
+	check!(valued == ["clicked 31"] and page.contains("mesh/lamp") and !page.contains("Lamp 8"), "a click on the Values tab shows the value fields: ${Str.inspect(valued)}")
+}
+
+# The Values tab shows from drive_tree!.
+drive_number! = |bridge, out| {
+	clicked = tells(tap_at!(bridge, number_point)?)
+	check!(clicked == ["clicked 50"] and field_text!(bridge, 50)? == "x4.0", "a click on x starts an edit: ${Str.inspect(clicked)}")?
+	_ = send!(bridge, Step({ text: "-1.2.5" }))?
+	_ = send!(bridge, Step({ tap: ["Enter"] }))?
+	check!(field_text!(bridge, 50)? == "x-1.2.5", "typing takes the place of the number, and Enter keeps the edit of a bad one")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-number")))?
+	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
+	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
+	_ = send!(bridge, Step({ text: "5" }))?
+	_ = send!(bridge, Step({ tap: ["Tab"] }))?
+	check!(field_text!(bridge, 50)? == "x-1.25", "Tab applies the number")?
+	_ = send!(bridge, Step({ paste: Paste(" 7.5\n") }))?
+	check!(field_text!(bridge, 51)? == "y7.5", "Tab selects y, and a paste takes its place")?
+	_ = send!(bridge, Step({ tap: ["Escape"] }))?
+	check!(field_text!(bridge, 51)? == "y0.5", "Escape restores y")
+}
+
+# The host sends each Copy in the reply and leaves the system clipboard alone.
+drive_text! = |bridge, out| {
+	clicked = tells(tap_at!(bridge, name_point)?)
+	_ = send!(bridge, Step({ tap: ["End"] }))?
+	_ = send!(bridge, Step({ text: " 中" }))?
+	boxed = field_text!(bridge, name_id)?
+	check!(clicked == ["clicked 53"] and boxed == "Lamp post ", "typed text goes to the caret, and a box stands for a character that the font lacks: ${boxed}")?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-text")))?
+	_ = send!(bridge, Step({ tap: ["Backspace"] }))?
+	_ = send!(bridge, Step({ paste: Paste("and\nsons") }))?
+	check!(field_text!(bridge, name_id)? == "Lamp post and sons", "Backspace removes the whole character, and a paste goes in on one line")?
+	# The press, one repeat at 0.4 s, and 14 more at 0.04 s each.
+	_ = send!(bridge, Step({ count: 118, held: ["Backspace"] }))?
+	check!(field_text!(bridge, name_id)? == "La", "a held Backspace repeats 15 times: ${field_text!(bridge, name_id)?}")?
+
+	_ = send!(bridge, Step({ paste: Paste("mp") }))?
+	# One of the two is the key of the system that runs the check.
+	command = ["LeftControl", "LeftSuper"]
+	_ = send!(bridge, Step({ held: command, tap: ["A"] }))?
+	cut = commands_of(send!(bridge, Step({ held: command, tap: ["X"] }))?)?
+	check!(cut == [JsonValue.Object([member("Copy", JsonValue.String("Lamp"))])], "a cut of all the text copies it: ${list_text(cut)}")?
+	check!(field_text!(bridge, name_id)? == "Lamp", "the cut waits for the clipboard")?
+	_ = send!(bridge, Step({}))?
+	check!(field_text!(bridge, name_id)? == "", "the text goes when the clipboard has it")?
+	_ = send!(bridge, Step({ text: "Gate" }))?
+	_ = send!(bridge, Step({ tap: ["Enter"] }))?
+	check!(field_text!(bridge, name_id)? == "Gate", "Enter applies the text")
+}
+
+field_text! = |bridge, id| Ok(Str.join_with(ui_strings([find_element(widgets_ui!(bridge)?, id)?]), ""))
+
+drive_lamp! = |bridge, out| {
+	marks! = || {
+		parts = Checks.items_at(find_element(widgets_ui!(bridge)?, lit_id)?, ["Panel", "children"])?
+		Ok(Checks.items_at(parts.first() ?? JsonValue.Null, ["Panel", "children"])?.len())
+	}
+	before = marks!()?
+	cleared = tells(tap_at!(bridge, lit_point)?)
+	after = marks!()?
+	check!((before, cleared, after) == (1, ["clicked 70"], 0), "a click on the checkbox clears it: ${Str.inspect((before, cleared, after))}")?
+	_ = send!(bridge, Step({ tap: ["Space"] }))?
+	check!(marks!()? == 0, "Space does nothing to a checkbox without the focus")?
+
+	# 50 of the 167 pixels of travel are 29.9 of 100, and the step is 5.
+	drag!(bridge, { from: slider_thumb_point, points: [{ x: slider_thumb_point.x + 50, y: 300 }] })?
+	check_text!(bridge, { text: "Brightness 80", what: "a drag of the thumb by 50 pixels, off the slider, adds 30" })?
+	_ = send!(bridge, Step({ tap: ["Left"] }))?
+	check_text!(bridge, { text: "Brightness 75", what: "the drag gives the slider the focus, and Left takes one step" })?
+	check_level!(bridge, { level: 15, what: "the slider keeps Left from the level" })?
+	_ = send!(bridge, Step({ count: 117, held: ["Right"] }))?
+	check_text!(bridge, { text: "Brightness 100", what: "a held Right repeats and stops at the end" })?
+	_ = send!(bridge, Step({ tap: ["Home"] }))?
+	check_text!(bridge, { text: "Brightness 0", what: "Home goes to the other end" })?
+	_ = tap_at!(bridge, { x: 200, y: 386 })?
+	check_text!(bridge, { text: "Brightness 10", what: "a press on the track moves a tenth toward the pointer" })?
+	_ = send!(bridge, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+	_ = send!(bridge, Step({ tap: ["Space"] }))?
+	check!(marks!()? == 1, "Shift-Tab focuses the checkbox, and Space checks it")?
+
+	check_text!(bridge, { text: "207 x 161", what: "each handle starts at its ratio" })?
+	drag!(bridge, { from: panes_point, points: [{ x: 276, y: 480 }] })?
+	check_text!(bridge, { text: "157 x 161", what: "a drag of the handle by 50 pixels takes them from the second Pane" })?
+	drag!(bridge, { from: { x: 276, y: 480 }, points: [{ x: -300, y: 700 }] })?
+	check_text!(bridge, { text: "254 x 161", what: "a drag out of the window stops at the first Pane's minimum of 160" })?
+	width = Checks.number_at(find_panel(widgets_ui!(bridge)?, slider_id)?, ["width", "Fixed"])?
+	check!(width == 136, "the slider follows the width of its Pane: ${width.to_str()}")?
+	drag!(bridge, { from: rows_point, points: [{ x: 600, y: -300 }, { x: 600, y: rows_point.y - 50 }] })?
+	check_text!(bridge, { text: "254 x 111", what: "the inner handle moves on the other axis, and follows the pointer back from outside" })?
+	_ = send!(bridge, Step({}))?
+	_ = send!(bridge, Screenshot(beside(out, "-split")))?
+	Ok({})
+}
+
+# Presses at `from`, holds the left button at each point and lets go at the
+# last one.
+drag! : Driver.Bridge(conn), { from : Point, points : List(Point) } => Try({}, _)
+drag! = |bridge, { from, points }| {
+	_ = send!(bridge, hover(from))?
+	_ = send!(bridge, point_step(from, held_left))?
+	for point in points {
+		_ = send!(bridge, point_step(point, held_left))?
+	}
+	_ = send!(bridge, hover(points.last() ?? from))?
+	Ok({})
+}
+
+check_text! : Driver.Bridge(conn), { text : Str, what : Str } => Try({}, _)
+check_text! = |bridge, { text, what }| {
+	shown = ui_strings(widgets_ui!(bridge)?)
+	check!(shown.contains(text), "${what}: ${Str.inspect(shown.keep_if(|str| str.contains(" x ") or str.starts_with("Brightness")))}")
+}
+
+tree_y = |ui| Checks.number_at(find_panel(ui, widgets_tree_id)?, ["overflow", "Scroll", "y"])
+
+check_level! = |bridge, { level, what }| {
+	shown = ui_strings(widgets_ui!(bridge)?).keep_if(|text| text.starts_with("Level "))
+	expected : I64
+	expected = level
+	check!(shown == ["Level ${expected.to_str()}"], "${what}: ${Str.inspect(shown)}")
 }
 
 widgets_ui! = |bridge| Checks.items_at(send!(bridge, Scene)?, ["scene", "ui"])
@@ -1577,8 +1901,14 @@ beside = |path, tag| {
 path_of : Str -> Path
 path_of = |text| Path.from_os_str(OsStr.from_str(text))
 
-## bridge-check takes an optional screenshot path.
-expect [BridgeCheck.parse([]), BridgeCheck.parse(["build/out.png"]), BridgeCheck.parse(["--help"]), BridgeCheck.parse(["a", "b"])] == [Ok({ out: OutTemp }), Ok({ out: OutFile("build/out.png") }), Err(Usage), Err(Usage)]
+## bridge-check takes a page and an optional screenshot path.
+expect {
+	parsed = [[], ["build/out.png"], ["--web"], ["--web", "--headless", "o.png"]].map(BridgeCheck.parse)
+	parsed == [Ok({ games: Native, out: OutTemp }), Ok({ games: Native, out: OutFile("build/out.png") }), Ok({ games: Web, out: OutTemp }), Ok({ games: Headless, out: OutFile("o.png") })]
+}
+
+## --headless needs --web first, and there is one path at most.
+expect [["--help"], ["a", "b"], ["--headless"], ["--web", "--headless", "--web"]].map(BridgeCheck.parse) == [Err(Usage), Err(Usage), Err(Usage), Err(Usage)]
 
 ## beside puts the tag before the extension of the file name only.
 expect [beside("/a/out.png", "-walk"), beside("C:\\b.d\\out", "-walk"), beside("/a.b/.png", "-x")] == ["/a/out-walk.png", "C:\\b.d\\out-walk", "/a.b/.png-x"]

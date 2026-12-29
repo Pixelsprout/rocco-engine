@@ -1,14 +1,18 @@
 import Groups
-import Theme
+import editor.Editor
 import linalg.Quat
 import linalg.Vec3
 import mesh.Mesh
 import pf.Draw
 import pf.Material
-import pf.Vocabulary exposing [Camera, DebugLine, Node]
+import pf.Prefab
+import pf.Scene
+import pf.Vocabulary exposing [Camera, DebugLine, Manifest, Node]
+import ui.Ui
 
 ## The Pane between the Tree and the right edge. The Scene fills the whole
-## window, so the camera aims past the Tree's column.
+## window, so the camera aims past the Tree's column, whose width the person
+## can change.
 ScenePane := [].{
 	Window : { width : F32, height : F32 }
 
@@ -17,16 +21,14 @@ ScenePane := [].{
 	margin : F32
 	margin = 20.0
 
-	left : F32
-	left = 304.0
-
 	bar_height : F32
 	bar_height = 44.0
 
 	## Move a camera made for a whole 16:9 window so that its target sits at
-	## the centre of the Scene pane and the same view fits inside it.
-	frame : Camera, Window -> Camera
-	frame = |camera, window| {
+	## the centre of the Scene pane and the same view fits inside it. `left` is
+	## the pane's left edge in the window.
+	frame : Camera, { window : Window, left : F32 } -> Camera
+	frame = |camera, { window, left }| {
 		width = F32.max(window.width - left - margin, 1.0)
 		height = F32.max(window.height - bar_height - margin * 2.0, 1.0)
 		arm = Vec3.sub(camera.eye, camera.target)
@@ -45,31 +47,89 @@ ScenePane := [].{
 		{ ..camera, target, eye: Vec3.add(target, eye_arm) }
 	}
 
+	## The Root from above. A Prefab that is smaller than the wide view gets a
+	## nearer camera on the middle of its Draws.
+	overview : Manifest, Str -> Camera
+	overview = |manifest, name| {
+		draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
+			|placed| match placed.node.kind {
+				Draw(_) => Ok(placed.pos)
+				_ => Err(Other)
+			},
+		)
+		wide = { target: { x: 0.0, y: 1.0, z: -5.0 }, arm: { x: 6.0, y: 23.0, z: 31.0 } }
+		{ target, arm } = match draws {
+			[] => wide
+			[first, ..] => {
+				low = draws.fold(first, |a, b| { x: F32.min(a.x, b.x), y: F32.min(a.y, b.y), z: F32.min(a.z, b.z) })
+				high = draws.fold(first, |a, b| { x: F32.max(a.x, b.x), y: F32.max(a.y, b.y), z: F32.max(a.z, b.z) })
+				reach = F32.max(high.x - low.x, high.z - low.z) / 2.0
+				if reach > 15.0 {
+					wide
+				} else {
+					{ target: Vec3.scale(Vec3.add(low, high), 0.5), arm: Vec3.scale(wide.arm, 0.5 + reach / 30.0) }
+				}
+			}
+		}
+		{ ..Scene.empty.camera, target, eye: Vec3.add(target, arm) }
+	}
+
+	## A source can keep the coordinates of the Prefab that places it, so aim at
+	## its authored box and not at its origin.
+	source_view : List(Vocabulary.PrefabNode) -> Camera
+	source_view = |nodes| close_up(
+		nodes.find_first(
+			|node| match node.kind {
+				Collider(Box(_)) => True
+				_ => False
+			},
+		).map_ok(|node| node.pos) ?? Prefab.identity.pos,
+	)
+
+	## A camera beside a Group, a little above its centre.
+	close_up : Vec3.Vec3 -> Camera
+	close_up = |center| {
+		target = { ..center, y: center.y + 1.0 }
+		{
+			..Scene.empty.camera,
+			target,
+			eye: Vec3.add(
+				target,
+				{
+					x: 10.0,
+					y: 6.0,
+					z: 13.0,
+				},
+			),
+		}
+	}
+
 	## Three lines from the Group's pivot. `Local` lines turn with the Group.
 	## They are also the directions of the Move steps.
-	axis_lines : Groups.Pose, Axes -> List(DebugLine)
-	axis_lines = |pose, space| {
+	axis_lines : Groups.Pose, { theme : Editor.Theme, space : Axes } -> List(DebugLine)
+	axis_lines = |pose, { theme, space }| {
+		{ axes, .. } = theme
 		rot = if (space == Local) pose.rot else Quat.identity
 		axis = |dir, color| {
 			from: pose.pos,
 			to: Vec3.add(pose.pos, Quat.rotate(Vec3.scale(dir, axis_length), rot)),
-			color: Theme.in_scene(color),
+			color: in_scene(color),
 			depth: OnTop,
 		}
 		[
-			axis({ x: 1.0, y: 0.0, z: 0.0 }, Theme.x),
-			axis({ x: 0.0, y: 1.0, z: 0.0 }, Theme.y),
-			axis({ x: 0.0, y: 0.0, z: 1.0 }, Theme.z),
+			axis({ x: 1.0, y: 0.0, z: 0.0 }, axes.x),
+			axis({ x: 0.0, y: 1.0, z: 0.0 }, axes.y),
+			axis({ x: 0.0, y: 0.0, z: 1.0 }, axes.z),
 		]
 	}
 
-	## The dark floor and its lines, one every 4 units. The lines are Draws,
+	## The floor and its lines, one every 4 units. The lines are Draws,
 	## since a debug line would cross the see-through leaves above it.
-	ground : List(Node)
-	ground = {
+	ground : Editor.Theme -> List(Node)
+	ground = |theme| {
 		edge = ground_size / 2.0
 		floor = Draw({
-			..flat(Theme.ground),
+			..flat(theme.ground),
 			id: 1,
 			mesh: Mesh.primitive(Plane),
 			pos: { x: 0.0, y: -0.04, z: 0.0 },
@@ -79,7 +139,7 @@ ScenePane := [].{
 			[floor],
 			|nodes, index| {
 				at = index.to_f32() * 4.0 - edge
-				line = flat(Theme.ground_line)
+				line = flat(theme.grid)
 				nodes
 					.append(Draw({ ..line, id: 100 + index * 2, pos: { x: at, y: -0.03, z: 0.0 }, scale: { x: 0.06, y: 0.01, z: ground_size } }))
 					.append(Draw({ ..line, id: 101 + index * 2, pos: { x: 0.0, y: -0.03, z: at }, scale: { x: ground_size, y: 0.01, z: 0.06 } }))
@@ -88,15 +148,32 @@ ScenePane := [].{
 	}
 
 	## A Draw that shows one colour in any light.
-	flat : { r : F32, g : F32, b : F32, a : F32 } -> Vocabulary.Draw
+	flat : Ui.Rgba -> Vocabulary.Draw
 	flat = |color| {
 		..Draw.default,
 		mesh: Mesh.primitive(Cube),
 		tint: { r: 0.0, g: 0.0, b: 0.0 },
-		glow: Theme.rgb(Theme.in_scene(color)),
+		glow: rgb(in_scene(color)),
 		material: { ..Material.default, properties: [Unlit(True)] },
 		casts_shadow: False,
 	}
+
+	## The colour to give the 3D view so that the Neutral tone map shows
+	## `color`. That curve darkens a colour by up to 0.04 at its low end.
+	in_scene : Ui.Rgba -> Ui.Rgba
+	in_scene = |color| {
+		low = color.r.min(color.g).min(color.b)
+		lift = if (low < 0.04) 0.4 * low.sqrt() - low else 0.04
+		{
+			..color,
+			r: color.r + lift,
+			g: color.g + lift,
+			b: color.b + lift,
+		}
+	}
+
+	rgb : Ui.Rgba -> Vocabulary.Rgb
+	rgb = |{ r, g, b, .. }| { r, g, b }
 }
 
 axis_length : F32
@@ -116,8 +193,8 @@ project = |{ camera, window }, point| {
 	{ x: window.width / 2.0 + Vec3.dot(ray, right) * focal, y: window.height / 2.0 - Vec3.dot(ray, up) * focal }
 }
 
-## The target lands at the centre of the Scene pane, (862, 472), and a point at
-## the old left edge of the window stays right of the Tree.
+## The target lands at the centre of the Scene pane, and a point at the old left
+## edge of the window stays right of the Tree, for a narrow and a wide Tree.
 expect {
 	camera = {
 		eye: { x: 0.0, y: 0.0, z: 10.0 },
@@ -126,8 +203,11 @@ expect {
 		fov_y: 1.0,
 	}
 	window = { width: 1440.0, height: 900.0 }
-	framed = ScenePane.frame(camera, window)
-	center = project({ camera: framed, window }, Vec3.zero)
-	edge = project({ camera: framed, window }, { x: -9.7, y: 0.0, z: 0.0 })
-	(center.x - 862.0).abs() < 0.1 and (center.y - 472.0).abs() < 0.1 and edge.x > 304.0
+	fits = |left, center_x| {
+		framed = ScenePane.frame(camera, { window, left })
+		center = project({ camera: framed, window }, Vec3.zero)
+		edge = project({ camera: framed, window }, { x: -9.7, y: 0.0, z: 0.0 })
+		(center.x - center_x).abs() < 0.1 and (center.y - 472.0).abs() < 0.1 and edge.x > left
+	}
+	fits(304.0, 862.0) and fits(704.0, 1062.0)
 }

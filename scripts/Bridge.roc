@@ -25,6 +25,7 @@ Bridge := [].{
 		\\       [--left-trigger <v>] [--right-trigger <v>]
 		\\       [--gamepads <json>]
 		\\       [--pointer <x,y> [--held-mouse <b>]... [--tap-mouse <b>]... [--wheel <dx,dy>] [--outside]]
+		\\       [--text <text>] [--paste <text>]
 		\\  scene
 		\\  stats
 		\\  tell <port> <message>
@@ -156,6 +157,8 @@ parse_step = |flags| {
 	var $gamepads = PadFlags
 	var $pointer = NoPointer
 	var $pointer_extra = []
+	var $text = ""
+	var $paste = NoPaste
 	var $rest = flags
 	while !$rest.is_empty() {
 		match $rest {
@@ -228,6 +231,14 @@ parse_step = |flags| {
 				$pointer_extra = $pointer_extra.append({ key: "wheel", value: JsonValue.Array([JsonValue.Float(dx), JsonValue.Float(dy)]) })
 				$rest = more
 			}
+			["--text", value, .. as more] => {
+				$text = value
+				$rest = more
+			}
+			["--paste", value, .. as more] => {
+				$paste = Paste(value)
+				$rest = more
+			}
 			[word, .. as more] if $count == Unset and !word.starts_with("-") => {
 				$count = Count(U64.from_str(word) ? |_| Usage)
 				$rest = more
@@ -247,7 +258,7 @@ parse_step = |flags| {
 		Count(number) => number
 		Unset => 1
 	}
-	Ok({ count, held: $held, tap: $tap, mouse: $mouse, gamepads, pointer })
+	Ok({ count, held: $held, tap: $tap, mouse: $mouse, gamepads, pointer, text: $text, paste: $paste })
 }
 
 Member : { key : Str, value : JsonValue }
@@ -412,6 +423,9 @@ expect {
 
 ## --gamepads sends the whole list as it is, in place of the pad flags.
 expect requests(["step", "--gamepads", "[{\"held\":[\"East\"]},{\"slot\":3}]", "--slot", "1"]) == Ok(["{\"op\":\"step\",\"n\":1,\"gamepads\":[{\"held\":[\"East\"]},{\"slot\":3}]}"])
+
+## --text and --paste take any text, spaces included.
+expect requests(["step", "--text", "a b", "--paste=c=d"]) == Ok(["{\"op\":\"step\",\"n\":1,\"text\":\"a b\",\"paste\":\"c=d\"}"])
 
 ## A step with no pad flag sends no gamepads.
 expect requests(["step", "--held", "W"]) == Ok(["{\"op\":\"step\",\"n\":1,\"held\":[\"W\"]}"])

@@ -55,7 +55,6 @@ packages/linalg/Vec3.roc: positional-arguments: lerp
 packages/linalg/Vec3.roc: unused-member: lerp
 packages/mesh/Mesh.roc: positional-arguments: clip
 packages/mesh/Mesh.roc: positional-arguments: synced_time
-packages/ui/Dropdown.roc: unused-member: selected
 packages/ui/Scroll.roc: positional-arguments: settle
 packages/ui/Scroll.roc: unused-member: is_stuck
 packages/ui/Ui.roc: positional-arguments: line_text

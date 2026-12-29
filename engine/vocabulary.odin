@@ -12,6 +12,7 @@ package engine
 // id and Pose) and _1 (the children). A Draw's pose is a Draw_Pose, because the host's
 // Pose is a position and a rot.
 Config :: Roc_Init_Arg0
+Person_System :: Roc_Init_Arg0_System
 Launch :: Roc_Launch
 Window :: Roc_Launch_Window
 Msaa :: Roc_Launch_Window_Samples
@@ -32,6 +33,8 @@ Prefab_Save :: Roc_Step_Arg1_Saves
 Prefab_Save_Result :: Roc_Step_Arg1_Saves_Result
 Prefab_Save_Failure :: Roc_Step_Arg1_Saves_Result_Failed
 Prefab_Save_Failure_Tag :: Roc_Step_Arg1_Saves_Result_Failed_Tag
+Paste_Entry :: Roc_Step_Arg1_Pastes
+Copy_Result :: Roc_Step_Arg1_Copies
 Place :: Roc_Init_Commands_Play_At
 Place_Tag :: Roc_Init_Commands_Play_At_Tag
 Place_At :: Roc_Init_Commands_Play_At_At
@@ -131,3 +134,5 @@ Burst_Command :: Roc_Init_Commands_Burst
 Manifest_Scatter :: Roc_Loaded_Arg2_Scatters
 Manifest_Scatter_Mesh :: Roc_Loaded_Arg2_Scatters_Meshes
 Manifest_Scatter_Point :: Roc_Loaded_Arg2_Scatters_Meshes_Points
+// rocco_web_system in scripts/web/rocco_web.c returns these numbers.
+#assert(int(Person_System.MacOS) == 0 && int(Person_System.Other) == 1 && int(Person_System.Windows) == 2)

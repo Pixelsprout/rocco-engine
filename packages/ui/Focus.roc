@@ -23,13 +23,9 @@ Focus :: [Focused(U64), Unfocused].{
 	## the focus.
 	update : Focus, { input : Widget.Input(_, _), order : List(U64) } -> { focus : Focus, events : List(Widget.Event) }
 	update = |focus, { input, order }| {
-		in_order = match focus {
-			Focused(id) => if (order.contains(id)) Focused(id) else Unfocused
-			Unfocused => Unfocused
-		}
 		is_activated = Seam.is_key_pressed(input, Enter) or Seam.is_key_pressed(input, Space)
-		events = match in_order {
-			Focused(id) => if (is_activated) [Clicked(id)] else []
+		events = match focus {
+			Focused(id) => if (is_activated and order.contains(id)) [Clicked(id)] else []
 			Unfocused => []
 		}
 		next =
@@ -37,11 +33,33 @@ Focus :: [Focused(U64), Unfocused].{
 				Unfocused
 			} else if Seam.is_key_pressed(input, Tab) {
 				is_back = Seam.is_key_held(input, LeftShift) or Seam.is_key_held(input, RightShift)
-				move(in_order, { order, way: if (is_back) Back else Forward })
+				focus.move({ order, way: if (is_back) Back else Forward })
 			} else {
 				focus
 			}
 		{ focus: next, events }
+	}
+
+	## Moves the focus one id along `order`. Both ends wrap. From no focus, or
+	## from an id that is not in `order`, `Forward` goes to the first id and
+	## `Back` to the last. An empty `order` clears the focus.
+	move : Focus, { order : List(U64), way : [Forward, Back] } -> Focus
+	move = |focus, { order, way }| {
+		found = match focus {
+			Focused(id) => order.find_first_index(|each| each == id)
+			Unfocused => Err(NotFound)
+		}
+		neighbour = match (found, way) {
+			(Ok(at), Forward) => order.get(at + 1)
+			(Ok(at), Back) if at > 0 => order.get(at - 1)
+			_ => Err(OutOfBounds)
+		}
+		end = if (way == Forward) order.first() else order.last()
+		match (neighbour, end) {
+			(Ok(id), _) => Focused(id)
+			(Err(_), Ok(id)) => Focused(id)
+			(Err(_), Err(_)) => Unfocused
+		}
 	}
 
 	## True when the Panel with `id` has the focus.
@@ -53,31 +71,6 @@ Focus :: [Focused(U64), Unfocused].{
 
 	## Two Focus values are equal when they name the same Panel.
 	is_eq : _
-}
-
-move : Focus, { order : List(U64), way : [Forward, Back] } -> Focus
-move = |from, { order, way }| {
-	count = order.len()
-	index = match from {
-		Focused(id) =>
-			match order.find_first_index(|each| each == id) {
-				Ok(at) =>
-					match way {
-						Forward => (at + 1) % count
-						Back => (at + count - 1) % count
-					}
-				Err(_) => crash "Focus.move: the focused id is not in the order"
-			}
-		Unfocused =>
-			match way {
-				Forward => 0
-				Back => count - 1
-			}
-	}
-	match order.get(index) {
-		Ok(id) => Focused(id)
-		Err(_) => crash "Focus.move: the index is past the order"
-	}
 }
 
 order = [1, 2, 4, 5]
@@ -111,6 +104,12 @@ expect Focus.none.update({ input: keys({ held: [], pressed: [Enter] }), order })
 
 ## Enter and Tab in one step click the old focus and then move.
 expect Focus.on(2).update({ input: keys({ held: [], pressed: [Enter, Tab] }), order }) == { focus: Focus.on(4), events: [Clicked(2)] }
+
+## move goes one id along the order and wraps at both ends. An empty order clears the focus.
+expect {
+	moved = |from, way| Focus.on(from).move({ order, way })
+	[moved(2, Forward), moved(5, Forward), moved(2, Back), moved(1, Back), moved(9, Back), Focus.on(2).move({ order: [], way: Back })] == [Focus.on(4), Focus.on(1), Focus.on(1), Focus.on(5), Focus.on(5), Focus.none]
+}
 
 ## is_on names the focused id only.
 expect (Focus.on(4).is_on(4), Focus.on(4).is_on(5), Focus.none.is_on(4)) == (Bool.True, Bool.False, Bool.False)

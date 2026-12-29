@@ -1,6 +1,6 @@
 # The Editor
 
-The Editor opens a Prefab of a project, moves its Groups and saves them. After
+The Editor opens a Prefab of a project, renames and moves its Groups and saves them. After
 you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
 these commands from the repository root. The build compiles the outline
 shader, so it needs the pinned `sokol-shdc`. The first command fetches it.
@@ -35,7 +35,8 @@ own Scene. No game process is needed. The rest of this page uses the village.
 
 The Tree is the Pane on the left. The rest of the window is the Scene pane,
 where the Edit modes, the Properties card and the snap capsule float over the
-Scene.
+Scene. Drag the handle between them to make the Tree wider or narrower. The
+camera moves to keep the same view in the middle of the Scene pane.
 
 1. Click **HouseA** in the Tree. The row opens to show the nested house and
    the ten windows authored alongside it. The Scene outlines the Group and
@@ -44,29 +45,59 @@ Scene.
 2. Pick an Edit mode from the rail at the top left of the Scene pane.
    **Select** shows the values alone. **Move** adds steps of 0.5 units under each Position
    field, **Rotate** turns by 15 degrees about local Y, and **Scale** changes
-   all three components by 0.125. Scale stays positive. Rotation is a
-   quaternion: the fields show x, y and z, and World Pose shows all of
-   x, y, z and w. The house and windows use village coordinates, so turning
-   and scaling pivot around the Group origin at the village origin.
-3. **Local** in the capsule makes the Move steps and the axis lines follow
+   all three components by 0.125. Scale stays positive. The house and windows
+   use village coordinates, so turning and scaling pivot around the Group
+   origin at the village origin.
+3. Click the name at the top of Properties to change it. A double click selects
+   a word. The Tree shows the new name when you press Enter. A blank name
+   changes nothing.
+4. Click a Position, Rotation or Scale field to type a number. The click selects
+   the old number, so the new one takes its place. Enter applies
+   it, Escape restores the old one, and Tab applies it and goes on to the next
+   field. A click elsewhere applies it too. The field turns to the error
+   colour while its text is not a number, or not above zero for Scale, and
+   such text never applies. See [Type a rotation](#type-a-rotation).
+5. **Local** in the capsule makes the Move steps and the axis lines follow
    the Group's rotation. Click it to change to **World**, which keeps them
    on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
    **Whole village** moves it back.
-4. Select another Group to see HouseA without its outline. Its edits stay in
-   the preview.
-5. Select HouseA and click **Open source Prefab** to inspect the original
+6. Select another Group to see HouseA without its outline. Its edits stay in
+   the preview. After a click in the Tree, Up and Down select the Group above
+   or below. Tab moves the keys to the menus.
+7. Select HouseA and click **Open source Prefab** to inspect the original
    `prefab/house_a` by itself. The **Prefab** menu opens any of the four
    houses with no selection. The windows belong to the village.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 
+**Light theme** in the **View** menu changes the whole Editor to light
+colours, and a second click changes it back. Each start is dark. Every Pane
+reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-passes-it-to-every-mod.md)
+from the Shell's Context. The two stock ones are `dark` and `light` in
+[Editor.roc](../Editor.roc).
+
+## Type a rotation
+
+Rotation is in degrees: a turn about y, then about the turned x, then about
+the turned z. World Pose shows the quaternion that the file holds. A field
+that you do not change leaves the quaternion as it is.
+
+Many degrees give one quaternion. While the Editor is open, it shows the
+degrees that you typed. After a new start, or after another edit of the
+rotation, it shows x from -90 to 90 and y and z from -180 to 180. So y 270
+comes back as -90, and x 120 comes back as x 60 with y and z at 180. At exactly
+x 90 or -90, the turns about y and z have the same axis, so z comes back as 0
+and y holds both.
+
 ## Save the Prefab
 
 An edit changes only the Editor's preview until you save it. While an edit is
 unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
-menu has **Save village**. You can also press Cmd+S or Ctrl+S.
+menu has **Save village**. You can also press Cmd+S or Ctrl+S. During the edit
+of a field, those keys apply the text or the number first and then save. No other shortcut of
+the Editor works during an edit.
 
-A save writes each position, rotation or scale you changed into
+A save writes each name, position, rotation or scale you changed into
 `examples/village/assets/prefabs/village.json`. That file owns the
 placement of its Groups. The house Prefabs stay as they are, and `git diff`
 shows one changed line for each Group:
@@ -115,12 +146,12 @@ to let the Pack load.
 | --- | --- | --- |
 | HouseA | `100,157` | Position (0, 0, 0), identity rotation, unit scale |
 | Move mode | `342,136` | Steps under Position |
-| X +0.5 | `1183,222` | Position (0.5, 0, 0) |
+| X +0.5 | `1183,228` | Position (0.5, 0, 0) |
 | Rotate mode | `342,170` | Steps under Rotation |
-| +15 deg yaw | `1322,283` | World Pose rot (0, 0.131, 0, 0.991) |
+| +15 deg yaw | `1322,289` | World Pose rot (0, 0.131, 0, 0.991) |
 | Scale mode | `342,204` | Steps under Scale |
-| +0.125 | `1322,344` | Scale (1.125, 1.125, 1.125) |
-| Open source Prefab | `1254,525` | Original house without the village windows |
+| +0.125 | `1322,350` | Scale (1.125, 1.125, 1.125) |
+| Open source Prefab | `1254,531` | Original house without the village windows |
 | Back to village | `1254,167` | The village with the edits and no selection |
 
 Before opening the source, inspect the village Prefab Changes in `scene`.
@@ -132,7 +163,7 @@ are (3.375, 3.375, 2.25).
 ### Check Village Placement
 
 Select HouseA in a fresh village, pick the Move mode and click **X -0.5** at
-`1138,222` and **Z +0.5** at `1367,222` once each. Properties should show
+`1138,228` and **Z +0.5** at `1367,228` once each. Properties should show
 Position **(-0.5, 0, 0.5)**, identity rotation and unit scale. Choose **Grid 1**
 from the **View** menu. The orange marker at the center of the grid predicts
 **(0, 0, 1)**. Snap rounds local X and Z to the nearest grid intersection,
@@ -167,6 +198,15 @@ editor/app/editor.bin /tmp/village prefab/village
 5. Start again on a new copy. Move HouseB and HouseA, change the id of HouseA
    in the copied `village.json`, then save. The file gets only the HouseB edit,
    and the menu bar names HouseA beside **Saved**.
+
+6. Start again on a new copy and select HouseA. Click Position x at
+   `1162,193` and type `-8.25`. Click Rotation y at `1253,255` and type `90`. Press Cmd+S or Ctrl+S during that edit. Start
+   the Editor again on the copy: Position shows (-8.25, 0, 0) and Rotation
+   (0, 90, 0). Press Tab through the Rotation fields and save. The file does not
+   change.
+7. Double click the name at `1240,110`, press Cmd+A or Ctrl+A, type `The "Old" Inn`
+   and press Cmd+S or Ctrl+S. `diff -r` shows only the name of HouseA. Start the
+   Editor again on the copy: the Tree shows the new name.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

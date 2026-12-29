@@ -13,10 +13,11 @@ PREFAB_POSE_KEYS := [3]string{"pos", "rot", "scale"}
 @(rodata)
 PREFAB_HEAD_KEYS := [4]string{"id", "name", "tags", "properties"}
 
-// The new placement of the Group whose local id is id. The file keeps its
-// own value of a nil field.
+// The new name and placement of the Group whose local id is id. The file
+// keeps its own value of a nil field.
 Prefab_Placement :: struct {
 	id:    u64,
+	name:  Maybe(string),
 	pos:   Maybe([3]f32),
 	rot:   Maybe([4]f32),
 	scale: Maybe([3]f32),
@@ -47,13 +48,14 @@ Text_Edit :: struct {
 	new:   string,
 }
 
-// Where one node's Pose stands in the text. numbers holds the span of each
+// Where one node's name and Pose stand in the text. Every node has a name. numbers holds the span of each
 // number of pos, rot and scale; a field that is not there has none. after
 // is the end of the last member that a new field follows, and gap is the
 // white space in front of that member's key.
 @(private = "file")
 Node_Text :: struct {
 	id:      u64,
+	name:    [2]int,
 	numbers: [3][dynamic][2]int,
 	after:   int,
 	gap:     string,
@@ -116,9 +118,9 @@ prefab_save :: proc(p: ^Packs, name: string, placements: []Prefab_Placement) -> 
 	return nil
 }
 
-// The Prefab file with each placement written into its Group. Only a number
-// that reads back as another f32 changes, and a field is added only when
-// its value is not the default. The last value of each field wins. The
+// The Prefab file with each placement written into its Group. Only a name or
+// a number that reads back as another value changes, and a field is added only
+// when its value is not the default. The last value of each field wins. The
 // result lives in the temp allocator.
 prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: string, err: Prefab_Save_Error) {
 	asset, reason := prefab_file_parse(text, context.temp_allocator)
@@ -134,6 +136,7 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 			return "", Prefab_Save_Unknown_Group(p.id)
 		}
 		merged := wanted[p.id]
+		if p.name != nil { merged.name = p.name }
 		if p.pos != nil { merged.pos = p.pos }
 		if p.rot != nil { merged.rot = p.rot }
 		if p.scale != nil { merged.scale = p.scale }
@@ -147,6 +150,11 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 	for &node in asset.nodes {
 		p := wanted[node.id] or_continue
 		at := s.found[node.id]
+		if name, is_set := p.name.?; is_set && name != node.name {
+			b := strings.builder_make(context.temp_allocator)
+			json_write_string(&b, name)
+			append(&edits, Text_Edit{at.name[0], at.name[1], strings.to_string(b)})
+		}
 		prefab_save_field(&edits, at, 0, node.pos, p.pos)
 		prefab_save_field(&edits, at, 1, node.rot, p.rot)
 		prefab_save_field(&edits, at, 2, node.scale, p.scale)
@@ -256,6 +264,9 @@ prefab_scan_node :: proc(s: ^Node_Scan, text: string) {
 		key := prefab_scan_key(s)
 		if key == "id" {
 			node.id, _ = prefab_file_id(prefab_scan_text(s.token))
+		}
+		if key == "name" {
+			node.name = {s.token.pos.offset, s.token.pos.offset + len(s.token.text)}
 		}
 		field, is_pose := slice.linear_search(PREFAB_POSE_KEYS[:], key)
 		end: int

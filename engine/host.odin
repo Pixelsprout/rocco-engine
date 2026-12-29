@@ -102,6 +102,7 @@ host_destroy :: proc(s: ^State) {
 	particles_destroy(&s.particles)
 	frame_render_destroy(&s.frame_render)
 	ui_destroy(&s.ui)
+	input_destroy(&s.input)
 	span_sink_destroy(&s.spans)
 	capture_sink_destroy(&s.capture)
 }
@@ -128,5 +129,5 @@ asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Im
 // launch and init get an equal Config. Each call consumes its own.
 @(private = "file")
 host_config :: proc(s: ^State, options: Host_Options) -> Config {
-	return config_make(options.seed, s.packs.on_disk, options.args)
+	return config_make(options.seed, s.packs.on_disk, options.args, person_system())
 }
