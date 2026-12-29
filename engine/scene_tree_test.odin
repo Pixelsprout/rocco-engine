@@ -367,6 +367,86 @@ test_the_queries_see_a_grouped_collider_at_its_world_pose :: proc(t: ^testing.T)
 	testing.expect_value(t, answers.contacts[0].b, 2)
 }
 
+@(test)
+test_draws_with_id_0_pair_by_their_order_under_one_parent :: proc(t: ^testing.T) {
+	prev := draw_nodes({draw_at(0, {0, 0, 0}), draw_at(0, {10, 0, 0})})
+	curr := draw_nodes({draw_at(0, {2, 0, 0}), draw_at(0, {12, 0, 0})})
+	expect_halfway(t, prev, curr, {{1, 0, 0}, {11, 0, 0}})
+	expect_halfway(t, {node_group(7, {}, IDENTITY, prev)}, {node_group(7, {}, IDENTITY, curr)}, {{1, 0, 0}, {11, 0, 0}})
+}
+
+@(test)
+test_a_new_id_0_draw_ahead_shifts_the_id_0_draws_after_it :: proc(t: ^testing.T) {
+	prev := draw_nodes({draw_at(0, {0, 0, 0}), draw_at(0, {10, 0, 0})})
+	curr := draw_nodes({draw_at(0, {100, 0, 0}), draw_at(0, {0, 0, 0}), draw_at(0, {10, 0, 0})})
+	// The last Draw has no partner, so it draws at its own place.
+	expect_halfway(t, prev, curr, {{50, 0, 0}, {5, 0, 0}, {10, 0, 0}})
+}
+
+@(test)
+test_a_new_sibling_with_an_id_or_of_another_kind_shifts_no_id_0_draw :: proc(t: ^testing.T) {
+	prev := draw_nodes({draw_at(0, {0, 0, 0}), draw_at(0, {10, 0, 0})})
+	first, second := node_draw(draw_at(0, {2, 0, 0})), node_draw(draw_at(0, {12, 0, 0}))
+	light := node_light(light_ambient({}))
+	collider := node_collider({id = 0, rot = IDENTITY})
+	expect_halfway(
+		t,
+		prev,
+		{light, node_group(0, {}, IDENTITY, nil), collider, node_draw(draw_at(5, {50, 0, 0})), first, light, second},
+		{{50, 0, 0}, {1, 0, 0}, {11, 0, 0}},
+	)
+}
+
+@(test)
+test_groups_with_id_0_pair_by_their_order_and_a_draw_ahead_does_not_shift_them :: proc(t: ^testing.T) {
+	leaf := draw_nodes({draw_at(0, {})})
+	prev := []Node{node_group(0, {x = 0}, IDENTITY, leaf), node_group(0, {x = 10}, IDENTITY, leaf)}
+	curr := []Node{node_draw(draw_at(0, {50, 0, 0})), node_group(5, {x = 70}, IDENTITY, nil), node_group(0, {x = 2}, IDENTITY, leaf), node_group(0, {x = 12}, IDENTITY, leaf)}
+	expect_halfway(t, prev, curr, {{50, 0, 0}, {1, 0, 0}, {11, 0, 0}})
+}
+
+@(test)
+test_an_id_0_draw_in_an_earlier_id_0_group_does_not_shift_a_later_group :: proc(t: ^testing.T) {
+	prev := []Node{node_group(0, {}, IDENTITY, draw_nodes({draw_at(0, {0, 0, 0})})), node_group(0, {}, IDENTITY, draw_nodes({draw_at(0, {10, 0, 0})}))}
+	curr := []Node{node_group(0, {}, IDENTITY, draw_nodes({draw_at(0, {2, 0, 0}), draw_at(0, {50, 0, 0})})), node_group(0, {}, IDENTITY, draw_nodes({draw_at(0, {12, 0, 0})}))}
+	expect_halfway(t, prev, curr, {{1, 0, 0}, {50, 0, 0}, {11, 0, 0}})
+}
+
+@(test)
+test_an_id_0_draw_follows_its_group_with_an_id_past_a_reorder :: proc(t: ^testing.T) {
+	a := []Node{node_group(0, {}, IDENTITY, draw_nodes({draw_at(0, {0, 0, 0})}))}
+	b := []Node{node_group(0, {}, IDENTITY, draw_nodes({draw_at(0, {10, 0, 0})}))}
+	prev := []Node{node_group(1, {}, IDENTITY, a), node_group(2, {}, IDENTITY, b)}
+	curr := []Node{node_group(2, {}, IDENTITY, b), node_group(1, {}, IDENTITY, a)}
+	expect_halfway(t, prev, curr, {{10, 0, 0}, {0, 0, 0}})
+}
+
+@(test)
+test_a_draw_that_moves_between_id_0_groups_interpolates_in_world_space :: proc(t: ^testing.T) {
+	moved := draw_nodes({draw_at(9, {})})
+	prev := []Node{node_group(0, {x = 0}, IDENTITY, moved), node_group(0, {x = 10}, IDENTITY, nil)}
+	curr := []Node{node_group(0, {x = 0}, IDENTITY, nil), node_group(0, {x = 10}, IDENTITY, moved)}
+	expect_halfway(t, prev, curr, {{5, 0, 0}})
+}
+
+@(test)
+test_pairing_reports_no_shared_id_for_draws_and_groups_with_id_0 :: proc(t: ^testing.T) {
+	p: Pairing
+	pairing_init(&p, SMALL_DRAWS, SMALL_GROUPS, context.allocator)
+	defer pairing_destroy(&p)
+
+	leaves := draw_nodes({draw_at(0, {}), draw_at(0, {})})
+	pairing_build(&p, []Node{node_group(0, {}, IDENTITY, leaves), node_group(0, {}, IDENTITY, leaves)})
+	testing.expect_value(t, len(p.logged), 0)
+	testing.expect(t, !p.group_duplicate_logged)
+	testing.expect_value(t, len(p.draws), 4)
+
+	// The log names the shared Group id. The Draws under it have no id to name.
+	pairing_build(&p, []Node{node_group(3, {}, IDENTITY, leaves), node_group(3, {}, IDENTITY, leaves)})
+	testing.expect_value(t, len(p.logged), 0)
+	testing.expect(t, p.group_duplicate_logged)
+}
+
 // The Seam expands each Prefab before the walkers run, so they skip one.
 @(test)
 test_walkers_skip_a_prefab_node :: proc(t: ^testing.T) {
@@ -386,6 +466,22 @@ test_walkers_skip_a_prefab_node :: proc(t: ^testing.T) {
 	testing.expect_value(t, f.fr.placed[0].draw_id, 1)
 	testing.expect(t, 99 not_in f.fr.pairing.draws)
 	testing.expect_value(t, len(scene_colliders(nodes, nil, context.temp_allocator)), 0)
+}
+
+draw_at :: proc(id: u64, pos: Vec3) -> Draw {
+	return {id = id, mesh = 1, pos = pos, scale = {1, 1, 1}, rot = IDENTITY, scale_rot = IDENTITY}
+}
+
+// Each Draw's x, y and z half way between the two Scenes, in walk order.
+expect_halfway :: proc(t: ^testing.T, prev, curr: []Node, want: [][3]f32, loc := #caller_location) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_draw(&f, scene_nodes(prev), scene_nodes(curr), 0.5)
+	testing.expect_value(t, len(f.fr.placed), len(want), loc = loc)
+	for p, i in f.fr.placed[:min(len(want), len(f.fr.placed))] {
+		expect_v3_near(t, p.transform.position, want[i], loc)
+	}
 }
 
 expect_v3_near :: proc(t: ^testing.T, got, want: [3]f32, loc := #caller_location) {

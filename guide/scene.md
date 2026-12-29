@@ -189,6 +189,7 @@ Blend materials cover their full shape, including alpha-zero glass.
 Mask materials preserve their cutoff and deformation.
 See [Runtime Post effects](../docs/guides/post-runtime.md) for the shader inputs and example policies.
 
+A Group id is optional, as a draw id is. See [Pairing by id](#pairing-by-id).
 Group ids and draw ids are apart. A Group pairs only with a Group, so an
 entity can use its own id for both its Group and its Draw. Keep a Group's
 id the same from one step to the next, as you do for a Draw.
@@ -448,13 +449,25 @@ A Draw with no partner simply draws where it is.
 The host blends the `pose` of a skinned Draw too. [The Pose of a
 Draw](animation.md#the-pose-of-a-draw) gives the rules.
 
-So the ids matter. Follow these rules:
+An id is optional. A Draw or Group with id 0 has no id, and the host pairs
+it by its place instead: the first Draw with id 0 in a Group pairs with the
+first one there in the previous Scene, the second with the second, and so on.
+Only siblings of the same kind that also have id 0 count, so a new Light or a
+Draw with an id shifts nothing. Fixed scenery works well this way.
 
-- Give each Draw an id that no other Draw in the Scene has.
+If a list of Draws with id 0 gains or loses one near the front, each Draw after
+it pairs with its neighbour and slides from there. So give an id to anything
+that comes, goes or moves between lists. For those things, follow these rules:
+
+- Give each such Draw an id that no other Draw in the Scene has.
 - Keep the id of a thing the same from one step to the next.
 - Give a new thing a new id, so that it does not slide from where an old
   thing was.
-- Give fixed scenery ids that your entities never get.
+- If you give fixed scenery ids, use ids that your entities never get.
+- Give an id to a Draw that an Attach names. An Attach to draw id 0 places
+  nothing, and the host logs it once.
+- Keep every id below 2^63. The host uses the higher ids for the nodes of
+  placed Prefabs, and a debug build logs a typed id that is too high.
 
 If two Draws in a Scene have the same id, both draw, and the host logs the
 id once. A Draw keeps its id when it moves to a new Group, so it pairs

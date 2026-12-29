@@ -37,6 +37,8 @@ Seam :: struct {
 	prefabs:        Prefab_Cache,
 	expand_buffers: [2]Prefab_Buffers,
 	expand_slot:    int,
+	// The kinds of typed id with bit 63 that a debug build has logged.
+	reserved_logged: Id_Kinds,
 	// The next step takes these. They answer curr's queries.
 	results: Query_Results,
 	search:  Query_Search,
@@ -446,7 +448,11 @@ seam_expand :: proc(s: ^Seam) {
 @(private = "file")
 seam_view :: proc(s: ^Seam) -> Scene {
 	roc_incref_box(s.model)
-	return s.calls.view(s.model)
+	scene := s.calls.view(s.model)
+	when ODIN_DEBUG {
+		reserved_ids_check(&s.reserved_logged, scene.nodes.elements[:scene.nodes.length], scene.ui.elements[:scene.ui.length])
+	}
+	return scene
 }
 
 seam_shutdown :: proc(s: ^Seam) {

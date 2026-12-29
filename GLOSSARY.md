@@ -388,7 +388,8 @@ _Avoid_: source id, slot
 
 **Position key**:
 How the host pairs a Draw or Group with id 0: its nearest ancestor Group with
-an id, and its index among its id-0 siblings of the same kind. See ADR 0045.
+an id, and its index among its id-0 siblings of the same kind. Each id-0 Group
+between the two adds its own index. See ADR 0045.
 _Avoid_: path (a Prefab's Path), index, slot
 
 **Ids**:

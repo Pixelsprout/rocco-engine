@@ -352,6 +352,22 @@ test_contact_search_duplicate_id_keeps_the_first_and_logs_once :: proc(t: ^testi
 }
 
 @(test)
+test_a_collider_with_id_0_reports_id_0_in_contacts_and_hits :: proc(t: ^testing.T) {
+	search: Query_Search
+	query_search_init(&search, context.allocator)
+	defer query_search_destroy(&search)
+
+	colliders := []Collider{test_sphere(0, {0, 0, 0}, 1), test_sphere(7, {1.5, 0, 0}, 1)}
+	contacts := contacts_of(&search, ..colliders)
+	testing.expect_value(t, len(contacts), 1)
+	expect_contact(t, contacts[0], 0, 7, {1, 0, 0}, 0.5)
+	rays := rays_of(&search, colliders, test_ray(7, 0, {-5, 0, 0}, {1, 0, 0}, 10))
+	testing.expect_value(t, len(rays), 1)
+	expect_ray_hit(t, rays[0], 7, 0, 0, {-1, 0, 0}, {-1, 0, 0}, 4)
+	expect_overlap_hits(t, overlaps_of(&search, colliders, test_overlap_sphere(7, 0, {}, 0.5)), {{owner = 7, slot = 0, id = 0}})
+}
+
+@(test)
 test_contact_search_capsule_is_skipped :: proc(t: ^testing.T) {
 	search: Query_Search
 	query_search_init(&search, context.allocator)

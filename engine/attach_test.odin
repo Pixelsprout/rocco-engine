@@ -157,3 +157,47 @@ test_attach_interpolates_the_local_pose_of_a_group_under_it :: proc(t: ^testing.
 	testing.expect(t, got != nil)
 	expect_v3_near(t, got.transform.position, {1, 1, 0})
 }
+
+// A Draw with id 0 has no name, so an Attach cannot find it.
+@(test)
+test_attach_to_draw_id_0_places_nothing_and_logs_once :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	chain := attach_fixture_chain(&f)
+
+	children := []Node{node_draw(draw_at(2, {})), node_collider({id = 4, rot = IDENTITY})}
+	nodes := []Node{node_draw(draw_at(0, {})), node_attach(0, "tip", children), node_attach(0, "root", children)}
+	nodes[0].payload.draw.mesh = chain
+	frame_fixture_draw(&f, scene_nodes(nodes), scene_nodes(nodes), 1)
+	frame_fixture_draw(&f, scene_nodes(nodes), scene_nodes(nodes), 1)
+
+	testing.expect(t, attach_placed(&f, 2) == nil)
+	testing.expect(t, f.fr.attach_zero_logged)
+	testing.expect_value(t, len(f.fr.attach_logged), 0)
+	testing.expect_value(t, len(f.fr.pairing.logged), 0)
+	testing.expect_value(t, len(scene_colliders(nodes, &f.meshes, context.temp_allocator)), 0)
+}
+
+@(test)
+test_id_0_draws_under_two_attaches_to_one_joint_pair_in_order :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	chain := attach_fixture_chain(&f)
+
+	scene :: proc(chain: u32, x: f32) -> Scene {
+		body := draw_at(1, {})
+		body.mesh = chain
+		nodes := make([]Node, 3, context.temp_allocator)
+		nodes[0] = node_draw(body)
+		nodes[1] = node_attach(1, "tip", draw_nodes({draw_at(0, {x, 0, 0})}))
+		nodes[2] = node_attach(1, "tip", draw_nodes({draw_at(0, {x + 10, 0, 0})}))
+		return scene_nodes(nodes)
+	}
+	frame_fixture_draw(&f, scene(chain, 0), scene(chain, 2), 0.5)
+
+	testing.expect_value(t, len(f.fr.placed), 3)
+	expect_v3_near(t, f.fr.placed[1].transform.position, {1, 1, 0})
+	expect_v3_near(t, f.fr.placed[2].transform.position, {11, 1, 0})
+}
