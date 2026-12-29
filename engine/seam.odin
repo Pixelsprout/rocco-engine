@@ -15,8 +15,9 @@ Game_Calls :: struct {
 }
 
 // Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
-// change the Packs that the upload pass reads, and Copy, because the next step
-// gets its result.
+// change the Packs that the upload pass reads. It also runs Copy, SaveValue,
+// RemoveValue, Restart and CheckFolder, because a later step gets the result
+// of each. A Restart that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
 
 Clipboard_Put :: #type proc(text: string) -> bool
@@ -49,6 +50,16 @@ Seam :: struct {
 	saves:   Roc_List(Prefab_Save),
 	// The next step takes these, one for each Copy of the last step.
 	copies:  Roc_List(Copy_Result),
+	// The next step takes these, one for each SaveValue and RemoveValue of the
+	// last step.
+	values:  Roc_List(Value_Entry),
+	// The next step takes these, one for each Restart of the last step that
+	// cannot start.
+	restarts: Roc_List(Restart_Failure),
+	// nil in a test of the Seam alone, which then has no Store.
+	store:   ^Store,
+	restart: ^Restart,
+	folders: Folder_Checks,
 	// nil when the run has no clipboard, as during init.
 	put_clipboard: Clipboard_Put,
 }
@@ -110,16 +121,19 @@ seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^
 
 // The Spans split the work finer than step_time and view_time, which the
 // alloc report keeps. With commands_json, it appends the step's Commands
-// there, because the host frees them after it runs them. With hide_copies, a
-// Copy gives its size there and not its text. quit is true when the game
-// returned Quit.
-seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil, hide_copies := false) -> (step_time, view_time: time.Duration, quit: bool) {
+// there, because the host frees them after it runs them. With hide_private,
+// private text there gives its size only. quit is true when the game returned
+// Quit, or a Restart that can start.
+seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil, hide_private := false) -> (step_time, view_time: time.Duration, quit: bool) {
 	start := time.tick_now()
 	span := span_open()
 
 	input := Input {
 		saves    = s.saves,
 		copies   = s.copies,
+		values   = s.values,
+		restarts = s.restarts,
+		folders  = seam_folder_entries(folder_checks_take(&s.folders)),
 		text     = roc_str_from_slice(step_input.text),
 		pastes   = seam_pastes(step_input.pastes),
 		held     = roc_list_from_slice(step_input.held),
@@ -144,10 +158,12 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	s.results = {}
 	s.saves = {}
 	s.copies = {}
+	s.values = {}
+	s.restarts = {}
 	span = span_close(spans, .Step, span)
 	stepped := time.tick_now()
 	if commands_json != nil {
-		json_write_commands(commands_json, result.commands, hide_copies)
+		json_write_commands(commands_json, result.commands, hide_private)
 	}
 	plays: []Play_Command
 	quit, plays = seam_run_commands(s, result.commands)
@@ -268,6 +284,8 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	pending := make([dynamic]Play_Command, context.temp_allocator)
 	saves := make([dynamic]Prefab_Save, context.temp_allocator)
 	copies := make([dynamic]Copy_Result, context.temp_allocator)
+	values := make([dynamic]Value_Entry, context.temp_allocator)
+	restarts := make([dynamic]Restart_Failure, context.temp_allocator)
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
@@ -278,8 +296,27 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 			append(&saves, seam_save_prefab(s, &command.payload.save_prefab))
 		case .Copy:
 			append(&copies, seam_copy(s, roc_str_string(&command.payload.copy)))
+		case .SaveValue:
+			save := &command.payload.save_value
+			key := roc_str_string(&save.key)
+			problem, why := store_save(s.store, key, roc_str_string(&save.value))
+			append(&values, seam_value_entry(key, .Saved, problem, why))
+		case .RemoveValue:
+			key := roc_str_string(&command.payload.remove_value)
+			problem, why := store_remove(s.store, key)
+			append(&values, seam_value_entry(key, .Removed, problem, why))
+		case .Restart:
+			if failure, failed := seam_restart(s, command.payload.restart); failed {
+				append(&restarts, failure)
+			} else {
+				quit = true
+				s.run_command({tag = .Quit})
+			}
+		case .CheckFolder:
+			folder_checks_send(&s.folders, roc_str_string(&command.payload.check_folder))
 		case .Quit:
 			quit = true
+			if s.restart != nil { restart_drop(s.restart) }
 			s.run_command(command)
 		case .Play:
 			append(&pending, command.payload.play)
@@ -295,6 +332,8 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 	roc_list_decref(commands)
 	s.saves = roc_list_from_slice(saves[:])
 	s.copies = roc_list_from_slice(copies[:])
+	s.values = roc_list_from_slice(values[:])
+	s.restarts = roc_list_from_slice(restarts[:])
 	return quit, pending[:]
 }
 
@@ -308,6 +347,79 @@ seam_copy :: proc(s: ^Seam, text: string) -> Copy_Result {
 		return .Refused
 	}
 	return .Copied
+}
+
+@(private = "file")
+seam_value_entry :: proc(key: string, done: Value_Result_Tag, problem: Store_Problem, why: string) -> Value_Entry {
+	entry := Value_Entry{key = roc_str_from_slice(key), result = {tag = .Failed}}
+	failed := &entry.result.payload.failed
+	switch problem {
+	case .None:
+		entry.result.tag = done
+	case .Bad_Key:
+		failed.tag = .BadKey
+	case .No_Store:
+		failed.tag = .NoStore
+	case .Too_Large:
+		failed.tag = .TooLarge
+	case .Write_Failed:
+		failed^ = {tag = .WriteFailed, payload = {write_failed = roc_str_from_slice(why)}}
+	}
+	return entry
+}
+
+@(private = "file")
+seam_folder_entries :: proc(answers: []Folder_Answer) -> Roc_List(Folder_Entry) {
+	entries := make([]Folder_Entry, len(answers), context.temp_allocator)
+	for answer, i in answers {
+		entry := &entries[i]
+		entry.path = roc_str_from_slice(answer.path)
+		entry.result.tag = .Failed
+		failed := &entry.result.payload.failed
+		switch answer.problem {
+		case .None:
+			switch answer.look {
+			case .Missing:
+				entry.result.tag = .Missing
+			case .Empty:
+				entry.result.tag = .Empty
+			case .Has_Assets:
+				entry.result.tag = .HasAssets
+			case .Has_Files:
+				entry.result.tag = .HasFiles
+			}
+		case .Bad_Path:
+			failed.tag = .BadPath
+		case .Not_Supported:
+			failed.tag = .NotSupported
+		case .Unreadable:
+			failed^ = {tag = .Unreadable, payload = {unreadable = roc_str_from_slice(answer.why)}}
+		}
+	}
+	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_restart :: proc(s: ^Seam, words: Roc_List(Roc_Str)) -> (failure: Restart_Failure, failed: bool) {
+	args := make([]string, words.length, context.temp_allocator)
+	for &word, i in words.elements[:words.length] {
+		args[i] = roc_str_string(&word)
+	}
+	if s.restart == nil {
+		return {tag = .NotSupported}, true
+	}
+	problem, why := restart_request(s.restart, args)
+	switch problem {
+	case .None:
+		return {}, false
+	case .Bad_Args:
+		return {tag = .BadArgs}, true
+	case .Not_Supported:
+		return {tag = .NotSupported}, true
+	case .Start_Failed:
+		return {tag = .StartFailed, payload = {start_failed = roc_str_from_slice(why)}}, true
+	}
+	return {}, false
 }
 
 // A device mixes a voice as soon as it starts, so the Listener moves to the
@@ -560,6 +672,9 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_decref(s.results)
 	roc_list_decref(s.saves)
 	roc_list_decref(s.copies)
+	roc_list_decref(s.values)
+	roc_list_decref(s.restarts)
+	folder_checks_close(&s.folders)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

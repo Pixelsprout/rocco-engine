@@ -76,7 +76,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		step_input.pointer.inside &&= pointer_in_window(step_input.pointer.pos, step_input.window)
 		s.pointer = {pos = step_input.pointer.pos, inside = step_input.pointer.inside}
 		s.seam.put_clipboard = frame_clipboard(&s.bridge, platform.put_clipboard)
-		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_copies = s.capture.on)
+		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_private = s.capture.on)
 		audio_advance(&s.audio, dt)
 		steps += 1
 		s.steps += 1

@@ -174,14 +174,25 @@ _Avoid_: breaking change, API change
 
 **Config**:
 What the host gives `launch` and `init`: the Seed, the Args and the asset
-names found on disk. The names from the Launch's second assets folder are
-only in the one that `init` gets.
+names found on disk. The names from the Launch's second assets folder and the
+Saved values are only in the one that `init` gets. `started` is the time of
+the start, and 0 in a Lockstep, Headless or Bridge run.
 _Avoid_: settings, options, init args, environment
 
 **Launch**:
 What the game decides once before the window opens, such as its window, step
-rate, capacities and second assets folder. See ADR 0069.
+rate, capacities, second assets folder and Store. See ADR 0069 and ADR 0073.
 _Avoid_: settings, options, project file, conf, window config
+
+**Store**:
+The place that keeps a game's Saved values between runs. `Launch.store` names
+it: a folder of the person, or `localStorage` on the web. See ADR 0073.
+_Avoid_: save file, settings, database, preferences
+
+**Saved value**:
+One text under a key in the Store. `SaveValue` writes it, `RemoveValue` removes
+it, and `init` gets it in `Config.saved`.
+_Avoid_: setting, entry, record, Save (that is a Prefab)
 
 **Args**:
 The words after the game's name on the command line, as a list of strings in
@@ -653,8 +664,18 @@ _Avoid_: command, request, event
 
 **Command**:
 A value that says do this once, for what a Description cannot say: `Quit`,
-`Load`, `Unload`, `Play`, `Burst`, `Tell` or `Log`.
+`Restart`, `Load`, `Unload`, `Play`, `Burst`, `Tell` or `Log`.
 _Avoid_: description, effect, action, message, event
+
+**Restart**:
+The Command that ends the run and starts the same program with new Args. See
+ADR 0074.
+_Avoid_: relaunch, reload, exec
+
+**Folder check**:
+The question of a `CheckFolder` Command: what the folder at one path is. Its
+answer in `Input.folders` names no file.
+_Avoid_: directory listing, folder scan, stat
 
 **Load**:
 The Command that starts loading a Pack's assets. The host calls `loaded` in a

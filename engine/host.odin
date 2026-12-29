@@ -9,6 +9,8 @@ Host_Options :: struct {
 	assets_dir:        string,
 	seed:              u64,
 	args:              []string,
+	store:             Store_Place,
+	started:           Start_Time,
 	spans_csv:         string,
 	capture_csv:       string,
 	debug_camera:      bool,
@@ -36,7 +38,7 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	when ODIN_OS == .Freestanding {
 		s.packs.uploads.fetcher = fetcher
 	}
-	s.launch = seam_launch(&s.seam, calls, host_config(s, options))
+	s.launch = seam_launch(&s.seam, calls, host_config(s, options, nil))
 	field, rule, ok = launch_check(s.launch)
 	if !ok {
 		roc_decref(s.launch)
@@ -46,6 +48,9 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	if assets := roc_str_string(&s.launch.assets); assets != "" {
 		packs_add_folder(&s.packs, assets)
 	}
+	s.store = store_open(options.store, roc_str_string(&s.launch.store), context.allocator)
+	s.seam.store, s.seam.restart = &s.store, &s.restart
+	s.seam.folders.wait = options.mode != .Real_Clock
 	when EXPECTED_BACKEND == .WGPU {
 		s.launch.window.samples = msaa_webgpu(s.launch.window.samples)
 	}
@@ -66,7 +71,9 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
  s.renderer.packs=&s.packs
 	s.frame_render.packs = &s.packs
 	clock_init(&s.clock, s.launch.step_hz)
-	seam_init(&s.seam, run_command, host_config(s, options), &s.packs, &s.audio)
+	saved := store_read(&s.store, context.allocator)
+	defer store_values_destroy(saved, context.allocator)
+	seam_init(&s.seam, run_command, host_config(s, options, saved), &s.packs, &s.audio)
 	return
 }
 
@@ -105,6 +112,7 @@ host_destroy :: proc(s: ^State) {
 	input_destroy(&s.input)
 	span_sink_destroy(&s.spans)
 	capture_sink_destroy(&s.capture)
+	store_close(&s.store)
 }
 
 // The audio tables need the sample rate, so audio_init runs first.
@@ -126,8 +134,9 @@ asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Im
 	mesh_table_destroy(meshes)
 }
 
-// launch and init get an equal Config. Each call consumes its own.
+// Each call consumes its own Config. Only init has saved values, because launch
+// names the Store.
 @(private = "file")
-host_config :: proc(s: ^State, options: Host_Options) -> Config {
-	return config_make(options.seed, s.packs.on_disk, options.args, person_system())
+host_config :: proc(s: ^State, options: Host_Options, saved: []Saved_Value) -> Config {
+	return config_make(options.seed, s.packs.on_disk, options.args, person_system(), saved, options.started)
 }

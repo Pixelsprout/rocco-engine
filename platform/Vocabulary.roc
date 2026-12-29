@@ -19,7 +19,8 @@ Vocabulary := [].{
 	Rgba : { r : F32, g : F32, b : F32, a : F32 }
 
 	## What the host gives `launch` and then `init`. Both get the same value,
-	## except that `assets` in `init` also holds the names from `Launch.assets`.
+	## except that `assets` in `init` also holds the names from `Launch.assets`,
+	## and only `init` gets `saved`, because `launch` names the Store.
 	## Tests start from `Config.empty`.
 	##
 	## - `seed`: the number that starts your game's randomness. The host reads it
@@ -31,7 +32,16 @@ Vocabulary := [].{
 	##   Cmd+C on `MacOS` and Ctrl+C elsewhere. On the web it is the person's
 	##   system, not the server's. `Other` is Linux, and a web page that cannot
 	##   tell. Use it for keys only.
-	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other] }
+	## - `saved`: the values in the Store that `Launch.store` names, sorted by
+	##   key. The host logs a value that it cannot read, and leaves it out. The
+	##   list is empty with no Store, and in a Headless, Lockstep or Bridge run
+	##   that sets no `ROCCO_STORE`.
+	## - `started`: when the game started. `unix_seconds` counts the seconds
+	##   since 1970 in UTC. `utc_offset_minutes` is what to add for the
+	##   person's local time, such as -300 for New York in winter. The value
+	##   does not change during the run. Both are 0 in a Headless, Lockstep or
+	##   Bridge run that sets no `ROCCO_START_TIME`.
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other], saved : List({ key : Str, value : Str }), started : { unix_seconds : I64, utc_offset_minutes : I32 } }
 
 	## What your game decides before the window opens. The host reads a Launch
 	## once, before `init`, and never again. Start from `Launch.default`.
@@ -54,6 +64,10 @@ Vocabulary := [].{
 	##   Editor opens. A relative path starts at the working directory. `""` is
 	##   none. The game's own assets folder wins if both hold a name. A page on
 	##   the web holds no second folder.
+	## - `store`: the name of the Store that keeps the person's saved values
+	##   between runs, such as `"my-game"`. From 1 to 64 lower-case letters,
+	##   digits, `-` and `_`. `""` is none, and then `SaveValue` fails. Two
+	##   games with one name share one Store.
 	Launch : {
 		window : Window,
 		step_hz : U32,
@@ -61,6 +75,7 @@ Vocabulary := [].{
 		shadow_cascades : U32,
 		capacity : Capacity,
 		assets : Str,
+		store : Str,
 	}
 
 	## The window that a Launch opens. As in Launch, a field with no note about
@@ -251,9 +266,15 @@ Vocabulary := [].{
 	##   of more than 65,536 bytes of UTF-8, which the host does not cut.
 	## - `copies`: the result of each `Copy` that the previous step sent, in the
 	##   order sent.
+	## - `values`: the result of each `SaveValue` and `RemoveValue` that the
+	##   previous step sent, in the order sent.
+	## - `restarts`: why each `Restart` that the previous step sent did not
+	##   start. A `Restart` that works ends the run, so it gives no entry.
+	## - `folders`: the answer to each `CheckFolder` that ended since the
+	##   previous step. `path` is the path that the game sent.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
 	##
@@ -275,6 +296,37 @@ Vocabulary := [].{
 	## - `UnknownGroup`: the Prefab has no Group with this id.
 	## - `WriteFailed`: the host could not write the file.
 	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownGroup(U64), WriteFailed(Str)]
+
+	## Why a `SaveValue` or a `RemoveValue` failed. The Store keeps the old value.
+	##
+	## - `BadKey`: the key is empty or has more than 64 bytes of UTF-8.
+	## - `NoStore`: the Launch names no Store.
+	## - `TooLarge`: the value has more than 1,048,576 bytes of UTF-8. The host
+	##   does not cut it.
+	## - `WriteFailed`: the system did not take the change. The `Str` says why.
+	ValueError : [BadKey, NoStore, TooLarge, WriteFailed(Str)]
+
+	## Why a `Restart` did not start the program again. The run goes on.
+	##
+	## - `BadArgs`: an Arg holds a zero byte, or the Args have more than 8,192
+	##   bytes of UTF-8 together, with one more counted for each Arg.
+	## - `NotSupported`: a web page cannot start itself again.
+	## - `StartFailed`: the host did not find the program's own file. The `Str`
+	##   says why.
+	RestartError : [BadArgs, NotSupported, StartFailed(Str)]
+
+	## What a `CheckFolder` found.
+	##
+	## - `Missing`: the path does not exist, or it is not a folder.
+	## - `Empty`: the folder holds nothing.
+	## - `HasAssets`: the folder holds a folder with the name `assets`.
+	## - `HasFiles`: the folder holds something, also a hidden file, but no
+	##   `assets` folder.
+	## - `Failed(BadPath)`: the path is not absolute, or it holds a zero byte.
+	## - `Failed(NotSupported)`: a web page cannot look at a folder.
+	## - `Failed(Unreadable)`: the system did not let the host look. The `Str`
+	##   says why.
+	FolderCheck : [Missing, Empty, HasAssets, HasFiles, Failed([BadPath, NotSupported, Unreadable(Str)])]
 
 	## One connected gamepad at one step. Use `GamepadButton` to name the buttons.
 	##
@@ -798,6 +850,27 @@ Vocabulary := [].{
 	## - `Copy`: put text on the system clipboard, for copy and cut. The next
 	##   step gets the result in `Input.copies`. For a cut, delete the text
 	##   after `Copied`, so a refused copy loses nothing.
+	## - `SaveValue`: keep a value under a key in the Store that `Launch.store`
+	##   names. It replaces the whole old value, and a crash leaves the old one
+	##   or the new one. A key is any text of 1 to 64 bytes. A value is text of at
+	##   most 1,048,576 bytes. The next step gets the result in
+	##   `Input.values`, and `init` of the next run gets the value in
+	##   `Config.saved`. In a Headless, Lockstep or Bridge run that sets no
+	##   `ROCCO_STORE`, the result is the same and nothing is kept.
+	## - `RemoveValue`: remove the value with this key from the Store. The next
+	##   step gets the result in `Input.values`. It is `Removed` also if the
+	##   Store has no such key.
+	## - `Restart`: stop the game as `Quit` does, then start the same program
+	##   again with these Args, the same environment and the same working
+	##   directory. It cannot start another program. If a list holds both
+	##   `Quit` and `Restart`, the later one wins. If the host cannot start it,
+	##   the run goes on and the next step gets the reason in `Input.restarts`.
+	## - `CheckFolder`: ask what the folder at an absolute path is, such as a
+	##   project that a launcher offers. The answer comes in `Input.folders`. It
+	##   names no file and holds no file text. The host looks on a thread of its
+	##   own, so a slow drive holds up no frame, and the answer can take many
+	##   steps. A Headless, Lockstep or Bridge run waits for it, so there the
+	##   next step always gets it.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -808,7 +881,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

@@ -1499,6 +1499,18 @@
           ]
         },
         {
+          "name": "_access",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/access.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T19:43:13+00:00",
+              "response_sha256": "39d4d4535372fd325b7b031fc6a7a20d2bd252c65111c2f728d38c037bc2ce37"
+            }
+          ]
+        },
+        {
           "name": "_arc4random_buf",
           "sources": [
             {
@@ -1825,6 +1837,32 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-10-15T03:50:03+00:00",
               "response_sha256": "55c89cfe489b39ad44ccff9a3f279d737083a039feade85d2aa4010e80d7e147"
+            }
+          ]
+        },
+        {
+          "name": "_environ",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/Libc/71bbe350ab79eef58113991d817ccc6165061a64/stdlib/FreeBSD/getenv.c",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "environ",
+              "line": 57,
+              "revision": "71bbe350ab79eef58113991d817ccc6165061a64",
+              "retrieved_at": "2026-12-29T19:43:15+00:00",
+              "response_sha256": "f8ca2e0580f459b3e7bf16ad31d581fc1c4e083ee262876065edb70bf73a0a20"
+            }
+          ]
+        },
+        {
+          "name": "_execve",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/execve.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T19:43:13+00:00",
+              "response_sha256": "f14ac26968d6d231fad388a248867b25d481e883d38e7ea4038306492e05870c"
             }
           ]
         },
@@ -2181,6 +2219,18 @@
           ]
         },
         {
+          "name": "_getpid",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/getpid.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T19:43:10+00:00",
+              "response_sha256": "604872bbc06bab94d695ab9c11f2c97b7182738189cfd6084953e0a82d23a666"
+            }
+          ]
+        },
+        {
           "name": "_getrlimit",
           "sources": [
             {
@@ -2227,6 +2277,18 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-10-21T21:42:16+00:00",
               "response_sha256": "15cc0082c64f3b564c1958c0a4bdbb80f81f5de37d004757009eb1cf00acbbea"
+            }
+          ]
+        },
+        {
+          "name": "_localtime_r",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/ctime.3.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T20:19:23+00:00",
+              "response_sha256": "0d8ea43728e067a382c5be14476273e73608068073f5e2e5bf00ff79574e6b31"
             }
           ]
         },
@@ -2370,6 +2432,18 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-10-15T03:52:55+00:00",
               "response_sha256": "18d90b047aa4f292c6973f16d078e7c19ee9a75695301bf8cf3ceac16c8ccb34"
+            }
+          ]
+        },
+        {
+          "name": "_mkdir",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/mkdir.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T19:43:11+00:00",
+              "response_sha256": "9b304e1c871b00a1552aa8ab2857c15d3e696fc38b559dd112c60517891786dc"
             }
           ]
         },
@@ -2555,6 +2629,20 @@
               "evidence_kind": "exact_function_name_in_manpage_synopsis",
               "retrieved_at": "2026-09-09T10:07:23.170638+00:00",
               "response_sha256": "637c7709c94b69914b096c271f70eff543b260a82be2a5c35ae176b585fdc7c5"
+            }
+          ]
+        },
+        {
+          "name": "_proc_pidpath",
+          "sources": [
+            {
+              "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/libsyscall/wrappers/libproc/libproc.h",
+              "evidence_kind": "public_open_source_identifier",
+              "identifier": "proc_pidpath",
+              "line": 102,
+              "revision": "f6217f891ac0bb64f3d375211650a4c1ff8ca1ea",
+              "retrieved_at": "2026-12-29T19:43:14+00:00",
+              "response_sha256": "37c7629819a18c5ef10d19a9bea00eb7e0bd31e0b127ecd2ae108c74f47c39e2"
             }
           ]
         },
@@ -3172,6 +3260,18 @@
               "revision": "71bbe350ab79eef58113991d817ccc6165061a64",
               "source_license": "APSL-2.0; additional source notices may apply",
               "response_sha256": "e5484b74077bfc3a1228171435bf0a74b8e6c23d48c5c1c1f1409c487397a72d"
+            }
+          ]
+        },
+        {
+          "name": "_stat",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/stat.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-29T19:43:12+00:00",
+              "response_sha256": "7061e093257e5c2038b2544b35f0563cbeeb19885b73ecbf3ad91d75ff1a3908"
             }
           ]
         },

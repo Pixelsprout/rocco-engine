@@ -6,6 +6,10 @@ app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", 
 # step Tells pick with the Collider it hit, or none, and Logs it.
 # It Tells typed text on typed and a paste on paste. Cmd+C or Ctrl+C copies the
 # HUD text, and the next step Tells copy with the result.
+# A message on start Tells the Args, the saved values and the start time that
+# init got. save takes a key, a line end and a value, remove takes a key, and
+# restart takes one Arg on each line. folder takes a path. The next step Tells
+# each result on value, restart or folder.
 
 import cam.Camera as Cam
 import mesh.Mesh as Mesh
@@ -23,13 +27,13 @@ import pf.Query
 import pf.QueryResults
 import pf.Scene
 
-Model : { heard : List(Str), aim : [Aim(Cam.Ray), Idle] }
+Model : { heard : List(Str), aim : [Aim(Cam.Ray), Idle], start : Str }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
-launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Echo" } }
+launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Echo" }, store: "bridge-echo" }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: { heard: [], aim: Idle }, commands: [] }
+init = |config| { model: { heard: [], aim: Idle, start: Str.inspect({ args: config.args, saved: config.saved, started: config.started }) }, commands: [] }
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, _pack, _manifest| model
@@ -39,7 +43,7 @@ step = |model, input, results, _dt| {
 	echoed = reply(model, results)
 	{
 		model: { ..echoed.model, aim: aim(input, results) },
-		commands: List.join([echoed.commands, clicks(input, results), picked(model, results), typed(input), copies(model, input)]),
+		commands: List.join([echoed.commands, clicks(input, results), picked(model, results), typed(input), copies(model, input), host_calls(model, results), host_answers(input)]),
 	}
 }
 
@@ -117,6 +121,32 @@ copies = |model, input| {
 	List.join([copy, results])
 }
 
+host_calls : Model, Vocabulary.QueryResults -> List(Command)
+host_calls = |model, results| {
+	starts = Port.messages(results, "start").map(|_| Port.tell("start", model.start))
+	saves = Port.messages(results, "save").map(
+		|msg| match msg.split_first("\n") {
+			Ok({ before, after }) => SaveValue({ key: before, value: after })
+			Err(NotFound) => SaveValue({ key: msg, value: "" })
+		},
+	)
+	removes = Port.messages(results, "remove").map(|key| RemoveValue(key))
+	restarts = Port.messages(results, "restart").map(|msg| Restart(msg.split_on("\n")))
+	folders = Port.messages(results, "folder").map(|path| CheckFolder(path))
+	List.join([starts, saves, removes, restarts, folders])
+}
+
+host_answers : Vocabulary.Input -> List(Command)
+host_answers = |input| {
+	values = input.values.map(|{ key, result }| Port.tell("value", "${key} ${Str.inspect(result)}"))
+	restarts = input.restarts.map(|problem| Port.tell("restart", Str.inspect(problem)))
+	folders = input.folders.map(|{ path, result }| Port.tell("folder", "${path} ${Str.inspect(result)}"))
+	List.join([values, restarts, folders])
+}
+
+listens : List(Vocabulary.Query)
+listens = ["echo", "start", "save", "remove", "restart", "folder"].map(Port.listen)
+
 sky_light : Vocabulary.Light
 sky_light = Light.ambient({ r: 0.3, g: 0.3, b: 0.3 })
 
@@ -158,14 +188,14 @@ view = |model| {
 		Idle => []
 	}
 	hud = Panel(Ui.panel(LeftTop, { x: 16.0, y: 16.0 }), [Text({ ..Ui.label(hud_text(model)), wrap: None })])
-	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(cube), Collider(cube_collider)], queries: List.join([[Port.listen("echo")], pick_ray]), ui: [hud, button, log] }
+	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(cube), Collider(cube_collider)], queries: List.join([listens, pick_ray]), ui: [hud, button, log] }
 }
 
-expect reply({ heard: [], aim: Idle }, QueryResults.empty) == { model: { heard: [], aim: Idle }, commands: [] }
-expect reply({ heard: [], aim: Idle }, { ..QueryResults.empty, ports: [{ port: "echo", msg: "a" }, { port: "x", msg: "b" }, { port: "echo", msg: "" }] }) == { model: { heard: ["a", ""], aim: Idle }, commands: [Port.tell("echo", "a"), Port.tell("echo", "")] }
-expect hud_text({ heard: [], aim: Idle }) == "Listening on echo"
-expect hud_text({ heard: ["a", "b"], aim: Idle }) == "b"
-expect view({ heard: [], aim: Idle }).queries == [Port.listen("echo")]
+expect reply({ heard: [], aim: Idle, start: "" }, QueryResults.empty) == { model: { heard: [], aim: Idle, start: "" }, commands: [] }
+expect reply({ heard: [], aim: Idle, start: "" }, { ..QueryResults.empty, ports: [{ port: "echo", msg: "a" }, { port: "x", msg: "b" }, { port: "echo", msg: "" }] }) == { model: { heard: ["a", ""], aim: Idle, start: "" }, commands: [Port.tell("echo", "a"), Port.tell("echo", "")] }
+expect hud_text({ heard: [], aim: Idle, start: "" }) == "Listening on echo"
+expect hud_text({ heard: ["a", "b"], aim: Idle, start: "" }) == "b"
+expect view({ heard: [], aim: Idle, start: "" }).queries == listens
 
 released = { ..Input.empty, pointer: { ..Input.empty.pointer, released: [MouseButton.code(Left)] } }
 
@@ -179,18 +209,18 @@ released_at = |x, y| { ..released, pointer: { ..released.pointer, x, y, inside: 
 
 # A click on the cube in the middle of the window sends a Raycast from the eye.
 expect {
-	aimed = step({ heard: [], aim: Idle }, released_at(480.0, 270.0), QueryResults.empty, 0.0).model
+	aimed = step({ heard: [], aim: Idle, start: "" }, released_at(480.0, 270.0), QueryResults.empty, 0.0).model
 	match view(aimed).queries {
-		[Listen(_), Raycast(ray)] => ray.owner == pick_owner and ray.origin == camera.eye
+		[Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Raycast(ray)] => ray.owner == pick_owner and ray.origin == camera.eye
 		_ => Bool.False
 	}
 }
 
 # A click over a Panel sends no Raycast.
-expect step({ heard: [], aim: Idle }, released_at(884.0, 36.0), over_button, 0.0).model.aim == Idle
+expect step({ heard: [], aim: Idle, start: "" }, released_at(884.0, 36.0), over_button, 0.0).model.aim == Idle
 
 aiming : Model
-aiming = { heard: [], aim: Aim({ origin: camera.eye, dir: { x: 0.0, y: 0.0, z: -1.0 } }) }
+aiming = { heard: [], aim: Aim({ origin: camera.eye, dir: { x: 0.0, y: 0.0, z: -1.0 } }), start: "" }
 
 cube_hit : Vocabulary.RayHit
 cube_hit = {
@@ -209,7 +239,7 @@ expect step(aiming, Input.empty, { ..QueryResults.empty, rays: [cube_hit] }, 0.0
 expect step(aiming, Input.empty, QueryResults.empty, 0.0).commands == [Port.tell("pick", "none"), Log("picked none")]
 
 idle : Model
-idle = { heard: ["last"], aim: Idle }
+idle = { heard: ["last"], aim: Idle, start: "[]" }
 
 expect typed({ ..Input.empty, text: "hé", pastes: [Pasted("a\nb"), TooLarge] }) == [Port.tell("typed", "hé"), Port.tell("paste", "a\nb"), Port.tell("paste", "too large")]
 expect typed(Input.empty) == []
@@ -218,3 +248,12 @@ expect typed(Input.empty) == []
 expect copies(idle, { ..Input.empty, held: [Key.code(LeftControl)], pressed: [Key.code(C)] }) == [Copy("last")]
 expect copies(idle, { ..Input.empty, pressed: [Key.code(C)] }) == []
 expect copies(idle, { ..Input.empty, copies: [Copied, Refused] }) == [Port.tell("copy", "Copied"), Port.tell("copy", "Refused")]
+
+ports_of = |port, msg| { ..QueryResults.empty, ports: [{ port, msg }] }
+
+expect host_calls(idle, ports_of("start", "")) == [Port.tell("start", "[]")]
+expect host_calls(idle, ports_of("save", "a\n1\n2")) == [SaveValue({ key: "a", value: "1\n2" })]
+expect host_calls(idle, ports_of("remove", "a")) == [RemoveValue("a")]
+expect host_calls(idle, ports_of("folder", "/a")) == [CheckFolder("/a")]
+expect host_calls(idle, ports_of("restart", "a b\n")) == [Restart(["a b", ""])]
+expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs], folders: [{ path: "/a", result: Empty }] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs"), Port.tell("folder", "/a Empty")]

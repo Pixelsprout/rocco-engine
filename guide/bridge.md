@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":15,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":16,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":15,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":16,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":15,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":16,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -326,6 +326,22 @@ too. bridge-echo copies the last line that it heard on Ctrl+C:
 {"op":"step","held":["LeftControl"],"tap":["C"]}
 {"ok":true,"steps":3,"commands":[{"Copy":"heard"}],"loaded":[],"alloc":{"step":3,"allocs":15,"deallocs":15,"reallocs":0,"live":9,"step_us":20.3,"view_us":19.2}}
 ```
+
+### Saved values and Restart
+
+A Bridge run saves nothing on its own, so a test never changes the player's
+values. A `SaveValue` shows in the reply with its key and value, and the next
+step gets `Saved`. To test what the next run reads, start the game with
+[`ROCCO_STORE`](running.md#the-rocco_-variables) set to an empty folder.
+
+After a `Restart`, the reply arrives and the host closes the connection. The
+game starts again with the same port, so connect again and say hello. The old
+game can still take a connection while it closes. If `hello` gets no reply, try
+again. On macOS and Linux the process keeps its id. On Windows the first process
+ends with exit code 0, and the game goes on in a new one.
+
+A `CheckFolder` gets its answer in the next step, because a Bridge run waits for
+it.
 
 ## scene
 
@@ -848,7 +864,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 15. |
+| `protocol` | The version of the requests and replies. Today it is 16. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |

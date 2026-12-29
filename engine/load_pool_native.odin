@@ -38,7 +38,7 @@ load_pool_start :: proc(pool: ^Load_Pool, workers: int, allocator: mem.Allocator
 	}
 	pool.threads = make([]Load_Thread, workers, allocator)
 	for &t in pool.threads {
-		t = load_thread_start(pool)
+		t = load_thread_start(pool, load_pool_work)
 	}
 }
 
