@@ -49,12 +49,20 @@ prefab_save_file :: proc(dir, name: string) -> string {
 	return string(bytes)
 }
 
-// Moves the Group to x = 5 at twice its size, with no turn.
+// Moves the Group to x = 5 at twice its size and keeps its rot.
 fake_save :: proc(prefab: string, group: u64 = 1, x: f32 = 5) -> Command {
-	groups := []Save_Prefab_Group{{id = group, pos = {x = x}, rot = {w = 1}, scale = {2, 2, 2}}}
+	return fake_save_groups(prefab, {{id = group, pos = {tag = .Set, payload = {set = {x = x}}}, scale = {tag = .Set, payload = {set = {2, 2, 2}}}}})
+}
+
+fake_save_groups :: proc(prefab: string, groups: []Save_Prefab_Group) -> Command {
 	command := Command{tag = .SavePrefab}
 	command.payload.save_prefab = {prefab = roc_str_from_slice(prefab), groups = roc_list_from_slice(groups)}
 	return command
+}
+
+// Sets every field.
+fake_placement :: proc(id: u64, pos: [3]f32 = 0, rot: [4]f32 = {0, 0, 0, 1}, scale: [3]f32 = 1) -> Prefab_Placement {
+	return {id, pos, rot, scale}
 }
 
 expect_prefab_save_text :: proc(t: ^testing.T, placements: []Prefab_Placement, want: string, loc := #caller_location) {
@@ -67,7 +75,7 @@ expect_prefab_save_text :: proc(t: ^testing.T, placements: []Prefab_Placement, w
 test_prefab_save_changes_only_the_numbers_that_differ :: proc(t: ^testing.T) {
 	expect_prefab_save_text(
 		t,
-		{{id = 0xab, pos = {1.5, -2, 0.25}, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}},
+		{fake_placement(0xab, pos = {1.5, -2, 0.25})},
 		`{"rocco_prefab": 1, "nodes": [
   {"id": "0000000000000001", "name": "House {\"id\"}", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
     {"id": "0000000000000002", "name": "Window", "pos": [0.10000000000000001, 2, 3], "draw": {"mesh": "mesh/x"}}
@@ -90,8 +98,8 @@ test_prefab_save_adds_the_fields_a_group_does_not_have :: proc(t: ^testing.T) {
 	expect_prefab_save_text(
 		t,
 		{
-			{id = 1, pos = {-0.5, 0, 1}, rot = {0, 0.6, 0, 0.8}, scale = {1.125, 1.125, 1.125}},
-			{id = 0xab, pos = {1.5, -2, 3}, rot = {0, 0, 0, 1}, scale = {2, 1, 1}},
+			fake_placement(1, {-0.5, 0, 1}, {0, 0.6, 0, 0.8}, 1.125),
+			fake_placement(0xab, pos = {1.5, -2, 3}, scale = {2, 1, 1}),
 		},
 		`{"rocco_prefab": 1, "nodes": [
   {"id": "0000000000000001", "name": "House {\"id\"}", "properties": [{"name": "group", "i64": 10}], "pos": [-0.5, 0, 1], "rot": [0, 0.6, 0, 0.8], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
@@ -114,20 +122,33 @@ test_prefab_save_adds_the_fields_a_group_does_not_have :: proc(t: ^testing.T) {
 test_prefab_save_of_the_same_placement_keeps_every_byte :: proc(t: ^testing.T) {
 	expect_prefab_save_text(
 		t,
-		{{id = 1, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}, {id = 0xab, pos = {1.5, -2, 3}, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}},
+		{fake_placement(1), fake_placement(0xab, pos = {1.5, -2, 3})},
 		PREFAB_SAVE_HOUSE,
 	)
 }
 
 @(test)
+test_prefab_save_leaves_a_field_that_no_placement_sets :: proc(t: ^testing.T) {
+	expect_prefab_save_text(t, {{id = 0xab}, {id = 1}}, PREFAB_SAVE_HOUSE)
+	want, _ := strings.replace(PREFAB_SAVE_HOUSE, `"rot": [0, 0, 0, 1] }`, `"rot": [0, 0, 0, 1], "scale": [2, 1, 1] }`, 1, context.temp_allocator)
+	expect_prefab_save_text(t, {{id = 0xab, scale = [3]f32{2, 1, 1}}}, want)
+}
+
+@(test)
+test_prefab_save_takes_the_last_value_of_each_field :: proc(t: ^testing.T) {
+	want, _ := strings.replace(PREFAB_SAVE_HOUSE, `3e0`, `4`, 1, context.temp_allocator)
+	want, _ = strings.replace(want, `"rot": [0, 0, 0, 1] }`, `"rot": [0, 0, 0, 1], "scale": [2, 1, 1] }`, 1, context.temp_allocator)
+	expect_prefab_save_text(t, {{id = 0xab, pos = [3]f32{9, 9, 9}, scale = [3]f32{2, 1, 1}}, {id = 0xab, pos = [3]f32{1.5, -2, 4}}}, want)
+}
+
+@(test)
 test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
-	good := Prefab_Placement{id = 1, rot = {0, 0, 0, 1}, scale = {1, 1, 1}}
-	unknown, draw, nan, infinite := good, good, good, good
-	unknown.id = 9
-	draw.id = 2
 	zero: f32
-	nan.scale.y = zero / zero
-	infinite.pos.x = 1 / zero
+	good := fake_placement(1)
+	unknown := fake_placement(9)
+	draw := fake_placement(2)
+	nan := Prefab_Placement{id = 1, scale = [3]f32{1, zero / zero, 1}}
+	infinite := Prefab_Placement{id = 1, pos = [3]f32{1 / zero, 0, 0}}
 	cases := []struct {
 		text:      string,
 		placement: Prefab_Placement,
@@ -148,7 +169,7 @@ test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
 
 @(test)
 test_a_saved_group_reads_back_with_its_placement :: proc(t: ^testing.T) {
-	want := Prefab_Placement{id = 1, pos = {-0.1, 1e-7, 1e20}, rot = {0, 0.13052619, 0, 0.9914449}, scale = {1.125, 2, 3}}
+	want := fake_placement(1, {-0.1, 1e-7, 1e20}, {0, 0.13052619, 0, 0.9914449}, {1.125, 2, 3})
 	text, err := prefab_save_text(PREFAB_SAVE_HOUSE, {want})
 	testing.expect_value(t, err, nil)
 	asset, reason := prefab_file_parse(text)
@@ -246,6 +267,27 @@ test_a_save_loads_an_asset_that_another_author_added_to_the_file :: proc(t: ^tes
 	testing.expect(t, !fake_draws_fallback(lines[1].id))
 	_, old := mesh_table_find(&g_fake.meshes, "mesh/x")
 	testing.expect(t, !old)
+}
+
+// An app that lost a Group asks for the tree on disk this way.
+@(test)
+test_a_save_with_no_groups_reads_the_file_again :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+
+	edited, _ := strings.replace_all(PREFAB_SAVE_YARD, "0000000000000001", "0000000000000009", context.temp_allocator)
+	testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/prefabs/yard.json", dir), edited), nil)
+	fake_step_with(&s, fake_save_groups("prefab/yard", {}))
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), edited)
+	testing.expect_value(t, g_fake.loaded_prefabs[0][0].path[0], 9)
+	fake_step_with(&s)
+	testing.expect_value(t, len(g_fake.saves), 1)
+	testing.expect_value(t, g_fake.saves[0], Fake_Save{prefab = "prefab/yard"})
 }
 
 @(test)

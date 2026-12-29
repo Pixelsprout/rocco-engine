@@ -16,10 +16,16 @@ same file, so a save must not reformat it or drop their work.
 ## Decision
 
 - `SavePrefab({ prefab, groups })` names a loaded Prefab and gives a list
-  of Groups. Each has its local id, `pos`, `rot` and `scale`.
+  of Groups. Each has its local id, `pos`, `rot` and `scale`. Each of the
+  three fields is `Set(value)` or `Keep`. `Keep` leaves what the file holds.
+- The app sends `Set` only for a field that the person changed. So a scale
+  that an agent wrote stays when the person saves a move of the same Group.
+  If both changed one field, the person's value wins.
 - The host runs it in list order with the other Commands, on the main
   thread. It reads the source file from disk, not from its table, so an
   edit that someone made since the Load stays in the file.
+- One save is all or nothing. With no Groups, the host changes no text and
+  still reads the file again, so an app can ask for the tree on disk.
 - The host edits the text. It replaces only a number that reads back as
   another F32. It adds a field only when the value is not the one that the
   node already has. All other bytes stay.
@@ -49,6 +55,9 @@ same file, so a save must not reformat it or drop their work.
 
 - Parse the file and write it out again. Rejected: it changes the line
   layout and the text of numbers, so a diff hides the edit.
+- The whole placement of each Group. Rejected: the app knows only the values
+  of the last Load, so a save writes them over the fields that an agent
+  changed since then.
 - A new id for the saved Prefab. Rejected: the Scene draws nothing until
   the game handles `loaded`, and every outer Prefab must build again.
 - The result as a Port message. Rejected: ports carry text from a Driver,

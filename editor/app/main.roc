@@ -1053,7 +1053,7 @@ moved_a = { x: 4.5, y: 2.0, z: 1.0 }
 moved_b : Vec3.Vec3
 moved_b = { x: 9.0, y: 0.0, z: 9.0 }
 
-## Save is in the menu only while an edit is unsaved. It sends the changed Group alone.
+## Save is in the menu only while an edit is unsaved. It sends the changed field of the changed Group alone.
 expect {
 	selected = with_house_a(move_tool)?
 	moved = click(selected, "+0.5")?
@@ -1061,7 +1061,7 @@ expect {
 	item = labels(view(menu).ui, 0).find_first(|label| label.text == "Save village") ? |_| NotFound
 	press = { ..still, pointer: { ..Input.empty.pointer, pressed: [0], released: [0] } }
 	saved = step(menu, press, { ..QueryResults.empty, ui: { over: [item.id], scroll: [] } }, 0.01)
-	sent = [SavePrefab({ prefab: village, groups: [{ id: 11, pos: moved_a, rot: Prefab.identity.rot, scale: Prefab.identity.scale }] })]
+	sent = [SavePrefab({ prefab: village, groups: [{ id: 11, pos: Set(moved_a), rot: Keep, scale: Keep }] })]
 	actual =
 		\\Before an edit: ${Str.inspect(shows(click(selected, "Prefab")?, "Save village"))}
 		\\Mark: ${Str.inspect([selected, moved].map(|model| shows(model, "Unsaved")))}
@@ -1092,7 +1092,7 @@ expect {
 	actual =
 		\\Saved: ${Str.inspect(shows(saved, "Saved") and !shows(saved, "Unsaved"))}
 		\\Edited: ${Str.inspect(shows(edited, "Unsaved") and !shows(edited, "Saved"))}
-		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, groups: [{ id: 11, pos: { ..moved_a, x: 5.0 }, rot: Prefab.identity.rot, scale: Prefab.identity.scale }] })])}
+		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, groups: [{ id: 11, pos: Set({ ..moved_a, x: 5.0 }), rot: Keep, scale: Keep }] })])}
 	actual ==
 		\\Saved: True
 		\\Edited: True

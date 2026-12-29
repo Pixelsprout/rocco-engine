@@ -65,7 +65,7 @@ An edit changes only the Editor's preview until you save it. While an edit is
 unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
 menu has **Save village**. You can also press Cmd+S or Ctrl+S.
 
-A save writes the position, rotation and scale of each Group you changed into
+A save writes each position, rotation or scale you changed into
 `examples/village/assets/prefabs/village.json`. That file owns the
 placement of its Groups. The house Prefabs stay as they are, and `git diff`
 shows one changed line for each Group:
@@ -89,8 +89,9 @@ If a save fails, the menu bar says why, such as
 your edits stay in the Editor. Correct the cause and save again.
 
 An agent can edit `village.json` while the Editor is open. The next save
-keeps those changes and the Editor then shows them. For a Group that you
-both changed, the save writes your position, rotation and scale.
+keeps those changes and the Editor then shows them, also for a Group that you
+edited too. If you both changed the same field of one Group, such as its
+position, the save writes your value.
 
 `source/icons.svg` draws the logo and the tool icons of
 `assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
