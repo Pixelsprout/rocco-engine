@@ -1162,7 +1162,9 @@ drive_widgets! = |bridge, out| {
 
 check_level! = |bridge, { level, what }| {
 	shown = ui_strings(widgets_ui!(bridge)?).keep_if(|text| text.starts_with("Level "))
-	check!(shown == ["Level ${level.to_str()}"], "${what}: ${Str.inspect(shown)}")
+	expected : I64
+	expected = level
+	check!(shown == ["Level ${expected.to_str()}"], "${what}: ${Str.inspect(shown)}")
 }
 
 widgets_ui! = |bridge| Checks.items_at(send!(bridge, Scene)?, ["scene", "ui"])
