@@ -5,7 +5,9 @@ import linalg.Vec3
 import mesh.Mesh
 import pf.Draw
 import pf.Material
-import pf.Vocabulary exposing [Camera, DebugLine, Node]
+import pf.Prefab
+import pf.Scene
+import pf.Vocabulary exposing [Camera, DebugLine, Manifest, Node]
 import ui.Ui
 
 ## The Pane between the Tree and the right edge. The Scene fills the whole
@@ -43,6 +45,63 @@ ScenePane := [].{
 		)
 		target = Vec3.add(camera.target, shift)
 		{ ..camera, target, eye: Vec3.add(target, eye_arm) }
+	}
+
+	## The Root from above. A Prefab that is smaller than the wide view gets a
+	## nearer camera on the middle of its Draws.
+	overview : Manifest, Str -> Camera
+	overview = |manifest, name| {
+		draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
+			|placed| match placed.node.kind {
+				Draw(_) => Ok(placed.pos)
+				_ => Err(Other)
+			},
+		)
+		wide = { target: { x: 0.0, y: 1.0, z: -5.0 }, arm: { x: 6.0, y: 23.0, z: 31.0 } }
+		{ target, arm } = match draws {
+			[] => wide
+			[first, ..] => {
+				low = draws.fold(first, |a, b| { x: F32.min(a.x, b.x), y: F32.min(a.y, b.y), z: F32.min(a.z, b.z) })
+				high = draws.fold(first, |a, b| { x: F32.max(a.x, b.x), y: F32.max(a.y, b.y), z: F32.max(a.z, b.z) })
+				reach = F32.max(high.x - low.x, high.z - low.z) / 2.0
+				if reach > 15.0 {
+					wide
+				} else {
+					{ target: Vec3.scale(Vec3.add(low, high), 0.5), arm: Vec3.scale(wide.arm, 0.5 + reach / 30.0) }
+				}
+			}
+		}
+		{ ..Scene.empty.camera, target, eye: Vec3.add(target, arm) }
+	}
+
+	## A source can keep the coordinates of the Prefab that places it, so aim at
+	## its authored box and not at its origin.
+	source_view : List(Vocabulary.PrefabNode) -> Camera
+	source_view = |nodes| close_up(
+		nodes.find_first(
+			|node| match node.kind {
+				Collider(Box(_)) => True
+				_ => False
+			},
+		).map_ok(|node| node.pos) ?? Prefab.identity.pos,
+	)
+
+	## A camera beside a Group, a little above its centre.
+	close_up : Vec3.Vec3 -> Camera
+	close_up = |center| {
+		target = { ..center, y: center.y + 1.0 }
+		{
+			..Scene.empty.camera,
+			target,
+			eye: Vec3.add(
+				target,
+				{
+					x: 10.0,
+					y: 6.0,
+					z: 13.0,
+				},
+			),
+		}
 	}
 
 	## Three lines from the Group's pivot. `Local` lines turn with the Group.

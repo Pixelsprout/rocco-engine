@@ -1,3 +1,4 @@
+import PanelId
 import ScenePane
 import editor.Editor
 import linalg.Vec3
@@ -13,7 +14,7 @@ Placement :: { spacing : F32 }.{
 	step = |model, { context, input }| {
 		next = grids.fold(model, |current, grid| if (input.contains(Clicked(grid.id))) { spacing: grid.size } else current)
 		commands = match Editor.selected_group(context) {
-			Group(group) if input.contains(Clicked(snap_id)) => [SetPosition(group.path, target(group.pos, next.spacing))]
+			Group(group) if input.contains(Clicked(PanelId.snap)) => [SetPosition(group.path, target(group.pos, next.spacing))]
 			_ => []
 		}
 		{ model: next, commands }
@@ -41,7 +42,7 @@ Placement :: { spacing : F32 }.{
 				center = { ..snapped, y: F32.max(snapped.y, 0.25) }
 				{
 					grids: options,
-					snap: Snap({ id: snap_id, title: "Snap ${spacing.to_str()}", state: Normal }),
+					snap: Snap({ id: PanelId.snap, title: "Snap ${spacing.to_str()}", state: Normal }),
 					nodes: [marker(context.theme, center)],
 					lines: grid_lines(context.theme, { center, spacing }),
 				}
@@ -52,13 +53,10 @@ Placement :: { spacing : F32 }.{
 
 grids : List({ id : U64, size : F32 })
 grids = [
-	{ id: 2, size: 0.5 },
-	{ id: 3, size: 1.0 },
-	{ id: 4, size: 2.0 },
+	{ id: PanelId.grids.half, size: 0.5 },
+	{ id: PanelId.grids.one, size: 1.0 },
+	{ id: PanelId.grids.two, size: 2.0 },
 ]
-
-snap_id : U64
-snap_id = 5
 
 target : Vec3.Vec3, F32 -> Vec3.Vec3
 target = |pos, spacing| {
@@ -105,7 +103,7 @@ expect {
 	prefab = { name: "prefab/village", groups: [] }
 	ignored = |selection| {
 		context = { prefab, selection, theme: Editor.dark }
-		model.step({ context, input: [Clicked(snap_id)] }).commands.is_empty() and model.view(context).nodes.is_empty()
+		model.step({ context, input: [Clicked(PanelId.snap)] }).commands.is_empty() and model.view(context).nodes.is_empty()
 	}
 	ignored(NoSelection) and ignored(Selected([11]))
 }

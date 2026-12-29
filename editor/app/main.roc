@@ -10,6 +10,7 @@ app [init, launch, loaded, step, view] {
 import EditorOutline
 import Groups
 import Placement
+import PanelId
 import Panes
 import Preview
 import Saves
@@ -163,8 +164,8 @@ open_prefab = |{ system, manifest, project, theme }, destination| {
 		facts: Groups.read(manifest, authored_prefab(manifest, prefab.name)),
 		roots: Groups.roots(manifest, prefab.name),
 		camera: match document {
-			Root => overview(manifest, prefab.name)
-			Source(_) => source_view(Prefab.nodes(manifest, prefab.name))
+			Root => ScenePane.overview(manifest, prefab.name)
+			Source(_) => ScenePane.source_view(Prefab.nodes(manifest, prefab.name))
 		},
 		document,
 	}
@@ -185,62 +186,6 @@ authored_prefab = |manifest, name| {
 		},
 	)
 	{ name, groups }
-}
-
-# The Root from above. A Prefab that is smaller than the wide view gets a
-# nearer camera on the middle of its Draws.
-overview : Manifest, Str -> Vocabulary.Camera
-overview = |manifest, name| {
-	draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
-		|placed| match placed.node.kind {
-			Draw(_) => Ok(placed.pos)
-			_ => Err(Other)
-		},
-	)
-	wide = { target: { x: 0.0, y: 1.0, z: -5.0 }, arm: { x: 6.0, y: 23.0, z: 31.0 } }
-	{ target, arm } = match draws {
-		[] => wide
-		[first, ..] => {
-			low = draws.fold(first, |a, b| { x: F32.min(a.x, b.x), y: F32.min(a.y, b.y), z: F32.min(a.z, b.z) })
-			high = draws.fold(first, |a, b| { x: F32.max(a.x, b.x), y: F32.max(a.y, b.y), z: F32.max(a.z, b.z) })
-			reach = F32.max(high.x - low.x, high.z - low.z) / 2.0
-			if reach > 15.0 {
-				wide
-			} else {
-				{ target: Vec3.scale(Vec3.add(low, high), 0.5), arm: Vec3.scale(wide.arm, 0.5 + reach / 30.0) }
-			}
-		}
-	}
-	{ ..Scene.empty.camera, target, eye: Vec3.add(target, arm) }
-}
-
-# A source can keep the coordinates of the Prefab that places it, so aim at
-# its authored box and not at its origin.
-source_view : List(Vocabulary.PrefabNode) -> Vocabulary.Camera
-source_view = |nodes| close_up(
-	nodes.find_first(
-		|node| match node.kind {
-			Collider(Box(_)) => True
-			_ => False
-		},
-	).map_ok(|node| node.pos) ?? Prefab.identity.pos,
-)
-
-close_up : Vec3.Vec3 -> Vocabulary.Camera
-close_up = |center| {
-	target = { ..center, y: center.y + 1.0 }
-	{
-		..Scene.empty.camera,
-		target,
-		eye: Vec3.add(
-			target,
-			{
-				x: 10.0,
-				y: 6.0,
-				z: 13.0,
-			},
-		),
-	}
 }
 
 pane_context : Model -> Panes.Context
@@ -376,7 +321,7 @@ view = |model| {
 	}
 	base = match model.controls.framing {
 		Whole => model.camera
-		OneGroup(_, center) => close_up(center)
+		OneGroup(_, center) => ScenePane.close_up(center)
 	}
 	{
 		..Scene.empty,
@@ -560,7 +505,7 @@ click = |model, text| click_nth(model, { text, index: 0 })
 click_nth : Model, { text : Str, index : U64 } -> Try(Model, [NotFound])
 click_nth = |model, { text, index }| {
 	# The Tree's list has an id for its scroll, and a click on it does nothing.
-	found = labels(view(model).ui, 0).keep_if(|item| item.id != 0 and item.id != Panes.tree_id and item.text == text)
+	found = labels(view(model).ui, 0).keep_if(|item| item.id != 0 and item.id != PanelId.tree and item.text == text)
 	button = found.get(index) ? |_| NotFound
 	Ok(tap(model, [button.id]))
 }
@@ -578,11 +523,11 @@ press : Vocabulary.Input
 press = { ..still, pointer: { ..Input.empty.pointer, pressed: [0], released: [0] } }
 
 # The rail draws Images, so a test names its buttons by id.
-move_mode = 11
+move_mode = PanelId.modes.move
 
-rotate_mode = 12
+rotate_mode = PanelId.modes.rotate
 
-scale_mode = 13
+scale_mode = PanelId.modes.scale
 
 with_house_a : U64 -> Try(Model, [NotFound])
 with_house_a = |mode| Ok(tap(click(opened, "HouseA")?, [mode]))
@@ -719,7 +664,7 @@ expect {
 ## A small Prefab gets a nearer camera on its middle than one that fills the wide view.
 expect {
 	at = |x| { ..wall, path: [x.to_u64_wrap()], pos: { x, y: 0.0, z: 2.0 } }
-	seen = |xs| overview(assets.map(|entry| if (entry.name == village) { ..entry, content: Prefab(xs.map(at)) } else entry), village)
+	seen = |xs| ScenePane.overview(assets.map(|entry| if (entry.name == village) { ..entry, content: Prefab(xs.map(at)) } else entry), village)
 	small = seen([4.0, 10.0])
 	large = seen([0.0, 90.0])
 	distance = |camera| Vec3.length(Vec3.sub(camera.eye, camera.target))
@@ -871,7 +816,7 @@ expect {
 expect {
 	selected = click(opened, "HouseA")?
 	steps = [
-		10,
+		PanelId.modes.select,
 		move_mode,
 		rotate_mode,
 		scale_mode,
@@ -1021,10 +966,10 @@ hold_handle = |x, pressed| { ..still, pointer: { ..Input.empty.pointer, x, y: 50
 drag_handle : Model, F32 -> Try({ held : Model, after : Model }, [NotFound])
 drag_handle = |model, x| {
 	row = labels(view(model).ui, 0).find_first(|item| item.text == "HouseB")?
-	start = tap_with(model, { input: hold_handle(294.0, [0]), over: [Panes.split_id] }).model
-	held = tap_with(start, { input: hold_handle(x, []), over: [row.id, Panes.tree_id] }).model
+	start = tap_with(model, { input: hold_handle(294.0, [0]), over: [PanelId.split] }).model
+	held = tap_with(start, { input: hold_handle(x, []), over: [row.id, PanelId.tree] }).model
 	let_go = { ..still, pointer: { ..Input.empty.pointer, x, y: 500.0, released: [0] } }
-	Ok({ held, after: tap_with(held, { input: let_go, over: [row.id, Panes.tree_id] }).model })
+	Ok({ held, after: tap_with(held, { input: let_go, over: [row.id, PanelId.tree] }).model })
 }
 
 ## A drag of the handle resizes the Tree and moves the framing to the new Scene pane, in the same step and after it. It keeps the selection and the camera's target.
