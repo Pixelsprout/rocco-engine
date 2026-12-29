@@ -102,6 +102,7 @@ Floating_Tag :: Roc_VocabularyElement_Panel_0_Floating_Tag
 Float_Config :: Roc_VocabularyElement_Panel_0_Floating_Float
 Attach_Point :: Roc_VocabularyElement_Panel_0_Floating_Float_Attach
 Float_To :: Roc_VocabularyElement_Panel_0_Floating_Float_To
+Panel_Border :: Roc_VocabularyElement_Panel_0_Border
 Overflow :: Roc_VocabularyElement_Panel_0_Overflow
 Overflow_Tag :: Roc_VocabularyElement_Panel_0_Overflow_Tag
 Panel_Image :: Roc_VocabularyElement_Panel_0_Image
@@ -116,6 +117,7 @@ Image_Filter :: Roc_VocabularyElement_Panel_0_Image_Show_0_Filter
 Image_Fit :: Roc_VocabularyElement_Panel_0_Image_Show_1
 Text :: Roc_VocabularyElement_Text
 Text_Wrap :: Roc_VocabularyElement_Text_Wrap
+Text_Font :: Roc_VocabularyElement_Text_Font
 
 Emitter :: Roc_VocabularyNode_Emitter
 Particle_Blend :: Roc_VocabularyNode_Emitter_Blend

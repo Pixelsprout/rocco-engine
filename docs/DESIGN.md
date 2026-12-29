@@ -422,6 +422,7 @@ such as `Row` for `LEFT_TO_RIGHT`:
 | `child_align` | `{ x, y }`, each `Start`, `Center` or `End` | `Start`, `Start` |
 | `background` | an `Rgba` | alpha 0, so nothing draws |
 | `radius` | one corner radius for all four corners | 0 |
+| `border` | `{ width, color }`, a line inside the edges | width 0, so nothing draws |
 | `overflow` | `Visible`, `Clip`, or `Scroll({ x, y })` | `Visible` |
 | `floating` | `NoFloat`, or `Float({ to, attach, on, offset })` | `NoFloat` |
 | `image` | `NoImage`, or `Show(Image, [Stretch, Fit])` | `NoImage` |
@@ -492,13 +493,18 @@ interpolate. It changes once per fixed step. Text strings
 point into the current Scene, which lives for the frame, so the host copies
 no string. Decision.
 
-The host measures text with its one baked font, in a plain procedure that
-Clay calls back. The font id is always 0. The font is an SDF atlas of ASCII
-32 to 126 from Atkinson Hyperlegible (OFL). A Font step in
-`scripts/build.roc` runs an Odin bake tool that uses `vendor:stb/truetype`.
+The host measures text with its baked fonts, in a plain procedure that
+Clay calls back. Clay's font id is the tag of the Text's `font`. One SDF
+atlas holds ASCII 32 to 126 of three OFL fonts: Atkinson Hyperlegible
+Regular, the default, JetBrains Mono Medium and Space Grotesk Medium. One
+atlas keeps text in two fonts in one draw. The bake scales each font so that
+its ascent and descent fill the bake size, so a `size` is a line height in
+every font. Space Grotesk and JetBrains Mono each have one weight. At 11 to
+13 CSS pixels, their Medium in the SDF shader looks like the Regular of a
+browser on macOS. A Font step in `scripts/build.roc` runs an Odin bake tool that uses `vendor:stb/truetype`.
 The tool writes `engine/font_baked.odin`, which is committed. If the tool
 cannot run, the committed file stays, as for `engine/shader_basic.odin`.
-The `font-table` step copies the advances and the kern pairs into
+The `font-table` step copies each font's advances and the kern pairs into
 `packages/ui/Font.roc`, so Roc measures with the same numbers. `Ui.wrap`
 copies Clay's `Words` rule. An Odin test and `packages/ui/TextCorpus.roc`
 check both sides against one corpus.
@@ -506,16 +512,16 @@ check both sides against one corpus.
 The host draws Clay's render commands inside the Main pass, after the sky.
 The UI pipeline has no depth test and no depth write. It blends by alpha
 and uses sample count 4. Every rectangle and glyph goes into one dynamic
-vertex buffer per frame, sized at init for 16384 quads. Rectangles, glyphs
-and Images share one program. The font atlas binds in the first texture
+vertex buffer per frame, sized at init for 16384 quads. Rectangles, borders,
+glyphs and Images share one program. The font atlas binds in the first texture
 slot for the whole UI, and an Image binds in the second, with the Linear or
 Nearest sampler of its `filter`. Each quad carries its kind and, for an
 Image, its id and filter. The UI makes one draw for each run of quads with
-one scissor rect and one Image. Rectangles and glyphs bind no Image, so
-they join any run. A UI with no clip and one Image, or none, is one draw
+one scissor rect and one Image. The other quads bind no Image, so they
+join any run. A UI with no clip and one Image, or none, is one draw
 call. Each scissor change, and each change of Image or filter, adds one
 draw. A `ui` program in `engine/shaders/basic.glsl` draws rounded
-rectangles, SDF glyphs and Images with `smoothstep`. An Image texel is
+rectangles and their borders, SDF glyphs and Images with `smoothstep`. An Image texel is
 sRGB, so the sample is linear, and the tint multiplies it. The glyph edge is `0.7071`
 times the length of the screen-space gradient of the distance, so it covers
 about one pixel. `ui_push_text` rounds each line origin to whole physical

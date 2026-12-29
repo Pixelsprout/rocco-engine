@@ -351,7 +351,7 @@ What a Panel does with children past its edges: `Visible`, `Clip` or `Scroll`.
 _Avoid_: scroll view, viewport, mask
 
 **Text**:
-An Element that draws one string in the engine's font.
+An Element that draws one string in one of the engine's fonts.
 _Avoid_: label, string, glyph run
 
 **Ui.Node**:

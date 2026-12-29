@@ -426,6 +426,11 @@ Vocabulary := [].{
 	##   logs once and uses the first Panel.
 	## - `direction`: lays out the children in a `Row` or a `Col`.
 	## - `radius`: the corner radius.
+	## - `border`: a line inside the Panel's edges that follows `radius`. The host
+	##   rounds `width` to whole pixels, after the DPI scale. It draws over the
+	##   background, the Image and the children, and takes no room in the
+	##   layout, so give the Panel a `pad` of at least the width. A `width` of 0
+	##   draws none.
 	## - `overflow`: `Visible` draws the children past the edges. `Clip` cuts
 	##   them at the Panel edges. `Scroll` cuts them and moves them by the
 	##   offset, so a negative `y` shows later content. A `Scroll` Panel needs a
@@ -440,12 +445,16 @@ Vocabulary := [].{
 	##   children, cut by `radius`. `Stretch` fills the Panel. `Fit` keeps the
 	##   region's shape and centres it in the Panel. The Image does not size
 	##   the Panel. `NoImage` draws none.
-	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit])] }
+	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : { width : F32, color : Rgba }, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit])] }
 
-	## One string in the engine's font, at a size in logical pixels and a
+	## One string in one of the engine's fonts, at a size in logical pixels and a
 	## colour. The names and the defaults are Clay's. The layout measures it. With `wrap` set to `Words`, the layout
 	## breaks lines between words. With `None`, it does not break lines.
-	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None] }
+	##
+	## `size` is the height of a line in every font. The default `font` is
+	## `AtkinsonHyperlegible`. In `JetBrainsMono` every character has the same
+	## width. `SpaceGrotesk` is a medium weight for the UI of a tool.
+	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None], font : [AtkinsonHyperlegible, JetBrainsMono, SpaceGrotesk] }
 
 	## One part of the UI tree. Write the tags directly.
 	##

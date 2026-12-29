@@ -3,37 +3,84 @@
 import Ui
 
 TextCorpus := [].{
-	Case : { text : Str, size : F32, width : F32, measured : { width : F32, height : F32 }, lines : List(Str) }
+	Case : { text : Str, font : [AtkinsonHyperlegible, JetBrainsMono, SpaceGrotesk], size : F32, width : F32, measured : { width : F32, height : F32 }, lines : List(Str) }
+
+	text_of : Case -> Ui.Text
+	text_of = |c| { ..Ui.label(c.text), font: c.font, size: c.size }
 
 	cases : List(Case)
 	cases = [
-		{ text: "A", size: 32.0, width: 100.0, measured: { width: 16.154839, height: 32.0 }, lines: ["A"] },
-		{ text: "AV To Ty", size: 32.0, width: 1000.0, measured: { width: 95.97419, height: 32.0 }, lines: ["AV To Ty"] },
-		{ text: "Hello world", size: 24.0, width: 1000.0, measured: { width: 94.60645, height: 24.0 }, lines: ["Hello world"] },
-		{ text: "Hello world", size: 24.0, width: 80.0, measured: { width: 94.60645, height: 24.0 }, lines: ["Hello", "world"] },
-		{ text: "The quick brown fox jumps over the lazy dog", size: 18.0, width: 120.0, measured: { width: 282.78867, height: 18.0 }, lines: ["The quick brown", "fox jumps over", "the lazy dog"] },
-		{ text: "04:41 owner.report owner-P2 if the reviewer finds a problem in the diff, fix it on branch phase3-hud-cut in a new commit", size: 18.0, width: 420.0, measured: { width: 765.36316, height: 18.0 }, lines: ["04:41 owner.report owner-P2 if the reviewer finds a problem in", "the diff, fix it on branch phase3-hud-cut in a new commit"] },
-		{ text: "Supercalifragilistic is long", size: 16.0, width: 40.0, measured: { width: 146.63225, height: 16.0 }, lines: ["Supercalifragilistic ", "is long"] },
-		{ text: "two  spaces  here", size: 20.0, width: 60.0, measured: { width: 123.80645, height: 20.0 }, lines: ["two ", "spaces ", "here"] },
-		{ text: "trailing space ", size: 20.0, width: 1000.0, measured: { width: 100.08064, height: 20.0 }, lines: ["trailing space "] },
-		{ text: "trailing space ", size: 20.0, width: 70.0, measured: { width: 100.08064, height: 20.0 }, lines: ["trailing", "space "] },
-		{ text: "line one\nline two", size: 20.0, width: 1000.0, measured: { width: 119.03224, height: 20.0 }, lines: ["line one", "line two"] },
-		{ text: "a\n\nb", size: 20.0, width: 1000.0, measured: { width: 34.387096, height: 20.0 }, lines: ["a", "", "b"] },
-		{ text: "naïve café über", size: 20.0, width: 60.0, measured: { width: 112.16129, height: 20.0 }, lines: ["naïve", "café", "über"] },
-		{ text: "Tab\there", size: 20.0, width: 1000.0, measured: { width: 65.580635, height: 20.0 }, lines: ["Tab\there"] },
-		{ text: "WWWWWWWW MMMMMMMM", size: 18.0, width: 100.0, measured: { width: 196.83868, height: 18.0 }, lines: ["WWWWWWWW ", "MMMMMMMM"] },
-		{ text: "To Vo Ty", size: 13.0, width: 30.0, measured: { width: 38.42339, height: 13.0 }, lines: ["To Vo", "Ty"] },
-		{ text: "Large text wraps", size: 48.0, width: 200.0, measured: { width: 280.8, height: 48.0 }, lines: ["Large text", "wraps"] },
-		{ text: "one two", size: 20.0, width: 55.415, measured: { width: 55.419353, height: 20.0 }, lines: ["one two"] },
-		{ text: "one two", size: 20.0, width: 55.4, measured: { width: 55.419353, height: 20.0 }, lines: ["one", "two"] },
+		{ text: "A", font: AtkinsonHyperlegible, size: 32.0, width: 100.0, measured: { width: 16.154839, height: 32.0 }, lines: ["A"] },
+		{ text: "AV To Ty", font: AtkinsonHyperlegible, size: 32.0, width: 1000.0, measured: { width: 95.97419, height: 32.0 }, lines: ["AV To Ty"] },
+		{ text: "Hello world", font: AtkinsonHyperlegible, size: 24.0, width: 1000.0, measured: { width: 94.60645, height: 24.0 }, lines: ["Hello world"] },
+		{ text: "Hello world", font: AtkinsonHyperlegible, size: 24.0, width: 80.0, measured: { width: 94.60645, height: 24.0 }, lines: ["Hello", "world"] },
+		{ text: "The quick brown fox jumps over the lazy dog", font: AtkinsonHyperlegible, size: 18.0, width: 120.0, measured: { width: 282.78867, height: 18.0 }, lines: ["The quick brown", "fox jumps over", "the lazy dog"] },
+		{ text: "04:41 owner.report owner-P2 if the reviewer finds a problem in the diff, fix it on branch phase3-hud-cut in a new commit", font: AtkinsonHyperlegible, size: 18.0, width: 420.0, measured: { width: 765.36316, height: 18.0 }, lines: ["04:41 owner.report owner-P2 if the reviewer finds a problem in", "the diff, fix it on branch phase3-hud-cut in a new commit"] },
+		{ text: "Supercalifragilistic is long", font: AtkinsonHyperlegible, size: 16.0, width: 40.0, measured: { width: 146.63225, height: 16.0 }, lines: ["Supercalifragilistic ", "is long"] },
+		{ text: "two  spaces  here", font: AtkinsonHyperlegible, size: 20.0, width: 60.0, measured: { width: 123.80645, height: 20.0 }, lines: ["two ", "spaces ", "here"] },
+		{ text: "trailing space ", font: AtkinsonHyperlegible, size: 20.0, width: 1000.0, measured: { width: 100.08064, height: 20.0 }, lines: ["trailing space "] },
+		{ text: "trailing space ", font: AtkinsonHyperlegible, size: 20.0, width: 70.0, measured: { width: 100.08064, height: 20.0 }, lines: ["trailing", "space "] },
+		{ text: "line one\nline two", font: AtkinsonHyperlegible, size: 20.0, width: 1000.0, measured: { width: 119.03224, height: 20.0 }, lines: ["line one", "line two"] },
+		{ text: "a\n\nb", font: AtkinsonHyperlegible, size: 20.0, width: 1000.0, measured: { width: 34.387096, height: 20.0 }, lines: ["a", "", "b"] },
+		{ text: "naïve café über", font: AtkinsonHyperlegible, size: 20.0, width: 60.0, measured: { width: 112.16129, height: 20.0 }, lines: ["naïve", "café", "über"] },
+		{ text: "Tab\there", font: AtkinsonHyperlegible, size: 20.0, width: 1000.0, measured: { width: 65.580635, height: 20.0 }, lines: ["Tab\there"] },
+		{ text: "WWWWWWWW MMMMMMMM", font: AtkinsonHyperlegible, size: 18.0, width: 100.0, measured: { width: 196.83868, height: 18.0 }, lines: ["WWWWWWWW ", "MMMMMMMM"] },
+		{ text: "To Vo Ty", font: AtkinsonHyperlegible, size: 13.0, width: 30.0, measured: { width: 38.42339, height: 13.0 }, lines: ["To Vo", "Ty"] },
+		{ text: "Large text wraps", font: AtkinsonHyperlegible, size: 48.0, width: 200.0, measured: { width: 280.8, height: 48.0 }, lines: ["Large text", "wraps"] },
+		{ text: "one two", font: AtkinsonHyperlegible, size: 20.0, width: 55.415, measured: { width: 55.419353, height: 20.0 }, lines: ["one two"] },
+		{ text: "one two", font: AtkinsonHyperlegible, size: 20.0, width: 55.4, measured: { width: 55.419353, height: 20.0 }, lines: ["one", "two"] },
+		{ text: "A", font: JetBrainsMono, size: 32.0, width: 100.0, measured: { width: 14.545454, height: 32.0 }, lines: ["A"] },
+		{ text: "AV To Ty", font: JetBrainsMono, size: 32.0, width: 1000.0, measured: { width: 116.36364, height: 32.0 }, lines: ["AV To Ty"] },
+		{ text: "Hello world", font: JetBrainsMono, size: 24.0, width: 1000.0, measured: { width: 120.0, height: 24.0 }, lines: ["Hello world"] },
+		{ text: "Hello world", font: JetBrainsMono, size: 24.0, width: 80.0, measured: { width: 120.0, height: 24.0 }, lines: ["Hello", "world"] },
+		{ text: "The quick brown fox jumps over the lazy dog", font: JetBrainsMono, size: 18.0, width: 120.0, measured: { width: 351.8181, height: 18.0 }, lines: ["The quick", "brown fox", "jumps over", "the lazy dog"] },
+		{ text: "04:41 owner.report owner-P2 if the reviewer finds a problem in the diff, fix it on branch phase3-hud-cut in a new commit", font: JetBrainsMono, size: 18.0, width: 420.0, measured: { width: 981.81714, height: 18.0 }, lines: ["04:41 owner.report owner-P2 if the reviewer finds", "a problem in the diff, fix it on branch", "phase3-hud-cut in a new commit"] },
+		{ text: "Supercalifragilistic is long", font: JetBrainsMono, size: 16.0, width: 40.0, measured: { width: 203.63629, height: 16.0 }, lines: ["Supercalifragilistic ", "is long"] },
+		{ text: "two  spaces  here", font: JetBrainsMono, size: 20.0, width: 60.0, measured: { width: 154.54546, height: 20.0 }, lines: ["two ", "spaces ", " here"] },
+		{ text: "trailing space ", font: JetBrainsMono, size: 20.0, width: 1000.0, measured: { width: 136.36365, height: 20.0 }, lines: ["trailing space "] },
+		{ text: "trailing space ", font: JetBrainsMono, size: 20.0, width: 70.0, measured: { width: 136.36365, height: 20.0 }, lines: ["trailing ", "space "] },
+		{ text: "line one\nline two", font: JetBrainsMono, size: 20.0, width: 1000.0, measured: { width: 154.54546, height: 20.0 }, lines: ["line one", "line two"] },
+		{ text: "a\n\nb", font: JetBrainsMono, size: 20.0, width: 1000.0, measured: { width: 36.363636, height: 20.0 }, lines: ["a", "", "b"] },
+		{ text: "naïve café über", font: JetBrainsMono, size: 20.0, width: 60.0, measured: { width: 136.36365, height: 20.0 }, lines: ["naïve", "café", "über"] },
+		{ text: "Tab\there", font: JetBrainsMono, size: 20.0, width: 1000.0, measured: { width: 72.72727, height: 20.0 }, lines: ["Tab\there"] },
+		{ text: "WWWWWWWW MMMMMMMM", font: JetBrainsMono, size: 18.0, width: 100.0, measured: { width: 139.09091, height: 18.0 }, lines: ["WWWWWWWW", "MMMMMMMM"] },
+		{ text: "To Vo Ty", font: JetBrainsMono, size: 13.0, width: 30.0, measured: { width: 47.272728, height: 13.0 }, lines: ["To", "Vo Ty"] },
+		{ text: "Large text wraps", font: JetBrainsMono, size: 48.0, width: 200.0, measured: { width: 349.0909, height: 48.0 }, lines: ["Large", "text", "wraps"] },
+		{ text: "one two", font: JetBrainsMono, size: 20.0, width: 55.415, measured: { width: 63.636364, height: 20.0 }, lines: ["one", "two"] },
+		{ text: "one two", font: JetBrainsMono, size: 20.0, width: 55.4, measured: { width: 63.636364, height: 20.0 }, lines: ["one", "two"] },
+		{ text: "A", font: SpaceGrotesk, size: 32.0, width: 100.0, measured: { width: 15.849529, height: 32.0 }, lines: ["A"] },
+		{ text: "AV To Ty", font: SpaceGrotesk, size: 32.0, width: 1000.0, measured: { width: 97.228836, height: 32.0 }, lines: ["AV To Ty"] },
+		{ text: "Hello world", font: SpaceGrotesk, size: 24.0, width: 1000.0, measured: { width: 99.81818, height: 24.0 }, lines: ["Hello world"] },
+		{ text: "Hello world", font: SpaceGrotesk, size: 24.0, width: 80.0, measured: { width: 99.81818, height: 24.0 }, lines: ["Hello", "world"] },
+		{ text: "The quick brown fox jumps over the lazy dog", font: SpaceGrotesk, size: 18.0, width: 120.0, measured: { width: 304.8715, height: 18.0 }, lines: ["The quick brown", "fox jumps over", "the lazy dog"] },
+		{ text: "04:41 owner.report owner-P2 if the reviewer finds a problem in the diff, fix it on branch phase3-hud-cut in a new commit", font: SpaceGrotesk, size: 18.0, width: 420.0, measured: { width: 817.7162, height: 18.0 }, lines: ["04:41 owner.report owner-P2 if the reviewer finds a problem", "in the diff, fix it on branch phase3-hud-cut in a new commit"] },
+		{ text: "Supercalifragilistic is long", font: SpaceGrotesk, size: 16.0, width: 40.0, measured: { width: 157.00311, height: 16.0 }, lines: ["Supercalifragilistic ", "is long"] },
+		{ text: "two  spaces  here", font: SpaceGrotesk, size: 20.0, width: 60.0, measured: { width: 132.6489, height: 20.0 }, lines: ["two ", "spaces", " here"] },
+		{ text: "trailing space ", font: SpaceGrotesk, size: 20.0, width: 1000.0, measured: { width: 107.33543, height: 20.0 }, lines: ["trailing space "] },
+		{ text: "trailing space ", font: SpaceGrotesk, size: 20.0, width: 70.0, measured: { width: 107.33543, height: 20.0 }, lines: ["trailing", "space "] },
+		{ text: "line one\nline two", font: SpaceGrotesk, size: 20.0, width: 1000.0, measured: { width: 128.27585, height: 20.0 }, lines: ["line one", "line two"] },
+		{ text: "a\n\nb", font: SpaceGrotesk, size: 20.0, width: 1000.0, measured: { width: 36.974922, height: 20.0 }, lines: ["a", "", "b"] },
+		{ text: "naïve café über", font: SpaceGrotesk, size: 20.0, width: 60.0, measured: { width: 120.987465, height: 20.0 }, lines: ["naïve", "café", "über"] },
+		{ text: "Tab\there", font: SpaceGrotesk, size: 20.0, width: 1000.0, measured: { width: 69.749214, height: 20.0 }, lines: ["Tab\there"] },
+		{ text: "WWWWWWWW MMMMMMMM", font: SpaceGrotesk, size: 18.0, width: 100.0, measured: { width: 202.23195, height: 18.0 }, lines: ["WWWWWWWW ", "MMMMMMMM"] },
+		{ text: "To Vo Ty", font: SpaceGrotesk, size: 13.0, width: 30.0, measured: { width: 39.774292, height: 13.0 }, lines: ["To Vo", "Ty"] },
+		{ text: "Large text wraps", font: SpaceGrotesk, size: 48.0, width: 200.0, measured: { width: 307.52347, height: 48.0 }, lines: ["Large text", "wraps"] },
+		{ text: "one two", font: SpaceGrotesk, size: 20.0, width: 55.415, measured: { width: 61.567398, height: 20.0 }, lines: ["one", "two"] },
+		{ text: "one two", font: SpaceGrotesk, size: 20.0, width: 55.4, measured: { width: 61.567398, height: 20.0 }, lines: ["one", "two"] },
 	]
 }
 
-## Ui.measure gives the host's font_measure numbers for every corpus case.
-expect TextCorpus.cases.keep_if(|c| Ui.measure(c.text, c.size) != c.measured).map(|c| c.text) == []
+## Ui.measure_text gives the host's font_measure numbers for every corpus case.
+expect TextCorpus.cases.keep_if(|c| Ui.measure_text(TextCorpus.text_of(c)) != c.measured).map(|c| c.text) == []
 
-## Ui.wrap gives Clay's lines for every corpus case.
-expect TextCorpus.cases.keep_if(|c| Ui.wrap(c.text, { size: c.size, width: c.width }) != c.lines).map(|c| c.text) == []
+## Ui.wrap_text gives Clay's lines for every corpus case.
+expect TextCorpus.cases.keep_if(|c| Ui.wrap_text(TextCorpus.text_of(c), c.width) != c.lines).map(|c| c.text) == []
 
-## Ui.fit never gives text wider than the width.
-expect TextCorpus.cases.keep_if(|c| Ui.measure(Ui.fit(c.text, { size: c.size, width: c.width }), c.size).width > c.width).map(|c| c.text) == []
+## Ui.measure gives the size in the default font.
+expect TextCorpus.cases.keep_if(|c| c.font == AtkinsonHyperlegible and Ui.measure(c.text, c.size) != c.measured).map(|c| c.text) == []
+
+## Ui.wrap gives the lines of the default font.
+expect TextCorpus.cases.keep_if(|c| c.font == AtkinsonHyperlegible and Ui.wrap(c.text, { size: c.size, width: c.width }) != c.lines).map(|c| c.text) == []
+
+## Ui.fit_text never gives text wider than the width.
+expect TextCorpus.cases.keep_if(|c| Ui.measure_text(Ui.fit_text(TextCorpus.text_of(c), c.width)).width > c.width).map(|c| c.text) == []

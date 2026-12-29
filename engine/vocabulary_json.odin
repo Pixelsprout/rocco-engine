@@ -556,6 +556,8 @@ json_write_element :: proc(b: ^strings.Builder, element: ^Element) {
 		json_write_rgba(b, text.color)
 		json_key(b, "wrap")
 		json_write_tag(b, text.wrap)
+		json_key(b, "font")
+		json_write_tag(b, text.font)
 		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, '}')
@@ -592,6 +594,12 @@ json_write_panel_config :: proc(b: ^strings.Builder, config: ^Panel_Config) {
 	json_write_rgba(b, config.background)
 	json_key(b, "radius")
 	json_write_f32(b, config.radius)
+	json_key(b, "border")
+	json_key(b, "width", first = true)
+	json_write_f32(b, config.border.width)
+	json_key(b, "color")
+	json_write_rgba(b, config.border.color)
+	strings.write_byte(b, '}')
 	json_key(b, "overflow")
 	switch config.overflow.tag {
 	case .Visible, .Clip:
