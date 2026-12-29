@@ -307,6 +307,12 @@ Ui := [].{
 	fit_text : Text, F32 -> Text
 	fit_text = |text, width| { ..text, str: fit_str(text, width) }
 
+	## `fit_text`, but it cuts the start of the `str` and puts the `...` there.
+	## Use it for a path, whose end says the most:
+	## `Text(Ui.fit_text_start(Ui.text_in(theme.fonts.code, { str: path, size: Small, color: theme.detail_text }), 240.0))`
+	fit_text_start : Text, F32 -> Text
+	fit_text_start = |text, width| { ..text, str: fit_str_start(text, width) }
+
 	## The lines that the host draws for a `Words` Text of `text` at `size` in
 	## the default font, in a Panel whose room for the text is `width`: the
 	## Panel width minus its padding. The host breaks lines at spaces and
@@ -353,6 +359,38 @@ fit_str = |{ str: text, size, font, .. }, width| {
 				Ok(prefix) => "${prefix}..."
 				Err(_) => crash "Ui.fit: a cut at a character start is valid UTF-8"
 			}
+	}
+}
+
+# The rest of the line after byte i is the whole line less the pen before it, so
+# one walk finds the cut.
+fit_str_start : Ui.Text, F32 -> Str
+fit_str_start = |{ str: text, size, font, .. }, width| {
+	face = Font.face(font)
+	room = width / (size / Font.bake_size)
+	bytes = text.to_utf8()
+	full = Pen.width(face, bytes)
+	if full <= room {
+		return text
+	}
+	dots = ['.', '.', '.'].fold(Pen.start(face), Pen.byte)
+	if dots.x() > room {
+		return ""
+	}
+	{ kept, .. } = bytes.fold_with_index_until(
+		{ pen: Pen.start(face), kept: bytes.len() },
+		|{ pen, kept: last }, byte, index| {
+			rest = dots.kerned(byte).x() + full - pen.kerned(byte).x()
+			if !Pen.is_inside(byte) and byte != ' ' and rest <= room {
+				Break({ pen, kept: index })
+			} else {
+				Continue({ pen: pen.byte(byte), kept: last })
+			}
+		},
+	)
+	match Str.from_utf8(bytes.drop_first(kept)) {
+		Ok(end) => "...${end}"
+		Err(_) => crash "Ui.fit_text_start: a cut at a character start is valid UTF-8"
 	}
 }
 
@@ -570,6 +608,36 @@ expect Ui.fit("Hello", { size: 18.0, width: 1.0 }) == ""
 
 ## A cut keeps a character outside ASCII whole.
 expect Ui.fit("héllo wörld", { size: 18.0, width: Ui.measure("h?llo...", 18.0).width }) == "héllo..."
+
+## fit_text_start keeps as much of the end as the width holds, in the font of the text. No space follows the dots, and a character outside ASCII stays whole.
+expect {
+	code = |str| Ui.text_in(Ui.dark.fonts.code, { str, size: Small, color: Ui.dark.text })
+	cut = |{ str, room }| Ui.fit_text_start(code(str), Ui.measure_text(code(room)).width + 0.1).str
+	cases = [
+		{ str: "/home/pip/games", room: "/home/pip/games" },
+		{ str: "/home/pip/games", room: "...pip/games" },
+		{ str: "/home/pip games", room: "... games" },
+		{ str: "/home/h\u(e9)llo", room: "...h?llo" },
+		{ str: "/home/h\u(e9)llo", room: "...?llo" },
+		{ str: "/home/pip", room: "..." },
+		{ str: "/home/pip", room: ".." },
+	]
+	cases.map(cut) == ["/home/pip/games", "...pip/games", "...games", "...héllo", "...éllo", "...", ""]
+}
+
+## A cut at the start fits its width in a font with kerns, and one more character would not.
+expect {
+	text = Ui.text_in(Ui.dark.fonts.text, { str: "/home/pip/games/AVATAR/To the Tower", size: Body, color: Ui.dark.text })
+	width = |str| Ui.measure_text({ ..text, str }).width
+	[60.0, 90.0, 120.0, 180.0].all(
+		|room| {
+			cut = Ui.fit_text_start(text, room).str
+			kept = cut.drop_prefix("...")
+			more = text.str.drop_suffix(kept).to_utf8().take_last(1)
+			text.str.ends_with(kept) and width(cut) <= room + 0.01 and (more == [' '] or width("...${Str.from_utf8_lossy(more)}${kept}") > room)
+		},
+	)
+}
 
 ## The Agent Town feed line fits the width it is cut to.
 expect {

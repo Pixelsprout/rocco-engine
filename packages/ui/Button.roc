@@ -80,6 +80,24 @@ Button :: { hover : Widget.Target, press : [Up, Down(Widget.Target)] }.{
 		}
 	}
 
+	## The Panel of one thing in a list or a grid that has one chosen, such as a
+	## card or a row. Tag the list with an id of its own and give that id the
+	## focus, so the arrows can move the choice.
+	##
+	## - `Idle`: `panel` with no focus.
+	## - `Chosen`: a border of 2 pixels in `theme.accent`, also under the pointer.
+	## - `Focused`: `Chosen` while the list has the focus. `theme.focus` fills it.
+	choice : Button, { id : U64, width : Ui.Sizing, theme : Ui.Theme, state : [Idle, Chosen, Focused] } -> Ui.PanelConfig
+	choice = |buttons, { id, width, theme, state }| {
+		config = buttons.panel({ id, width, theme, focus: Focus.none })
+		border = { width: 2.0, color: theme.accent }
+		match state {
+			Idle => config
+			Chosen => { ..config, border }
+			Focused => { ..config, border, background: theme.focus }
+		}
+	}
+
 	## The UI theme that draws a button with a `Look`. Give it to `panel` or
 	## `view`: `buttons.view({ id, label, width, focus, theme: Button.themed(theme, Raised) })`.
 	themed : Ui.Theme, Look -> Ui.Theme
@@ -194,6 +212,23 @@ expect {
 	{ accent, focus, on_accent, .. } = Ui.dark
 	plain = Ui.default_panel.border
 	[Flat, Raised, Active].map(focused) == [(focus, plain), (focus, plain), (accent, { width: 2.0, color: on_accent })]
+}
+
+## A choice shows three states that differ also under the pointer, and the accent border reads on both fills.
+expect {
+	hovered = Button.idle.update({ input: Seam.input, results: over([7]) }).buttons
+	looks = |theme| [Button.idle, hovered].map(
+		|buttons| [Idle, Chosen, Focused].map(
+			|state| {
+				config = buttons.choice({ id: 7, width: Ui.grow, theme, state })
+				(config.background, config.border.color)
+			},
+		),
+	)
+	{ accent, button, focus, hover, .. } = Ui.dark
+	none = Ui.default_panel.border.color
+	reads = [Ui.dark, Ui.light].all(|theme| Ui.contrast(theme.accent, theme.focus) >= 3.0 and Ui.contrast(theme.detail_text, theme.focus) >= 4.5)
+	(looks(Ui.dark), reads) == ([[(button, none), (button, accent), (focus, accent)], [(hover, none), (hover, accent), (focus, accent)]], True)
 }
 
 ## A tool is as wide as its label. The label of an active one is readable on the accent.

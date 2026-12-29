@@ -30,7 +30,7 @@ PropertiesCard := [].{
 	AxisField : { kind : [Position, Rotation, Scale], field : NumberField.Field, edit : F32 -> Properties.Edit }
 
 	name_field : Editor.Group, Ui.Theme -> TextField.Field
-	name_field = |{ path, name, .. }, ui| { id: PanelId.of(path, Name), text: name, width: SideCard.inner_width(ui) }
+	name_field = |{ path, name, .. }, ui| { id: PanelId.of(path, Name), text: name, placeholder: "", width: SideCard.inner_width(ui) }
 
 	## The nine fields in Tab order. An edit changes one axis and keeps the others.
 	axis_fields : Shown, Editor.Theme -> List(AxisField)

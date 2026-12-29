@@ -114,7 +114,7 @@ NumberField :: { line : TextLine }.{
 line_of : NumberField.Field, Ui.Theme -> TextLine.Field
 line_of = |{ id, value, label, width, .. }, theme| {
 	font = theme.fonts.code
-	{ id, text: NumberField.show(value), width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
+	{ id, text: NumberField.show(value), placeholder: "", width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
 }
 
 parse : Str, [NoLimit, AboveZero] -> Try(F32, [NotInLimit])

@@ -13,9 +13,10 @@ import Widget
 ## At most one field has the edit.
 TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : KeyRepeat, shortcut : Shortcut }.{
 
-	## `label` stands before the text. `press` says what the press that starts
+	## `label` stands before the text, and `placeholder` in the place of an
+	## empty one. `press` says what the press that starts
 	## an edit does. A double click selects a word, or all if `press` does.
-	Field : { id : U64, text : Str, label : List(Ui.Text), font : Ui.ThemeFont, width : F32, press : [PlacesCaret, SelectsAll] }
+	Field : { id : U64, text : Str, placeholder : Str, label : List(Ui.Text), font : Ui.ThemeFont, width : F32, press : [PlacesCaret, SelectsAll] }
 
 	Input(input, pointer) : { text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List([Copied, Refused, TooLarge]), held : List(U16), pressed : List(U16), pointer : { x : F32, held : List(U8), released : List(U8), ..pointer }, ..input }
 
@@ -31,6 +32,12 @@ TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : Ke
 	is_changed = |line| match line.edit {
 		Edit(typing) => typing.is_changed
 		NoEdit => False
+	}
+
+	current : TextLine, U64 -> Try(Str, [NoEdit])
+	current = |line, id| match line.edit {
+		Edit(typing) if typing.id == id => Ok(text_of(typing))
+		_ => Err(NoEdit)
 	}
 
 	cancel : TextLine -> TextLine
@@ -102,7 +109,9 @@ TextLine :: { system : Widget.System, edit : [NoEdit, Edit(Typing)], repeat : Ke
 	view = |line, { field, is_bad, buttons, focus, theme }| {
 		config = { ..FieldBox.config(theme), id: field.id, width: Fixed(field.width) }
 		slot = slot_of(field, theme)
-		content = |parts| field.label.map(|text| Text(text)).append(Panel({ ..Ui.default_panel, child_align: { x: Start, y: Center } }, parts))
+		is_empty = (line.current(field.id) ?? field.text).is_empty()
+		hint = if (is_empty and !field.placeholder.is_empty()) [Text(Ui.fit_text(Ui.text_in(field.font, { str: field.placeholder, size: Body, color: theme.detail_text }), slot.room))] else []
+		content = |parts| field.label.map(|text| Text(text)).append(Panel({ ..Ui.default_panel, child_align: { x: Start, y: Center } }, parts.concat(hint)))
 		match line.edit {
 			Edit(typing) if typing.id == field.id => {
 				is_wrong = is_bad(text_of(typing))
@@ -558,7 +567,7 @@ parts_of = |typing, { slot, theme, color, is_open }| {
 
 # An edit of `text` with the caret after `at` bytes.
 typing_at : Str, U64 -> Typing
-typing_at = |text, at| { ..start({ id: 1, text, label: [], font: Ui.dark.fonts.text, width: 120.0, press: PlacesCaret }), caret: at, anchor: at }
+typing_at = |text, at| { ..start({ id: 1, text, placeholder: "", label: [], font: Ui.dark.fonts.text, width: 120.0, press: PlacesCaret }), caret: at, anchor: at }
 
 ## The caret goes over a whole character of one, two, three or four bytes, both ways.
 expect {
