@@ -134,3 +134,5 @@ Burst_Command :: Roc_Init_Commands_Burst
 Manifest_Scatter :: Roc_Loaded_Arg2_Scatters
 Manifest_Scatter_Mesh :: Roc_Loaded_Arg2_Scatters_Meshes
 Manifest_Scatter_Point :: Roc_Loaded_Arg2_Scatters_Meshes_Points
+// rocco_web_system in scripts/web/rocco_web.c returns these numbers.
+#assert(int(Person_System.MacOS) == 0 && int(Person_System.Other) == 1 && int(Person_System.Windows) == 2)

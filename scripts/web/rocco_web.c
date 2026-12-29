@@ -92,7 +92,8 @@ EM_JS(int, rocco_web_copy, (const char *text), {
 	return took ? 1 : 0;
 });
 
-// The Roc_Init_Arg0_System of the person: 0 is MacOS, 1 is Other, 2 is Windows.
+// The person's Person_System: 0 is MacOS, 1 is Other, 2 is Windows. An #assert
+// in engine/vocabulary.odin fails the build if the enum changes.
 // An iPad has a Mac's keys, and a browser can name an iPad a Mac.
 EM_JS(uint8_t, rocco_web_system, (void), {
 	var data = navigator.userAgentData;
