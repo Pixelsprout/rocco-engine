@@ -30,11 +30,11 @@ Shell :: {
 	}
 
 	step : Shell, Input -> Step
-	step = |shell, input| step_with(shell, input, [])
+	step = |shell, input| step_with(shell, { input, extra: [] })
 
 	## Additional Mods read the same snapshot and contribute after Properties.
-	step_with : Shell, Input, List(Editor.Command) -> Step
-	step_with = |shell, input, extra| {
+	step_with : Shell, { input : Input, extra : List(Editor.Command) } -> Step
+	step_with = |shell, { input, extra }| {
 		context = shell.context
 		tree = shell.tree.step({ context, input: input.tree })
 		properties = shell.properties.step({ context, input: input.properties })

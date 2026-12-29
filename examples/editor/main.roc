@@ -206,9 +206,9 @@ step = |model, input, results, _dt| {
 		context: model.shell.view().preview,
 		input: if (model.document == Village) pointer.events else [],
 	})
-	next = model.shell.step_with(routed, placement.commands)
+	next = model.shell.step_with({ input: routed, extra: placement.commands })
 	updated = match action {
-		Open(destination) => open_prefab(model.manifest, destination)
+		Open(destination) => { ..open_prefab(model.manifest, destination), placement: model.placement }
 		Edit(_) => {
 			changes = if next.commands.is_empty() {
 				model.changes
@@ -714,9 +714,29 @@ expect {
 			_ => Err(Other)
 		},
 	)
-	expected_pos = { x: 4.0.F32, y: 2.0.F32, z: 2.0.F32 }
-	markers == [expected_pos] and
-		labels(view(snapped).ui, 0).any(|line| line.text == "4   2   2") and
-			village_changes(view(snapped)) == village_changes(view(expected)) and
-				view(again) == view(snapped)
+	changes = village_changes(view(snapped))
+	window = changes.keep_oks(
+		|change| match change {
+			Replace([11, 55], Draw(d)) => Ok(d.pos.z)
+			_ => Err(Other)
+		},
+	)
+	expected_pos = {
+		x: 4.0.F32,
+		y: 2.0.F32,
+		z: 2.0.F32,
+	}
+	displayed = labels(view(snapped).ui, 0).any(|line| line.text == "4   2   2")
+	actual =
+		\\Marker: ${Str.inspect(markers == [expected_pos])}
+		\\Properties: ${Str.inspect(displayed)}
+		\\Window: ${Str.inspect(window == [2.0])}
+		\\Matches property edits: ${Str.inspect(changes == village_changes(view(expected)))}
+		\\Repeat: ${Str.inspect(view(again) == view(snapped))}
+	actual ==
+		\\Marker: True
+		\\Properties: True
+		\\Window: True
+		\\Matches property edits: True
+		\\Repeat: True
 }
