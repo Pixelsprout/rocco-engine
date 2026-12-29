@@ -35,7 +35,6 @@ lstat :: os.lstat
 make_directory :: os.make_directory
 open :: os.open
 read :: os.read
-read_all_directory_by_path :: os.read_all_directory_by_path
 remove :: os.remove
 split_path :: os.split_path
 stem :: os.stem
@@ -104,7 +103,9 @@ write_new_file :: proc(path: string, data: []byte) -> Error {
 	return err
 }
 
-// system_windows.odin reads files with no shared temp arena.
+// system_windows.odin reads files with no shared temp arena, and folders with a
+// check first.
 when ODIN_OS != .Windows {
+	read_all_directory_by_path :: os.read_all_directory_by_path
 	read_entire_file :: os.read_entire_file
 }

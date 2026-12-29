@@ -39,6 +39,13 @@ wide_path :: proc(path: string) -> (win32.wstring, os.Error) {
 	return wide, nil
 }
 
+// core:os gives FindClose a nil handle when path is a file, and the process
+// ends there.
+read_all_directory_by_path :: proc(path: string, allocator: runtime.Allocator) -> (entries: []os.File_Info, err: os.Error) {
+	if os.is_file(path) { return nil, .Invalid_Dir }
+	return os.read_all_directory_by_path(path, allocator)
+}
+
 read_entire_file :: proc(path: string, allocator: runtime.Allocator) -> (data: []byte, err: os.Error) {
 	file := open_read(path) or_return
 	defer os.close(file)
