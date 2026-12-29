@@ -11,6 +11,7 @@ import pf.Query
 import pf.Vocabulary exposing [Command, Config, Draw, Element, Input, Manifest, Rgba, Scene, Vec3]
 import pf.QueryResults
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 import pf.Material
@@ -170,6 +171,7 @@ view = |m| {
 	cursor: Free,
 	environment: Environment.default,
 	shadow: Shadow.default,
+	debug: Debug.off,
 	post: [],
 	shader_values: [],
 	ui: elements(m),

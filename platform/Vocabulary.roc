@@ -95,7 +95,7 @@ Vocabulary := [].{
 	## - `groups`: the Groups per Scene that the host pairs to interpolate.
 	##   Above zero and at most 1048576. Past it, the host pairs the first
 	##   Groups.
-	## - `ui_quads`: UI quads per Frame. Above zero and at most 16384, the u16
+	## - `ui_quads`: UI and debug text quads per Frame. Above zero and at most 16384, the u16
 	##   index bound.
 	## - `sounds`: Sound slots. At least 2, for the reserved slot and one Sound,
 	##   and at most 65536.
@@ -547,7 +547,45 @@ Vocabulary := [].{
 	##   `step` gets their QueryResults.
 	## - `post`: ordered world effects. Disabled or invalid effects allocate no extra inputs.
 	## - `shader_values`: generated Scene-scope values. Omitted parameters use their Shader defaults.
-	Scene : { post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+	## - `debug`: lines, text and Collider wireframes that show what the game
+	##   computes. `Scene.empty` has `Debug.off`, which draws nothing.
+	Scene : { debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+
+	## What a game or a tool draws over the 3D view to see what it computes.
+	## Start from `Debug.off`. The host takes it from the current Scene, with no
+	## interpolation.
+	##
+	## - `lines`: the lines, drawn in list order. Those that test depth draw
+	##   first.
+	## - `texts`: strings at world points.
+	## - `colliders`: draw the shape of each Collider in the Scene as green
+	##   lines on top of the 3D view, at the world Pose that the Queries test.
+	##
+	## The host draws at most 16384 lines, and a Collider uses 12 for a Box, 72
+	## for a Sphere and 100 for a Capsule. `lines` come first. Past the limit,
+	## the host logs once and drops the rest.
+	Debug : { lines : List(DebugLine), texts : List(DebugText), colliders : Bool }
+
+	## One straight line between two world points.
+	##
+	## - `color`: linear. A channel can exceed 1. The line draws before bloom
+	##   and the tone map, so both change it. Fog and Lights do not.
+	## - `depth`: `Tested` hides the parts behind an opaque or masked surface.
+	##   `OnTop` shows the whole line.
+	##
+	## A line is 1.5 logical pixels wide at any distance. The host skips a line
+	## with a number that is not finite.
+	DebugLine : { from : Vec3, to : Vec3, color : Rgba, depth : [Tested, OnTop] }
+
+	## One line of text, centred on a world point.
+	##
+	## - `size`: in logical pixels at any distance.
+	## - `color`: a UI colour. The tone map does not change it.
+	##
+	## The text uses the default UI font and draws over the 3D view and under the UI. A
+	## point behind the camera draws nothing. Each character uses one of
+	## `Capacity.ui_quads`, after the UI has taken its own.
+	DebugText : { str : Str, pos : Vec3, size : F32, color : Rgba }
 
 	## A leaf Node that the host turns into Particles. Start from `Emitter.default`.
 	##

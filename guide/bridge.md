@@ -316,7 +316,7 @@ host sends it on one line, and it is split into lines here:
   "cursor":"Free",
   "environment":{"sky":0,"clear":{"r":0,"g":0,"b":0},"tone_map":"Aces","exposure":1,
    "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
-  "ui":[],"queries":[]},
+  "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false}},
  "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"scroll":[]}}}
 ```
 
@@ -395,6 +395,15 @@ first step of the [pointer](#pointer) example, bridge-echo's results are:
 ```
 {"op":"scene"}
 {"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[7],"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}}
+```
+
+The `debug` field holds the [debug drawing](scene.md#debug-drawing) of the
+Scene as the game wrote it. The reply does not list the lines that the host
+makes for the Colliders:
+
+```
+"debug":{"lines":[{"from":{"x":0,"y":1,"z":0},"to":{"x":3,"y":1,"z":0},"color":{"r":1,"g":0.8,"b":0,"a":1},"depth":"Tested"}],
+  "texts":[{"str":"sentry","pos":{"x":0,"y":1.6,"z":0},"size":16,"color":{"r":1,"g":1,"b":1,"a":1}}],"colliders":true}
 ```
 
 ## tell

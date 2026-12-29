@@ -1290,6 +1290,7 @@ Roc_Step_Commands_SavePrefab_Groups_Rot :: Roc_Init_Commands_SavePrefab_Groups_R
 Roc_Step_Commands_SavePrefab_Groups_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_Tell :: Roc_Init_Commands_Tell
 Roc_View :: struct {
+	debug: Roc_View_Debug,
 	nodes: Roc_List(Roc_VocabularyNode),
 	post: Roc_List(Roc_View_Post),
 	queries: Roc_List(Roc_View_Queries),
@@ -1301,27 +1302,93 @@ Roc_View :: struct {
 	cursor: Roc_View_Cursor,
 }
 
-#assert(size_of(Roc_View) == (264 when ROC_POINTER_64 else 200))
+#assert(size_of(Roc_View) == (320 when ROC_POINTER_64 else 228))
 #assert(align_of(Roc_View) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_View, nodes) == 0)
+#assert(offset_of(Roc_View, debug) == 0)
+#assert(size_of(type_of(Roc_View{}.debug)) == (56 when ROC_POINTER_64 else 28))
+#assert(offset_of(Roc_View, nodes) == (56 when ROC_POINTER_64 else 28))
 #assert(size_of(type_of(Roc_View{}.nodes)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_View, post) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_View, post) == (80 when ROC_POINTER_64 else 40))
 #assert(size_of(type_of(Roc_View{}.post)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_View, queries) == (48 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_View, queries) == (104 when ROC_POINTER_64 else 52))
 #assert(size_of(type_of(Roc_View{}.queries)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_View, shader_values) == (72 when ROC_POINTER_64 else 36))
+#assert(offset_of(Roc_View, shader_values) == (128 when ROC_POINTER_64 else 64))
 #assert(size_of(type_of(Roc_View{}.shader_values)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_View, ui) == (96 when ROC_POINTER_64 else 48))
+#assert(offset_of(Roc_View, ui) == (152 when ROC_POINTER_64 else 76))
 #assert(size_of(type_of(Roc_View{}.ui)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_View, camera) == (120 when ROC_POINTER_64 else 60))
+#assert(offset_of(Roc_View, camera) == (176 when ROC_POINTER_64 else 88))
 #assert(size_of(type_of(Roc_View{}.camera)) == 40)
-#assert(offset_of(Roc_View, environment) == (160 when ROC_POINTER_64 else 100))
+#assert(offset_of(Roc_View, environment) == (216 when ROC_POINTER_64 else 128))
 #assert(size_of(type_of(Roc_View{}.environment)) == 72)
-#assert(offset_of(Roc_View, shadow) == (232 when ROC_POINTER_64 else 172))
+#assert(offset_of(Roc_View, shadow) == (288 when ROC_POINTER_64 else 200))
 #assert(size_of(type_of(Roc_View{}.shadow)) == 24)
-#assert(offset_of(Roc_View, cursor) == (256 when ROC_POINTER_64 else 196))
+#assert(offset_of(Roc_View, cursor) == (312 when ROC_POINTER_64 else 224))
 #assert(size_of(type_of(Roc_View{}.cursor)) == 1)
 
+Roc_View_Debug :: struct {
+	lines: Roc_List(Roc_View_Debug_Lines),
+	texts: Roc_List(Roc_View_Debug_Texts),
+	colliders: bool,
+}
+
+#assert(size_of(Roc_View_Debug) == (56 when ROC_POINTER_64 else 28))
+#assert(align_of(Roc_View_Debug) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_View_Debug, lines) == 0)
+#assert(size_of(type_of(Roc_View_Debug{}.lines)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_View_Debug, texts) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_View_Debug{}.texts)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_View_Debug, colliders) == (48 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_View_Debug{}.colliders)) == 1)
+
+Roc_View_Debug_Lines :: struct {
+	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	from: Roc_Init_Commands_Play_At_At_Pos,
+	to: Roc_Init_Commands_Play_At_At_Pos,
+	depth: Roc_View_Debug_Lines_Depth,
+}
+
+#assert(size_of(Roc_View_Debug_Lines) == 44)
+#assert(align_of(Roc_View_Debug_Lines) == 4)
+#assert(offset_of(Roc_View_Debug_Lines, color) == 0)
+#assert(size_of(type_of(Roc_View_Debug_Lines{}.color)) == 16)
+#assert(offset_of(Roc_View_Debug_Lines, from) == 16)
+#assert(size_of(type_of(Roc_View_Debug_Lines{}.from)) == 12)
+#assert(offset_of(Roc_View_Debug_Lines, to) == 28)
+#assert(size_of(type_of(Roc_View_Debug_Lines{}.to)) == 12)
+#assert(offset_of(Roc_View_Debug_Lines, depth) == 40)
+#assert(size_of(type_of(Roc_View_Debug_Lines{}.depth)) == 1)
+
+Roc_View_Debug_Lines_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_View_Debug_Lines_From :: Roc_Init_Commands_Play_At_At_Pos
+Roc_View_Debug_Lines_To :: Roc_Init_Commands_Play_At_At_Pos
+Roc_View_Debug_Lines_Depth :: enum u8 {
+	OnTop = 0,
+	Tested = 1,
+}
+
+#assert(size_of(Roc_View_Debug_Lines_Depth) == 1)
+#assert(align_of(Roc_View_Debug_Lines_Depth) == 1)
+
+Roc_View_Debug_Texts :: struct {
+	str: Roc_Str,
+	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	pos: Roc_Init_Commands_Play_At_At_Pos,
+	size: f32,
+}
+
+#assert(size_of(Roc_View_Debug_Texts) == (56 when ROC_POINTER_64 else 44))
+#assert(align_of(Roc_View_Debug_Texts) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_View_Debug_Texts, str) == 0)
+#assert(size_of(type_of(Roc_View_Debug_Texts{}.str)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_View_Debug_Texts, color) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_View_Debug_Texts{}.color)) == 16)
+#assert(offset_of(Roc_View_Debug_Texts, pos) == (40 when ROC_POINTER_64 else 28))
+#assert(size_of(type_of(Roc_View_Debug_Texts{}.pos)) == 12)
+#assert(offset_of(Roc_View_Debug_Texts, size) == (52 when ROC_POINTER_64 else 40))
+#assert(size_of(type_of(Roc_View_Debug_Texts{}.size)) == 4)
+
+Roc_View_Debug_Texts_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_View_Debug_Texts_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Attach :: struct {
 	_0: Roc_VocabularyNode_Attach_0,
 	_1: Roc_List(Roc_VocabularyNode),
@@ -3018,11 +3085,21 @@ roc_step_arg2_ui_decref :: proc(value: Roc_Step_Arg2_Ui) {
 }
 
 roc_view_decref :: proc(value: Roc_View) {
+	roc_view_debug_decref(value.debug)
 	roc_list_decref_roc_vocabularynode(value.nodes)
 	roc_list_decref_roc_view_post(value.post)
 	roc_list_decref_roc_view_queries(value.queries)
 	roc_list_decref_roc_vocabularynode_draw_material_surface_surface(value.shader_values)
 	roc_list_decref_roc_vocabularyelement(value.ui)
+}
+
+roc_view_debug_decref :: proc(value: Roc_View_Debug) {
+	roc_list_decref_roc_view_debug_lines(value.lines)
+	roc_list_decref_roc_view_debug_texts(value.texts)
+}
+
+roc_view_debug_texts_decref :: proc(value: Roc_View_Debug_Texts) {
+	roc_str_decref(value.str)
 }
 
 roc_vocabularynode_decref :: proc(value: Roc_VocabularyNode) {
@@ -3340,6 +3417,22 @@ roc_list_from_slice_roc_step_arg2_ui_scroll :: proc(elems: []Roc_Step_Arg2_Ui_Sc
 	return roc_list_from_slice_with(elems, false)
 }
 
+roc_list_decref_roc_view_debug_lines :: proc(list: Roc_List(Roc_View_Debug_Lines)) {
+	roc_list_decref_flat(list)
+}
+
+roc_list_from_slice_roc_view_debug_lines :: proc(elems: []Roc_View_Debug_Lines) -> Roc_List(Roc_View_Debug_Lines) {
+	return roc_list_from_slice_with(elems, false)
+}
+
+roc_list_decref_roc_view_debug_texts :: proc(list: Roc_List(Roc_View_Debug_Texts)) {
+	roc_list_decref_elements(list, roc_view_debug_texts_decref)
+}
+
+roc_list_from_slice_roc_view_debug_texts :: proc(elems: []Roc_View_Debug_Texts) -> Roc_List(Roc_View_Debug_Texts) {
+	return roc_list_from_slice_with(elems, true)
+}
+
 roc_list_decref_roc_vocabularynode :: proc(list: Roc_List(Roc_VocabularyNode)) {
 	roc_list_decref_elements(list, roc_vocabularynode_decref)
 }
@@ -3470,6 +3563,8 @@ roc_decref :: proc {
 	roc_step_arg2_decref,
 	roc_step_arg2_ui_decref,
 	roc_view_decref,
+	roc_view_debug_decref,
+	roc_view_debug_texts_decref,
 	roc_vocabularynode_decref,
 	roc_vocabularynode_attach_0_decref,
 	roc_vocabularynode_draw_decref,
@@ -3518,6 +3613,8 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_init_commands_tell,
 	roc_list_decref_roc_step_arg2_rays,
 	roc_list_decref_roc_step_arg2_ui_scroll,
+	roc_list_decref_roc_view_debug_lines,
+	roc_list_decref_roc_view_debug_texts,
 	roc_list_decref_roc_vocabularynode,
 	roc_list_decref_roc_vocabularynode_draw_material_properties,
 	roc_list_decref_roc_vocabularynode_draw_material_surface_surface_parameters,
@@ -3554,6 +3651,8 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_init_commands_tell,
 	roc_list_from_slice_roc_step_arg2_rays,
 	roc_list_from_slice_roc_step_arg2_ui_scroll,
+	roc_list_from_slice_roc_view_debug_lines,
+	roc_list_from_slice_roc_view_debug_texts,
 	roc_list_from_slice_roc_vocabularynode,
 	roc_list_from_slice_roc_vocabularynode_draw_material_properties,
 	roc_list_from_slice_roc_vocabularynode_draw_material_surface_surface_parameters,

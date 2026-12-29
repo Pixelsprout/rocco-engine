@@ -14,13 +14,15 @@ SokolShdc := [].{
 	}
 
 	## Regenerates engine/shader_basic.odin with compact GL storage bindings,
-	## engine/shader_particles.odin, engine/shader_impostor_bake.odin, and the default impostor package.
+	## engine/shader_particles.odin, engine/shader_debug_lines.odin,
+	## engine/shader_impostor_bake.odin, and the default impostor package.
 	## On a failure all generated files keep their
 	## old bytes.
 	build! : Str => Try({}, _)
 	build! = |shdc| {
 		basic_before = Path.utf8(basic.output).read_bytes!()?
 		particles_before = Path.utf8(particles.output).read_bytes!()?
+		debug_lines_before = Path.utf8(debug_lines.output).read_bytes!()?
 		impostor_before = Path.utf8(impostor.output).read_bytes!()?
 		default_before = Path.utf8("engine/shaders/impostor-default.shaderpack").read_bytes!()?
 		match generate!(shdc) {
@@ -28,6 +30,7 @@ SokolShdc := [].{
 			Err(problem) => {
 				Path.utf8(basic.output).write_bytes!(basic_before)?
 				Path.utf8(particles.output).write_bytes!(particles_before)?
+				Path.utf8(debug_lines.output).write_bytes!(debug_lines_before)?
 				Path.utf8(impostor.output).write_bytes!(impostor_before)?
 				Path.utf8("engine/shaders/impostor-default.shaderpack").write_bytes!(default_before)?
 				Err(problem)
@@ -44,6 +47,9 @@ basic = { input: "engine/shaders/basic.glsl", output: "engine/shader_basic.odin"
 particles : Shader
 particles = { input: "engine/shaders/particles.glsl", output: "engine/shader_particles.odin" }
 
+debug_lines : Shader
+debug_lines = { input: "engine/shaders/debug_lines.glsl", output: "engine/shader_debug_lines.odin" }
+
 impostor : Shader
 impostor = { input: "engine/shaders/impostor_bake.glsl", output: "engine/shader_impostor_bake.odin" }
 
@@ -59,6 +65,7 @@ generate! = |shdc| {
 	text = Path.utf8(basic.output).read_utf8!()?
 	compacted = compact_odin(text) ? |problem| Failed("${basic.output}: ${describe(problem)}")
 	run_shdc!(shdc, particles)?
+	run_shdc!(shdc, debug_lines)?
 	run_shdc!(shdc, impostor)?
 	Ok(compacted)
 }

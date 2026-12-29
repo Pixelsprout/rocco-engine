@@ -54,6 +54,10 @@ Port_Message :: Roc_Step_Arg2_Ports
 Ui_Results :: Roc_Step_Arg2_Ui
 Scroll_Size :: Roc_Step_Arg2_Ui_Scroll
 Scene :: Roc_View
+Debug :: Roc_View_Debug
+Debug_Line :: Roc_View_Debug_Lines
+Debug_Line_Depth :: Roc_View_Debug_Lines_Depth
+Debug_Text :: Roc_View_Debug_Texts
 Shadow :: Roc_View_Shadow
 Shadow_Filter :: Roc_View_Shadow_Filter
 Environment :: Roc_View_Environment

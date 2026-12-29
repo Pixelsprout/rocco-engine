@@ -327,6 +327,11 @@ _Avoid_: sky fade, sky transition, skybox lerp
 
 ## The UI
 
+**Debug drawing**:
+The Scene field that shows what a game or a tool computes: lines, text at
+world points and the shape of each Collider. It is off by default.
+_Avoid_: gizmo (the Editor's own handles), debug camera, overlay
+
 **UI**:
 The Scene field that lists the root Elements drawn flat over the 3D view. It
 is a Description, never interpolated. "HUD" is a game's word for what it shows.
