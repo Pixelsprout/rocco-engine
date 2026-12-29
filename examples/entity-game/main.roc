@@ -453,14 +453,14 @@ spawn_drops : Model, U64, U64 -> Model
 spawn_drops = |m, parent, count| {
 	new_drop = |i| {
 		slot = i % drops_per_pickup
-		drop(parent, ring_phase(slot), List.get(drop_delays, slot) ?? 0.0)
+		drop({ parent, phase: ring_phase(slot), delay: List.get(drop_delays, slot) ?? 0.0 })
 	}
 	spawned = with_ids(m.ids, (0..<count).iter().map(new_drop).collect())
 	{ ..m, ids: spawned.ids, entities: m.entities.concat(spawned.entities) }
 }
 
-drop : U64, F32, F32 -> Entity
-drop = |parent, phase, delay| { ..new_entity(Drop({ age: 0.0, phase, delay }), V.zero), parent: Child(parent) }
+drop : { parent : U64, phase : F32, delay : F32 } -> Entity
+drop = |{ parent, phase, delay }| { ..new_entity(Drop({ age: 0.0, phase, delay }), V.zero), parent: Child(parent) }
 
 ring_phase : U64 -> F32
 ring_phase = |slot| (slot % drops_per_pickup).to_f32() * 2.0 * pi / drops_per_pickup.to_f32()
@@ -478,7 +478,7 @@ celebrate = |m, dt| match m.phase {
 		match player(m) {
 			Ok(p) if due => {
 				(ids, id) = m.ids.fresh()
-				{ ..advanced, ids, entities: m.entities.append({ ..drop(p.id, ring_phase(m.steps), 0.0), id }) }
+				{ ..advanced, ids, entities: m.entities.append({ ..drop({ parent: p.id, phase: ring_phase(m.steps), delay: 0.0 }), id }) }
 			}
 			_ => advanced
 		}

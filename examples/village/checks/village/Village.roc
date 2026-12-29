@@ -218,6 +218,11 @@ Village := [].{
 			},
 		)
 
+	## The source placements that the game draws itself. Five Prefab Nodes hold
+	## the other 217 and the six Colliders.
+	source_placements : U64
+	source_placements = 1219
+
 	## The game's own source Draws (canopy, plants and lit windows) have ids
 	## from 100 below 100000. The other source placements are in Prefabs.
 	is_source : JsonValue -> Bool
