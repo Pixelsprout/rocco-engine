@@ -1,7 +1,8 @@
 import Editor
 
 ## A node with all the nodes under it, and its place in a Prefab. An add, a
-## delete and their undo all go through here, so they keep the order of the list.
+## delete, a move and their undo all go through here, so they keep the order of the
+## list.
 Branch := [].{
 
 	## The Branch at `path`, with the place that puts it back where it is.
@@ -37,6 +38,24 @@ Branch := [].{
 
 	remove : Editor.Prefab, Editor.Path -> Editor.Prefab
 	remove = |prefab, path| { ..prefab, nodes: prefab.nodes.drop_if(|node| node.path.starts_with(path)) }
+
+	## Takes a node with all that is in it to another parent. Err if the node is
+	## gone, or if the parent is no Group of the Prefab, the node itself or in the
+	## node.
+	move : Editor.Prefab, Editor.Move -> Try(Editor.Prefab, [NoPlace])
+	move = |prefab, { path, to, place, pose }| match Branch.of(prefab, path) {
+		Ok({ nodes: [root, .. as rest], .. }) if !to.starts_with(path) => {
+			way = { from: path, to: moved_path({ path, to }) }
+			there = { ..root, path: way.to, pos: pose.pos, rot: pose.rot, scale: if (Editor.has_scale(root.kind)) pose.scale else root.scale }
+			nodes = [there].concat(rest.map(|node| { ..node, path: Branch.renamed(node.path, way) }))
+			Branch.add(Branch.remove(prefab, path), { nodes, place })
+		}
+		_ => Err(NoPlace)
+	}
+
+	## The Path of a node after the move.
+	moved_path : { path : Editor.Path, to : Editor.Path, ..move } -> Editor.Path
+	moved_path = |{ path, to, .. }| to.concat(path.take_last(1))
 
 	## The node that `path` names after the node at `from` moved to `to`.
 	renamed : Editor.Path, { from : Editor.Path, to : Editor.Path } -> Editor.Path

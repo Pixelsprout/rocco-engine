@@ -1,5 +1,7 @@
 import Unsaved
+import editor.Branch
 import editor.Editor
+import editor.Edits
 import linalg.Quat
 import linalg.Vec3
 import pf.Vocabulary exposing [Command]
@@ -9,8 +11,8 @@ import pf.Vocabulary exposing [Command]
 ##
 ## - `lost`: each node whose edit ended because the file has no such node.
 ## - `no_undo`: each one whose undo ended for that reason.
-## - `at_top`: each new node that went to the top level, because the file has no
-##   parent for it.
+## - `at_top`: each new or moved node that went to the top level, because the file
+##   has no parent for it.
 Saves :: {
 	file : List(Editor.Node),
 	last : [Idle, Sent(List(Unsaved.Change)), Done, Failed(Str)],
@@ -38,7 +40,7 @@ Saves :: {
 	## again alone. That second save makes the host read the file, also with no
 	## node left, and `reload` then names the lost one.
 	##
-	## `homeless` has each new node whose parent the file lost. Move them to the
+	## `homeless` has each new or moved node whose parent the file lost. Move them to the
 	## top level and call `send` again.
 	receive : Saves, { prefab : Editor.Prefab, results : List({ prefab : Str, result : [Saved, Failed(Vocabulary.SaveError)] }) } -> { saves : Saves, commands : List(Command), homeless : List(Editor.Path) }
 	receive = |saves, { prefab: { name, nodes }, results }| {
@@ -81,7 +83,7 @@ Saves :: {
 		_ => False
 	}
 
-	## The new nodes whose parent is not in the new `file`. Move them to the top
+	## The new and the moved nodes whose parent is not in the new `file`. Move them to the top
 	## level before `reload`.
 	homeless : Saves, { file : List(Editor.Node), open : List(Editor.Node) } -> List(Editor.Path)
 	homeless = |saves, { file, open }| Unsaved.homeless(changes_in(saves, open), |id| Unsaved.find(file, id).is_err())
@@ -96,12 +98,15 @@ Saves :: {
 			_ => saves
 		}
 		changes = changes_in(known, open)
-		lost = changes.keep_oks(
+		changed = changes.keep_oks(
 			|change| match change {
-				Fields({ id, .. }) if Unsaved.find(file, id).is_err() => Ok(name_of(open, id))
-				_ => Err(InFile)
+				Fields({ id, .. }) => Ok(id)
+				Moved({ path, .. }) => path.last()
+				_ => Err(ListWasEmpty)
 			},
 		)
+		# A moved node can have another change too.
+		lost = changed.keep_if(|id| Unsaved.find(file, id).is_err()).fold([], |ids, id| if (ids.contains(id)) ids else ids.append(id)).map(|id| name_of(open, id))
 		{ saves: { ..saves, file, lost: saves.lost.concat(lost) }, nodes: Unsaved.onto(file, changes) }
 	}
 
@@ -110,7 +115,16 @@ Saves :: {
 	without_undo : Saves, List(Str) -> Saves
 	without_undo = |saves, names| { ..saves, no_undo: saves.no_undo.concat(names) }
 
-	## Keep the names of the new nodes that moved to the top level, until the next
+	## The nodes that the host has now. It does a save at once, but its result and
+	## the new file come one step later or more. A failed save shows for that long as
+	## if it had worked.
+	in_host : Saves -> List(Editor.Node)
+	in_host = |saves| match saves.last {
+		Sent(changes) => Unsaved.onto(saves.file, changes)
+		_ => saves.file
+	}
+
+	## Keep the names of the nodes that moved to the top level, until the next
 	## save.
 	moved_to_top : Saves, List(Str) -> Saves
 	moved_to_top = |saves, names| { ..saves, at_top: saves.at_top.concat(names) }
@@ -145,6 +159,7 @@ changes_in = |saves, open| Unsaved.of({ file: saves.file, open })
 is_edit_of : Unsaved.Change, U64 -> Bool
 is_edit_of = |change, id| match change {
 	Fields(edit) => edit.id == id
+	Moved({ path, .. }) => path.last() == Ok(id)
 	_ => False
 }
 
@@ -344,4 +359,159 @@ expect {
 		True,
 		NotSaved("Shed 2 cannot place prefab/street, which contains this Prefab"),
 	)
+}
+
+at_home : Editor.Pose
+at_home = { pos: house.pos, rot: house.rot, scale: house.scale }
+
+# The Prefab after the Commands.
+after_all : List(Editor.Node), List(Editor.Command) -> List(Editor.Node)
+after_all = |nodes, commands| commands.fold(in_yard(nodes), Edits.apply).nodes
+
+# A crate goes from the Shed into a new Group, and the Shed goes away.
+crated : List(Editor.Node)
+crated = after_all(
+	yard,
+	[
+		AddNodes({ nodes: [{ ..house, path: [5], name: "Stack" }], place: Last }),
+		MoveNode({ path: [2, 3], to: [5], place: Last, pose: { ..at_home, pos: moved.pos } }),
+		DeleteNode([2]),
+	],
+)
+
+## A save moves a node after it added the new Group, and before it deletes the old one. The new Pose goes along.
+expect {
+	{ commands, .. } = Saves.start(yard).send(in_yard(crated))
+	commands == [
+		SavePrefab({
+			prefab: "prefab/yard",
+			edits: [
+				SetFields({ id: 3, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep }),
+				AddNode({ node: new_node({ id: 5, name: "Stack", kind: Group }), parent: TopLevel, place: After(4) }),
+				MoveNode({ id: 3, parent: Under(5), place: First }),
+				DeleteNode(2),
+			],
+		}),
+	]
+}
+
+## A node that went out and came back is the last one now, and that is an edit too. The way back is none.
+expect {
+	{ pos, rot, scale, .. } = house
+	out = after_all(yard, [MoveNode({ path: [1], to: [2], place: Last, pose: { pos, rot, scale } })])
+	back = after_all(out, [MoveNode({ path: [2, 1], to: [], place: Last, pose: { pos, rot, scale } })])
+	home = after_all(out, [MoveNode({ path: [2, 1], to: [], place: First, pose: { pos, rot, scale } })])
+	edits = [back, home].map(|nodes| Saves.start(yard).send(in_yard(nodes)).commands)
+	edits == [[SavePrefab({ prefab: "prefab/yard", edits: [MoveNode({ id: 1, parent: TopLevel, place: After(4) })] })], []]
+}
+
+# Commands from a small random generator. The nodes with an id over 20 are new.
+random_commands : U64 -> List(Editor.Command)
+random_commands = |seed| {
+	next = |state| (state * 48271).rem_by(2147483647)
+	var $state = next(seed + 1)
+	var $nodes = wide_yard
+	var $commands = []
+	for step in (0.U64).until(8) {
+		$state = next($state)
+		pick = |shift| ($nodes.get(($state // shift).rem_by($nodes.len().max(1))) ?? house).path
+		path = pick(1)
+		to = if ($state.rem_by(3) == 0) [] else pick(97)
+		place = [First, Last, After(pick(389))].get(($state // 11).rem_by(3)) ?? Last
+		command = match $state.rem_by(7) {
+			0 => DeleteNode(path)
+			1 | 2 => AddNodes({ nodes: [{ ..house, path: to.append(20 + step * 2), name: "New" }, { ..house, path: to.concat([20 + step * 2, 21 + step * 2]), name: "In new" }], place })
+			3 => SetPosition(path, moved.pos)
+			_ => MoveNode({ path, to, place, pose: at_home })
+		}
+		$commands = $commands.append(command)
+		$nodes = Edits.apply(in_yard($nodes), command).nodes
+	}
+	$commands
+}
+
+wide_yard : List(Editor.Node)
+wide_yard = [[1], [2], [2, 3], [2, 3, 4], [2, 5], [6], [6, 7], [6, 8], [6, 8, 9], [10]].map(|path| { ..house, path })
+
+# What the host does with the edits of a save. It fails as the host does.
+host_after : List(Editor.Node), List(Vocabulary.PrefabEdit) -> Try(List(Editor.Node), [BadEdit(U64)])
+host_after = |file, edits| {
+	path_of = |nodes, id| Unsaved.find(nodes, id).map_ok(|node| node.path).map_err(|_| BadEdit(id))
+	spot = |nodes, { parent, place }| {
+		to = match parent {
+			TopLevel => []
+			Under(id) => path_of(nodes, id)?
+		}
+		Ok({
+			to,
+			place: match place {
+				First => First
+				Last => Last
+				# The host has a rule for a place after a node that is not there. These edits must not need it.
+				After(id) => if (path_of(nodes, id)? == to.append(id)) After(to.append(id)) else return Err(BadEdit(id))
+			},
+		})
+	}
+	var $prefab = in_yard(file)
+	for edit in edits {
+		$prefab = match edit {
+			SetFields({ id, pos, .. }) => {
+				path = path_of($prefab.nodes, id)?
+				match pos {
+					Set(value) => Edits.apply($prefab, SetPosition(path, value))
+					Keep => $prefab
+				}
+			}
+			AddNode({ node, parent, place }) => {
+				at = spot($prefab.nodes, { parent, place })?
+				Branch.add($prefab, { nodes: [{ ..house, path: at.to.append(node.id), name: node.name, pos: node.pos }], place: at.place }) ? |_| BadEdit(node.id)
+			}
+			MoveNode({ id, parent, place }) => {
+				at = spot($prefab.nodes, { parent, place })?
+				{ pos, rot, scale, .. } = Unsaved.find($prefab.nodes, id) ? |_| BadEdit(id)
+				Branch.move($prefab, { path: path_of($prefab.nodes, id)?, to: at.to, place: at.place, pose: { pos, rot, scale } }) ? |_| BadEdit(id)
+			}
+			DeleteNode(id) => Branch.remove($prefab, path_of($prefab.nodes, id)?)
+		}
+	}
+	Ok($prefab.nodes)
+}
+
+## The edits of a save always make the open Prefab out of the file, in the same order of nodes, whatever the person added, moved and deleted. The same changes on the new file change nothing more.
+expect {
+	broken = List.from_iter((0.U64).until(400)).keep_if(
+		|seed| {
+			open = after_all(wide_yard, random_commands(seed))
+			changes = Unsaved.of({ file: wide_yard, open })
+			host_after(wide_yard, Unsaved.to_edits(changes)) != Ok(open) or Unsaved.onto(wide_yard, changes) != open or Unsaved.onto(open, changes) != open or !Unsaved.is_in(changes, open)
+		},
+	)
+	broken == []
+}
+
+## A new copy of the file keeps a move, also when an agent moved the new parent. If the file lost the moved node, the move ends and the bar names the node once.
+expect {
+	open = after_all(yard, [MoveNode({ path: [2, 3], to: [4], place: Last, pose: { ..at_home, pos: moved.pos } })])
+	saves = Saves.start(yard)
+	theirs = [{ ..house, path: [7], name: "Lane" }, { ..house, path: [7, 4], name: "Gate" }].concat(yard.sublist({ start: 1, len: 2 }))
+	merged = saves.reload({ file: theirs, open })
+	gone = saves.reload({ file: without(yard, [2]), open })
+	names = |nodes| nodes.map(|node| (node.path, node.name, node.pos.x))
+	(names(merged.nodes), merged.saves.view(merged.nodes).is_unsaved, names(gone.nodes), gone.saves.view(gone.nodes)) == (
+		[([7], "Lane", 0.0), ([7, 4], "Gate", 0.0), ([7, 4, 3], "Crate", 5.0), ([2], "Shed", 0.0)],
+		True,
+		[([1], "Well", 0.0), ([4], "Gate", 0.0)],
+		{ is_unsaved: False, result: NoResult, lost: ["Crate"], no_undo: [], at_top: [] },
+	)
+}
+
+## A moved node whose new parent the file lost needs another place, in a save and in a new copy of the file. One in a new Group does not. If the file lost the moved node too, there is nothing to place.
+expect {
+	open = after_all(yard, [MoveNode({ path: [2, 3], to: [4], place: Last, pose: at_home })])
+	saves = Saves.start(yard)
+	sent = saves.send(in_yard(open)).saves
+	lost = answer(sent, { nodes: open, result: Failed(UnknownParent({ id: 3, parent: 4 })) })
+	dropped = answer(sent, { nodes: open, result: Failed(UnknownNode(3)) })
+	of = |file, nodes| saves.homeless({ file, open: nodes })
+	(lost.homeless, dropped.commands, of(without(yard, [4]), open), of(without(yard, [1]), crated), of(without(without(yard, [4]), [2]), open)) == ([[4, 3]], [SavePrefab({ prefab: "prefab/yard", edits: [] })], [[4, 3]], [], [])
 }

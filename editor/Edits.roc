@@ -22,6 +22,7 @@ Edits := [].{
 			SetScale(path, scale) => edit(path, |node| if (Editor.has_scale(node.kind)) { ..node, scale } else node)
 			AddNodes(branch) => Branch.add(prefab, branch) ?? prefab
 			DeleteNode(path) => Branch.remove(prefab, path)
+			MoveNode(move) => Branch.move(prefab, move) ?? prefab
 			Select(_) | SetTheme(_) | OpenPrefab(_) | PlaceAsset(_) => prefab
 		}
 	}

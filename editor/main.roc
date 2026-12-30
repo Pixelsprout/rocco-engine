@@ -548,6 +548,9 @@ any_command = List.join([
 	[First, Last, After(house_a.path), After([42])].map(|place| AddNodes({ nodes: shed([]), place })),
 	[house_a.path, shed_path].map(|parent| AddNodes({ nodes: shed(parent), place: Last })),
 	[house_a.path, house_b.path, shed_path, shed_path.append(4)].map(|path| DeleteNode(path)),
+	[(house_a.path, house_b.path), (house_b.path, []), (house_a.path.concat(shed_path), []), (shed_path.append(4), house_b.path), (shed_path, shed_path.append(4)), (house_b.path.append(4), shed_path)].join_map(
+		|(path, to)| [First, Last, After(house_a.path)].map(|place| MoveNode({ path, to, place, pose: { pos: moved, rot: Quat.identity, scale: Vec3.one } })),
+	),
 	[SetPosition(shed_path.append(4), moved), SetPosition([42], moved), Select([house_b.path]), SetTheme(paper)],
 ])
 
@@ -870,5 +873,79 @@ expect {
 		],
 		none: names_of(in_yard),
 		again: True,
+	}
+}
+
+at_one : Editor.Pose
+at_one = { pos: Vec3.one, rot: Quat.from_yaw(1.0), scale: moved }
+
+## A move takes the node with all that is in it to another Group or to the top level, with the Pose of the Command. The nodes in it keep their own. The selection follows each node.
+expect {
+	move = |path, to, place| write(in_yard, [Select([[2, 3], [2, 3, 4], [6]]), MoveNode({ path, to, place, pose: at_one })])
+	out = move([2, 3], [], First)
+	into = move([2, 3], [6], Last)
+	{ nodes, .. } = into.context().prefab
+	actual = {
+		out: (names_of(out), out.context().selection),
+		into: (names_of(into), into.context().selection),
+		pose: nodes.keep_if(|node| node.path.first() == Ok(6)).map(|{ path, pos, rot, scale, .. }| (path, { pos, rot, scale } == at_one)),
+		after: [move([2, 5], [], After([1])), move([2, 5], [], After([2, 3])), move([1], [2], After([2, 3]))].map(names_of),
+	}
+	actual == {
+		out: (["Shelf", "Jar", "Well", "Shed", "Lamp", "Gate"], [[3], [3, 4], [6]]),
+		into: (["Well", "Shed", "Lamp", "Gate", "Shelf", "Jar"], [[6, 3], [6, 3, 4], [6]]),
+		pose: [([6], False), ([6, 3], True), ([6, 3, 4], False)],
+		after: [["Well", "Lamp", "Shed", "Shelf", "Jar", "Gate"], ["Well", "Shed", "Shelf", "Jar", "Gate", "Lamp"], ["Shed", "Shelf", "Jar", "Well", "Lamp", "Gate"]],
+	}
+}
+
+## A node cannot go into itself, into a node in it, into a node that is no Group, or into one that is gone. A node that is gone goes nowhere.
+expect {
+	marker = { ..house_b, path: [8], name: "Spot", kind: Marker }
+	before = write(in_yard, [AddNodes({ nodes: [marker], place: Last }), Select([[2, 3]])])
+	moves = [([2], [2]), ([2], [2, 3]), ([1], [8]), ([1], [99]), ([99], [2])]
+	moves.map(|(path, to)| write(before, [MoveNode({ path, to, place: Last, pose: at_one })]).context() == before.context()) == List.repeat(True, 5)
+}
+
+## One undo takes a move back: the old Path, the old place among the others and the old Pose. The selection follows, and so does an older undo of the node. A redo moves it again.
+expect {
+	renamed = write(in_yard, [Select([[2, 3, 4]]), SetName([2, 3], "Rack")])
+	after = write(renamed, [MoveNode({ path: [2, 3], to: [6], place: Last, pose: at_one })])
+	turned = write(after, [SetRotation([6, 3], Quat.identity)])
+	walk = [0, 1, 2, 3].map(|count| times(turned, count, Shell.undo))
+	actual = {
+		back: walk.map(context_of) == [turned, after, renamed, write(in_yard, [Select([[2, 3, 4]])])].map(context_of),
+		forth: times(walk.last()?, 3, Shell.redo).context() == turned.context(),
+		names: (after.history().undo, after.undo().history().redo),
+		both: write(in_yard, [MoveNode({ path: [1], to: [2], place: Last, pose: at_one }), MoveNode({ path: [6], to: [2], place: Last, pose: at_one })]).history().undo,
+	}
+	actual == { back: True, forth: True, names: (Edit("Reparent Rack"), Edit("Reparent Rack")), both: Edit("Reparent 2 nodes") }
+}
+
+## A move to the place that the node has already is no edit.
+expect {
+	{ pos, rot, scale, .. } = house_b
+	write(in_yard, [MoveNode({ path: [2, 5], to: [2], place: Last, pose: { pos, rot, scale } })]).history().undo == Nothing
+}
+
+## A new copy of the Prefab keeps the undo of a move while the old parent is there. Without it the undo is gone, and the name says which. A move of a node into a Group that the file lost keeps its undo at the top level.
+expect {
+	into_gate = write(write(in_yard, [SetPosition([2, 3], moved)]), [Select([[2, 3]]), MoveNode({ path: [2, 3], to: [6], place: Last, pose: at_one })])
+	open = into_gate.context().prefab
+	without = |prefab, path| { ..prefab, nodes: prefab.nodes.drop_if(|node| node.path.starts_with(path)) }
+	kept = into_gate.reload(without(open, [1]))
+	lost = into_gate.reload(without(open, [2]))
+	home = into_gate.to_top({ path: [6, 3], out: |node| { ..node, pos: Vec3.zero } })
+	homed = home.reload(without(home.context().prefab, [6]))
+	shown = |shell| (names_of(shell), shell.context().selection)
+	actual = {
+		kept: (kept.dropped, shown(kept.model.undo())),
+		lost: (lost.dropped, lost.model.history().undo),
+		homed: (homed.dropped, shown(homed.model), shown(homed.model.undo()), homed.model.undo().undo().context().prefab == without(yard, [6])),
+	}
+	actual == {
+		kept: ([], (["Shed", "Shelf", "Jar", "Lamp", "Gate"], [[2, 3]])),
+		lost: (["Shelf"], Nothing),
+		homed: ([], (["Well", "Shed", "Lamp", "Shelf", "Jar"], [[3]]), (["Well", "Shed", "Shelf", "Jar", "Lamp"], [[2, 3]]), True),
 	}
 }

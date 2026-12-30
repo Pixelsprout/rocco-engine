@@ -112,7 +112,15 @@ Editor := [].{
 	## A node with all the nodes under it, depth-first, so the node itself is the
 	## first. `place` is its place among the nodes with the same parent, and the
 	## Path of the first node gives the parent.
-	Branch : { nodes : List(Node), place : [First, Last, After(Path)] }
+	Branch : { nodes : List(Node), place : Place }
+	Place : [First, Last, After(Path)]
+
+	Pose : { pos : Vec3.Vec3, rot : Quat.Quat, scale : Vec3.Vec3 }
+
+	## A node that goes to another parent with all that is in it. `to` is that
+	## parent, and an empty Path is the top level. `place` is among the nodes
+	## there, and `pose` is the Pose of the node there.
+	Move : { path : Path, to : Path, place : Place, pose : Pose }
 
 	## Each of these but the last two changes the Context.
 	##
@@ -126,11 +134,14 @@ Editor := [].{
 	## - `AddNodes`: a Branch with new ids. It changes nothing if a node has the
 	##   Path of the first one already, or if the parent is no Group.
 	## - `DeleteNode`: the node with all that is in it.
+	## - `MoveNode`: gives the node, and all that is in it, a new Path. A selected
+	##   one stays selected. It changes nothing if the new parent is no Group, or if
+	##   it is the node itself or in the node.
 	## - `OpenPrefab`: changes nothing in the Shell. It asks the app to open
 	##   another Prefab of the Project, which takes a Load.
 	## - `PlaceAsset`: changes nothing in the Shell. It asks the app to add a mesh
 	##   or a Prefab in the middle of the view, which can take a Load too.
-	Command : [Select(Selection), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme), AddNodes(Branch), DeleteNode(Path), OpenPrefab(Str), PlaceAsset(Str)]
+	Command : [Select(Selection), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme), AddNodes(Branch), DeleteNode(Path), MoveNode(Move), OpenPrefab(Str), PlaceAsset(Str)]
 	Output(model, extra) : {
 		model : model,
 		commands : List(Command),

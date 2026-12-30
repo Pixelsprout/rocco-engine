@@ -78,19 +78,15 @@ Shell :: {
 	to_top = |shell, { path, out }| {
 		{ prefab, selection, .. } = shell.context
 		way = { from: path, to: path.take_last(1) }
-		match Branch.of(prefab, path) {
-			Ok({ nodes: [root, .. as rest], .. }) => {
-				nodes = [{ ..out(root), path: way.to }].concat(rest.map(|node| { ..node, path: Branch.renamed(node.path, way) }))
-				match Branch.add(Branch.remove(prefab, path), { nodes, place: Last }) {
-					Ok(moved) => {
-						..shell,
-						context: { ..shell.context, prefab: moved, selection: selection.map(|each| Branch.renamed(each, way)) },
-						history: shell.history.to_top({ from: root, out }),
-					}
-					Err(NoPlace) => shell
-				}
+		{ node, .. } = Editor.resolve(prefab, path) ?? return shell
+		{ pos, rot, scale, .. } = out(node)
+		match Branch.move(prefab, { path, to: [], place: Last, pose: { pos, rot, scale } }) {
+			Ok(moved) => {
+				..shell,
+				context: { ..shell.context, prefab: moved, selection: selection.map(|each| Branch.renamed(each, way)) },
+				history: shell.history.to_top({ from: node, out }),
 			}
-			_ => shell
+			Err(NoPlace) => shell
 		}
 	}
 
@@ -169,5 +165,12 @@ apply = |context, command| match command {
 	Select(selection) => if (selection.all(|path| Editor.resolve(context.prefab, path).is_ok())) { ..context, selection } else context
 	SetTheme(theme) => { ..context, theme }
 	DeleteNode(path) => { ..context, prefab: Edits.apply(context.prefab, command), selection: context.selection.drop_if(|each| each.starts_with(path)) }
+	MoveNode(move) => match Branch.move(context.prefab, move) {
+		Ok(prefab) => {
+			way = { from: move.path, to: Branch.moved_path(move) }
+			{ ..context, prefab, selection: context.selection.map(|each| Branch.renamed(each, way)) }
+		}
+		Err(NoPlace) => context
+	}
 	_ => { ..context, prefab: Edits.apply(context.prefab, command) }
 }
