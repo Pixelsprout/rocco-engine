@@ -1034,12 +1034,13 @@ Roc_Loaded_Arg2 :: struct {
 	clips: Roc_List(Roc_Loaded_Arg2_Clips),
 	name: Roc_Str,
 	scatters: Roc_List(Roc_Loaded_Arg2_Scatters),
+	bounds: Roc_Loaded_Arg2_Bounds,
 	duration: f32,
 	id: u32,
 	size: Roc_Loaded_Arg2_Size,
 }
 
-#assert(size_of(Roc_Loaded_Arg2) == (160 when ROC_POINTER_64 else 112))
+#assert(size_of(Roc_Loaded_Arg2) == (184 when ROC_POINTER_64 else 136))
 #assert(align_of(Roc_Loaded_Arg2) == 8)
 #assert(offset_of(Roc_Loaded_Arg2, content) == 0)
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.content)) == (72 when ROC_POINTER_64 else 56))
@@ -1049,11 +1050,13 @@ Roc_Loaded_Arg2 :: struct {
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.name)) == (24 when ROC_POINTER_64 else 12))
 #assert(offset_of(Roc_Loaded_Arg2, scatters) == (120 when ROC_POINTER_64 else 80))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.scatters)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Loaded_Arg2, duration) == (144 when ROC_POINTER_64 else 92))
+#assert(offset_of(Roc_Loaded_Arg2, bounds) == (144 when ROC_POINTER_64 else 92))
+#assert(size_of(type_of(Roc_Loaded_Arg2{}.bounds)) == 24)
+#assert(offset_of(Roc_Loaded_Arg2, duration) == (168 when ROC_POINTER_64 else 116))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.duration)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2, id) == (148 when ROC_POINTER_64 else 96))
+#assert(offset_of(Roc_Loaded_Arg2, id) == (172 when ROC_POINTER_64 else 120))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.id)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2, size) == (152 when ROC_POINTER_64 else 100))
+#assert(offset_of(Roc_Loaded_Arg2, size) == (176 when ROC_POINTER_64 else 124))
 #assert(size_of(type_of(Roc_Loaded_Arg2{}.size)) == 8)
 
 Roc_Loaded_Arg2_Content_Tag :: enum u8 {
@@ -1295,6 +1298,20 @@ Roc_Loaded_Arg2_Scatters_Meshes_Points :: struct {
 #assert(offset_of(Roc_Loaded_Arg2_Scatters_Meshes_Points, z) == 16)
 #assert(size_of(type_of(Roc_Loaded_Arg2_Scatters_Meshes_Points{}.z)) == 4)
 
+Roc_Loaded_Arg2_Bounds :: struct {
+	max: Roc_Init_Commands_Play_At_At_Pos,
+	min: Roc_Init_Commands_Play_At_At_Pos,
+}
+
+#assert(size_of(Roc_Loaded_Arg2_Bounds) == 24)
+#assert(align_of(Roc_Loaded_Arg2_Bounds) == 4)
+#assert(offset_of(Roc_Loaded_Arg2_Bounds, max) == 0)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Bounds{}.max)) == 12)
+#assert(offset_of(Roc_Loaded_Arg2_Bounds, min) == 12)
+#assert(size_of(type_of(Roc_Loaded_Arg2_Bounds{}.min)) == 12)
+
+Roc_Loaded_Arg2_Bounds_Max :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Loaded_Arg2_Bounds_Min :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Size :: struct {
 	h: u32,
 	w: u32,

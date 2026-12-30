@@ -29,7 +29,8 @@ import "core:strings"
 // 21: the results in the scene reply gained draw_rays.
 // 22: SavePrefab has edits, and each one names a node of any kind.
 // 23: SavePrefab gained AddNode, DeleteNode and MoveNode.
-BRIDGE_PROTOCOL :: 23
+// 24: no request or reply changed. The Manifest that loaded gets gained bounds.
+BRIDGE_PROTOCOL :: 24
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.

@@ -152,6 +152,11 @@ Vocabulary := [].{
 	##   entry has 0. `Sound.duration` reads it.
 	## - `size`: the width and height of an Image in pixels. Every other entry
 	##   has 0 by 0. `Image.size` reads it.
+	## - `bounds`: the lowest and the highest corner of the box around a mesh, in
+	##   the mesh's own space. The box of a skinned mesh is larger than its bind
+	##   pose on each side, because a Clip can reach past that. An LOD set has the
+	##   box of its nearest mesh. Every other entry, and a mesh that did not load,
+	##   has 0 for both corners.
 	## - `clips`: the Clips of a skinned mesh, in file order. Every other entry
 	##   has an empty list. Each Clip has its `name` in the file, its Clip
 	##   `id`, and its `duration`, the time of its last key in seconds. Clip
@@ -177,7 +182,7 @@ Vocabulary := [].{
 
 	## Chunk entries include their square’s Scatter points alongside other content.
 	## Other entries have an empty scatters list.
-	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, bounds : { min : Vec3, max : Vec3 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## The squares of a World, as the World's Manifest entry gives them. A
 	## square holds the nodes whose origin lies in it. Square (0, 0) spans

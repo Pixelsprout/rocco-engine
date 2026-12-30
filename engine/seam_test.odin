@@ -194,6 +194,7 @@ Fake_Game :: struct {
 	loaded_manifest:  []Manifest_Line,
 	loaded_durations: []f32,
 	loaded_sizes:     []Manifest_Size,
+	loaded_bounds:    []Manifest_Bounds,
 	loaded_contents:  []Manifest_Content_Tag,
 	// The nodes of each Prefab entry; nil for every other entry.
 	loaded_prefabs:   [][]Fake_Prefab_Node,
@@ -492,6 +493,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 	g_fake.loaded_manifest = make([]Manifest_Line, manifest.length, context.temp_allocator)
 	g_fake.loaded_durations = make([]f32, manifest.length, context.temp_allocator)
 	g_fake.loaded_sizes = make([]Manifest_Size, manifest.length, context.temp_allocator)
+	g_fake.loaded_bounds = make([]Manifest_Bounds, manifest.length, context.temp_allocator)
 	g_fake.loaded_contents = make([]Manifest_Content_Tag, manifest.length, context.temp_allocator)
 	g_fake.loaded_prefabs = make([][]Fake_Prefab_Node, manifest.length, context.temp_allocator)
 	g_fake.loaded_heightfields = make([]Fake_Heightfield, manifest.length, context.temp_allocator)
@@ -502,6 +504,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 		g_fake.loaded_manifest[i] = {mesh, entry.id}
 		g_fake.loaded_durations[i] = entry.duration
 		g_fake.loaded_sizes[i] = entry.size
+		g_fake.loaded_bounds[i] = entry.bounds
 		g_fake.loaded_contents[i] = entry.content.tag
 		if entry.content.tag == .Prefab {
 			g_fake.loaded_prefabs[i] = fake_prefab_nodes(entry.content.payload.prefab)
@@ -1249,6 +1252,23 @@ test_loaded_lists_the_clips_of_each_skinned_mesh_with_ids_unique_across_the_pack
 
 	fake_step_with(&s, fake_load("hall", "mesh/strip"))
 	testing.expect(t, slice.equal(g_fake.loaded_clips, want[2:]))
+}
+
+@(test)
+test_loaded_gives_the_box_of_each_mesh_and_of_the_nearest_mesh_of_a_lod_set :: proc(t: ^testing.T) {
+	dir := draw_ray_assets_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+
+	fake_step_with(&s, fake_load("room", "mesh/triangle", "primitive/plane", "lod/triangle", "mesh/nope", "image/nope"))
+	triangle := Manifest_Bounds{min = {0, 0, 0}, max = {1, 1, 0}}
+	want := []Manifest_Bounds{triangle, {min = {-0.5, 0, -0.5}, max = {0.5, 0, 0.5}}, triangle, {}, {}}
+	testing.expectf(t, len(g_fake.loaded_bounds) >= len(want) && slice.equal(g_fake.loaded_bounds[:len(want)], want), "the bounds are %v", g_fake.loaded_bounds)
 }
 
 @(test)

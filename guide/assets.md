@@ -179,6 +179,11 @@ one long frame. Two Packs that use the same texture bytes
 decode them once. Lockstep and Headless runs wait for each `Load`, so a
 test sees the same frames on every machine.
 
+The Manifest entry of a mesh has its box in `bounds`: the lowest and the
+highest corner, in the mesh's own space. Use it to place a camera, or to find
+the middle of something you draw. A skinned mesh has a larger box than its
+bind pose, so that each Clip fits in it.
+
 The Manifest entry of a Prefab carries its nodes in `content`, as
 `Prefab(nodes)`. Every other entry has `Plain`. The nodes are in pre-order.
 Each node has its Path, its name, its tags, its properties, its Pose local

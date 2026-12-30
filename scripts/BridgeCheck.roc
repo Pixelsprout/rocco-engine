@@ -177,7 +177,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 23
+protocol = 24
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64

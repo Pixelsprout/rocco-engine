@@ -752,6 +752,7 @@ assets = {
 		clips: [],
 		scatters: [],
 		size: { w: 0, h: 0 },
+		bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } },
 		duration: 0.0,
 		content: Prefab([
 			wall,

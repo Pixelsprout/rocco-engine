@@ -68,6 +68,7 @@ Place_At :: Roc_Init_Commands_Play_At_At
 Manifest_Entry :: Roc_Loaded_Arg2
 Manifest_Clip :: Roc_Loaded_Arg2_Clips
 Manifest_Size :: Roc_Loaded_Arg2_Size
+Manifest_Bounds :: Roc_Loaded_Arg2_Bounds
 Manifest_Content :: Roc_Loaded_Arg2_Content
 Manifest_Content_Tag :: Roc_Loaded_Arg2_Content_Tag
 Prefab_Node_Entry :: Roc_Loaded_Arg2_Content_Prefab
