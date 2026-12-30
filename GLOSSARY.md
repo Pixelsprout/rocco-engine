@@ -937,8 +937,8 @@ or hide it.
 _Avoid_: override, patch, edit, variant
 
 **Save**:
-Writing the placement of Groups into the source file of a loaded Prefab. The
-Packs that hold the Prefab then load again. See ADR 0067.
+Writing the edits of a loaded Prefab's nodes into its source file. The Packs
+that hold the Prefab then load again. See ADR 0067.
 _Avoid_: export, commit, write back, bake
 
 **Import setting**:
@@ -991,9 +991,14 @@ no Rocco type, so a Mod or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
 
 **Edit mode**:
-Which edits the Editor offers for the selected Group: `Select`, `Move`,
+Which edits the Editor offers for the selected node: `Select`, `Move`,
 `Rotate` or `Scale`. `Select` offers none.
 _Avoid_: tool (a Roc package), gizmo, edit tool
+
+**Handle**:
+A shape in the Scene pane that the person drags to move, turn or scale the
+selected node.
+_Avoid_: gizmo, manipulator, widget, pivot
 
 **Gesture**:
 One drag or one held key, from the press until it goes up. One undo takes
@@ -1002,7 +1007,7 @@ _Avoid_: transaction, batch, undo group
 
 **Scene pane**:
 A Pane in which the Editor draws the game's Scene with its own camera,
-selection and gizmos.
+selection and Handles.
 _Avoid_: viewport, scene view, editor view
 
 **Game pane**:
