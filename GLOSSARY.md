@@ -960,6 +960,17 @@ A choice about how the host reads one source asset, kept in a sidecar file.
 See ADR 0044.
 _Avoid_: asset option, import flag, .import file
 
+**Import**:
+The one time that the host turns a source texture into a form that the GPU
+reads directly. The author does not start it. See ADR 0085.
+_Avoid_: bake, compile, cook, convert
+
+**Import cache**:
+The folder of the person that keeps the result of each Import, for all
+Projects. Its content can be deleted at any time. See ADR 0085.
+_Avoid_: Store, build folder, .godot, texture cache (the host's textures in
+memory)
+
 **Bake**:
 An optional build step that turns a source asset into a faster form for the
 shipped output only. See ADR 0044.

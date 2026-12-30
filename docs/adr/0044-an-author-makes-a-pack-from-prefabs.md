@@ -1,6 +1,8 @@
 # 0044: An author makes a Pack from Prefabs
 
 Status: accepted, 2026-11-20. Grilled for Milestone 47 (rj6fwia8).
+Amended by: ADR 0085 (the host imports glb textures), for the rule that the host
+always reads source files.
 
 ## Context
 
