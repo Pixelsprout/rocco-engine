@@ -246,10 +246,10 @@ cube_hit = {
 	distance: 4.0,
 }
 
-# The step after the rays Tells pick and mesh with the ids they hit.
+## The step after the rays Tells pick and mesh with the ids they hit.
 expect step(aiming, Input.empty, { ..QueryResults.empty, rays: [cube_hit], draw_rays: [cube_hit] }, 0.0).commands == [Port.tell("pick", "1"), Log("picked 1"), Port.tell("mesh", "1")]
 
-# The step after two rays that hit nothing Tells none.
+## The step after two rays that hit nothing Tells none.
 expect step(aiming, Input.empty, QueryResults.empty, 0.0).commands == [Port.tell("pick", "none"), Log("picked none"), Port.tell("mesh", "none")]
 
 idle : Model

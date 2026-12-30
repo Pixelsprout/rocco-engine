@@ -221,5 +221,8 @@ strings = |value| match value {
 	_ => []
 }
 
+## The changed lines are the ones between the equal lines at the start and at the end.
 expect Hands.changed({ before: "a\nb\nc", after: "a\nx\ny\nc" }) == { gone: ["b"], new: ["x", "y"] }
+
+## A line that was only added has no old one.
 expect Hands.changed({ before: "a\nc", after: "a\nb\nc" }) == { gone: [], new: ["b"] }

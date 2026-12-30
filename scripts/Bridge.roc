@@ -486,4 +486,6 @@ expect {
 }
 
 expect requests(["stats"]) == Ok(["{\"op\":\"stats\"}"])
+
+## `close` asks the window to close, as its button does.
 expect requests(["close"]) == Ok(["{\"op\":\"close\"}"])

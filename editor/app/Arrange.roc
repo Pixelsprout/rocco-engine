@@ -203,8 +203,10 @@ free_name = |name, taken| {
 outermost : Editor.Selection -> Editor.Selection
 outermost = |selection| selection.drop_if(|path| selection.any(|other| other != path and path.starts_with(other)))
 
+## A node in a chosen Group is not in the list again, and a number that only starts the same is another node.
 expect outermost([[2, 3], [1], [2], [2, 3, 4], [21]]) == [[1], [2], [21]]
 
+## A copy gets the lowest free number from 2, in place of the number that the name has. A number with no space or no name before it belongs to the name.
 expect [("HouseA", ["HouseA"]), ("HouseA 2", ["HouseA", "HouseA 2"]), ("Crate", ["Crate", "Crate 2", "Crate 4"]), ("Barrel2", []), ("Level B", []), (" 7", []), ("7", [])].map(|(name, taken)| free_name(name, taken)) == ["HouseA 2", "HouseA 3", "Crate 3", "Barrel2 2", "Level B 2", " 7 2", "7 2"]
 
 # A Manifest where each Prefab places the ones after its name. An asset with the
