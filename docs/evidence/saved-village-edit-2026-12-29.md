@@ -41,6 +41,11 @@ The barrels and the crates beside HouseA belong to `prefab/village_static`, not 
 In this run the two wall lanterns with their lights and the ivy stayed too.
 They are now in `prefab/house_a` and move with the house. `saved_edit.roc` checks it.
 
+With HouseA in its old place, the village looks the same after that change.
+Seven 960 by 540 screenshots of each build were compared on 2026-12-30.
+Four views had no changed pixel. The square view had two changed pixels, each by 1 of 255, with the lamps on and off.
+The seventh has HouseA selected. It changed because the outline no longer goes around the lanterns and the ivy, which are in the Group now.
+
 ## Machine and commit
 
 Apple M5 (Mac17,2), macOS 27.2.1, Metal. Commit `046cf20`.
