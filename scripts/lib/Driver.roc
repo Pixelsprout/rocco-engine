@@ -74,6 +74,7 @@ Driver := [].{
 		Stats,
 		Tell({ port : Str, message : Str }),
 		Screenshot(Str),
+		Close,
 		Quit,
 		Inject(List(JsonValue)),
 	]
@@ -170,6 +171,7 @@ Driver := [].{
 				Stats => [member("op", JsonValue.String("stats"))]
 				Tell({ port, message }) => [member("op", JsonValue.String("tell")), member("port", JsonValue.String(port)), member("msg", JsonValue.String(message))]
 				Screenshot(path) => [member("op", JsonValue.String("screenshot")), member("path", JsonValue.String(path))]
+				Close => [member("op", JsonValue.String("close"))]
 				Quit => [member("op", JsonValue.String("quit"))]
 				Inject(events) => [member("op", JsonValue.String("inject")), member("events", JsonValue.Array(events))]
 			},
@@ -372,6 +374,7 @@ expect {
 		Scene,
 		Screenshot("/tmp/out.png"),
 		Tell({ port: "town", message: "hi" }),
+		Close,
 		Quit,
 	]
 	expected = [
@@ -380,6 +383,7 @@ expect {
 		"{\"op\":\"scene\"}",
 		"{\"op\":\"screenshot\",\"path\":\"/tmp/out.png\"}",
 		"{\"op\":\"tell\",\"port\":\"town\",\"msg\":\"hi\"}",
+		"{\"op\":\"close\"}",
 		"{\"op\":\"quit\"}",
 	]
 	ops.map(request_text) == expected

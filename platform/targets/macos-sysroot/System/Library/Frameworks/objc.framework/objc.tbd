@@ -8,6 +8,7 @@ exports:
       - '_OBJC_CLASS_$_NSObject'
       - '_OBJC_METACLASS_$_NSObject'
       - '__objc_empty_cache'
+      - '_class_addMethod'
       - '_objc_alloc'
       - '_objc_autoreleasePoolPop'
       - '_objc_autoreleasePoolPush'

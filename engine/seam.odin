@@ -148,6 +148,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		mouse    = {dx = step_input.mouse.x, dy = step_input.mouse.y},
 		gamepads = seam_gamepads(step_input.gamepads),
 		window   = {width = step_input.window.x, height = step_input.window.y},
+		close_asked = step_input.close_asked,
 		pointer  = {
 			x = step_input.pointer.pos.x,
 			y = step_input.pointer.pos.y,

@@ -287,6 +287,38 @@ frees the mouse if they differ.
 With `ROCCO_DEBUG_CAMERA=1`, the host locks the mouse and ignores the
 Cursor. See [Running and debugging](running.md).
 
+## Hold a close
+
+The player can close the window at any time, and the game then ends at once.
+If the player would lose something, such as an unsaved drawing, set
+`holds_close` in the [Scene]. While it is true, the window stays open and the
+next `step` gets `Input.close_asked`. Ask the player what to do, and return
+`Quit` to close:
+
+```roc
+view = |model| { ..Scene.empty, holds_close: model.is_unsaved, ui: question(model) }
+
+step = |model, input, _, _|
+	if input.close_asked {
+		{ model: { ..model, is_asking: True }, commands: [] }
+	} else if model.is_asking and Key.pressed(input, Enter) {
+		{ model, commands: [Quit] }
+	} else {
+		{ model, commands: [] }
+	}
+```
+
+- Set `holds_close` only while there is something to lose. With false, the
+  value in `Scene.empty`, the window closes at once.
+- Each close gives one report. A second close does not close the window either,
+  so a game that never returns `Quit` closes only with the Force Quit of the
+  system.
+- It covers the close button on macOS, Windows and Linux, and Quit in the Dock
+  of macOS. `Quit` and `Restart` do not wait for it.
+- On the web, the browser asks its own "Leave site?" question, and the game gets
+  no report. Most browsers ask only after the player has used the page.
+- Force Quit, a crash and a power cut still end the game at once. Save often.
+
 ## Test the input
 
 The Input holds key codes, not key names, so in a test you make the codes

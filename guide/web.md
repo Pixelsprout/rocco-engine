@@ -261,6 +261,9 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   size for the whole site, often to about 5 million characters, and a private
   window forgets everything. If the browser refuses a value, the game gets
   `WriteFailed`. See [Saving and restarting](saving.md).
+- **Closing the page.** While `Scene.holds_close` is true, the browser asks its
+  own "Leave site?" question before the page goes. The game gets no
+  `Input.close_asked`. See [Hold a close](input.md#hold-a-close).
 - **Restart and folders.** A `Restart` gives `NotSupported`, and so do
   `CheckFolder` and `MakeProject`. A `ChooseFolder` gives `NotAvailable`.
 - **Environment.** A page has no environment variables. Its URL query is its
