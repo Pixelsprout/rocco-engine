@@ -8,6 +8,7 @@ import pf.OsStr
 import pf.Path
 import pf.Stdout
 import lib.JsonValue
+import village.Hands
 import village.Village
 
 usage =
@@ -32,15 +33,6 @@ Vec : { x : F64, y : F64, z : F64 }
 
 Camera : { eye : Vec, target : Vec, fov_y : F64 }
 
-At : { x : F64, y : F64 }
-
-# One step: the pointer with its buttons, and the keys that are down.
-Hand : { at : At, held : List(Str), tap : List(Str), wheel : F64, keys : List(Str) }
-
-# The Scene pane of a 1440 by 900 window goes from (304, 64) to (1420, 624).
-middle : At
-middle = { x: 862, y: 344 }
-
 # The first camera has this point in the middle of the Pane.
 village_middle : Vec
 village_middle = { x: 0, y: 1, z: -5 }
@@ -56,7 +48,7 @@ house_a = { wall: { x: -6.16, y: 2, z: 5.2 }, id: "[0x9057650765bacd2f]", source
 lamp = { pos: { x: -3.28, y: 3.1, z: 2.05 }, id: "[0xbfd11c8ad1ddecbd]" }
 
 # Above the trees, in the first view.
-sky : At
+sky : Hands.At
 sky = { x: 1000, y: 80 }
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
@@ -70,120 +62,87 @@ check! = |args| {
 	}
 	# The Editor and the village run in their own folders.
 	project = Path.absolute!(Path.utf8("examples/village"))?
-	run!({ log: out.join("village.log"), launch: editor(project, "village"), drive!: |game| drive!(game, out) })?
-	run!({ log: out.join("house_a.log"), launch: editor(project, "house_a"), drive!: |game| pick_light!(game, out) })?
+	Hands.run!({ log: out.join("village.log"), launch: Hands.editor(project, "village"), drive!: |game| drive!(game, out) })?
+	Hands.run!({ log: out.join("house_a.log"), launch: Hands.editor(project, "house_a"), drive!: |game| pick_light!(game, out) })?
 
 	copy = out.join("copy")
 	assets = Village.copy_assets!(project.join("assets"), copy)?
-	shown = run!({ log: out.join("handles.log"), launch: editor(copy, "village"), drive!: |game| handles!(game, out) })?
+	shown = Hands.run!({ log: out.join("handles.log"), launch: Hands.editor(copy, "village"), drive!: |game| handles!(game, out) })?
 	play = { program: Game, arguments: ["--hosted-compat"], env: [{ name: "ROCCO_ASSETS", value: assets.display() }] }
-	run!({ log: out.join("play.log"), launch: play, drive!: |game| plays_as_shown!(game, { out, shown }) })?
+	Hands.run!({ log: out.join("play.log"), launch: play, drive!: |game| plays_as_shown!(game, { out, shown }) })?
 	Stdout.line!("scene pane: clicks select HouseA, its Prefab, nothing and a Light. The camera flies, orbits, pans, zooms and frames HouseB. The Handles move, turn and scale HouseB, one undo takes each back, and the village shows the saved house where the Editor had it")?
 	Ok({})
 }
 
-App : { program : [Editor, Game], arguments : List(Str), env : List({ name : Str, value : Str }) }
-
-editor : Path, Str -> App
-editor = |project, prefab| { program: Editor, arguments: [project.display(), "prefab/${prefab}"], env: [] }
-
-# Runs one program for one part of the check.
-run! : { log : Path, launch : App, drive! : Village.Game => Try(a, _) } => Try(a, _)
-run! = |{ log, launch: { program, arguments, env }, drive!: part! }| {
-	launch : Village.Launch
-	launch = {
-		program,
-		arguments,
-		log,
-		exit_after_frames: 20_000,
-		env: env.append({ name: "ROCCO_STORE", value: "${log.display()}.store" }),
-		run_prefix: Village.env_words!("RUN_PREFIX"),
-	}
-	game = Village.launch!(launch)?
-	answer = match part!(game) {
-		Ok(value) => {
-			Village.quit!(game)?
-			value
-		}
-		Err(problem) => {
-			game.child.kill!() ?? {}
-			return Err(problem)
-		}
-	}
-	problems = Village.log_problems(log.read_utf8!()?)
-	Village.require(problems.is_empty(), "${log.display()} has problems: ${Str.join_with(problems.take_first(5), "; ")}")?
-	Ok(answer)
-}
-
 drive! : Village.Game, Path => Try({}, _)
 drive! = |game, out| {
-	wait_open!(game, { prefab: "village", left: 200 })?
+	Hands.wait_open!(game, { prefab: "village", left: 200 })?
 	shoot! = |name| {
 		_ = Village.screenshot!(game, out.join("${name}.png"))?
 		Ok({})
 	}
 	first = camera!(game)?
 	shoot!("first")?
-	Village.require(is_seen_at(first, { point: village_middle, place: middle }), "The first camera must have the village in the middle: ${Str.inspect(first)}")?
+	Village.require(is_seen_at(first, { point: village_middle, place: Hands.middle }), "The first camera must have the village in the middle: ${Str.inspect(first)}")?
 
 	pick_house!(game, first)?
 	shoot!("pick")?
-	click!(game, sky)?
-	Village.require(selected(texts!(game)?) == [], "A click on empty space must select nothing")?
+	Hands.click!(game, sky)?
+	Village.require(Hands.selected(Hands.texts!(game)?) == [], "A click on empty space must select nothing")?
 
-	move!(game, { ..rest, held: ["Right"], tap: ["Right"] })?
-	move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 } })?
+	Hands.move!(game, { ..Hands.rest, held: ["Right"], tap: ["Right"] })?
+	Hands.move!(game, { ..Hands.rest, held: ["Right"], at: { x: 962, y: 344 } })?
 	looked = camera!(game)?
 	Village.require(is_near(looked.eye, first.eye) and seen(looked, village_middle).x < 800, "A look must turn the view and leave the eye: ${Str.inspect(looked)}")?
 	for _ in 0..<30 {
-		move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 }, keys: ["W", "D", "E"] })?
+		Hands.move!(game, { ..Hands.rest, held: ["Right"], at: { x: 962, y: 344 }, keys: ["W", "D", "E"] })?
 	}
-	move!(game, { ..rest, at: { x: 962, y: 344 } })?
+	Hands.move!(game, { ..Hands.rest, at: { x: 962, y: 344 } })?
 	flown = camera!(game)?
 	way = sub(flown.eye, looked.eye)
 	ahead = sub(looked.target, looked.eye)
 	Village.require(dot(way, ahead) > 0 and flown.eye.y > looked.eye.y and is_near(sub(flown.target, flown.eye), ahead), "W, D and E must fly the camera with the same direction: ${Str.inspect(flown)}")?
-	Village.require(mode_text(texts!(game)?) == "Select", "W and E with the right button must not pick an Edit mode")?
+	Village.require(mode_text(Hands.texts!(game)?) == "Select", "W and E with the right button must not pick an Edit mode")?
 	shoot!("fly")?
 
 	pivot = point_in_middle(flown)
 	drag!(game, { button: "Left", keys: ["LeftAlt"], by: { x: 200, y: 60 } })?
 	orbited = camera!(game)?
-	Village.require(is_seen_at(orbited, { point: pivot, place: middle }) and (distance(orbited.eye, pivot) - distance(flown.eye, pivot)).abs() < 0.01 and distance(orbited.eye, flown.eye) > 10 and orbited.eye.y > flown.eye.y, "Alt and a left drag must orbit the point in the middle: ${Str.inspect(orbited)}")?
+	Village.require(is_seen_at(orbited, { point: pivot, place: Hands.middle }) and (distance(orbited.eye, pivot) - distance(flown.eye, pivot)).abs() < 0.01 and distance(orbited.eye, flown.eye) > 10 and orbited.eye.y > flown.eye.y, "Alt and a left drag must orbit the point in the middle: ${Str.inspect(orbited)}")?
 	shoot!("orbit")?
 
 	drag!(game, { button: "Middle", keys: [], by: { x: -120, y: 50 } })?
 	panned = camera!(game)?
-	Village.require(is_seen_at(panned, { point: pivot, place: { x: middle.x - 120, y: middle.y + 50 } }), "A middle drag must take the point under the pointer along: ${Str.inspect(seen(panned, pivot))}")?
+	Village.require(is_seen_at(panned, { point: pivot, place: { x: Hands.middle.x - 120, y: Hands.middle.y + 50 } }), "A middle drag must take the point under the pointer along: ${Str.inspect(seen(panned, pivot))}")?
 	drag!(game, { button: "Left", keys: ["LeftAlt", "LeftShift"], by: { x: 120, y: -50 } })?
 	Village.require(is_near(camera!(game)?.eye, orbited.eye), "Shift, Alt and a left drag must pan back")?
 
 	at = { x: 1000, y: 250 }
-	move!(game, { ..rest, at })?
-	move!(game, { ..rest, at, wheel: 5 })?
+	Hands.move!(game, { ..Hands.rest, at })?
+	Hands.move!(game, { ..Hands.rest, at, wheel: 5 })?
 	zoomed = camera!(game)?
 	ratio = distance(zoomed.eye, zoomed.target) / distance(orbited.eye, orbited.target)
 	gone = sub(zoomed.eye, orbited.eye)
 	Village.require((ratio - 0.59049).abs() < 0.001 and is_near(along(orbited, at), unit(gone)), "The wheel must go toward the point under the pointer: ${Str.inspect(zoomed)}")?
 	shoot!("zoom")?
 
-	Village.require(selected(texts!(game)?) == [], "A drag of the camera must select nothing")?
+	Village.require(Hands.selected(Hands.texts!(game)?) == [], "A drag of the camera must select nothing")?
 
 	select_house_b!(game)?
 	Village.require(camera!(game)? == zoomed, "The filter and a selection must leave the camera")?
-	press!(game, "F")?
+	Hands.press!(game, "F")?
 	framed = camera!(game)?
 	corners = [-1.0, 1.0].join_map(|x| [-1.0, 1.0].join_map(|y| [-1.0, 1.0].map(|z| { x: house_b.center.x + x * house_b.half.x, y: house_b.center.y + y * house_b.half.y, z: house_b.center.z + z * house_b.half.z })))
 	in_pane = |{ x, y }| x > 304 and x < 1420 and y > 64 and y < 624
-	Village.require(is_seen_at(framed, { point: house_b.center, place: middle }) and corners.all(|corner| in_pane(seen(framed, corner))), "F must show HouseB in the middle of the Pane: ${Str.inspect(framed)}")?
+	Village.require(is_seen_at(framed, { point: house_b.center, place: Hands.middle }) and corners.all(|corner| in_pane(seen(framed, corner))), "F must show HouseB in the middle of the Pane: ${Str.inspect(framed)}")?
 	shoot!("house-b")?
 
-	press!(game, "W")?
-	Village.require(mode_text(texts!(game)?) == "Move", "W with the right button up must pick Move")?
-	click!(game, { x: 1183, y: 228 })?
-	Village.require(texts!(game)?.contains("Unsaved"), "The step button must move HouseB")?
-	undo!(game)?
-	Village.require(!texts!(game)?.contains("Unsaved") and camera!(game)? == framed, "An edit and its undo must leave the camera")
+	Hands.press!(game, "W")?
+	Village.require(mode_text(Hands.texts!(game)?) == "Move", "W with the right button up must pick Move")?
+	Hands.click!(game, { x: 1183, y: 228 })?
+	Village.require(Hands.texts!(game)?.contains("Unsaved"), "The step button must move HouseB")?
+	Hands.undo!(game)?
+	Village.require(!Hands.texts!(game)?.contains("Unsaved") and camera!(game)? == framed, "An edit and its undo must leave the camera")
 }
 
 # HouseA is one click deep and its Prefab two. The first row of the Tree is far
@@ -192,33 +151,33 @@ pick_house! : Village.Game, Camera => Try({}, _)
 pick_house! = |game, camera| {
 	wall = seen(camera, house_a.wall)
 	is_named = |texts, name| texts.keep_if(|text| text == name).len() == 2
-	Village.require(!texts!(game)?.contains("HouseA"), "The row of HouseA must be out of view before the click")?
-	click!(game, wall)?
-	outer = texts!(game)?
-	Village.require(selected(outer) == [house_a.id] and is_named(outer, "HouseA"), "A click on the wall must select HouseA and show its row: ${Str.inspect(selected(outer))}")?
+	Village.require(!Hands.texts!(game)?.contains("HouseA"), "The row of HouseA must be out of view before the click")?
+	Hands.click!(game, wall)?
+	outer = Hands.texts!(game)?
+	Village.require(Hands.selected(outer) == [house_a.id] and is_named(outer, "HouseA"), "A click on the wall must select HouseA and show its row: ${Str.inspect(Hands.selected(outer))}")?
 	for _ in 0..<2 {
-		click!(game, wall)?
-		Village.require(selected(texts!(game)?) == [house_a.source], "Another click there must select the Prefab in HouseA and stop: ${Str.inspect(selected(texts!(game)?))}")?
+		Hands.click!(game, wall)?
+		Village.require(Hands.selected(Hands.texts!(game)?) == [house_a.source], "Another click there must select the Prefab in HouseA and stop: ${Str.inspect(Hands.selected(Hands.texts!(game)?))}")?
 	}
 	Ok({})
 }
 
 pick_light! : Village.Game, Path => Try({}, _)
 pick_light! = |game, out| {
-	wait_open!(game, { prefab: "house_a", left: 200 })?
-	click!(game, seen(camera!(game)?, lamp.pos))?
-	texts = texts!(game)?
+	Hands.wait_open!(game, { prefab: "house_a", left: 200 })?
+	Hands.click!(game, seen(camera!(game)?, lamp.pos))?
+	texts = Hands.texts!(game)?
 	_ = Village.screenshot!(game, out.join("light.png"))?
-	Village.require(selected(texts) == [lamp.id] and texts.contains("Lamp 1"), "A click on the mark of a Light must select it: ${Str.inspect(selected(texts))}")
+	Village.require(Hands.selected(texts) == [lamp.id] and texts.contains("Lamp 1"), "A click on the mark of a Light must select it: ${Str.inspect(Hands.selected(texts))}")
 }
 
 # The filter brings HouseB to the first row of the Tree.
 select_house_b! : Village.Game => Try({}, _)
 select_house_b! = |game| {
-	click!(game, { x: 100, y: 155 })?
+	Hands.click!(game, { x: 100, y: 155 })?
 	Village.step!(game, { text: "HouseB" })?
-	click!(game, { x: 100, y: 188 })?
-	move!(game, rest)
+	Hands.click!(game, { x: 100, y: 188 })?
+	Hands.move!(game, Hands.rest)
 }
 
 # Each case drags one Handle of HouseB from a place to another, both from the
@@ -227,9 +186,9 @@ select_house_b! = |game| {
 # last two cases stay and go to the file. They give each part of the house.
 handles! : Village.Game, Path => Try(List(Part), _)
 handles! = |game, out| {
-	wait_open!(game, { prefab: "village", left: 200 })?
+	Hands.wait_open!(game, { prefab: "village", left: 200 })?
 	select_house_b!(game)?
-	press!(game, "F")?
+	Hands.press!(game, "F")?
 	camera = camera!(game)?
 	first = parts!(game)?
 	Village.require(first.len() == 24, "HouseB must have 20 Draws and four windows, not ${first.len().to_str()}")?
@@ -255,26 +214,26 @@ handles! = |game, out| {
 		{ name: "scale-snap", key: "R", way: stretch(0.53 * 90), keys: snap, pose: in_place(yaw(0), { ..one, x: 1.5 }) },
 	]
 	for { name, key, way, keys, pose } in cases {
-		press!(game, key)?
+		Hands.press!(game, key)?
 		pull_handle!(game, { camera, way, keys })?
 		_ = Village.screenshot!(game, out.join("handle-${name}.png"))?
 		same_parts(parts!(game)?, { wanted: first.map(|part| placed(pose, part)), of: "the ${name} in the Editor" })?
-		undo!(game)?
+		Hands.undo!(game)?
 		same_parts(parts!(game)?, { wanted: first, of: "one undo of the ${name}" })?
-		Village.require(!texts!(game)?.contains("Unsaved"), "One undo must take the whole ${name} back")?
+		Village.require(!Hands.texts!(game)?.contains("Unsaved"), "One undo must take the whole ${name} back")?
 	}
 
 	eighth = yaw(45)
 	along_x = |{ from, to }| { from: turned(eighth, from), to: turned(eighth, to) }
-	press!(game, "E")?
+	Hands.press!(game, "E")?
 	pull_handle!(game, { camera, way: turn(38), keys: snap })?
-	press!(game, "R")?
+	Hands.press!(game, "R")?
 	pull_handle!(game, { camera, way: along_x(stretch(0.53 * 90)), keys: snap })?
 	shown = parts!(game)?
 	pose = in_place(eighth, { ..one, x: 1.5 })
 	same_parts(shown, { wanted: first.map(|part| placed(pose, part)), of: "the turn and the uneven scale in the Editor" })?
 	Village.step!(game, { held: ["LeftControl"], tap: ["S"] })?
-	wait_saved!(game, 120)?
+	Hands.wait_saved!(game, 120)?
 	_ = Village.screenshot!(game, out.join("handles-saved.png"))?
 	Ok(shown)
 }
@@ -283,34 +242,13 @@ pull_handle! : Village.Game, { camera : Camera, way : { from : Vec, to : Vec }, 
 pull_handle! = |game, { camera, way, keys }| {
 	at = |from_center| seen(camera, add(house_b.center, from_center))
 	(first, last) = (at(way.from), at(way.to))
-	held = { ..rest, held: ["Left"], keys }
-	move!(game, { ..rest, at: first })?
-	move!(game, { ..rest, at: first, held: ["Left"] })?
-	move!(game, { ..held, at: { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 } })?
-	move!(game, { ..held, at: last })?
-	move!(game, { ..rest, at: last, keys })?
-	move!(game, rest)
-}
-
-# One of the two is the shortcut of this system, and the other does nothing.
-undo! : Village.Game => Try({}, _)
-undo! = |game| {
-	Village.step!(game, { held: ["LeftControl"], tap: ["Z"] })?
-	Village.step!(game, { held: ["LeftSuper"], tap: ["Z"] })?
-	Village.step!(game, {})
-}
-
-wait_saved! : Village.Game, U64 => Try({}, _)
-wait_saved! = |game, left| {
-	texts = texts!(game)?
-	if texts.contains("Saved") {
-		Ok({})
-	} else if left == 0 {
-		Err(CheckFailed("The Editor did not save HouseB: ${Str.join_with(texts, " | ")}"))
-	} else {
-		Village.step!(game, {})?
-		wait_saved!(game, left - 1)
-	}
+	held = { ..Hands.rest, held: ["Left"], keys }
+	Hands.move!(game, { ..Hands.rest, at: first })?
+	Hands.move!(game, { ..Hands.rest, at: first, held: ["Left"] })?
+	Hands.move!(game, { ..held, at: { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 } })?
+	Hands.move!(game, { ..held, at: last })?
+	Hands.move!(game, { ..Hands.rest, at: last, keys })?
+	Hands.move!(game, Hands.rest)
 }
 
 # The village places prefab/house_b with one Pose and draws the four windows of
@@ -419,75 +357,16 @@ turned = |rot, { x, y, z }| {
 times : Vec, Vec -> Vec
 times = |a, b| { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z }
 
-# The ids in the Properties card, which has one for the selected node.
-selected : List(Str) -> List(Str)
-selected = |texts| texts.keep_if(|text| text.starts_with("[0x"))
-
-rest : Hand
-rest = { at: middle, held: [], tap: [], wheel: 0, keys: [] }
-
-move! : Village.Game, Hand => Try({}, _)
-move! = |game, { at, held, tap, wheel, keys }| {
-	names = |list| JsonValue.Array(list.map(|name| JsonValue.String(name)))
-	pointer = JsonValue.Object([
-		{ key: "x", value: JsonValue.Float(at.x) },
-		{ key: "y", value: JsonValue.Float(at.y) },
-		{ key: "held", value: names(held) },
-		{ key: "tap", value: names(tap) },
-		{ key: "wheel", value: JsonValue.Array([JsonValue.Float(0), JsonValue.Float(wheel)]) },
-	])
-	Village.step!(game, { held: keys, pointer: Pointer(pointer) })
-}
-
 # Goes down in the middle of the Pane, moves in two steps and goes up.
-drag! : Village.Game, { button : Str, keys : List(Str), by : At } => Try({}, _)
+drag! : Village.Game, { button : Str, keys : List(Str), by : Hands.At } => Try({}, _)
 drag! = |game, { button, keys, by }| {
-	held = { ..rest, held: [button], keys }
-	move!(game, { ..rest, keys })?
-	move!(game, held)?
-	move!(game, { ..held, at: { x: middle.x + by.x / 2, y: middle.y + by.y / 2 } })?
-	move!(game, { ..held, at: { x: middle.x + by.x, y: middle.y + by.y } })?
-	move!(game, { ..rest, at: { x: middle.x + by.x, y: middle.y + by.y }, keys })?
-	move!(game, rest)
-}
-
-# A game sees the Panels under the pointer one step after it moves there.
-click! : Village.Game, At => Try({}, _)
-click! = |game, at| {
-	move!(game, { ..rest, at })?
-	move!(game, { ..rest, at, tap: ["Left"] })?
-	move!(game, { ..rest, at })
-}
-
-press! : Village.Game, Str => Try({}, _)
-press! = |game, key| {
-	move!(game, rest)?
-	move!(game, { ..rest, keys: [key] })?
-	move!(game, rest)
-}
-
-wait_open! : Village.Game, { prefab : Str, left : U64 } => Try({}, _)
-wait_open! = |game, { prefab, left }| {
-	texts = texts!(game)?
-	if texts.contains("PREFAB/${prefab.with_ascii_uppercased()}") {
-		Village.step!(game, { count: 2 })
-	} else if left == 0 {
-		Err(CheckFailed("The Editor did not open ${prefab}: ${Str.join_with(texts.take_first(20), " | ")}"))
-	} else {
-		Village.step!(game, { count: 2 })?
-		wait_open!(game, { prefab, left: left - 1 })
-	}
-}
-
-texts! : Village.Game => Try(List(Str), _)
-texts! = |game| Ok(strings(Village.scene!(game)?.get("ui")?))
-
-strings : JsonValue -> List(Str)
-strings = |value| match value {
-	JsonValue.String(text) => [text]
-	JsonValue.Array(items) => items.join_map(strings)
-	JsonValue.Object(members) => members.join_map(|member| strings(member.value))
-	_ => []
+	held = { ..Hands.rest, held: [button], keys }
+	Hands.move!(game, { ..Hands.rest, keys })?
+	Hands.move!(game, held)?
+	Hands.move!(game, { ..held, at: { x: Hands.middle.x + by.x / 2, y: Hands.middle.y + by.y / 2 } })?
+	Hands.move!(game, { ..held, at: { x: Hands.middle.x + by.x, y: Hands.middle.y + by.y } })?
+	Hands.move!(game, { ..Hands.rest, at: { x: Hands.middle.x + by.x, y: Hands.middle.y + by.y }, keys })?
+	Hands.move!(game, Hands.rest)
 }
 
 # Only the Move mode has a step button for the position.
@@ -522,7 +401,7 @@ axes = |{ eye, target, fov_y }| {
 }
 
 # Where a point lands in the window.
-seen : Camera, Vec -> At
+seen : Camera, Vec -> Hands.At
 seen = |camera, point| {
 	{ forward, right, up, focal } = axes(camera)
 	way = sub(point, camera.eye)
@@ -531,7 +410,7 @@ seen = |camera, point| {
 }
 
 # The way from the eye through a window position.
-along : Camera, At -> Vec
+along : Camera, Hands.At -> Vec
 along = |camera, { x, y }| {
 	{ forward, right, up, focal } = axes(camera)
 	unit(add(forward, add(scale(right, (x - 720) / focal), scale(up, (450 - y) / focal))))
@@ -540,12 +419,12 @@ along = |camera, { x, y }| {
 # The point that an orbit goes around, at the depth of the camera's target.
 point_in_middle : Camera -> Vec
 point_in_middle = |camera| {
-	way = along(camera, middle)
+	way = along(camera, Hands.middle)
 	forward = unit(sub(camera.target, camera.eye))
 	add(camera.eye, scale(way, distance(camera.eye, camera.target) / dot(way, forward)))
 }
 
-is_seen_at : Camera, { point : Vec, place : At } -> Bool
+is_seen_at : Camera, { point : Vec, place : Hands.At } -> Bool
 is_seen_at = |camera, { point, place: { x, y } }| {
 	at = seen(camera, point)
 	(at.x - x).abs() < 0.5 and (at.y - y).abs() < 0.5
