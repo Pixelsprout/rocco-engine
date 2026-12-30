@@ -140,6 +140,7 @@ The converter writes only a Prefab file that is missing, so it keeps every edit.
 The game takes each Group with a `group` property as a house, so keep that property. The number can repeat.
 Each HouseA Group has its own walls, lamps, smoke and highlight. Its smoke rises from the node `HouseA/Prop_Chimney2`, so keep that name.
 `prefab/house_a` holds HouseA's two wall lanterns, their Lights and its ivy, so they move with HouseA.
+The [comparison of 2026-12-30](../../docs/evidence/village-house-a-fittings-2026-12-30.md) shows that the village looks the same with them there.
 The barrels and crates beside HouseA are in `prefab/village_static`.
 The `mesh_info` Markers in `village.json` come from the meshes. If you change a mesh, update its Marker by hand.
 Run `python3 examples/village/source/validate.py` after an edit. It checks that each Draw names a prepared mesh.
