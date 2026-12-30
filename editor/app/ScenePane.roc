@@ -16,6 +16,9 @@ import ui.Ui
 ScenePane := [].{
 	Window : { width : F32, height : F32 }
 
+	## A place of the pointer, in the pixels of the window.
+	At : { x : F32, y : F32 }
+
 	Axes : [Local, World]
 
 	margin : F32
@@ -64,7 +67,7 @@ ScenePane := [].{
 
 	## Three lines from the node's pivot. `Local` lines turn with the node.
 	## They are also the directions of the Move steps.
-	axis_lines : Nodes.Pose, { theme : Editor.Theme, space : Axes } -> List(DebugLine)
+	axis_lines : Editor.Pose, { theme : Editor.Theme, space : Axes } -> List(DebugLine)
 	axis_lines = |pose, { theme, space }| {
 		{ axes, .. } = theme
 		rot = if (space == Local) pose.rot else Quat.identity

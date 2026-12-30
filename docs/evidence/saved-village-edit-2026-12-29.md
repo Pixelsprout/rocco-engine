@@ -36,15 +36,8 @@ Both use the saved placement.
 
 ### What does not move
 
-The barrels and the crates beside HouseA belong to `prefab/village_static`, not to the HouseA Group. They stay in place.
-
-In this run the two wall lanterns with their lights and the ivy stayed too.
-They are now in `prefab/house_a` and move with the house. `saved_edit.roc` checks it.
-
-With HouseA in its old place, the village looks the same after that change.
-Seven 960 by 540 screenshots of each build were compared on 2026-12-30.
-Four views had no changed pixel. The square view had two changed pixels, each by 1 of 255, with the lamps on and off.
-The seventh has HouseA selected. It changed because the outline no longer goes around the lanterns and the ivy, which are in the Group now.
+The two wall lanterns with their lights, the ivy, the barrels and the crates beside HouseA belong to `prefab/village_static`, not to the HouseA Group.
+They stay in place, so a lantern can float in front of a moved wall or sink into it.
 
 ## Machine and commit
 

@@ -117,8 +117,8 @@ The number fields show what the file holds with both, and the step buttons in th
 always go around the pivot.
 
 A snapped move goes in steps of the grid from where the node was. **Snap 1** in the
-capsule puts the node on the grid itself. During a drag, the camera, the undo keys and
-the Edit mode keys wait. Escape leaves nothing to undo.
+capsule puts the node on the grid itself. During a drag, the camera, the Tree and all
+other keys wait. Escape leaves nothing to undo.
 
 1. Type `HouseA` in the filter and click **HouseA** in the Tree. Under it are the
    nested house and the ten windows authored alongside it. The Scene outlines the
@@ -164,8 +164,12 @@ Editor selects it and picks **Move**, so you can drag it to its spot.
 
 If the open Prefab does not use that asset yet, it must load first. The menu bar says
 **Loading mesh/Barrel ...** and the node comes when the asset is there, at the spot of
-your click. A Prefab cannot go into itself, also not through another one. The menu bar
-then says why, such as **Not placed. village has village_static in it.**
+your click. You can place more assets meanwhile, and each one gets an undo of its own.
+The node waits while you drag or type a value, and while you look at a source. If you
+close the Editor or open another Prefab before it comes, the Editor asks first.
+
+A Prefab cannot go into itself, also not through another one. The menu bar then says
+why, such as **Not placed. village has village_static in it.**
 
 | Key | What it does |
 | --- | --- |

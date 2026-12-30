@@ -83,6 +83,10 @@ FreeCamera :: { pivot : Vec3.Vec3, yaw : F32, pitch : F32, distance : F32, fov_y
 
 	## Two cameras are equal when their states are equal.
 	is_eq : _
+
+	## Each of these is a command key on each system.
+	command_keys : List(Key)
+	command_keys = [LeftControl, RightControl, LeftSuper, RightSuper]
 }
 
 Dragging : { kind : [Look, Orbit, Pan], button : U8, x : F32, y : F32 }
@@ -196,7 +200,7 @@ look = |camera, { by, area: pane }| {
 # W and S go along the view. Q and E go straight down and up in the Scene.
 fly : FreeCamera, { input : Vocabulary.Input, dt : F32 } -> FreeCamera
 fly = |camera, { input, dt }| {
-	is_command = is_down(input, [LeftControl, RightControl, LeftSuper, RightSuper])
+	is_command = is_down(input, FreeCamera.command_keys)
 	match camera.drag {
 		Drag({ kind: Look, .. }) if !is_command => {
 			{ forward, right, .. } = axes(camera)

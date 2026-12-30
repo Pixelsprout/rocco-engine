@@ -76,12 +76,13 @@ Unsaved := [].{
 		)
 	}
 
-	## True if `file` has the new nodes and the moved ones in their parents, and not
-	## the deleted ones, so it is the one that a save of these changes wrote.
+	## True if `file` has the new values, the new nodes and the moved ones in their
+	## parents, and not the deleted ones, so it is the one that a save of these
+	## changes wrote. The file of the save before can come first.
 	is_in : List(Change), List(Editor.Node) -> Bool
 	is_in = |changes, file| changes.all(
 		|change| match change {
-			Fields(_) => True
+			Fields(edit) => find(file, edit.id).map_ok(|node| with_edits([node], [edit]) == [node]) ?? False
 			New({ nodes, .. }) => nodes.first().map_ok(|{ path, .. }| find(file, local_id(path)).is_ok()) ?? True
 			Moved({ path, .. }) => find(file, local_id(path)).map_ok(|node| parent_id(node.path) == parent_id(path)) ?? False
 			Gone(id) => find(file, id).is_err()

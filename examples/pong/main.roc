@@ -14,6 +14,7 @@ import pf.Scene
 import pf.Key
 import pf.GamepadButton
 import pf.Light
+import pf.ManifestEntry
 import pf.QueryResults
 
 Ball : { id : U64, x : F32, z : F32, vx : F32, vz : F32 }
@@ -316,7 +317,7 @@ unit = |s| (s.shr_zf_wrap(40) % 1000).to_f32() / 1000.0
 # Paddle movement, wall and paddle bounces, scoring and serve state.
 expect launch(Config.empty) == { ..Launch.default, window: { ..Launch.default.window, title: "pong" } }
 expect init(Config.empty).commands == []
-expect loaded(init(Config.empty).model, "pong", [{ name: "cube", id: 9, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain }]).cube == Mesh.primitive(Cube)
+expect loaded(init(Config.empty).model, "pong", [{ ..ManifestEntry.empty, name: "cube", id: 9 }]).cube == Mesh.primitive(Cube)
 
 # A fresh scene draws the floor, two walls, two paddles and the ball.
 expect draw_count(view(init(Config.empty).model)) == 6

@@ -14,6 +14,7 @@ import pf.Input
 import pf.Key
 import pf.Launch
 import pf.Light
+import pf.ManifestEntry
 import pf.Pose
 import pf.QueryResults
 import pf.Scene
@@ -125,7 +126,7 @@ start = init(Config.empty).model
 animated : Model
 animated = {
 	clips = [{ name: "Walk", id: 2, duration: 1.0 }, { name: "Run", id: 3, duration: 0.75 }]
-	manifest = [{ name: "mesh/pip", id: 7, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips, scatters: [], content: Plain }]
+	manifest = [{ ..ManifestEntry.empty, name: "mesh/pip", id: 7, clips }]
 	{ ..start, clips: { walk: 2, run: 3, walk_duration: 1.0, manifest } }
 }
 

@@ -1,6 +1,7 @@
 import Marks
 import Placement
 import Preview
+import ScenePane
 import cam.Camera
 import editor.Editor
 import pf.Input
@@ -14,7 +15,7 @@ import pf.Vocabulary exposing [Manifest]
 ##
 ## A click is a press and a release of the left button at one place. The camera has
 ## its drags, and a longer left drag is free for a Handle.
-Pick :: { press : [Up, Down(At)], spot : [NoSpot, Spot({ at : At, camera : Camera.View })], asked : [Nothing, Asked({ of : Of, is_again : Bool })] }.{
+Pick :: { press : [Up, Down(ScenePane.At)], spot : [NoSpot, Spot({ at : ScenePane.At, camera : Camera.View })], asked : [Nothing, Asked({ of : Of, is_again : Bool })] }.{
 
 	## No click.
 	none : Pick
@@ -90,15 +91,13 @@ Pick :: { press : [Up, Down(At)], spot : [NoSpot, Spot({ at : At, camera : Camer
 	}
 }
 
-At : { x : F32, y : F32 }
-
 Of : [Mark(Editor.Path), Ray({ origin : Vocabulary.Vec3, dir : Vocabulary.Vec3 })]
 
 # The host skips the Draw with the id of the owner, so no Draw has this one.
 owner : U64
 owner = 4
 
-is_near : At, At -> Bool
+is_near : ScenePane.At, ScenePane.At -> Bool
 is_near = |a, b| (a.x - b.x).abs() <= 4.0 and (a.y - b.y).abs() <= 4.0
 
 # The nodes of the open Prefab from the outermost one down to `path`. A parent comes

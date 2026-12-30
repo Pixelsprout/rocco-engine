@@ -24,8 +24,8 @@ Filter :: { field : TextField }.{
 	words = |query| query.with_ascii_lowercased().split_on(" ").drop_if(Str.is_empty)
 
 	## True if each word is somewhere in `text`.
-	matches : List(Str), Str -> Bool
-	matches = |wanted, text| {
+	is_match : List(Str), Str -> Bool
+	is_match = |wanted, text| {
 		lower = text.with_ascii_lowercased()
 		wanted.all(|word| lower.contains(word))
 	}
@@ -89,6 +89,6 @@ clear_width = 56.0
 
 ## Each word must be in the text, in any order and in any case.
 expect {
-	found = |query| Filter.matches(Filter.words(query), "Props/Barrel_Apples Draw")
+	found = |query| Filter.is_match(Filter.words(query), "Props/Barrel_Apples Draw")
 	["", "  ", "barrel", "DRAW apple", "barrel light", "barreldraw"].map(found) == [True, True, True, True, False, False]
 }

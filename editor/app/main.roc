@@ -27,6 +27,7 @@ import Packs
 import Panes
 import Pick
 import Pictures
+import Placing
 import Preview
 import ProjectAssets
 import Recents
@@ -34,6 +35,7 @@ import Saves
 import ScenePane
 import Session
 import Start
+import Undoing
 import Unsaved
 import StoredTheme
 import cam.Camera
@@ -52,6 +54,7 @@ import pf.Image
 import pf.Input
 import pf.Key
 import pf.Launch
+import pf.ManifestEntry
 import pf.MouseButton
 import pf.Post
 import pf.Prefab
@@ -84,12 +87,8 @@ Model : {
 	document : Panes.Document,
 	shown : Preview.Shown,
 	placing : Placing,
-	notice : [NoNotice, Notice(Str)],
+	notices : List(Str),
 }
-
-# An asset that the person places, until it is loaded. `at` is the middle of the view
-# at the click.
-Placing : [NotPlacing, Waiting({ name : Str, at : Vec3.Vec3 })]
 
 # What stays when another Prefab opens. `names` are the assets of the project,
 # and `ids` makes the ids of new nodes.
@@ -341,8 +340,8 @@ open_prefab = |{ system, manifest, project, theme, around }, destination| {
 		handle: Handle.none,
 		marks: Marks.of(manifest, prefab),
 		document,
-		placing: NotPlacing,
-		notice: NoNotice,
+		placing: Placing.none,
+		notices: [],
 	}
 }
 
@@ -374,10 +373,6 @@ pane_context = |model| {
 		Closed(message) => Says(message)
 		Choosing(_) => Says("")
 	}
-	notices = match model.notice {
-		Notice(text) => [text]
-		NoNotice => []
-	}
 	{
 		project: model.project,
 		stage,
@@ -395,11 +390,8 @@ pane_context = |model| {
 		saves: model.saves.view(root_prefab(model).nodes),
 		history: model.shell.history(),
 		placeable: Panes.placeable(model.widgets, { assets: model.assets, stage, document: model.document }),
-		note: match model.placing {
-			Waiting({ name, .. }) => Note("Loading ${name} ...")
-			NotPlacing => NoNote
-		},
-		problems: notices.concat(model.around.session.problems()),
+		note: model.placing.note({ manifest: model.manifest, open: root_prefab(model).name }),
+		problems: model.notices.concat(model.around.session.problems()),
 	}
 }
 
@@ -417,14 +409,13 @@ camera_of = |model| FreeCamera.view(model.camera, Panes.scene_area(model.widgets
 # selection, so it has none.
 handle_on : Model, Editor.Context -> Handle.On
 handle_on = |{ preview, controls: { mode, axes, origin, .. }, facts, placement, .. }, context| {
-	tool = match mode {
-		Select => return Nothing
-		Move => Move
-		Rotate => Rotate
-		Scale => Scale
+	has_handle = |node| match mode {
+		Select => False
+		Move | Rotate => True
+		Scale => Editor.has_scale(node.kind)
 	}
 	match (preview, Editor.selected_node(context), facts) {
-		(Ready(_), Ok(node), Ok(found)) if found.path == node.path and (tool != Scale or Editor.has_scale(node.kind)) => On({ prefab: context.prefab, node, facts: found, tool, axes, origin, grid: placement.grid() })
+		(Ready(_), Ok(node), Ok(found)) if found.path == node.path and has_handle(node) => On({ prefab: context.prefab, node, facts: found, mode, axes, origin, grid: placement.grid() })
 		_ => Nothing
 	}
 }
@@ -446,7 +437,7 @@ theme_of = |model| model.shell.context().theme
 apply : Model, Panes.Action -> Model
 apply = |model, action| {
 	controls = model.controls
-	open = |destination| { ..reopen(model, destination), saves: model.saves }
+	open = |destination| { ..reopen(model, destination), saves: model.saves, placing: model.placing }
 	match action {
 		PickMode(mode) => { ..model, controls: { ..controls, mode } }
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
@@ -505,7 +496,7 @@ in_project = |model, { input, results, dt }| {
 	)
 	theme = theme_of(edited.model)
 	writes = session_commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
-	is_unsaved = edited.model.saves.view(root_prefab(edited.model).nodes).is_unsaved
+	is_unsaved = has_unsaved(edited.model)
 	has_failed = !Host.value_failures(input).is_empty() or !Host.restart_failures(input).is_empty() or (model.saves.is_waiting() and is_failed(edited.model.saves))
 	wish = if around.leaving.is_busy() {
 		NoWish
@@ -543,6 +534,10 @@ in_project = |model, { input, results, dt }| {
 	{ model: next.model, commands: List.join([pack_commands, edited.commands, writes, picture_commands, next.commands]) }
 }
 
+# True while a close or another Prefab would drop work of the person.
+has_unsaved : Model -> Bool
+has_unsaved = |model| model.saves.view(root_prefab(model).nodes).is_unsaved or model.placing.is_waiting()
+
 is_failed : Saves -> Bool
 is_failed = |saves| match saves.view([]).result {
 	NotSaved(_) => True
@@ -557,16 +552,17 @@ edit : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt 
 edit = |model, { input, results, dt, is_asked_to_save }| {
 	# Both command keys work on each system (ADR 0072). D makes a copy.
 	saving = model.save_shortcut.update({ input, keys: [Key.code(S), Key.code(D)], command: CmdOrCtrl })
-	is_saving = is_asked_to_save or saving.fired.contains(Key.code(S))
 	undoing = model.undo_shortcut.update({ input, keys: [Key.code(Z), Key.code(Y)], command: OfSystem(model.system) })
 	before = pane_context(model)
 	# A drag of the Handle has the camera, the undo keys and the keys of the Edit mode.
 	is_handled = model.handle.is_held(input)
+	# The file must not get a pose that Escape can still take back.
+	is_saving = is_asked_to_save or saving.fired.contains(Key.code(S)) and (!is_handled or MouseButton.released(input, Left))
 	# So does a drag of a row in the Tree.
 	is_busy = is_handled or model.widgets.tree.is_dragging()
 	fired = if (is_busy) [] else undoing.fired
-	asked = undo_of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
-	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_saving, dt })
+	asked = Undoing.of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
+	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_handled, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
 	entered = if (typed.is_empty()) model.shell else model.shell.step({ tree: [], properties: typed }).model
@@ -589,18 +585,26 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Selects(selection) if selection != before.shell.preview.selection and !is_row_click => [Select(selection)]
 		_ => []
 	}
+	# The click in the Scene is older than the keys of this step, so they are for its node.
+	keyed_context = if picked.is_empty() {
+		context
+	} else {
+		chosen = entered.step_with({ input: { tree: [], properties: [] }, extra: picked, gesture: Same }).model
+		pane_context({ ..model, shell: chosen, facts: facts_of(model.manifest, chosen) })
+	}
 	area = Panes.scene_area(widgets, input.window)
 	# A key can start or end an edit, and it is for the field in both steps.
 	has_keys = Panes.has_keys(model.widgets) or Panes.has_keys(widgets)
 	# The press that closes a menu is not for the camera.
 	is_free = results.ui.over.is_empty() and !model.widgets.menu.is_open()
 	camera = model.camera.update({ input, area, is_free: is_free and !is_busy, is_typing: has_keys or is_busy, dt })
-	# The first of these takes a left press in the Scene: a Panel, the camera, the
-	# Handle, the nodes. A source has no selection.
-	is_in_scene = is_free and FreeCamera.is_in(area, input) and !camera.is_dragging() and before.stage == Shows and match model.document {
+	is_in_root = match model.document {
 		Root => True
 		Source(_) => False
 	}
+	# The first of these takes a left press in the Scene: a Panel, the camera, the
+	# Handle, the nodes. A source has no selection.
+	is_in_scene = is_free and FreeCamera.is_in(area, input) and !camera.is_dragging() and before.stage == Shows and is_in_root
 	{ handle, commands: pulled } = model.handle.update({
 		input,
 		lens: { camera: camera_of(model), window: model.window },
@@ -608,7 +612,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		target: handle_on(model, context.shell.preview),
 		is_free: is_in_scene,
 	})
-	keyed_arranging = if (has_keys or is_busy) Nothing else Panes.arrange_key(context, { input, commanded: saving.fired })
+	keyed_arranging = if (has_keys or is_busy) Nothing else Panes.arrange_key(keyed_context, { input, commanded: saving.fired })
 	button_arranging = match opens.keep_oks(
 		|command| match command {
 			PlaceAsset(name) => Ok(name)
@@ -618,55 +622,37 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Ok(name) => Arrange(Place(name))
 		Err(_) => keyed_arranging
 	}
-	arranging = match Panes.arrange_click(context, events) {
-		Nothing => button_arranging
-		clicked => clicked
+	# A menu item is for the node that it names.
+	{ arranging, arranged_in } = match Panes.arrange_click(context, events) {
+		Nothing => { arranging: button_arranging, arranged_in: keyed_context.shell.preview }
+		clicked => { arranging: clicked, arranged_in: context.shell.preview }
 	}
-	arranged = match arranging {
-		Arrange(Delete) => { commands: Arrange.delete(context.shell.preview), ids: model.around.ids }
-		Arrange(Duplicate) => Arrange.duplicate(context.shell.preview, model.around.ids)
-		Arrange(NewGroup) => Arrange.new_group(context.shell.preview, model.around.ids)
-		Arrange(Place(_)) | Nothing => { commands: [], ids: model.around.ids }
-	}
-	{ moves, refusal } = match drop {
-		Drop(way_to) => match Arrange.move(context.shell.preview, way_to) {
-			Moves(commands) => { moves: commands, refusal: NoNotice }
-			Refused(why) => { moves: [], refusal: Notice("Not moved. ${why}") }
-			Stays => { moves: [], refusal: NoNotice }
-		}
-		NoDrop => { moves: [], refusal: NoNotice }
-	}
-	placing = match arranging {
-		Arrange(Place(name)) => Waiting({ name, at: Arrange.spot(camera_of(model), Panes.scene_area(model.widgets, model.window)) })
+	arranged = Arrange.run(arranged_in, { arranging, ids: model.around.ids })
+	moved = Arrange.drop(context.shell.preview, drop)
+	properties = Panes.edits(context, events)
+	way = if (asked.way == Stay) Panes.history_click(events) else asked.way
+	asked_for = match arranging {
+		Arrange(Place(name)) => model.placing.ask({ name, at: Arrange.spot(camera_of(model), Panes.scene_area(model.widgets, model.window)) })
 		_ => model.placing
 	}
-	# The new node takes the selection, so an edit of the old one ends first.
-	is_editing = is_handled or widgets.name.is_editing() or widgets.number.is_editing()
-	arrival = match placing {
-		Waiting({ name, at }) if !is_editing => match Arrange.check(model.manifest, { open: root_prefab(model).name, asset: name }) {
-			Allowed => {
-				{ commands, ids } = Arrange.place(context.shell.preview, { asset: name, at, ids: arranged.ids })
-				Places({ commands, ids })
-			}
-			NotLoaded => Waits(name)
-			Refused(why) => Refuses("Not placed. ${why}")
-		}
-		_ => Nothing
-	}
-	placed = match arrival {
-		Places(node) => node
-		_ => { commands: [], ids: arranged.ids }
-	}
-	next = entered.step_with({
-		input: {
-			tree,
-			properties: Panes.edits(context, events),
-		},
-		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled, arranged.commands, moves, placed.commands]),
-		# The press that applies a typed value can start a drag, which is another edit.
-		gesture: if (is_handled) Same else if (typed.is_empty()) gesture_of(input) else New,
+	# The new node takes the selection, so an edit of the old one ends first. It also
+	# waits for a click that is on its way, and for a step with no other edit, so it
+	# has an undo of its own. A source shows no node of the Root.
+	is_editing = is_busy or widgets.name.is_editing() or widgets.number.is_editing() or MouseButton.held(input, Left) and !MouseButton.released(input, Left)
+	has_edit = way != Stay or !properties.is_empty() or !List.join([placement.commands, arranged.commands, moved.commands]).is_empty()
+	placed = asked_for.step({
+		manifest: model.manifest,
+		context: context.shell.preview,
+		open: root_prefab(model).name,
+		ids: arranged.ids,
+		can_place: !is_editing and !has_edit and is_in_root,
 	})
-	way = if (asked.way == Stay) Panes.history_click(events) else asked.way
+	next = entered.step_with({
+		input: { tree, properties },
+		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled, arranged.commands, moved.commands, placed.commands]),
+		# The press that applies a typed value can start a drag, which is another edit.
+		gesture: if (is_handled) Same else if (typed.is_empty() and placed.commands.is_empty()) Undoing.gesture(input) else New,
+	})
 	shell = match way {
 		Undo => next.model.undo()
 		Redo => next.model.redo()
@@ -686,19 +672,16 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		marks: seen_marks(model),
 		is_free: is_in_scene and !handle.is_dragging(),
 	})
-	keyed = if (has_keys or is_busy) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
+	keyed = if (has_keys or is_busy) [] else Panes.key_actions(keyed_context, { input, is_in_scene: FreeCamera.is_in(area, input) })
 	# A scale can change the middle of what the node draws. The Handle keeps the one
 	# from the press during a drag, so the node does not slide under the pointer.
 	is_new_middle = !handle.is_dragging() and (is_edited or model.handle.is_dragging())
 	shown = if (is_still) model.shown else shown_of({ ..model, shell, saves: received.saves })
-	needed = match arrival {
-		Waits(name) => shown.missing.append(name)
-		_ => shown.missing
-	}
 	is_press = !input.pressed.is_empty() or !input.pointer.pressed.is_empty()
+	refused = moved.refused.concat(placed.refused)
 	updated = {
 		..model,
-		around: { ..model.around, ids: placed.ids, packs: model.around.packs.need(needed) },
+		around: { ..model.around, ids: placed.ids, packs: model.around.packs.need(shown.missing.concat(placed.needs)) },
 		saves: received.saves,
 		shell,
 		placement: placement.model,
@@ -718,15 +701,8 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		},
 		facts: if (way == Stay and !is_new_middle and shell.context().selection == before.shell.preview.selection) model.facts else facts_of(model.manifest, shell),
 		shown,
-		placing: match arrival {
-			Places(_) | Refuses(_) => NotPlacing
-			Waits(_) | Nothing => placing
-		},
-		notice: match arrival {
-			Refuses(why) => Notice(why)
-			_ if is_press or drop != NoDrop => refusal
-			_ => model.notice
-		},
+		placing: placed.placing,
+		notices: if (is_press or drop != NoDrop) refused else model.notices.concat(refused),
 	}
 	is_new_selection = !shell.context().selection.is_empty() and shell.context().selection != before.shell.preview.selection
 	is_revealed = !picked.is_empty() or is_new_selection and (way != Stay or !arranged.commands.is_empty() or !placed.commands.is_empty())
@@ -763,42 +739,6 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	{ model: in_step({ ..homed, saves: named }), commands: List.join([received.commands, commands, copies]), wish }
 }
 
-# Typed text is the last thing that the person did, so the undo keys drop it
-# first and a redo waits for it. An edit without any gives way, because its field
-# would keep the number from before the undo.
-undo_of_keys : { fired : List(U16), is_shifted : Bool, system : Widget.System, history : Panes.History, widgets : Panes.Widgets } -> { way : [Stay, Undo, Redo], widgets : Panes.Widgets }
-undo_of_keys = |{ fired, is_shifted, system, history, widgets }| {
-	# A filter has no undo of its own, and its keys must not change the Prefab.
-	if widgets.assets.is_editing() or widgets.tree_filter.is_editing() {
-		return { way: Stay, widgets }
-	}
-	is_typed = widgets.name.is_changed() or widgets.number.is_changed()
-	ended = { ..widgets, name: widgets.name.cancel(), number: widgets.number.cancel() }
-	is_z = fired.contains(Key.code(Z))
-	# Y with the command key is no redo on macOS.
-	is_redo = if (is_z) is_shifted else !fired.is_empty() and system != MacOS
-	if is_redo {
-		if (is_typed or history.redo == Nothing) { way: Stay, widgets } else { way: Redo, widgets: ended }
-	} else if is_z and is_typed {
-		{ way: Stay, widgets: ended }
-	} else if is_z and history.undo != Nothing {
-		{ way: Undo, widgets: ended }
-	} else {
-		{ way: Stay, widgets }
-	}
-}
-
-# A step goes on with a gesture while the button or the key of the step before is
-# still down, and in the step in which the button goes up. A press starts a new one.
-gesture_of : Vocabulary.Input -> Shell.Gesture
-gesture_of = |{ held, pressed, pointer, .. }| {
-	modifiers = [LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper].map(Key.code)
-	keys = |codes| codes.drop_if(|code| modifiers.contains(code))
-	is_dragging = !pointer.held.is_empty() or !pointer.released.is_empty()
-	is_new = if (is_dragging) !pointer.pressed.is_empty() else keys(held).is_empty() or !keys(pressed).is_empty()
-	if (is_new) New else Same
-}
-
 choose : Launcher, { icons : U32 } -> Vocabulary.Scene
 choose = |launcher, shown| { ..Scene.empty, ui: LauncherPane.view(launcher.shown(), shown) }
 
@@ -830,7 +770,7 @@ view = |model| {
 	}
 	{
 		..Scene.empty,
-		holds_close: context.saves.is_unsaved,
+		holds_close: has_unsaved(model),
 		small_scenes: small_scenes(model),
 		camera: camera_of(model),
 		environment: {
@@ -926,13 +866,9 @@ assets = {
 		pos: Prefab.identity.pos,
 	}
 	entry = {
+		..ManifestEntry.empty,
 		name: "prefab/house_a",
 		id: 23,
-		clips: [],
-		scatters: [],
-		size: { w: 0, h: 0 },
-		bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } },
-		duration: 0.0,
 		content: Prefab([
 			wall,
 			{
@@ -2562,27 +2498,6 @@ expect {
 	seen == List.repeat((True, True, True, False, False), 2)
 }
 
-## A held button or key goes on with its gesture until it goes up. A new press starts another one, and a modifier alone is no gesture.
-expect {
-	point = |{ held, pressed, released }| { ..still, pointer: { ..still.pointer, held, pressed, released } }
-	keys = |{ held, pressed }| { ..still, held: held.map(Key.code), pressed: pressed.map(Key.code) }
-	new = [
-		still,
-		point({ held: [0], pressed: [0], released: [] }),
-		point({ held: [], pressed: [0], released: [0] }),
-		keys({ held: [Right], pressed: [Right] }),
-		keys({ held: [LeftSuper, LeftShift], pressed: [] }),
-	]
-	same = [
-		point({ held: [0], pressed: [], released: [] }),
-		point({ held: [], pressed: [], released: [0] }),
-		{ ..point({ held: [0], pressed: [], released: [] }), pressed: [Key.code(LeftShift)] },
-		keys({ held: [Right], pressed: [] }),
-		keys({ held: [Right, LeftShift], pressed: [LeftShift] }),
-	]
-	(new.map(gesture_of), same.map(gesture_of)) == (new.map(|_| New), same.map(|_| Same))
-}
-
 ## A long Group name does not make the menu wider than the window.
 expect {
 	long = "House".repeat(40)
@@ -2846,6 +2761,21 @@ expect {
 		\\Close: (True, [[11]])
 		\\Row: [[44]]
 		\\Other Prefab: []
+}
+
+## A key in the step with the answer is for the node of the click, not for the one that was selected before it.
+expect {
+	asked = send(click(opened, "HouseA")?, tap_at(700.0, 400.0)).model
+	results = answer(asked, [Prefab.node_id(2, [44, 21, 33])])
+	keyed = |input| step(asked, { ..in_scene, held: input.held, pressed: input.pressed }, results, 0.01).model
+	deleted = keyed({ ..still, pressed: [Key.code(Delete)] })
+	copied = keyed(duplicate_keys)
+	(tree_labels(deleted), selection_of(deleted), tree_labels(copied), keyed({ ..still, pressed: [Key.code(F)] }).controls.framed) == (
+		["HouseA", "House", "Window"],
+		[],
+		["HouseB", "House", "HouseB 2", "House", "HouseA", "House", "Window"],
+		Framed([44]),
+	)
 }
 
 ## Only a left click selects: a camera drag, a long left drag, and a press on a card, in a menu, outside the Pane or in a source ask nothing.
@@ -3113,6 +3043,14 @@ expect {
 		\\Same Scene: (True, 0, [[11]])
 }
 
+## A cancelled drag keeps the redo of the last undo.
+expect {
+	undone = send(click(with_house_a(move_mode)?, "+0.5")?, undo_keys).model
+	held = drag_x(undone, { by: 2.0, keys: [] }).get(2)?
+	cancelled = send(send(held, with_keys(hold_at({ x: 700.0, y: 500.0 }), [Escape])).model, in_scene).model
+	[undone, held, cancelled].map(|model| model.shell.history().redo) == [Edit("Move HouseA"), Nothing, Edit("Move HouseA")]
+}
+
 # Drags the y ring of the Handle a quarter of the way around `at`, with a snap.
 turn_y : Model, Vec3.Vec3 -> Model
 turn_y = |model, at| {
@@ -3181,6 +3119,28 @@ expect {
 		\\Same: [("6, 2, 1", True, Move, Edit("Move HouseA")), ("6, 2, 1", True, Move, Edit("Move HouseA")), ("6, 2, 1", True, Move, Edit("Move HouseA"))]
 		\\Mode: Move
 		\\Next press: True
+}
+
+## The keys of the Tree wait during a drag too, so the arrows select no other node and Escape still puts the node back.
+expect {
+	selected = click(tap(opened, [move_mode]), "HouseA")?
+	held = drag_x(selected, { by: 2.0, keys: [] }).get(2)?
+	at = seen_in(held, Vec3.add(house_a_middle, { x: 0.5, y: 0.0, z: 0.0 }))
+	pressed = send(held, with_keys(hold_at(at), [Down])).model
+	cancelled = send(pressed, with_keys(hold_at(at), [Escape])).model
+	(selected.widgets.focus.is_on(PanelId.tree), selection_of(pressed), position_a(cancelled), has_text(cancelled, "Unsaved")) == (True, [[11]], "4, 2, 1", False)
+}
+
+## A save does nothing during the drag, so the file never gets a pose on the way. The step that lets go saves the last one.
+expect {
+	selected = with_house_a(move_mode)?
+	held = drag_x(selected, { by: 2.0, keys: [LeftControl] }).get(2)?
+	at = seen_in(held, Vec3.add(house_a_middle, { x: 0.5, y: 0.0, z: 0.0 }))
+	during = send(held, with_keys(hold_at(at), [LeftControl, S]))
+	cancelled = send(during.model, with_keys(hold_at(at), [Escape])).model
+	end = seen_in(selected, Vec3.add(house_a_middle, { x: 2.0 + 60.0 * FreeCamera.pixel_at(view(selected).camera, { window: { width: 1440.0, height: 900.0 }, point: house_a_middle }), y: 0.0, z: 0.0 }))
+	released = send(held, with_keys(release_at(end), [LeftControl, S]))
+	(during.commands, has_text(cancelled, "Unsaved"), released.commands) == ([], False, saves_of([{ id: 11, pos: { x: 6.0, y: 2.0, z: 1.0 } }]))
 }
 
 ## Only Move, Rotate and Scale have a Handle, on a node of the open Prefab that they can change. Select, a node without a scale and a source keep a drag for nothing.
@@ -3464,8 +3424,8 @@ drag_row = |model, { path, over }| tap_with(hold_row(model, { path, over }), { i
 in_scene_of : Model -> List({ id : U64, pos : Vec3.Vec3 })
 in_scene_of = |model| Nodes.placed(model.manifest, root_prefab(model)).map(|{ path, pos, .. }| { id: path.last() ?? 0, pos })
 
-same_scene : Model, Model -> Bool
-same_scene = |a, b| {
+is_same_scene : Model, Model -> Bool
+is_same_scene = |a, b| {
 	others = in_scene_of(b)
 	in_scene_of(a).all(|{ id, pos }| others.any(|other| other.id == id and Vec3.length(Vec3.sub(other.pos, pos)) < 0.0005))
 }
@@ -3476,8 +3436,8 @@ expect {
 	out = drag_row(into, { path: [44, 21], over: over_below })
 	paths = |model| root_prefab(model).nodes.map(|node| node.path)
 	actual =
-		\\Into: ${Str.inspect((paths(into), selection_of(into), undo_name(into), same_scene(into, opened)))}
-		\\Out: ${Str.inspect((paths(out), selection_of(out), undo_name(out), same_scene(out, opened)))}
+		\\Into: ${Str.inspect((paths(into), selection_of(into), undo_name(into), is_same_scene(into, opened)))}
+		\\Out: ${Str.inspect((paths(out), selection_of(out), undo_name(out), is_same_scene(out, opened)))}
 		\\Scene: ${Str.inspect((hidden(into), new_draws(into).map(|{ look, .. }| look)))}
 	actual ==
 		\\Into: ([[44], [44, 21], [44, 55], [11], [11, 22]], [[44, 55]], Edit("Reparent Window"), True)
@@ -3639,7 +3599,7 @@ expect {
 
 # The village in a project with more assets than it uses.
 with_more : Model
-with_more = loaded(init({ ..config, assets: [icons, "mesh/Barrel", "mesh/broken", "prefab/house_a", "prefab/street", village] }).model, "prefab 1", assets)
+with_more = loaded(init({ ..config, assets: [icons, "mesh/Barrel", "mesh/Crate", "mesh/broken", "prefab/house_a", "prefab/street", village] }).model, "prefab 1", assets)
 
 # A click on a cell of the Assets Pane and then on Place.
 place_asset : Model, Str -> Try(Model, [NotFound])
@@ -3649,7 +3609,7 @@ place_asset = |model, name| {
 }
 
 mesh_entry : Str, U32 -> _
-mesh_entry = |name, id| { name, id, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.one }, clips: [], scatters: [], content: Plain }
+mesh_entry = |name, id| { ..ManifestEntry.empty, name, id, bounds: { min: Vec3.zero, max: Vec3.one } }
 
 last_node : Model -> Editor.Node
 last_node = |model| root_prefab(model).nodes.last() ?? crash "last_node: the Prefab is empty"
@@ -3748,13 +3708,67 @@ expect {
 	(new_draws(undone), but_pictures(asked.commands), new_draws(back), root_prefab(back) == root_prefab(start), but_pictures(send(back, still).commands)) == ([], [Load({ pack: "extra 1", assets: ["mesh/Barrel"] })], [{ mesh: 31, x: 1.0, look: Outlined }], True, [])
 }
 
-## Another Prefab or a look at a source drops an asset that is still loading.
+## A second Place does not take the place of one that still loads. Each node comes when its mesh is there, with an undo of its own.
+expect {
+	asked = send(place_asset(send(place_asset(with_more, "Barrel")?, still).model, "Crate")?, still).model
+	crate = send(loaded(asked, "extra 2", [mesh_entry("mesh/Crate", 32)]), still).model
+	both = send(loaded(crate, "extra 1", [mesh_entry("mesh/Barrel", 31)]), still).model
+	# The two can also come in one Pack step.
+	at_once = send(send(loaded(loaded(asked, "extra 1", [mesh_entry("mesh/Barrel", 31)]), "extra 2", [mesh_entry("mesh/Crate", 32)]), still).model, still).model
+	names = |model| tree_labels(model).drop_first(tree_labels(opened).len())
+	(has_text(asked, "Loading mesh/Barrel and 1 more ..."), names(crate), has_text(crate, "Loading mesh/Barrel ..."), names(both), names(at_once)) == (True, ["Crate"], True, ["Crate", "Barrel"], ["Barrel", "Crate"])
+		and [both, at_once].map(|model| names(send(model, undo_keys).model)) == [["Crate"], ["Barrel"]]
+}
+
+## The bar names each asset that it does not place, also when two fail in the same step.
+expect {
+	asked = send(place_asset(place_asset(with_more, "broken")?, "street")?, still).model
+	street = { ..mesh_entry("prefab/street", 41), content: Prefab([{ ..wall, path: [1], kind: Prefab(village) }]) }
+	refused = send(loaded(loaded(asked, "extra 1", [mesh_entry("mesh/broken", 0)]), "extra 2", [street]), still).model
+	later = send(loaded(send(loaded(asked, "extra 1", [mesh_entry("mesh/broken", 0)]), still).model, "extra 2", [street]), still).model
+	text = "Not placed. mesh/broken did not load. Not placed. street has village in it."
+	(has_text(refused, text), has_text(later, text), root_prefab(refused) == root_prefab(with_more)) == (True, True, True)
+}
+
+## A look at a source keeps an asset that still loads. The node comes after the way back, at the place of the click.
 expect {
 	asked = send(place_asset(with_more, "Barrel")?, still).model
 	source = open_source(asked)?
-	back = click(source, "Back to village")?
-	there = send(loaded(back, "extra 1", [mesh_entry("mesh/Barrel", 31)]), still).model
-	root_prefab(there) == root_prefab(with_more) and !has_text(there, "Loading mesh")
+	there = send(loaded(source, "extra 1", [mesh_entry("mesh/Barrel", 31)]), still).model
+	back = send(click(there, "Back to village")?, still).model
+	late = send(loaded(click(source, "Back to village")?, "extra 1", [mesh_entry("mesh/Barrel", 31)]), still).model
+	(root_prefab(there) == root_prefab(with_more), has_text(there, "mesh/Barrel is loaded and waits"), last_node(back).name, last_node(late).name, last_node(back).pos == Arrange.spot(camera_of(with_more), Panes.scene_area(with_more.widgets, with_more.window))) == (True, True, "Barrel", "Barrel", True)
+}
+
+## An asset that still loads holds the window and the way to another Prefab. The question can drop it.
+expect {
+	asked = send(place_asset(with_more, "Barrel")?, still).model
+	closing = close(asked)
+	other = open_asset(asked, "house_a")?
+	pick = |model, id| tap_with(model, { input: press, over: [id] })
+	stayed = send(loaded(pick(closing.model, PanelId.leave.save).model, "extra 1", [mesh_entry("mesh/Barrel", 31)]), still).model
+	(view(asked).holds_close, [closing, other].map(|each| (but_pictures(each.commands), has_text(each.model, "Save village?"))), pick(closing.model, PanelId.leave.drop).commands, last_node(stayed).name) == (True, [([], True), ([], True)], [Quit], "Barrel")
+}
+
+## A node that was loading waits for the end of a drag in the Tree and for the button to go up, so each has an undo of its own and a click is for the node that the person sees.
+expect {
+	asked = send(place_asset(with_more, "Barrel")?, still).model
+	there = |model| loaded(model, "extra 1", [mesh_entry("mesh/Barrel", 31)])
+	held = hold_row(asked, { path: [11, 55], over: over_row([44]) })
+	dropped = tap_with(there(held), { input: in_tree({ y: 240.0, left: Release, keys: [] }), over: over_row([44]) }).model
+	placed = send(dropped, still).model
+	selected = click(tap(asked, [move_mode]), "HouseA")?
+	plus = labels(view(selected).ui, 0).find_first(|label| label.text == "+0.5") ? |_| NotFound
+	button = |model, left| tap_with(model, { input: in_tree({ y: 240.0, left, keys: [] }), over: [plus.id] }).model
+	stepped = button(button(there(button(selected, Press)), Hold), Release)
+	after = send(stepped, still).model
+	(undo_name(placed), undo_name(send(placed, undo_keys).model), position_a(stepped), undo_name(after), undo_name(send(after, undo_keys).model)) == (
+		Edit("Add Barrel"),
+		Edit("Reparent Window"),
+		"4.5, 2, 1",
+		Edit("Add Barrel"),
+		Edit("Move HouseA"),
+	)
 }
 
 ## An agent deleted the Group of a new node. The save fails, so the node goes to the top level at the same place in the Scene and the save goes again. The bar says so, and one undo still takes the node away.

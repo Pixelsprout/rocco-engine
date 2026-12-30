@@ -99,6 +99,29 @@ Import, once per asset: 7.1 s wall, 17.5 s CPU. Export of the pack: 2.6 s. Pack 
 6. Precompile Metal shaders. Saves about 1.0 to 1.3 s on a first run only. No ticket found.
 Not worth it: a raw RGBA8 cook (998 against 1,044 ms, 1 GB of files) and stb_image (1.8 s against 1.55 s for the 53 PNGs).
 
+## Commands
+The scripts are in `docs/evidence/raw/village-load-times-2026-12-30/scripts/` on the owner's Mac. Below, `scripts/` is that folder. They have fixed paths of a worktree at commit 121eba6 and of a work folder, so change `W` and `N` first.
+
+1. Apply the timing code: `git apply load-times-experiments.patch`. It writes one CSV of stages for each run, to the path in `ROCCO_TRACE`, and has the switches for Loads in flight, table mips and the cook. `trace-only.patch` has the timers alone, but it needs `engine/load_trace.odin` from the other patch.
+2. Build both programs: `sh scripts/build.sh debug <name>`, `sh scripts/build.sh debugspeed <name>` or `sh scripts/build.sh release <name>`. `debugspeed` is `odin build engine` with `-debug -o:speed`.
+3. Time a series: `python3 scripts/run.py <label> <runs> <village|editor> <program> [KEY=VALUE ...]`. It prints each median with its range.
+
+| Rows | Command |
+|---|---|
+| Release, serial and 4, 8 or 97 in flight; table mips | `sh scripts/batch1.sh` |
+| Raw RGBA8 cook; Editor, release | `sh scripts/batch2.sh` |
+| BC7-sized cook; game, -debug -o:speed | `sh scripts/batch3.sh` |
+| Game and Editor, debug; -debug -o:speed, all in flight | `sh scripts/batch4.sh` |
+| Release repeat b; both Editor repeats; peak memory | `sh scripts/batch5.sh` |
+| Godot, world.tscn, block and threaded; release repeat c | `sh scripts/batch6.sh` |
+| Godot, world.tscn repeat and lossless textures | `sh scripts/batch7.sh` |
+| Godot, editor binary; BC7-sized cook with table mips; host build times | `sh scripts/batch8.sh` |
+| Editor save to `loaded` | `python3 scripts/save_reload.py <label> <editor program>` |
+
+A game takes `--flight=<count>` from `GAME_ARGS`. `ROCCO_X_MIP=1` turns on the table mips, `ROCCO_X_COOK=<folder>` the cook and `ROCCO_X_BC=1` the BC7-sized files.
+Godot runs through `scripts/godot_run.py <label> <runs> --scene=<scene> --mode=<block|thread|subthreads>`.
+No script keeps the build lines of `-o:minimal` and `-o:size` or the commands of the first import and export of the Godot project.
+
 ## Not proved
 - Cold-cache times. They need `sudo purge`, which was not run.
 - Quality and decode of real BC7 data. The test files hold noise.

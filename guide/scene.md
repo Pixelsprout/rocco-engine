@@ -917,6 +917,7 @@ with a record update, and set only the fields that you need.
 | Config | [`Config.empty`][Config.empty] | the Config in a test |
 | Input | [`Input.empty`][Input.empty] | the Input in a test |
 | QueryResults | [`QueryResults.empty`][QueryResults.empty] | the QueryResults in a test |
+| An entry of a Manifest | [`ManifestEntry.empty`][ManifestEntry.empty] | the start of each entry of the Manifest that a test gives `loaded` |
 
 [Command]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Command
 [Scene]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Scene
@@ -944,6 +945,7 @@ with a record update, and set only the fields that you need.
 [Config.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Config/#Config.empty
 [Input.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Input/#Input.empty
 [QueryResults.empty]: https://pixelsprout.dev/projects/rocco/api/platform/QueryResults/#QueryResults.empty
+[ManifestEntry.empty]: https://pixelsprout.dev/projects/rocco/api/platform/ManifestEntry/#ManifestEntry.empty
 [Light.sun]: https://pixelsprout.dev/projects/rocco/api/platform/Light/#Light.sun
 [Prefab.node_id]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.node_id
 [Prefab.nodes]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.nodes

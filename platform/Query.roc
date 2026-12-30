@@ -47,4 +47,6 @@ expect Query.ray(7, origin, down, 5.0) == Raycast({ owner: 7, slot: 0, origin, d
 expect Query.ray_slot(7, 2, origin, down, 5.0) == Raycast({ owner: 7, slot: 2, origin, dir: down, max_distance: 5.0, exclude: [] })
 expect Query.overlap(7, Sphere(2.0), origin) == Overlap({ owner: 7, slot: 0, shape: Sphere(2.0), pos: origin, exclude: [] })
 expect Query.overlap_slot(7, 3, Box(down), origin) == Overlap({ owner: 7, slot: 3, shape: Box(down), pos: origin, exclude: [] })
+
+## A draw ray is in slot 0 and leaves nothing out.
 expect Query.draw_ray({ owner: 7, origin, dir: down, max_distance: 5.0 }) == DrawRay({ owner: 7, slot: 0, origin, dir: down, max_distance: 5.0, exclude: [] })

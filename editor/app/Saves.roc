@@ -347,6 +347,26 @@ expect {
 	)
 }
 
+## The file of the save before can come while the next save waits. The later values stay, also if that save then fails. The file of the save that waits counts as saved.
+expect {
+	at = |x| { ..house, pos: { ..house.pos, x } }
+	second = {
+		first = Saves.start([house]).send(in_yard([at(1.0)])).saves
+		answer(first, { nodes: [at(1.0)], result: Saved }).saves.send(in_yard([at(2.0)])).saves
+	}
+	late = second.reload({ file: [at(1.0)], open: [at(2.0)] })
+	after = |result| answer(late.saves, { nodes: late.nodes, result }).saves.view(late.nodes)
+	# The person undid the edit after the save.
+	undone = second.reload({ file: [at(2.0)], open: [at(1.0)] })
+	(late.nodes, after(Saved), after(Failed(WriteFailed("disk full"))), undone.nodes, undone.saves.view(undone.nodes).is_unsaved) == (
+		[at(2.0)],
+		{ is_unsaved: False, result: Saved, lost: [], no_undo: [], at_top: [] },
+		{ is_unsaved: True, result: NotSaved("disk full"), lost: [], no_undo: [], at_top: [] },
+		[at(1.0)],
+		True,
+	)
+}
+
 ## The save says which new nodes have a parent that the file lost. Any other failure keeps every edit and gives its reason, with the name of the new node.
 expect {
 	sent = Saves.start(yard).send(in_yard(grown)).saves

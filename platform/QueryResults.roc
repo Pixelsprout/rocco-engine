@@ -53,5 +53,9 @@ expect {
 	rows = [{ owner: 7, slot: 0, id: 2 }, { owner: 3, slot: 0, id: 4 }, { owner: 7, slot: 1, id: 5 }, { owner: 7, slot: 0, id: 6 }]
 	QueryResults.overlaps({ ..QueryResults.empty, overlaps: rows }, 7, 0) == [2, 6]
 }
+
+## The hit of a draw ray comes from `draw_rays`, by its owner and slot 0.
 expect QueryResults.draw_ray({ ..QueryResults.empty, rays: [hit(7, 0)], draw_rays: [hit(3, 0), hit(7, 1), { ..hit(7, 0), id: 5 }] }, 7) == Ok({ ..hit(7, 0), id: 5 })
+
+## A hit on a Collider is no hit of a draw ray.
 expect QueryResults.draw_ray({ ..QueryResults.empty, rays: [hit(7, 0)] }, 7) == Err(Miss)

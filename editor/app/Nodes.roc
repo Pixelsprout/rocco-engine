@@ -1,6 +1,7 @@
 import editor.Editor
 import linalg.Quat
 import linalg.Vec3
+import pf.ManifestEntry
 import pf.Prefab
 import pf.Vocabulary exposing [Manifest]
 
@@ -27,8 +28,6 @@ Nodes := [].{
 		center : Vec3.Vec3,
 		reach : F32,
 	}
-
-	Pose : { pos : Vec3.Vec3, rot : Quat.Quat, scale : Vec3.Vec3 }
 
 	## Every node with its edits, through each nested Prefab, in the space of the
 	## open Prefab.
@@ -90,7 +89,7 @@ Nodes := [].{
 	)
 
 	## The Pose of a node in the open Prefab's space, through its parents.
-	world : Editor.Prefab, Editor.Path -> Pose
+	world : Editor.Prefab, Editor.Path -> Editor.Pose
 	world = |prefab, path| {
 		var $pose = Prefab.identity
 		for depth in (1.U64).to(path.len()) {
@@ -106,7 +105,7 @@ Nodes := [].{
 
 	## The Pose of a node with the local Pose `inner` in a parent with the Pose
 	## `outer`. Keep in step with `compose` in platform/Prefab.roc.
-	within : Pose, Pose -> Pose
+	within : Editor.Pose, Editor.Pose -> Editor.Pose
 	within = |outer, inner| {
 		{ pos: out(outer, inner.pos), rot: Quat.mul(outer.rot, inner.rot), scale: Vec3.mul(inner.scale, lengths(stretched(outer.scale, inner.rot))) }
 	}
@@ -120,7 +119,7 @@ Nodes := [].{
 	## scale can say that. The host then draws it with a scale along its own axes,
 	## which is only near, and each later turn of the node changes its shape. A parent
 	## with a scale of 0 is `Flat` and has no place for the node.
-	under : Pose, { world : Pose, old : Pose } -> Try({ pose : Pose, shape : [Straight, Slants] }, [Flat])
+	under : Editor.Pose, { world : Editor.Pose, old : Editor.Pose } -> Try({ pose : Editor.Pose, shape : [Straight, Slants] }, [Flat])
 	under = |outer, { world: there, old }| {
 		if [outer.scale.x, outer.scale.y, outer.scale.z].any(|part| part.abs() < 0.000001) {
 			return Err(Flat)
@@ -142,15 +141,15 @@ Nodes := [].{
 	}
 
 	## The sphere around what a node draws, in the open Prefab's space.
-	sphere : Pose, Facts -> { center : Vec3.Vec3, reach : F32 }
+	sphere : Editor.Pose, Facts -> { center : Vec3.Vec3, reach : F32 }
 	sphere = |pose, { center, reach, .. }| { center: Nodes.out(pose, center), reach: reach * largest(pose.scale) }
 
 	## A point of the space around `pose` to the space of it.
-	into : Pose, Vec3.Vec3 -> Vec3.Vec3
+	into : Editor.Pose, Vec3.Vec3 -> Vec3.Vec3
 	into = |pose, point| divide(Quat.rotate(Vec3.sub(point, pose.pos), Quat.conjugate(pose.rot)), pose.scale)
 
 	## A point in the space of `pose` to the space around it.
-	out : Pose, Vec3.Vec3 -> Vec3.Vec3
+	out : Editor.Pose, Vec3.Vec3 -> Vec3.Vec3
 	out = |pose, point| Vec3.add(pose.pos, Quat.rotate(Vec3.mul(point, pose.scale), pose.rot))
 }
 
@@ -184,7 +183,7 @@ bounds_of = |manifest, mesh| match manifest.find_first(|entry| entry.name == mes
 
 # The box around a mesh or a Collider, from the place of `pose` and along its axes.
 # It has the sizes that the Scene shows.
-span_in : Nodes.Pose, { placed : Prefab.Placed, bounds : Span } -> Span
+span_in : Editor.Pose, { placed : Prefab.Placed, bounds : Span } -> Span
 span_in = |pose, { placed: { pos, rot, scale, .. }, bounds: { min, max } }| {
 	back = Quat.conjugate(pose.rot)
 	turn = Quat.mul(back, rot)
@@ -249,7 +248,7 @@ group_node = { path: [1], name: "Yard", tags: [], properties: [], kind: Group, p
 
 # A plank that goes from x 0 to x 4 of its mesh.
 plank : Manifest
-plank = [{ name: "mesh/plank", id: 9, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: { x: 4.0, y: 1.0, z: 1.0 } }, clips: [], scatters: [], content: Plain }]
+plank = [{ ..ManifestEntry.empty, name: "mesh/plank", id: 9, bounds: { min: Vec3.zero, max: { x: 4.0, y: 1.0, z: 1.0 } } }]
 
 draw_of : Str -> Editor.Kind
 draw_of = |mesh| Draw({ mesh, tint: { r: 1.0, g: 1.0, b: 1.0 }, glow: { r: 0.0, g: 0.0, b: 0.0 }, casts_shadow: True })
@@ -294,7 +293,7 @@ expect {
 	step = { ..shed, path: [1, 2, 3], pos: { x: 1.0, y: -2.0, z: 3.0 } }
 	prefab = { name: "prefab/yard", nodes: [yard, shed, step] }
 	empty : Manifest
-	empty = [{ name: "prefab/yard", id: 1, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.zero }, clips: [], scatters: [], content: Prefab([]) }]
+	empty = [{ ..ManifestEntry.empty, name: "prefab/yard", id: 1, content: Prefab([]) }]
 	Nodes.placed(empty, prefab).map(|{ path, .. }| path).len() == 3 and Nodes.placed(empty, prefab).all(
 		|{ path, pos, rot, scale, .. }| {
 			pose = Nodes.world(prefab, path)

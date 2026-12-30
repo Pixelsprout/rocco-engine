@@ -8,36 +8,40 @@ import editor.Edits
 import linalg.Quat
 import linalg.Vec3
 import pf.Draw
+import pf.ManifestEntry
 import pf.Vocabulary exposing [Manifest]
 
 ## Changes which nodes the open Prefab has. Each one gives the Commands for the
 ## Shell, so one undo takes it back.
 Arrange := [].{
 
-	## Deletes the selected nodes with all that is in them.
-	delete : Editor.Context -> List(Editor.Command)
-	delete = |context| outermost(context.selection).map(|path| DeleteNode(path))
+	## What the person asks to do with the nodes of the open Prefab.
+	Arranging : [Place(Str), Duplicate, Delete, NewGroup]
+
+	## A row of the Tree that the person let go on the Group `to`, or below the rows
+	## for the top level. `Arrange.move` says if the node can go there.
+	Drop : [NoDrop, Drop({ path : Editor.Path, to : Editor.Path })]
 
 	## Adds a node that shows `asset`, as the last one of the top level, and
 	## selects it. `at` is its place in the Prefab.
 	place : Editor.Context, { asset : Str, at : Vec3.Vec3, ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
 	place = |{ prefab, .. }, { asset, at, ids }| {
 		kind = if (asset.starts_with("prefab/")) Prefab(asset) else Draw({ mesh: asset, tint: Draw.default.tint, glow: Draw.default.glow, casts_shadow: Draw.default.casts_shadow })
-		add_last(prefab, { name: short(asset), kind, at, ids })
+		add_last(prefab, { name: Arrange.short(asset), kind, at, ids })
 	}
 
 	## Says if `asset` can go into the Prefab `open`. The host refuses a save with
 	## a Prefab in itself.
 	check : Manifest, { open : Str, asset : Str } -> [Allowed, NotLoaded, Refused(Str)]
 	check = |manifest, { open, asset }| match manifest.find_first(|entry| entry.name == asset) {
-		_ if asset == open => Refused("${short(open)} cannot go into itself.")
+		_ if asset == open => Refused("${Arrange.short(open)} cannot go into itself.")
 		Err(NotFound) => NotLoaded
 		Ok({ id: 0, .. }) => Refused("${asset} did not load.")
-		Ok({ content: World(_), .. }) => Refused("${short(asset)} is a World.")
+		Ok({ content: World(_), .. }) => Refused("${Arrange.short(asset)} is a World.")
 		Ok(_) => match way_to(manifest, { open, asset, tried: [] }).way {
 			[] => Allowed
-			[first] => Refused("${short(first)} has ${short(open)} in it.")
-			[first, .. as rest] => Refused("${short(first)} has ${short(open)} in it, through ${Str.join_with(rest.map(short), " and ")}.")
+			[first] => Refused("${Arrange.short(first)} has ${Arrange.short(open)} in it.")
+			[first, .. as rest] => Refused("${Arrange.short(first)} has ${Arrange.short(open)} in it, through ${Str.join_with(rest.map(Arrange.short), " and ")}.")
 		}
 	}
 
@@ -56,11 +60,6 @@ Arrange := [].{
 		hundredth = |value| (value * 100.0 + 0.5).div_floor_by(1.0) / 100.0
 		{ x: hundredth(on_ground.x), y: 0.0, z: hundredth(on_ground.z) }
 	}
-
-	## Adds an empty Group as the last node of the top level and selects it. It is at
-	## the origin, so what moves into it keeps its numbers.
-	new_group : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
-	new_group = |{ prefab, .. }, ids| add_last(prefab, { name: "Group", kind: Group, at: Vec3.zero, ids })
 
 	## Moves a node with all that is in it into the Group `to`, or to the top level
 	## for an empty Path, as the last one there. The node keeps its place in the
@@ -97,29 +96,63 @@ Arrange := [].{
 		}
 	}
 
-	## Puts a copy of each selected node right after it and selects the copies. A
-	## copy has new ids and a name of its own, and the nodes in it keep theirs.
-	duplicate : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
-	duplicate = |{ prefab, selection, .. }, ids| {
-		made = outermost(selection).fold(
-			{ prefab, ids, commands: [], paths: [] },
-			|done, path| match Branch.of(prefab, path) {
-				Ok({ nodes: [root, .. as rest], .. }) => {
-					named = { ..root, name: free_name(root.name, beside(done.prefab, path)) }
-					copy = with_new_ids([named].concat(rest), { ids: done.ids, nodes: done.prefab.nodes })
-					branch = { nodes: copy.nodes, place: After(path) }
-					{
-						prefab: Branch.add(done.prefab, branch) ?? done.prefab,
-						ids: copy.ids,
-						commands: done.commands.append(AddNodes(branch)),
-						paths: done.paths.concat(copy.nodes.take_first(1).map(|node| node.path)),
-					}
-				}
-				_ => done
-			},
-		)
-		{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
+	## What `arranging` changes in the open Prefab, and the ids after it. A Place
+	## waits for its asset in `Placing`, so it changes nothing here.
+	run : Editor.Context, { arranging : [Nothing, Arrange(Arranging)], ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
+	run = |context, { arranging, ids }| match arranging {
+		Arrange(Delete) => { commands: delete(context), ids }
+		Arrange(Duplicate) => duplicate(context, ids)
+		Arrange(NewGroup) => new_group(context, ids)
+		Arrange(Place(_)) | Nothing => { commands: [], ids }
 	}
+
+	## What a drop in the Tree changes, or the notice that says why it cannot.
+	drop : Editor.Context, Drop -> { commands : List(Editor.Command), refused : List(Str) }
+	drop = |context, dropped| match dropped {
+		Drop(row) => match Arrange.move(context, row) {
+			Moves(commands) => { commands, refused: [] }
+			Refused(why) => { commands: [], refused: ["Not moved. ${why}"] }
+			Stays => { commands: [], refused: [] }
+		}
+		NoDrop => { commands: [], refused: [] }
+	}
+
+	## The name of an asset without its folder.
+	short : Str -> Str
+	short = |name| name.split_last("/").map_ok(|{ after, .. }| after) ?? name
+}
+
+# Deletes the selected nodes with all that is in them.
+delete : Editor.Context -> List(Editor.Command)
+delete = |context| outermost(context.selection).map(|path| DeleteNode(path))
+
+# Adds an empty Group as the last node of the top level and selects it. It is at
+# the origin, so what moves into it keeps its numbers.
+new_group : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
+new_group = |{ prefab, .. }, ids| add_last(prefab, { name: "Group", kind: Group, at: Vec3.zero, ids })
+
+# Puts a copy of each selected node right after it and selects the copies. A
+# copy has new ids and a name of its own, and the nodes in it keep theirs.
+duplicate : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
+duplicate = |{ prefab, selection, .. }, ids| {
+	made = outermost(selection).fold(
+		{ prefab, ids, commands: [], paths: [] },
+		|done, path| match Branch.of(prefab, path) {
+			Ok({ nodes: [root, .. as rest], .. }) => {
+				named = { ..root, name: free_name(root.name, beside(done.prefab, path)) }
+				copy = with_new_ids([named].concat(rest), { ids: done.ids, nodes: done.prefab.nodes })
+				branch = { nodes: copy.nodes, place: After(path) }
+				{
+					prefab: Branch.add(done.prefab, branch) ?? done.prefab,
+					ids: copy.ids,
+					commands: done.commands.append(AddNodes(branch)),
+					paths: done.paths.concat(copy.nodes.take_first(1).map(|node| node.path)),
+				}
+			}
+			_ => done
+		},
+	)
+	{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
 }
 
 # Adds a node to the top level and selects it. It gets a number if a node there has its name.
@@ -134,9 +167,6 @@ add_last = |prefab, { name: wanted, kind, at, ids }| {
 
 new_node : { path : Editor.Path, name : Str, kind : Editor.Kind, pos : Vec3.Vec3 } -> Editor.Node
 new_node = |{ path, name, kind, pos }| { path, name, kind, pos, tags: [], properties: [], rot: Quat.identity, scale: Vec3.one }
-
-short : Str -> Str
-short = |name| name.split_last("/").map_ok(|{ after, .. }| after) ?? name
 
 # The Prefabs from `asset` to `open`, without `open`. A Prefab that is in the way
 # already has no other way out. `tried` keeps the walk from going there again.
@@ -203,8 +233,10 @@ free_name = |name, taken| {
 outermost : Editor.Selection -> Editor.Selection
 outermost = |selection| selection.drop_if(|path| selection.any(|other| other != path and path.starts_with(other)))
 
+## A node in a chosen Group is not in the list again, and a number that only starts the same is another node.
 expect outermost([[2, 3], [1], [2], [2, 3, 4], [21]]) == [[1], [2], [21]]
 
+## A copy gets the lowest free number from 2, in place of the number that the name has. A number with no space or no name before it belongs to the name.
 expect [("HouseA", ["HouseA"]), ("HouseA 2", ["HouseA", "HouseA 2"]), ("Crate", ["Crate", "Crate 2", "Crate 4"]), ("Barrel2", []), ("Level B", []), (" 7", []), ("7", [])].map(|(name, taken)| free_name(name, taken)) == ["HouseA 2", "HouseA 3", "Crate 3", "Barrel2 2", "Level B 2", " 7 2", "7 2"]
 
 # A Manifest where each Prefab places the ones after its name. An asset with the
@@ -212,13 +244,9 @@ expect [("HouseA", ["HouseA"]), ("HouseA 2", ["HouseA", "HouseA 2"]), ("Crate", 
 files : List({ name : Str, id : U32, places : List(Str) }) -> Manifest
 files = |entries| entries.map(
 	|{ name, id, places }| {
+		..ManifestEntry.empty,
 		name,
 		id,
-		duration: 0.0,
-		size: { w: 0, h: 0 },
-		bounds: { min: Vec3.zero, max: Vec3.zero },
-		clips: [],
-		scatters: [],
 		content: if (name.starts_with("prefab/")) Prefab(places.map_with_index(|place, index| new_node({ path: [index], name: "", kind: Prefab(place), pos: Vec3.zero }))) else Plain,
 	},
 )
@@ -258,7 +286,7 @@ expect {
 
 # A yard at x 10. The first of its Groups is as wide as 2 units for each one, the
 # second is 3 wide and the third is flat. The crate stands outside with a jar in it.
-yard : { crate : Nodes.Pose, more : List(Editor.Node) } -> Editor.Prefab
+yard : { crate : Editor.Pose, more : List(Editor.Node) } -> Editor.Prefab
 yard = |{ crate, more }| {
 	group = |path, name, scale| { ..new_node({ path, name, kind: Group, pos: { x: 10.0, y: 0.0, z: 0.0 } }), scale }
 	{
@@ -285,7 +313,7 @@ draw = Draw({ mesh: "primitive/cube", tint: Draw.default.tint, glow: Draw.defaul
 quarter : F32
 quarter = 3.1415927 / 2.0
 
-straight : Nodes.Pose
+straight : Editor.Pose
 straight = { pos: { x: 10.0, y: 0.0, z: -4.0 }, rot: Quat.identity, scale: { x: 1.0, y: 2.0, z: 4.0 } }
 
 moved : Editor.Prefab, { path : Editor.Path, to : Editor.Path } -> Try(Editor.Prefab, [Stayed(Str)])
@@ -298,7 +326,7 @@ moved = |prefab, way| match Arrange.move({ prefab, selection: [], theme: Editor.
 # Where the platform shows each node, by its own id. It does not use the maths of the Editor.
 shown : Editor.Prefab -> List({ id : U64, pos : Vec3.Vec3, turned : Vec3.Vec3, scale : Vec3.Vec3 })
 shown = |prefab| {
-	entry = { name: prefab.name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.zero }, clips: [], scatters: [], content: Plain }
+	entry = { ..ManifestEntry.empty, name: prefab.name, id: 1 }
 	Nodes.placed([entry], prefab).map(|{ path, pos, rot, scale, .. }| { id: path.last() ?? 0, pos, turned: Quat.rotate({ x: 1.0, y: 2.0, z: 3.0 }, rot), scale })
 }
 

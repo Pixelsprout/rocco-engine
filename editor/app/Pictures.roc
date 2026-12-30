@@ -1,6 +1,7 @@
 import ScenePane
 import linalg.Vec3
 import mesh.Mesh
+import pf.ManifestEntry
 import pf.Prefab
 import pf.Scene
 import pf.Vocabulary exposing [Command, Manifest, Node, PrefabNode, Rgb, SmallScene]
@@ -306,7 +307,7 @@ crate = |pos| {
 }
 
 manifest_of : List({ name : Str, id : U32, nodes : List(PrefabNode) }) -> Manifest
-manifest_of = |files| files.map(|{ name, id, nodes }| { name, id, clips: [], scatters: [], size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, duration: 0.0, content: Prefab(nodes) })
+manifest_of = |files| files.map(|{ name, id, nodes }| { ..ManifestEntry.empty, name, id, content: Prefab(nodes) })
 
 tree = { id: 1.U64, name: "prefab/tree" }
 
@@ -319,7 +320,7 @@ file = |{ id, name }, pos| manifest_of([{ name, id: 40 + id.to_u32_wrap(), nodes
 
 # The host gives a file that did not load id 0 and no nodes.
 failed_file : Pictures.Wanted -> Manifest
-failed_file = |{ name, .. }| [{ name, id: 0, clips: [], scatters: [], size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, duration: 0.0, content: Plain }]
+failed_file = |{ name, .. }| [{ ..ManifestEntry.empty, name, id: 0 }]
 
 shows = |chosen, list| { chosen: [chosen], list, clear: white, drawn: [], is_busy: False }
 
