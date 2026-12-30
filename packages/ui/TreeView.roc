@@ -155,7 +155,7 @@ TreeView :: { id : U64, scroll : Scroll, repeat : KeyRepeat, pull : Pull }.{
 	## moves nothing.
 	reveal : TreeView, { rows : List(Row), id : U64 } -> TreeView
 	reveal = |tree, { rows, id }| match rows.find_first_index(|row| row.id == id) {
-		Ok(index) => { ..tree, scroll: at_row(tree.scroll, index) }
+		Ok(index) => { ..tree, scroll: at_row(tree.scroll.with_content(rows.len().to_f32() * pitch - gap), index) }
 		Err(NotFound) => tree
 	}
 
@@ -488,6 +488,13 @@ expect {
 	labels = |state, id| drawn({ ..state, tree: state.tree.reveal({ rows: long, id }) }, long).labels
 	far = labels(at_top, 100)
 	(far.first(), far.contains("Row 100")) == (Ok("Row 90"), True) and [5, 9999].map(|id| labels(at_top, id)) == [labels(at_top, 1), labels(at_top, 1)]
+}
+
+## reveal shows a row that is new at the end of the list, before the first view with it.
+expect {
+	at_top = send(start, { rows: long, input: Seam.input, events: [] })
+	more = long.append({ ..row(1), id: 9001, label: "New" })
+	drawn({ ..at_top, tree: at_top.tree.reveal({ rows: more, id: 9001 }) }, more).labels.last() == Ok("New") and at_top.tree.reveal({ rows: more, id: 9001 }).scroll.offset() == 5001.0 * 36.0 - 2.0 - 360.0
 }
 
 # Row 1 has the id 1001, so no row has the id of the list or of the space below it.
