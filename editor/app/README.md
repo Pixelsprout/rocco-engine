@@ -17,10 +17,13 @@ opens the village:
 editor/app/editor.bin examples/village prefab/village
 ```
 
+With no arguments, the Editor opens on [the launcher](#the-launcher).
+
 On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
 `editor\app\editor.exe`. The same program opens any other project, such as
 `examples/prefabs prefab/yard`. If you leave out the Prefab or name one that
-does not exist, the window lists the Prefabs of the project.
+does not exist, the Editor opens with an empty Tree and an empty Scene pane.
+Choose a Prefab from [the Assets Pane](#the-assets-pane).
 
 A project is a folder with an `assets` folder in it. A relative path starts at
 the folder that you run the Editor from. The Editor reads the project's files
@@ -33,10 +36,11 @@ The Editor loads the Prefab and its dependencies in one Pack. The first load
 of the village can take a minute. The host expands the Prefab in the Editor's
 own Scene. No game process is needed. The rest of this page uses the village.
 
-The Tree is the Pane on the left. The rest of the window is the Scene pane,
-where the Edit modes, the Properties card and the snap capsule float over the
-Scene. Drag the handle between them to make the Tree wider or narrower. The
-camera moves to keep the same view in the middle of the Scene pane.
+The Tree is the Pane on the left. At its right is the Scene pane, where the Edit
+modes, the Properties card and the snap capsule float over the Scene. The Assets
+Pane is below the Scene pane. Drag the handle between two Panes to change their
+sizes. The camera moves to keep the same view in the middle of the Scene pane. If
+the Properties card is longer than the Scene pane, it scrolls.
 
 1. Click **HouseA** in the Tree. The row opens to show the nested house and
    the ten windows authored alongside it. The Scene outlines the Group and
@@ -71,10 +75,146 @@ camera moves to keep the same view in the middle of the Scene pane.
    selection and keeps your edits.
 
 **Light theme** in the **View** menu changes the whole Editor to light
-colours, and a second click changes it back. Each start is dark. Every Pane
+colours, and a second click changes it back. The next start has the
+same one. Every Pane
 reads the same [UI theme](../../docs/adr/0070-the-shell-owns-one-ui-theme-and-passes-it-to-every-mod.md)
 from the Shell's Context. The two stock ones are `dark` and `light` in
 [Editor.roc](../Editor.roc).
+
+## The Assets Pane
+
+The Assets Pane lists what the project has in its `assets` folder: Prefabs,
+meshes, images, sounds and then the rest. The Editor's own icons and shader are
+not in the list. A Prefab that the open one uses says so, such as **In village**,
+and the open one says **Open**. A name that the open Prefab uses but the project
+does not have comes first, under **Missing**. The Editor reads which names a
+Prefab uses when it loads that Prefab, so the list knows this only for the open
+Prefab and the Prefabs in it.
+
+Each Prefab has a picture, and the chosen one has a larger preview at the right.
+Drag the preview to turn it. The Editor loads the Prefabs in view one after the
+other to draw their pictures, and unloads each one when its picture is ready, so
+a new project fills in over a few seconds. A picture shows the file, not your
+unsaved edits, and it changes after a save. A narrow Pane has no preview.
+
+Double click a Prefab to open it, or choose it and press Enter or click **Open**.
+Type in the filter to shorten the list. Each word must match.
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Move along the list |
+| Home, End | Go to the first and the last asset |
+| Page Up, Page Down | Move by the height of the Pane |
+| Enter | Open the chosen Prefab |
+| Cmd+F or Ctrl+F | Go to the filter from anywhere |
+| `/`, in the list | Go to the filter |
+| Down, in the filter | Go to the list |
+| Enter, in the filter | Open the chosen Prefab |
+| Escape, in the filter | Clear the filter, then go back to the list |
+
+If the open Prefab has unsaved edits, the Editor asks if it should save them
+before it opens another one. If the save fails, the Prefab and its edits stay
+open. The new Prefab starts with no selection and no undo history, and the camera
+shows all of it. The Edit mode, the axes, the grid, the filter and the sizes of
+the Panes stay as they are. The project opens with this Prefab the next time.
+
+This differs from **Open source Prefab**, which is a look at a Prefab inside the
+village. That one cannot be edited, asks nothing, and **Back to village** brings
+back the edits and their undo. To edit a house, open it from the Assets Pane.
+
+The Editor reads the list of files when it starts. Start it again to see a new
+file, or to open a Prefab whose file could not load.
+
+## The launcher
+
+The launcher shows the projects that you opened before as cards, the newest
+first. The card at the right has the last Prefab of the chosen project, the time
+that you opened it and the buttons. In a narrow window, a strip at the bottom
+takes its place. The size of the window sets how many cards a page has.
+
+A project opens with its last Prefab, or with only the Assets Pane filled if it
+has none yet. **Back to the launcher** in the **Project** menu closes the project. If
+the Prefab has unsaved edits, the Editor first asks if it should save them.
+
+**Open project** has a form with **Choose folder...**, which opens the folder
+dialog of the system. The project that you choose there opens at once. If the
+folder is not a project, the form says so. If you cancel the dialog, the form
+stays as it was. You can also paste or type the path in the form. On Linux, the
+dialog comes from the desktop portal. If a system has no dialog, the form says
+why and waits for the path.
+[ADR 0079](../../docs/adr/0079-the-host-opens-the-folder-dialog-of-the-system.md)
+explains how the host opens the dialog.
+
+Type in the search field to filter the cards by name and folder. Each word must
+match. If you paste the full path of a folder that is not in the list, the
+launcher offers to open that folder. Quotes around a path, `file://` before it
+and a slash after it do not matter.
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Move along the cards and on to the next page. Up from the first row goes to the search |
+| Home, End | Go to the first and the last card |
+| Page Up, Page Down | Turn the page |
+| `/`, Cmd+F or Ctrl+F | Go to the search |
+| Down, in the search | Go to the cards |
+| Enter | Open the chosen project |
+| N | Show the form for a new project |
+| O | Show the form to open a project. Enter then opens the folder dialog |
+| Delete or Backspace | Remove the chosen project from the list |
+| Escape | Close the form, or clear the search |
+| Tab, Shift+Tab | Go to the next or the last control |
+
+A double click on a card opens its project. Removing a project takes it out of
+the list only. Its files stay.
+
+### Make a new project
+
+**New project** asks for a name and a parent folder. The first parent folder is
+the one that you run the Editor from. **Choose folder...** below the field changes
+it with the dialog. The form shows the new folder: the name in lower case with
+`-` between the words. **Make project** copies the Template to that folder and
+opens its Prefab. If the folder has files, the form says so and nothing changes.
+If those files are a project, the form offers to open it.
+
+With **Released**, the game names the platform and the packages of a release by
+URL. With **Local copy**, it uses the engine in the folder that you choose or
+type. Build that engine first with `roc scripts/build.roc host` and `inputs`, or
+with `worktree setup` in a new worktree. A new project with a release can lag
+behind this Editor. The game does not load a Prefab with a part that its release
+does not know, such as the scale of a Group in v0.18.0.
+
+Run `roc main.roc` in the new folder to play the game. This command makes the
+same project without the Editor:
+
+```sh
+roc scripts/tools.roc project new ../orchard-run --name "Orchard Run"
+```
+
+The Template is in [assets/template](assets/template). It is a whole game, so
+`roc main.roc` runs there too.
+[ADR 0076](../../docs/adr/0076-a-new-project-is-a-copy-of-one-template.md) gives
+the rules of the copy.
+
+### The list of projects
+
+The Editor also remembers a project that you open from the command line. The list
+keeps the real path of the folder, so `editor/app/editor.bin examples/village`
+opens the same folder later from any place. A path through a link or with a `..`
+is the same project. The list keeps the last Prefab that opened. If the Editor
+cannot remember a project, the menu bar says why.
+
+The list and the UI theme are in the [Store](../../guide/saving.md) with the name
+`editor`. Each project has values of its own, so two open Editors keep each
+other's projects, and neither puts back one that the other removed. The last
+Editor to change the UI theme wins.
+[Recents.roc](Recents.roc) describes the value. The Editor never writes over a
+value that it cannot read or that a newer Editor wrote, and the menu bar says how
+many there are. A window shows the list as it was when that window opened.
+
+Set `ROCCO_STORE` to an empty folder to try the launcher without your own list.
+`roc scripts/tools.roc bridge-check` does that and drives the launcher from a
+first run to a removed project. It also makes a new project. A Bridge run opens no
+dialog, so the check gives the choice itself.
 
 ## Type a rotation
 
@@ -89,13 +229,46 @@ comes back as -90, and x 120 comes back as x 60 with y and z at 180. At exactly
 x 90 or -90, the turns about y and z have the same axis, so z comes back as 0
 and y holds both.
 
+## Undo an edit
+
+| | macOS | Windows and Linux |
+| --- | --- | --- |
+| Undo | Cmd+Z | Ctrl+Z |
+| Redo | Shift+Cmd+Z | Ctrl+Y or Ctrl+Shift+Z |
+
+The **Prefab** menu has the same two with the name of the edit, such as
+**Undo Move HouseA**. An item shows only when it has an edit to change.
+
+A new name, position, rotation or scale has an undo. One click on a step button
+or **Snap** is one undo, and so is one typed value. A Mod that moves a Group
+during a drag or a held key also gets one undo for the whole drag. The
+selection, the UI theme, the camera, the Edit mode and the grid have none, and
+an undo leaves them as they are.
+
+While you type in a field, the first Cmd+Z or Ctrl+Z drops the typed text and
+ends the edit of the field, as Escape does. The Prefab stays as it was. The next
+one takes back the last edit of the Prefab. If you have typed nothing in the
+field, such as after a Tab, the first one already does that. Redo does nothing
+while a field has typed text.
+
+A save keeps the undo. After it, an undo is an unsaved edit like any other, and
+the next save writes the old value. If you undo every edit since the last save,
+nothing is unsaved. **Open source Prefab** keeps the undo of the village for the
+way back.
+
+If someone removed a Group from the file, the next save makes the Editor load
+the file again, and the Group's edits lose their undo. The menu bar says **Undo
+can no longer change HouseA.** until your next save. The undo of the other
+Groups still works.
+
 ## Save the Prefab
 
 An edit changes only the Editor's preview until you save it. While an edit is
 unsaved, the right end of the menu bar shows **Unsaved** and the **Prefab**
 menu has **Save village**. You can also press Cmd+S or Ctrl+S. During the edit
-of a field, those keys apply the text or the number first and then save. No other shortcut of
-the Editor works during an edit.
+of a field, those keys apply the text or the number first and then save. The
+undo keys work there too, as [Undo an edit](#undo-an-edit) says. No other
+shortcut of the Editor works during an edit.
 
 A save writes each name, position, rotation or scale you changed into
 `examples/village/assets/prefabs/village.json`. That file owns the
@@ -169,7 +342,7 @@ from the **View** menu. The orange marker at the center of the grid predicts
 **(0, 0, 1)**. Snap rounds local X and Z to the nearest grid intersection,
 breaking ties toward positive coordinates and keeping Y.
 
-Click **Snap 1** in the capsule at `416,844` twice. The first click should move
+Click **Snap 1** in the capsule at `416,588` twice. The first click should move
 the house and windows together and update Properties immediately. The second
 should leave them still. Check that rotation and scale stayed the same,
 HouseB stayed put and **Open source Prefab** still shows the original house.
@@ -207,6 +380,20 @@ editor/app/editor.bin /tmp/village prefab/village
 7. Double click the name at `1240,110`, press Cmd+A or Ctrl+A, type `The "Old" Inn`
    and press Cmd+S or Ctrl+S. `diff -r` shows only the name of HouseA. Start the
    Editor again on the copy: the Tree shows the new name.
+
+### Check Undo
+
+Start the Editor on a new copy, as for the save check.
+
+1. Click **HouseA**, the Move mode and **X +0.5** twice. Click Position x at
+   `1162,193` and type `7.5`. Press Cmd+Z or Ctrl+Z: the field shows 1.0 again.
+   Press it once more: Position x is 0.5.
+2. Open the **Prefab** menu at `201,21`. It has **Undo Move HouseA** and
+   **Redo Move HouseA**. Click the undo at `232,103`. Position x is 0 and the
+   **Unsaved** mark is gone.
+3. Redo twice and save. The copied `village.json` has `"pos": [1, 0, 0]` for
+   HouseA. Undo once: the mark says **Unsaved**. Save again: the file has
+   `"pos": [0.5, 0, 0]`.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

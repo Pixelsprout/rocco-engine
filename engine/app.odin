@@ -30,15 +30,19 @@ State :: struct {
 	alloc_report:      bool,
 	steps:             u64,
 	frame_render:      Frame_Render,
+	small_scenes:      Small_Scenes,
 	ui:                Ui,
 	particles:         Particles,
 	exit_after_frames: int, // 0 runs forever
 	mode:              Run_Mode,
-	// Set by Quit in a Headless run. A windowed run asks sokol to quit instead.
+	// Set by Quit. It ends a Headless run. A windowed run asks sokol to quit.
 	quit:              bool,
 	spans:             Span_Sink,
 	capture:           Capture_Sink,
 	bridge:            Bridge,
+	store:             Store,
+	// Set by Restart. The host runs it after it has destroyed the rest.
+	restart:           Restart,
 	audio:             Audio,
 	// The pointer of the last step taken, for the hit test after the layout.
 	pointer:           Ui_Pointer,
@@ -50,6 +54,8 @@ State :: struct {
 g_state: State
 
 app_run :: proc(calls: Game_Calls) -> (err: mem.Allocator_Error) {
+	// The Bridge opens a socket, so this comes first.
+	platform_restart_begin()
 	memory_init(&g_state.mem) or_return
 
 	g_state.ctx = context
@@ -72,10 +78,15 @@ app_run :: proc(calls: Game_Calls) -> (err: mem.Allocator_Error) {
 		host_open_headless(&g_state, FRAME_RENDER_SUBMITS_NONE) or_return
 		headless_run(&g_state)
 		app_shutdown()
+		restart_run(&g_state.restart)
 		return
 	}
 
 	sapp.run(app_desc(g_state.launch, g_state.mode, g_state.mem.perm_allocator))
+	// Windows and Linux come back here once sokol has destroyed the window.
+	when ODIN_OS != .Freestanding {
+		restart_run(&g_state.restart)
+	}
 
 	return
 }
@@ -98,6 +109,9 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		assets_dir = assets_dir_from_env(),
 		seed = seed_from_env(),
 		args = args_from_env(),
+		store = store_place_from_env(mode),
+		started = start_time_from_env(mode),
+		folder = start_folder_from_env(mode),
 		spans_csv = spans_csv_from_env(exit_after_frames),
 		debug_camera = debug_camera,
 		alloc_report = alloc_report_from_env(),
@@ -144,9 +158,9 @@ app_gfx_desc :: proc(capacity: Capacity, cascades: int) -> sg.Desc {
 	textures := texture_pool_size(capacity)
 	return {
 		logger = {func = slog.func},
-		buffer_pool_size = 3 * i32(capacity.meshes) + 3 * FAR_GROUND_PIECE_LIMIT + 3 * SCATTER_PLACEMENT_LIMIT + 4 + 2 + 1 + i32(instance_slot_count(cascades)),
-		shader_pool_size = (SHADER_ASSET_LIMIT+1) * len(SHADER_PROGRAM_NAMES) + 32 + 1 + 3 + 5 + 1,
-		pipeline_pool_size = (SHADER_ASSET_LIMIT+1) * SHADER_PIPELINE_LIMIT + 64 + 2 + 7 + 9 + 2,
+		buffer_pool_size = 3 * i32(capacity.meshes) + 3 * FAR_GROUND_PIECE_LIMIT + 3 * SCATTER_PLACEMENT_LIMIT + 4 + 2 + 1 + i32(instance_slot_count(cascades)) + SMALL_SCENE_BUFFERS,
+		shader_pool_size = (SHADER_ASSET_LIMIT+1) * len(SHADER_PROGRAM_NAMES) + 32 + 1 + 3 + 5 + 1 + 1,
+		pipeline_pool_size = (SHADER_ASSET_LIMIT+1) * SHADER_PIPELINE_LIMIT + 64 + 2 + 7 + 9 + 2 + 1,
 		image_pool_size = textures,
 		sampler_pool_size = textures,
 		view_pool_size = view_pool_size(capacity),
@@ -200,8 +214,9 @@ frame_cb :: proc "c" () {
 	if g_state.frame_count > 0 {
 		bridge_poll(&g_state, wait = false)
 	}
-	if g_state.bridge.quit {
-		sapp.request_quit()
+	// sokol forgets a request from before its loop, such as a Quit from init.
+	if g_state.bridge.quit || g_state.quit {
+		app_request_quit()
 	}
 	if g_state.read_gamepads {
 		gamepads_poll(&g_state.input.gamepads, &g_state.gamepad_reader)
@@ -218,6 +233,7 @@ frame_cb :: proc "c" () {
 			commit = app_commit,
 			first_frame = platform_first_frame,
 			request_quit = app_request_quit,
+			folder_dialog = {open = platform_folder_dialog_open, take = platform_folder_dialog_take, close = platform_folder_dialog_close},
 			put_clipboard = clipboard_put,
 		},
 	)
@@ -231,6 +247,9 @@ cleanup_cb :: proc "c" () {
 	app_shutdown()
 	when ODIN_OS == .Freestanding {
 		platform_run_ended()
+	} else when ODIN_OS == .Darwin {
+		// sapp.run does not return on macOS.
+		restart_run(&g_state.restart)
 	}
 }
 
@@ -301,10 +320,9 @@ app_run_command :: proc(command: Command) {
 	if command.tag != .Quit {
 		return
 	}
-	if g_state.mode == .Headless {
-		g_state.quit = true
-	} else {
-		sapp.request_quit()
+	g_state.quit = true
+	if g_state.mode != .Headless {
+		app_request_quit()
 	}
 }
 
@@ -318,6 +336,11 @@ app_commit :: proc() {
 	renderer_end_frame(&g_state.renderer)
 }
 
+// On macOS, a window with an open sheet does not close. quit makes frame_cb ask
+// again until the sheet is gone.
 app_request_quit :: proc() {
-	sapp.request_quit()
+	g_state.quit = true
+	if folder_dialog_end(&g_state.seam.dialog) {
+		sapp.request_quit()
+	}
 }

@@ -51,6 +51,8 @@ Model : {
 	position : List(NumberField.Field),
 	text : TextField,
 	name : Str,
+	search : Str,
+	post : U64,
 	selected : [NoSelection, Selected(U64)],
 	tool : U64,
 	lit : Checkbox,
@@ -103,6 +105,9 @@ tree_tab_id = 30
 values_tab_id : U64
 values_tab_id = 31
 
+find_tab_id : U64
+find_tab_id = 32
+
 # The id and the frame of each tool. One of them is always on.
 tools : List({ id : U64, image : U32 })
 tools = [{ id: 35, image: 0 }, { id: 36, image: 1 }, { id: 37, image: 2 }]
@@ -119,6 +124,12 @@ start_position = {
 
 name_id : U64
 name_id = 53
+
+search_id : U64
+search_id = 54
+
+posts_id : U64
+posts_id = 80
 
 lit_id : U64
 lit_id = 70
@@ -149,6 +160,15 @@ lamps = List.repeat({}, 8).map_with_index(
 		]
 	},
 ).join()
+
+# The files that the Find tab searches.
+posts : List({ id : U64, path : Str })
+posts = [
+	{ id: 81, path: "lamps/street/oak-avenue/tall-post" },
+	{ id: 82, path: "lamps/street/harbour/short-post" },
+	{ id: 83, path: "lamps/garden/behind-the-old-mill/stone-lantern" },
+	{ id: 84, path: "lamps/indoor/reading-lamp" },
+]
 
 # The sheet is four 16 by 16 frames in a row: a plus, a heart, a star and a gem.
 frame : U32 -> [Whole, Px({ x : U32, y : U32, w : U32, h : U32 })]
@@ -196,12 +216,14 @@ init = |config| {
 		sheet: 0,
 		menu: MenuBar.closed,
 		pictures: Shown,
-		tabs: Tabs.new({ tabs: [{ id: tree_tab_id, label: "Tree" }, { id: values_tab_id, label: "Values" }], selected: tree_tab_id }),
+		tabs: Tabs.new({ tabs: [{ id: tree_tab_id, label: "Tree" }, { id: values_tab_id, label: "Values" }, { id: find_tab_id, label: "Find" }], selected: tree_tab_id }),
 		tree: TreeView.new({ id: tree_id, thumb: tree_id + 1 }),
 		number: NumberField.new(config.system),
 		position: start_position,
 		text: TextField.new(config.system),
 		name: "Lamp post",
+		search: "",
+		post: 81,
 		selected: NoSelection,
 		tool: 35,
 		lit: Checkbox.new({ id: lit_id, mark: Checked }),
@@ -217,10 +239,25 @@ loaded = |model, _pack, manifest| { ..model, sheet: Image.resolve(manifest, "ima
 
 # An open menu uses the arrows, so Tab does not start an edit under it.
 field_ids : Model -> List(U64)
-field_ids = |model| if (model.tabs.selected() == values_tab_id and !model.menu.is_open()) model.position.map(|field| field.id).append(name_id) else []
+field_ids = |model| if model.menu.is_open() {
+	[]
+} else if model.tabs.selected() == values_tab_id {
+	model.position.map(|field| field.id).append(name_id)
+} else if model.tabs.selected() == find_tab_id {
+	[search_id, posts_id]
+} else {
+	[]
+}
 
 name_field : Model -> TextField.Field
-name_field = |model| { id: name_id, text: model.name, width: 180.0 }
+name_field = |model| { id: name_id, text: model.name, placeholder: "", width: 180.0 }
+
+search_field : Model -> TextField.Field
+search_field = |model| { id: search_id, text: model.search, placeholder: "Search the lamps", width: 260.0 }
+
+# An edit ends when its field leaves this list, so it follows the tab.
+text_fields : Model -> List(TextField.Field)
+text_fields = |model| if (model.tabs.selected() == find_tab_id) [search_field(model)] else [name_field(model)]
 
 focus_order : Model -> List(U64)
 focus_order = |model| List.join([
@@ -244,8 +281,10 @@ step = |model, input, results, dt| {
 	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
 	number = model.number.update({ input, results, events, focus: keys.focus, fields: model.position, is_finished: False, theme, dt })
-	text = model.text.update({ input, results, events, focus: number.focus, fields: [name_field(model)], is_finished: False, theme, dt })
-	menu = model.menu.update({ input, events, focus: text.focus, menus: menus(model) })
+	text = model.text.update({ input, results, events, focus: number.focus, fields: text_fields(model), is_finished: False, theme, dt })
+	post = posts.find_first(|each| is_clicked(each.id))
+	focus = if (post.is_ok()) Focus.on(posts_id) else text.focus
+	menu = model.menu.update({ input, events, focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
 	panes = model.panes.update({ input, results, size: lamp_size.width })
 	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
@@ -279,9 +318,12 @@ step = |model, input, results, dt| {
 		},
 		text: text.text,
 		name: match text.applied {
-			Applied(new) => new.text
-			Unchanged => model.name
+			Applied({ id, text: name }) if id == name_id => name
+			_ => model.name
 		},
+		# The text now and not the applied one, so the list follows each key.
+		search: text.text.current(search_field(model)),
+		post: post.map_ok(|each| each.id) ?? model.post,
 		selected: match tree.selection {
 			Selected(id) => Selected(id)
 			Unchanged => model.selected
@@ -381,7 +423,9 @@ lamp_card = |model| {
 			focus,
 		}),
 	)
-	page = if model.tabs.selected() == tree_tab_id {
+	page = if model.tabs.selected() == find_tab_id {
+		find_page(model)
+	} else if model.tabs.selected() == tree_tab_id {
 		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
 		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
 	} else {
@@ -404,6 +448,26 @@ lamp_card = |model| {
 			page,
 		],
 	)
+}
+
+# endregion
+
+# region: widgets-find
+# A search field that filters with each key, and the choices that match. The
+# list has the focus and not a choice.
+find_page : Model -> Ui.Node
+find_page = |model| {
+	{ buttons, focus, .. } = model
+	matches = posts.keep_if(|post| post.path.contains(model.search.trim().with_ascii_lowercased()))
+	choices = matches.map(
+		|{ id, path }| {
+			state = if (id != model.post) Idle else if (focus.is_on(posts_id)) Focused else Chosen
+			end = Ui.fit_text_start(Ui.text_in(theme.fonts.code, { str: path, size: Small, color: theme.text }), 240.0)
+			Panel(buttons.choice({ id, width: Fixed(260.0), theme, state }), [Text(end)])
+		},
+	)
+	list = Panel({ ..Ui.default_panel, id: posts_id, direction: Col, gap: theme.gap.parts }, choices)
+	Widget.column(12.0, [model.text.view({ field: search_field(model), buttons, focus, theme }), list])
 }
 
 # endregion
@@ -491,7 +555,7 @@ expect {
 # The two menu titles, the tools, the tabs, the tree, the Checkbox and the
 # Slider.
 card_order : List(U64)
-card_order = [20, 21, 35, 36, 37, 30, 31, 40, 70, 71]
+card_order = [20, 21, 35, 36, 37, 30, 31, 32, 40, 70, 71]
 
 ## The focus order holds the items only while the menu is open.
 expect (focus_order(start), focus_order(step(start, click, over([filter_id]), 0.0).model)) == ([1, 2, 4, 5, 7].concat(card_order), [1, 2, 10, 11, 12, 13, 4, 5, 7].concat(card_order))
@@ -591,4 +655,14 @@ expect {
 	keys = |key| { ..Input.empty, held: [Key.code(LeftControl)], pressed: [Key.code(key)] }
 	copied = step(step(typed, keys(A), QueryResults.empty, 0.0).model, keys(C), QueryResults.empty, 0.0).commands
 	(opened.text.is_editing(), press_keys(typed, [Enter]).name, copied) == (True, "Old lamp ", [Copy("Old lamp ")])
+}
+
+## The Find tab filters its lamps with each key. A click on a lamp chooses it and gives the list the focus.
+expect {
+	page = step(start, click, over([find_tab_id]), 0.0).model
+	typed = ["g", "ard"].fold(press_keys({ ..page, focus: Focus.on(find_tab_id) }, [Tab, Tab]), |model, text| step(model, { ..Input.empty, text }, QueryResults.empty, 0.0).model)
+	on_search = step(page, click, over([search_id]), 0.0).model
+	searched = ["g", "ard"].map(|text| step(on_search, { ..Input.empty, text }, QueryResults.empty, 0.0).model.search)
+	picked = step(typed, click, over([83, posts_id]), 0.0).model
+	(searched, picked.post, picked.focus) == (["g", "ard"], 83, Focus.on(posts_id))
 }

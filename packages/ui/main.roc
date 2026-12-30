@@ -1,11 +1,13 @@
-package [Accordion, Button, Card, Checkbox, Dropdown, Focus, KeyRepeat, MenuBar, NumberField, Scroll, Shortcut, Slider, Split, Tabs, TextField, TreeView, Ui, ValueField, Widget] {}
+package [Accordion, Button, Card, Checkbox, DoubleClick, Dropdown, Focus, GridKeys, KeyRepeat, MenuBar, NumberField, Scroll, Shortcut, Slider, Split, Tabs, TextField, TreeView, Ui, ValueField, Widget] {}
 
 import Accordion
 import Button
 import Card
 import Checkbox
+import DoubleClick
 import Dropdown
 import Focus
+import GridKeys
 import KeyRepeat
 import MenuBar
 import NumberField

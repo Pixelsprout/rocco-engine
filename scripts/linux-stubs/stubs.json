@@ -34,6 +34,7 @@
         "getenv",
         "getrlimit",
         "isatty",
+        "localtime_r",
         "malloc",
         "memcmp",
         "memcpy",

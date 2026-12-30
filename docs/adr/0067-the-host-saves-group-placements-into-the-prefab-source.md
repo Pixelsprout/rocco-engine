@@ -35,8 +35,10 @@ same file, so a save must not reformat it or drop their work.
 - The host writes a name as a JSON string. It escapes quotes, backslashes and
   control characters, and it writes other characters as UTF-8. It does not
   check that a name is the only one, because a Path has ids and not names.
-- The host writes `<file>.tmp` beside the source, syncs it and renames it
-  over the source. On a failure it removes the temporary file.
+- The host writes a temporary file beside the source, syncs it and renames it
+  over the source. On a failure it removes the temporary file. Two programs that
+  save one source at the same moment have a temporary file each,
+  `<file>.<number>.tmp`, and the later rename wins.
 - The name must be a Prefab that a loaded Pack holds. Those names come from
   the scan of `assets/prefabs/`, so a name cannot leave that folder.
 - The next step gets one entry in `Input.saves` for each `SavePrefab`:

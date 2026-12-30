@@ -21,7 +21,11 @@ import "core:strings"
 // 14: step takes text and paste, inject takes them as events, and commands
 // gained Copy.
 // 15: the ui in the scene reply gained corner, and SavePrefab gained name.
-BRIDGE_PROTOCOL :: 15
+// 16: commands gained SaveValue, RemoveValue, Restart and CheckFolder.
+// 17: commands gained MakeProject.
+// 18: the scene reply gained small_scenes, the image SmallScene and drawn.
+// 19: step takes choice, and commands gained ChooseFolder.
+BRIDGE_PROTOCOL :: 19
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -165,10 +169,21 @@ bridge_op_step :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 	if error == "" && "paste" in request {
 		paste, error = bridge_read_text(request, "paste")
 	}
+	choice: Folder_Choice
+	has_choice := "choice" in request
+	if error == "" && has_choice {
+		choice, error = bridge_read_choice(request)
+		if error == "" && s.seam.dialog.state != .Asked {
+			error = "no folder dialog is open"
+		}
+	}
 	if error != "" {
 		return .Read, error
 	}
 
+	if has_choice {
+		folder_dialog_settle(&s.seam.dialog, choice)
+	}
 	s.bridge.held = held
 	s.bridge.tap = tap
 	s.bridge.mouse = mouse
@@ -364,6 +379,30 @@ bridge_read_text :: proc(fields: json.Object, field: string) -> (text, error: st
 		return "", fmt.tprintf("%q must be a string", field)
 	}
 	return value, ""
+}
+
+// The answer of the person to a ChooseFolder, as the game gets it.
+@(private = "file")
+bridge_read_choice :: proc(fields: json.Object) -> (choice: Folder_Choice, error: string) {
+	#partial switch value in fields["choice"] {
+	case json.String:
+		switch value {
+		case "Cancelled": return {kind = .Cancelled}, ""
+		case "NotUtf8": return {kind = .Not_Utf8}, ""
+		}
+	case json.Object:
+		if len(value) != 1 { break }
+		if path, ok := value["Chosen"].(json.String); ok {
+			if !folder_path_ok(path, person_system()) {
+				return {}, `"Chosen" must be an absolute path`
+			}
+			return {kind = .Chosen, text = path}, ""
+		}
+		if why, ok := value["NotAvailable"].(json.String); ok {
+			return {kind = .Not_Available, text = why}, ""
+		}
+	}
+	return {}, `"choice" must be {"Chosen":path}, "Cancelled", "NotUtf8" or {"NotAvailable":reason}`
 }
 
 // A keyboard gives no control character as text, so a Driver cannot either.

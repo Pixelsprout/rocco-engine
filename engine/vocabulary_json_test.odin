@@ -74,6 +74,23 @@ test_json_writes_a_copy_command_with_its_text :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_json_writes_the_store_and_restart_commands :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	commands := roc_list_from_slice([]Command{fake_save_value("a \"b\"", "1\n"), fake_remove_value("a"), fake_restart(), fake_restart("p/q", ""), fake_check_folder("/a b"), fake_choose_folder("Open é", "/a b"), fake_make_project("/a b", "A", "/e"), fake_make_project("/a", "A")})
+	defer roc_list_decref(commands)
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_commands(&b, commands)
+	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","value":"1\n"}},{"RemoveValue":"a"},{"Restart":[]},{"Restart":["p/q",""]},{"CheckFolder":"/a b"},{"ChooseFolder":{"title":"Open é","start":"/a b"}},{"MakeProject":{"folder":"/a b","name":"A","engine":{"Local":"/e"}}},{"MakeProject":{"folder":"/a","name":"A","engine":"Released"}}`)
+
+	strings.builder_reset(&b)
+	json_write_commands(&b, commands, hide_private = true)
+	testing.expect_value(t, strings.to_string(b), `{"SaveValue":{"key":"a \"b\"","bytes":2}},{"RemoveValue":"a"},{"Restart":{"args":0}},{"Restart":{"args":2}},{"CheckFolder":{"bytes":4}},{"ChooseFolder":{"title":{"bytes":7},"start":{"bytes":4}}},{"MakeProject":{"folder":{"bytes":4},"name":{"bytes":1},"engine":{"Local":{"bytes":2}}}},{"MakeProject":{"folder":{"bytes":2},"name":{"bytes":1},"engine":"Released"}}`)
+}
+
+@(test)
 test_json_writes_a_tell_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
@@ -222,7 +239,9 @@ test_json_write_element_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		tag = .Text,
 		payload = {text = {str = roc_str_from_slice(`say "hi"`), size = 16, color = {r = 1, g = 1, b = 1, a = 1}, wrap = .Words, font = .JetBrainsMono}},
 	}
-	elements := []Element{ui_panel_of(column, ui_panel_of(corner, text)), ui_panel_of(ui_default_panel())}
+	picture := ui_default_panel()
+	picture.image = {tag = .SmallScene, payload = {small_scene = 8}}
+	elements := []Element{ui_panel_of(column, ui_panel_of(corner, text)), ui_panel_of(picture)}
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_list(&b, json_test_list(elements), json_write_element)
@@ -242,7 +261,7 @@ test_json_write_element_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		`{"Text":{"str":"say \"hi\"","size":16,"color":{"r":1,"g":1,"b":1,"a":1},"wrap":"Words","font":"JetBrainsMono"}}]}}]}},` +
 		`{"Panel":{"config":{"id":0,"width":{"Fit":{"min":0,"max":0}},"height":{"Fit":{"min":0,"max":0}},` +
 		`"pad":{"left":0,"right":0,"top":0,"bottom":0},"gap":0,"direction":"Row","child_align":{"x":"Start","y":"Start"},` +
-		`"background":{"r":0,"g":0,"b":0,"a":0},"radius":0,"border":{"width":0,"color":{"r":0,"g":0,"b":0,"a":0}},"overflow":"Visible","floating":"NoFloat","image":"NoImage"},"children":[]}}]`,
+		`"background":{"r":0,"g":0,"b":0,"a":0},"radius":0,"border":{"width":0,"color":{"r":0,"g":0,"b":0,"a":0}},"overflow":"Visible","floating":"NoFloat","image":{"SmallScene":8}},"children":[]}}]`,
 	)
 }
 
@@ -266,6 +285,7 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 			texts = json_test_list([]Debug_Text{{str = roc_str_from_slice(`door "A"`), pos = {0, 2, 0}, size = 14, color = {r = 1, a = 0.5}}}),
 			colliders = true,
 		},
+		small_scenes = json_test_list([]Small_Scene{{id = 8, camera = {eye = {0, 0, 3}, up = {0, 1, 0}, fov_y = 0.5}, nodes = json_test_list([]Node{node_light(light_ambient({g = 1}))}), environment = {tone_map = .Aces, exposure = 1}, update = .Keep}}),
 		environment = {sky = 2, sky_blend = {to = 3, amount = 0.5}, clear = {r = 0.25, g = 0.5, b = 1}, tone_map = .Neutral, exposure = 2, fog = {color = {r = 0.5}, start = 1, end = 8, amount = 0.75, sky = 0.25}, bloom = {strength = 0.5, threshold = 1, knee = 0.25}},
 	}
 	b := strings.builder_make(context.temp_allocator)
@@ -292,7 +312,10 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		`"shadow":{"distance":0,"normal_bias":0,"depth_bias":0,"distribution":0,"blend":0,"filter":"Hard"},"ui":[],"queries":[],` +
 		`"debug":{"lines":[{"from":{"x":1,"y":2,"z":3},"to":{"x":4,"y":5,"z":6},"color":{"r":2,"g":0.5,"b":0,"a":1},"depth":"Tested"},` +
 		`{"from":{"x":0,"y":0,"z":0},"to":{"x":0,"y":1,"z":0},"color":{"r":0,"g":0,"b":0,"a":0},"depth":"OnTop"}],` +
-		`"texts":[{"str":"door \"A\"","pos":{"x":0,"y":2,"z":0},"size":14,"color":{"r":1,"g":0,"b":0,"a":0.5}}],"colliders":true}}`,
+		`"texts":[{"str":"door \"A\"","pos":{"x":0,"y":2,"z":0},"size":14,"color":{"r":1,"g":0,"b":0,"a":0.5}}],"colliders":true},` +
+		`"small_scenes":[{"id":8,"camera":{"eye":{"x":0,"y":0,"z":3},"target":{"x":0,"y":0,"z":0},"up":{"x":0,"y":1,"z":0},"fov_y":0.5},` +
+		`"nodes":[{"Light":{"Ambient":{"r":0,"g":1,"b":0}}}],"environment":{"sky":0,"sky_blend":{"to":0,"amount":0},"clear":{"r":0,"g":0,"b":0},"tone_map":"Aces","exposure":1,` +
+		`"fog":{"color":{"r":0,"g":0,"b":0},"start":0,"end":0,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":0,"knee":0}},"update":"Keep"}]}`,
 	)
 }
 
@@ -316,7 +339,7 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 		&b,
 		`{"contacts":[{"a":1,"b":2,"normal":{"x":1,"y":0,"z":0},"depth":0.5}],` +
 		`"rays":[{"owner":1,"slot":2,"id":3,"point":{"x":1,"y":2,"z":3},"normal":{"x":0,"y":1,"z":0},"distance":4}],` +
-		`"overlaps":[{"owner":1,"slot":3,"id":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}`,
+		`"overlaps":[{"owner":1,"slot":3,"id":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
 	)
 }
 
@@ -340,7 +363,7 @@ test_json_writes_the_ports_of_query_results :: proc(t: ^testing.T) {
 	json_write_query_results(&b, &results)
 
 	got := strings.to_string(b)
-	testing.expectf(t, strings.has_suffix(got, `,"ports":[{"port":"town","msg":"1"},{"port":"town","msg":""}],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[]}}`), "got %s", got)
+	testing.expectf(t, strings.has_suffix(got, `,"ports":[{"port":"town","msg":"1"},{"port":"town","msg":""}],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`), "got %s", got)
 	_, err := json.parse_string(strings.concatenate({"[", got, "]"}, context.temp_allocator), allocator = context.temp_allocator)
 	testing.expect_value(t, err, nil)
 }
@@ -351,14 +374,14 @@ test_json_writes_the_ui_of_query_results :: proc(t: ^testing.T) {
 	over := []u64{7, 1}
 	scroll := []Scroll_Size{{id = 9, view = {width = 200, height = 100}, content = {width = 200, height = 200}}}
 	results := Query_Results {
-		ui = {over = json_test_list(over), scroll = json_test_list(scroll), corner = {30, 20.5}},
+		ui = {over = json_test_list(over), scroll = json_test_list(scroll), corner = {30, 20.5}, drawn = json_test_list([]u64{8, 3})},
 	}
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_query_results(&b, &results)
 
 	got := strings.to_string(b)
-	want := `,"ui":{"over":[7,1],"corner":{"x":30,"y":20.5},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}]}}`
+	want := `,"ui":{"over":[7,1],"corner":{"x":30,"y":20.5},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}],"drawn":[8,3]}}`
 	testing.expectf(t, strings.has_suffix(got, want), "got %s", got)
 }
 

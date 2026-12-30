@@ -5,21 +5,23 @@ import pf.Vocabulary exposing [Command]
 
 ## The Groups as the open Prefab's file holds them, and the state of the last
 ## save. An edit is a difference from the file, so a failed save loses nothing.
-## `lost` names each Group whose edit ended because the file has no such Group.
+## `lost` names each Group whose edit ended because the file has no such Group,
+## and `no_undo` each one whose undo ended for that reason.
 Saves :: {
 	file : List(Editor.Group),
 	last : [Idle, Sent(List(Edit)), Done, Failed(Str)],
 	lost : List(Str),
+	no_undo : List(Str),
 }.{
 
 	## The fields of one Group that the person changed, as `SavePrefab` takes
 	## them. `Keep` leaves what the file holds.
 	Edit : { id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3.Vec3)], rot : [Keep, Set(Quat.Quat)], scale : [Keep, Set(Vec3.Vec3)] }
 
-	View : { is_unsaved : Bool, result : [NoResult, Saved, NotSaved(Str)], lost : List(Str) }
+	View : { is_unsaved : Bool, result : [NoResult, Saved, NotSaved(Str)], lost : List(Str), no_undo : List(Str) }
 
 	start : List(Editor.Group) -> Saves
-	start = |groups| { file: groups, last: Idle, lost: [] }
+	start = |groups| { file: groups, last: Idle, lost: [], no_undo: [] }
 
 	## A new edit makes the last result old. A save that waits for its result
 	## goes on.
@@ -54,7 +56,14 @@ Saves :: {
 	send : Saves, Editor.Prefab -> { saves : Saves, commands : List(Command) }
 	send = |saves, prefab| {
 		edits = unsaved(saves, prefab.groups)
-		if (edits.is_empty()) { saves, commands: [] } else request({ ..saves, lost: [] }, { prefab: prefab.name, edits })
+		if (edits.is_empty()) { saves, commands: [] } else request({ ..saves, lost: [], no_undo: [] }, { prefab: prefab.name, edits })
+	}
+
+	## True while a save waits for its result.
+	is_waiting : Saves -> Bool
+	is_waiting = |saves| match saves.last {
+		Sent(_) => True
+		_ => False
 	}
 
 	## The file changed. Take each value from it that the person has not
@@ -65,6 +74,11 @@ Saves :: {
 		lost = edits.keep_if(|edit| find(file, edit.id).is_err()).map(|edit| name_of(open, edit.id))
 		{ saves: { ..saves, file, lost: saves.lost.concat(lost) }, groups: with_edits(file, edits) }
 	}
+
+	## Keep the names of the Groups that Undo can no longer change, until the
+	## next save.
+	without_undo : Saves, List(Str) -> Saves
+	without_undo = |saves, names| { ..saves, no_undo: saves.no_undo.concat(names) }
 
 	view : Saves, List(Editor.Group) -> View
 	view = |saves, groups| {
@@ -77,6 +91,8 @@ Saves :: {
 				_ => NoResult
 			},
 			lost: saves.lost,
+			# A lost edit says already that its Group is gone.
+			no_undo: saves.no_undo.drop_if(|name| saves.lost.contains(name)),
 		}
 	}
 }

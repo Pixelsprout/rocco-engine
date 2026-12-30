@@ -4,9 +4,9 @@ import Vocabulary exposing [RayHit]
 QueryResults := [].{
 
 	## No Contacts, no RayHits, no OverlapHits, no port messages, no Panels under
-	## the pointer and no scroll sizes. The first step gets it.
+	## the pointer, no scroll sizes and no pictures. The first step gets it.
 	empty : Vocabulary.QueryResults
-	empty = { contacts: [], rays: [], overlaps: [], ports: [], ui: { over: [], corner: { x: 0.0, y: 0.0 }, scroll: [] } }
+	empty = { contacts: [], rays: [], overlaps: [], ports: [], ui: { over: [], corner: { x: 0.0, y: 0.0 }, scroll: [], drawn: [] } }
 
 	## The hit of the owner's Raycast in slot 0, or `Miss`.
 	ray : Vocabulary.QueryResults, U64 -> Try(RayHit, [Miss])
@@ -36,7 +36,7 @@ hit : U64, U32 -> RayHit
 hit = |owner, slot| { owner, slot, id: 9, point: { x: 0.0, y: 1.0, z: 0.0 }, normal: { x: 0.0, y: 1.0, z: 0.0 }, distance: 2.0 }
 
 expect QueryResults.empty.contacts.is_empty()
-expect QueryResults.empty.ui == { over: [], corner: { x: 0.0, y: 0.0 }, scroll: [] }
+expect QueryResults.empty.ui == { over: [], corner: { x: 0.0, y: 0.0 }, scroll: [], drawn: [] }
 expect QueryResults.ray(QueryResults.empty, 7) == Err(Miss)
 expect QueryResults.ray({ ..QueryResults.empty, rays: [hit(3, 0), hit(7, 1), hit(7, 0)] }, 7) == Ok(hit(7, 0))
 expect QueryResults.ray_slot({ ..QueryResults.empty, rays: [hit(7, 0), hit(7, 1)] }, 7, 1) == Ok(hit(7, 1))

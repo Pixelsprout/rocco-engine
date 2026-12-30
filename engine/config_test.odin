@@ -29,7 +29,8 @@ test_config_carries_the_seed_and_the_asset_names_with_no_ids :: proc(t: ^testing
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	names := []string{"ball", "an asset name longer than twenty-three bytes"}
-	config := config_make(42, names, person = .Windows)
+	started := Start_Time{unix_seconds = 1_798_617_600, utc_offset_minutes = 780}
+	config := config_make(42, names, person = .Windows, started = started, folder = "/home/pip/a folder longer than twenty-three bytes")
 	defer roc_decref(config)
 
 	testing.expect_value(t, config.seed, 42)
@@ -39,6 +40,8 @@ test_config_carries_the_seed_and_the_asset_names_with_no_ids :: proc(t: ^testing
 	}
 	testing.expect_value(t, config.args.length, 0)
 	testing.expect_value(t, config.system, Person_System.Windows)
+	testing.expect_value(t, config.started, started)
+	testing.expect_value(t, roc_str_string(&config.folder), "/home/pip/a folder longer than twenty-three bytes")
 }
 
 @(test)

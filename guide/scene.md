@@ -70,6 +70,7 @@ host to do one thing once.
 | `cursor` | the [Cursor] | [Input](input.md) |
 | `ui` | the root [Element]s of the UI tree over the 3D view | [The UI](ui.md) |
 | `debug` | the [Debug] lines, text and Collider wireframes | [this page](#debug-drawing) |
+| `small_scenes` | the 3D pictures that Panels of the UI show | [this page](#small-scenes) |
 
 ## Particles
 
@@ -809,6 +810,92 @@ The host draws at most 16384 lines in a frame. A Box takes 12 of them, a
 Sphere 72 and a Capsule 100, after the game's own `lines`. Each character of
 text takes one of the [Launch](launch.md) capacity `ui_quads` that the UI
 left over. Past either limit, the host logs once and drops the rest.
+
+## Small Scenes
+
+A Panel of the UI can show a small 3D picture of its own, such as an item in
+an inventory or the player on a character screen. Put a Small Scene in
+`Scene.small_scenes`, and give a Panel the `image` `SmallScene(id)` with the
+same id. `examples/inventory` shows four items and a large picture that turns.
+Each picture has its own Camera, Lights and Environment:
+
+<!-- region: examples/inventory/main.roc#inventory-picture -->
+```roc
+# A Small Scene has its own Camera, Lights and Environment. Its Nodes stand
+# still, and only the large one gets a new `yaw`.
+picture : { id : U64, yaw : F32 }, List(Vocabulary.Node) -> Vocabulary.SmallScene
+picture = |{ id, yaw }, nodes| {
+	turned = Group({ id: 0, pos: { x: 0.0, y: 0.0, z: 0.0 }, rot: Quat.from_yaw(yaw), selected: False }, nodes)
+	{
+		id,
+		camera: { ..Cam.look_at({ x: 0.0, y: 0.7, z: 3.0 }, { x: 0.0, y: 0.0, z: 0.0 }), fov_y: 0.75 },
+		nodes: [
+			Light(Light.ambient({ r: 0.5, g: 0.55, b: 0.65 })),
+			Light(Light.directional({ x: -0.5, y: -0.7, z: -0.6 }, { r: 3.5, g: 3.3, b: 3.0 })),
+			turned,
+		],
+		environment: { ..Environment.default, clear: { r: 0.03, g: 0.035, b: 0.05 } },
+		update: OnChange,
+	}
+}
+```
+<!-- endregion -->
+
+The view lists one Small Scene for each slot and one for the large picture. The
+Panels name them by id:
+
+<!-- region: examples/inventory/main.roc#inventory-view -->
+```roc
+view : Model -> Vocabulary.Scene
+view = |model| {
+	small_scenes = List.join([
+		items.map(|item| picture({ id: item.id, yaw: 0.6 }, item.nodes)),
+		items.keep_if(|item| item.id == model.chosen).map(|item| picture({ id: large_id, yaw: model.yaw }, item.nodes)),
+	])
+	{ ..Scene.empty, environment: { ..Environment.default, clear: { r: 0.012, g: 0.014, b: 0.02 } }, small_scenes, ui: [element(bag(model))] }
+}
+
+slot : Model, Item -> Ui.Node
+slot = |{ buttons, chosen, .. }, { id, name, .. }| {
+	look = buttons.panel({ id, width: Fixed(132.0), theme, focus: Focus.none })
+	border = if (id == chosen) { width: 2.0, color: theme.accent } else theme.border
+	Panel(
+		{ ..look, direction: Col, gap: 6.0, border, child_align: { x: Center, y: Center } },
+		[
+			Panel({ ..Ui.default_panel, width: Fixed(112.0), height: Fixed(96.0), radius: 6.0, background: theme.field, image: SmallScene(id) }, []),
+			Widget.label(theme, name),
+		],
+	)
+}
+```
+<!-- endregion -->
+
+The picture has the size of the Panel. Until the first one is ready, the Panel
+shows its `background`.
+
+A Small Scene draws Draws, Groups, Attaches and Prefabs, with their Clips. It
+skips Scatters, Emitters, Colliders and Speakers. No light casts a shadow in it,
+and `bloom` and `sky_blend` do nothing. It uses the first 16 Points.
+
+### What a picture costs
+
+The host draws a picture again only when it has to: when the Small Scene, the
+size of the Panel or the loaded Packs change. So a page of still items costs
+almost nothing, and only the one that turns is drawn in each Frame. The host
+draws at most two pictures in one Frame, so a page of new items fills in over a
+few Frames. A run with a Driver has no such limit, so its screenshots are the
+same each time. The host draws at most 64 Small Scenes, and it frees a picture
+when its id leaves the list.
+
+A picture does not interpolate. It changes once in each fixed step, like the UI.
+
+### Keep a picture without its meshes
+
+A list of hundreds of Prefabs should not hold the meshes of all of them. Load one
+Prefab, show its Small Scene, and wait until `results.ui.drawn` holds the id. From
+then on, give that Small Scene `update: Keep` and unload the Pack. The host leaves
+the picture as it is and reads no Nodes, so they can be `[]`. Go back to
+`OnChange` when the Prefab changes. The Editor's Assets Pane works like this.
 
 ## Defaults to start from
 

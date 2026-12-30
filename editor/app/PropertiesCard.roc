@@ -6,10 +6,12 @@ import editor.Editor
 import editor.Properties
 import linalg.Quat
 import linalg.Vec3
+import pf.Input
 import ui.Button
 import ui.Card
 import ui.Focus
 import ui.NumberField
+import ui.Scroll
 import ui.TextField
 import ui.Ui
 import ui.ValueField
@@ -30,7 +32,7 @@ PropertiesCard := [].{
 	AxisField : { kind : [Position, Rotation, Scale], field : NumberField.Field, edit : F32 -> Properties.Edit }
 
 	name_field : Editor.Group, Ui.Theme -> TextField.Field
-	name_field = |{ path, name, .. }, ui| { id: PanelId.of(path, Name), text: name, width: SideCard.inner_width(ui) }
+	name_field = |{ path, name, .. }, ui| { id: PanelId.of(path, Name), text: name, placeholder: "", width: SideCard.inner_width(ui) }
 
 	## The nine fields in Tab order. An edit changes one axis and keeps the others.
 	axis_fields : Shown, Editor.Theme -> List(AxisField)
@@ -57,9 +59,33 @@ PropertiesCard := [].{
 		|step| if (events.contains(Clicked(step.id))) Ok(step.edit) else Err(Idle),
 	)
 
+	## The place of one part of the card from the top of its content, so the
+	## card can scroll to the field that gets the focus.
+	place : [Name, Section([Position, Rotation, Scale]), Source], { mode : Mode, ui : Ui.Theme } -> { top : F32, height : F32 }
+	place = |part, { mode, ui }| {
+		field = field_height(ui)
+		name = field + ui.gap.parts + ui.fonts.code.small
+		section = |step_mode| ui.fonts.text.small + ui.gap.parts + field + (if (mode == step_mode) ui.gap.parts + SideCard.button_height else 0.0)
+		gap = Card.panel(ui).gap
+		position = { top: name + gap, height: section(Move) }
+		rotation = { top: position.top + position.height + gap, height: section(Rotate) }
+		scale = { top: rotation.top + rotation.height + gap, height: section(Scale) }
+		match part {
+			Name => { top: 0.0, height: name }
+			Section(Position) => position
+			Section(Rotation) => rotation
+			Section(Scale) => scale
+			Source => {
+				divider = ui.border.width + 10.0
+				pose = divider + ui.fonts.text.small + (ui.fonts.code.small + 4.0) * 2.0
+				{ top: scale.top + scale.height + gap + pose + gap + divider, height: ui.fonts.text.small + 6.0 + field }
+			}
+		}
+	}
+
 	## `facts` is missing for a Group that the last loaded file does not have.
-	view : Shown, { prefab : Editor.Prefab, facts : Try(Groups.Facts, [NotFound]), mode : Mode, axes : ScenePane.Axes, theme : Editor.Theme, widgets : { name : TextField, number : NumberField, buttons : Button, focus : Focus, ..widgets } } -> Ui.Node
-	view = |shown, { prefab, facts, mode, axes, theme, widgets: { name, number, buttons, focus, .. } }| {
+	view : Shown, { prefab : Editor.Prefab, facts : Try(Groups.Facts, [NotFound]), mode : Mode, axes : ScenePane.Axes, theme : Editor.Theme, room : F32, widgets : { name : TextField, number : NumberField, buttons : Button, focus : Focus, card : Scroll, ..widgets } } -> Ui.Node
+	view = |shown, { prefab, facts, mode, axes, theme, room, widgets: { name, number, buttons, focus, card, .. } }| {
 		{ ui, .. } = theme
 		{ group, .. } = shown
 		values = axis_fields(shown, theme)
@@ -98,7 +124,6 @@ PropertiesCard := [].{
 			])
 		}
 		SideCard.view(
-			ui,
 			List.join([
 				[
 					Widget.column(
@@ -121,9 +146,13 @@ PropertiesCard := [].{
 				],
 				sections,
 			]),
+			{ ui, scroll: card, room },
 		)
 	}
 }
+
+field_height : Ui.Theme -> F32
+field_height = |ui| ui.pad.field.top + ui.pad.field.bottom + ui.fonts.code.body
 
 Step : { id : U64, title : Str, edit : Properties.Edit }
 

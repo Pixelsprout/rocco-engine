@@ -8,8 +8,7 @@ import "core:testing"
 @(test)
 test_screenshot_write_saves_an_opaque_png :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir, err := os.make_directory_temp("", "rocco-screenshot-*", context.temp_allocator)
-	testing.expect_value(t, err, nil)
+	dir := test_temp_dir(t, "rocco-screenshot")
 	defer os.remove_all(dir)
 	path := strings.concatenate({dir, "/out.png"}, context.temp_allocator)
 	rgba := []byte{10, 20, 30, 0, 40, 50, 60, 128}
@@ -29,8 +28,7 @@ test_screenshot_write_saves_an_opaque_png :: proc(t: ^testing.T) {
 @(test)
 test_screenshot_write_to_a_missing_folder_returns_an_error :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	dir, err := os.make_directory_temp("", "rocco-screenshot-*", context.temp_allocator)
-	testing.expect_value(t, err, nil)
+	dir := test_temp_dir(t, "rocco-screenshot")
 	defer os.remove_all(dir)
 	path := strings.concatenate({dir, "/missing/out.png"}, context.temp_allocator)
 

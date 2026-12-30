@@ -1,3 +1,4 @@
+import editor.Assets
 import editor.Editor
 import pf.Prefab
 
@@ -19,11 +20,21 @@ PanelId := [].{
 	save : U64
 	save = 7
 
+	undo : U64
+	undo = 8
+
+	redo : U64
+	redo = 9
+
+	## The item that goes back to the launcher, and the answers to its question.
+	leave : { item : U64, save : U64, drop : U64, stay : U64 }
+	leave = { item: 14, save: 15, drop: 16, stay: 17 }
+
 	modes : { select : U64, move : U64, rotate : U64, scale : U64 }
 	modes = { select: 10, move: 11, rotate: 12, scale: 13 }
 
-	menus : { prefab : U64, view : U64 }
-	menus = { prefab: 20, view: 21 }
+	menus : { prefab : U64, view : U64, project : U64 }
+	menus = { prefab: 20, view: 21, project: 22 }
 
 	axes : U64
 	axes = 30
@@ -45,6 +56,29 @@ PanelId := [].{
 
 	split : U64
 	split = 63
+
+	## The handle between the Scene pane and the Assets Pane.
+	scene_split : U64
+	scene_split = 64
+
+	## The ids of the Assets Mod. No screen shows its assets beside a `card`.
+	assets : Assets.Ids
+	assets = { filter: 65, clear: 66, open: 67, grid: 68, thumb: 69, preview: 72, first: 1000 }
+
+	## The card at the right edge of the Scene pane.
+	side_card : U64
+	side_card = 70
+
+	side_card_thumb : U64
+	side_card_thumb = 71
+
+	## The launcher shows no project, so its cards need no Path.
+	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64, new_form : U64, name : U64, parent : U64, copy : U64, released : U64, local : U64, choose : U64, choose_parent : U64, choose_copy : U64 }
+	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93, new_form: 94, name: 95, parent: 96, copy: 97, released: 98, local: 99, choose: 100, choose_parent: 101, choose_copy: 102 }
+
+	## The id for the card of one project, by its place in the list.
+	card : U64 -> U64
+	card = |place| 1000 + place
 
 	Axis : [X, Y, Z]
 
@@ -95,12 +129,19 @@ expect {
 		PanelId.snap,
 		PanelId.menu_back,
 		PanelId.save,
+		PanelId.undo,
+		PanelId.redo,
+		PanelId.leave.item,
+		PanelId.leave.save,
+		PanelId.leave.drop,
+		PanelId.leave.stay,
 		PanelId.modes.select,
 		PanelId.modes.move,
 		PanelId.modes.rotate,
 		PanelId.modes.scale,
 		PanelId.menus.prefab,
 		PanelId.menus.view,
+		PanelId.menus.project,
 		PanelId.axes,
 		PanelId.frame,
 		PanelId.theme,
@@ -108,6 +149,40 @@ expect {
 		PanelId.tree_thumb,
 		PanelId.tree_tab,
 		PanelId.split,
+		PanelId.scene_split,
+		PanelId.assets.filter,
+		PanelId.assets.clear,
+		PanelId.assets.open,
+		PanelId.assets.grid,
+		PanelId.assets.thumb,
+		PanelId.assets.preview,
+		PanelId.side_card,
+		PanelId.side_card_thumb,
+		PanelId.launcher.search,
+		PanelId.launcher.clear,
+		PanelId.launcher.open_form,
+		PanelId.launcher.cards,
+		PanelId.launcher.previous,
+		PanelId.launcher.next,
+		PanelId.launcher.open,
+		PanelId.launcher.remove,
+		PanelId.launcher.path,
+		PanelId.launcher.submit,
+		PanelId.launcher.back,
+		PanelId.launcher.holder,
+		PanelId.launcher.open_query,
+		PanelId.launcher.clear_query,
+		PanelId.launcher.new_form,
+		PanelId.launcher.name,
+		PanelId.launcher.parent,
+		PanelId.launcher.copy,
+		PanelId.launcher.released,
+		PanelId.launcher.local,
+		PanelId.launcher.choose,
+		PanelId.launcher.choose_parent,
+		PanelId.launcher.choose_copy,
+		PanelId.card(0),
+		PanelId.card(1),
 	]
 	axes = [X, Y, Z]
 	kinds = axes.map(|axis| Move(axis)).concat([Turn, Size])

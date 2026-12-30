@@ -7,6 +7,8 @@ import io.BridgeIo
 import lib.Checks
 import lib.Driver
 import lib.JsonValue
+import lib.Text
+import Project
 import WebPage
 
 BridgeCheck := [].{
@@ -18,7 +20,22 @@ BridgeCheck := [].{
 		\\screenshots. Each game must already be linked for this machine.
 		\\
 		\\  bridge-echo           tells, ui.over, ui.scroll, picks, typed text, a paste,
-		\\                        a copy, and a real click injected with devices on
+		\\                        a copy, and a real click injected with devices on.
+		\\                        A second run saves values in a folder of the check
+		\\                        and restarts with new Args, which reads both back.
+		\\                        It also asks about folders and gives each answer
+		\\                        to the folder dialog
+		\\  editor                the launcher in a folder of the check: the first run,
+		\\                        the folder dialog with no portal, a cancel and a
+		\\                        choice, a folder with no assets,
+		\\                        an edit that the way back saves, the recent
+		\\                        project, a missing folder and a remove. A second
+		\\                        run opens a project by a relative path. Three more
+		\\                        open a Prefab, one that does not load and one
+		\\                        argument too many, and the Store keeps the good
+		\\                        one. The last makes a new project, which must
+		\\                        have the files of tools.roc project new, and
+		\\                        refuses a folder that has a file
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -31,6 +48,8 @@ BridgeCheck := [].{
 		\\                        icon tools, tree, tabs, value fields, number
 		\\                        fields, a text field, icon, a held arrow
 		\\                        key that repeats, a checkbox, a slider and nested split Panes
+		\\  inventory             each Small Scene has a picture, the right way up; a
+		\\                        click and a held arrow change only the large one
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
 		\\  streaming             the loaded order of the World, its base Pack and
@@ -137,6 +156,8 @@ drive_games! = |{ shot, tmp }| {
 	log_dir = tmp.display()
 	io = BridgeIo.checks
 	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
+	check_restart!({ io, suffix, log_dir })?
+	check_launcher!({ io, suffix, log_dir }, shot)?
 	Checks.run_game!(io, { game: "tutorial/03-moving", suffix, log_dir, drive!: |bridge| drive_moving!(bridge, shot) })?
 	Checks.run_game!(io, { game: "tutorial/08-sound", suffix, log_dir, drive!: drive_sound! })?
 	Checks.run_game!(io, { game: "tutorial/09-gamepad", suffix, log_dir, drive!: drive_gamepad! })?
@@ -146,6 +167,7 @@ drive_games! = |{ shot, tmp }| {
 	Checks.run_game!(io, { game: "animation", suffix, log_dir, drive!: |bridge| drive_grounding!(bridge, shot) })?
 	Checks.run_game!(io, { game: "pong", suffix, log_dir, drive!: drive_ui! })?
 	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
+	Checks.run_game!(io, { game: "inventory", suffix, log_dir, drive!: |bridge| drive_inventory!(bridge, shot) })?
 	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
 	check_streaming!({ io, suffix, log_dir }, { window: Windowed, shots: Shots(shot) })?
 	check_streaming!({ io, suffix, log_dir }, { window: Headless, shots: NoShots })?
@@ -154,7 +176,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 15
+protocol = 19
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -360,7 +382,7 @@ pictures_point : Point
 pictures_point = { x: 744, y: 71 }
 
 heart_point : Point
-heart_point = { x: 705, y: 185 }
+heart_point = { x: 749, y: 185 }
 
 values_point : Point
 values_point = { x: 612, y: 185 }
@@ -530,6 +552,8 @@ drive_echo! = |bridge| {
 	hello = send!(bridge, Hello({}))?
 	check!(Checks.field(hello, ["protocol"])?.same_as(JsonValue.Int(protocol)), "hello: ${hello.to_compact_str()}")?
 
+	check!(start_text!(bridge)? == Str.inspect({ args: no_args, saved: no_values, started: { unix_seconds: 0.I64, utc_offset_minutes: 0.I32 }, folder: "" }), "a Bridge run gets no saved values, a start time of 0 and no start folder")?
+
 	tricky = "a \"q\"\n\tü"
 	_ = send!(bridge, Tell({ port: "echo", message: "" }))?
 	_ = send!(bridge, Tell({ port: "echo", message: tricky }))?
@@ -571,6 +595,468 @@ drive_echo! = |bridge| {
 	drive_echo_devices!(bridge)?
 	_ = send!(bridge, Quit)?
 	Ok({})
+}
+
+# An Arg that is empty, or has a space, a quote or a backslash at its end,
+# breaks a command line that does not quote it.
+restart_args : List(Str)
+restart_args = ["", "two words", "say \"hi\"", "C:\\a b\\", "é"]
+
+# The path that the host gives for a folder that exists.
+real_folder! = |folder| Ok(Path.canonicalize!(path_of(folder))?.display().drop_prefix("\\\\?\\"))
+
+# Asks about each folder in one step. The next step has every answer.
+check_folders! = |bridge, folder| {
+	for name in ["project/assets", "files/src", "empty"] {
+		Path.create_all!(path_of("${folder}/${name}"))?
+	}
+	found! = |name, holds| Ok(Str.inspect(Found({ real: real_folder!("${folder}/${name}")?, holds })))
+	paths = ["${folder}/project", "${folder}/files/../project", "${folder}/files", "${folder}/empty", "${folder}/none", "project"]
+	for path in paths {
+		_ = send!(bridge, Tell({ port: "folder", message: path }))?
+	}
+	_ = send!(bridge, Step({}))?
+	answers = tell_messages(commands_of(send!(bridge, Step({}))?)?, "folder")
+	project = found!("project", Assets)?
+	results = [project, project, found!("files", Files)?, found!("empty", Nothing)?, "Missing", "Failed(BadPath)"]
+	want = paths.map2(results, |path, result| "${path} ${result}")
+	check!(answers == want, "folders: the next step gets one answer for each path: ${Str.inspect(answers)}")
+}
+
+# A Bridge run opens no dialog. The game goes on until the Driver answers, and a
+# second request in that time is refused.
+check_choices! = |bridge, folder| {
+	ask! = || {
+		_ = send!(bridge, Tell({ port: "choose", message: "Open a project\n${folder}" }))?
+		commands_of(send!(bridge, Step({}))?)
+	}
+	answer! = |step| Ok(tell_messages(commands_of(send!(bridge, Step(step))?)?, "choice"))
+	first = ask!()?
+	want = JsonValue.Object([member("ChooseFolder", JsonValue.Object([member("title", JsonValue.String("Open a project")), member("start", JsonValue.String(folder))]))])
+	check!(first.any(|command| command.same_as(want)), "folder dialog: the step reply holds the ChooseFolder: ${list_text(first)}")?
+	waiting = answer!({ count: 5 })?
+	check!(waiting.is_empty(), "folder dialog: the game goes on with no answer: ${Str.inspect(waiting)}")?
+	_ = ask!()?
+	refused = answer!({})?
+	check!(refused == ["Failed(AlreadyOpen)"], "folder dialog: a second request is refused: ${Str.inspect(refused)}")?
+	chosen = answer!({ choice: Chosen(folder) })?
+	check!(chosen == ["Chosen(${Str.inspect(folder)})"], "folder dialog: the game gets the chosen folder: ${Str.inspect(chosen)}")?
+	_ = ask!()?
+	cancelled = answer!({ choice: Cancelled })?
+	check!(cancelled == ["Cancelled"], "folder dialog: the game gets a cancel: ${Str.inspect(cancelled)}")?
+	_ = ask!()?
+	missing = answer!({ choice: NotAvailable("no portal") })?
+	check!(missing == ["Failed(NotAvailable(\"no portal\"))"], "folder dialog: the game gets the reason when there is no dialog: ${Str.inspect(missing)}")
+}
+
+# Saves two values, restarts bridge-echo on the same port with new Args, and
+# reads both back from its init. On Windows the restarted game is not a child
+# of this check, so the last step waits until the port is free.
+check_restart! = |{ io, suffix, log_dir }| {
+	port = (io.free_port!)()?
+	store = "${log_dir}/store"
+	started = { unix_seconds: 1_798_617_600.I64, utc_offset_minutes: -300.I32 }
+	folder = log_dir
+	drive! = |bridge| {
+		_ = send!(bridge, Hello({}))?
+		check!(start_text!(bridge)? == Str.inspect({ args: ["first"], saved: no_values, started, folder }), "restart: the first run gets its Args, no saved values and the start time and folder of the variables")?
+		check_folders!(bridge, "${log_dir}/folders")?
+		check_choices!(bridge, "${log_dir}/folders")?
+		for text in ["recent\n/a b\n\"é\"", "../out\nold", "../out\nnew", "gone\n1"] {
+			_ = send!(bridge, Tell({ port: "save", message: text }))?
+		}
+		_ = send!(bridge, Tell({ port: "remove", message: "gone" }))?
+		_ = send!(bridge, Tell({ port: "save", message: "\nno key" }))?
+		_ = send!(bridge, Step({}))?
+		results = tell_messages(commands_of(send!(bridge, Step({}))?)?, "value")
+		check!(results == ["recent Saved", "../out Saved", "../out Saved", "gone Saved", " Failed(BadKey)", "gone Removed"], "restart: the next step gets the result of each write: ${Str.inspect(results)}")?
+
+		_ = send!(bridge, Tell({ port: "restart", message: Str.join_with(restart_args, "\n") }))?
+		commands = commands_of(send!(bridge, Step({}))?)?
+		want = JsonValue.Object([member("Restart", strings(restart_args))])
+		check!(commands.any(|command| command.same_as(want)), "restart: the step reply holds the Restart: ${list_text(commands)}")
+	}
+	Checks.run!(
+		{ ..io, free_port!: || Ok(port) },
+		{
+			label: "bridge-echo with a Store and a restart",
+			binary: "examples/bridge-echo/bridge-echo${suffix}",
+			dir: "examples/bridge-echo",
+			args: ["first"],
+			env: [{ name: "ROCCO_STORE", value: store }, { name: "ROCCO_START_TIME", value: "1798617600,-300" }, { name: "ROCCO_START_FOLDER", value: folder }],
+			log: "${log_dir}/bridge-echo-restart.log",
+			drive!: |bridge| {
+				drive!(bridge)?
+				again = reconnect!(io, port)?
+				start = start_text!(again)
+				_ = send!(again, Quit)?
+				want = Str.inspect({ args: restart_args, saved: [{ key: "../out", value: "new" }, { key: "recent", value: "/a b\n\"é\"" }], started, folder })
+				check!(start? == want, "restart: the second run gets the new Args and the saved values: ${start?}")
+			},
+		},
+	)?
+	names = names_in!("${store}/rocco-bridge-echo")?
+	check!(names.len() == 2 and names.all(|name| name.contains("value-")), "restart: the Store holds one file for each value: ${Str.inspect(names)}")?
+	wait_for_free_port!(io, port)
+}
+
+# Opens a copied project from the launcher, renames a Group, asks for another
+# Prefab, goes back and opens the project again. Each Restart is a new run on the
+# same port. The keys alone do it, so no step names a point of the layout.
+check_launcher! = |{ io, suffix, log_dir }, shot| {
+	port = (io.free_port!)()?
+	Path.create_all!(path_of("${log_dir}/yard-project"))?
+	project = real_folder!("${log_dir}/yard-project")?
+	bare = "${log_dir}/no-project"
+	store = "${log_dir}/editor-store"
+	first_run = "Choose a folder that you have."
+	yard = path_of("${project}/assets/prefabs/yard.json")
+	Path.create_all!(path_of("${bare}/src"))?
+	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${project}/assets"))?
+
+	tap! = |bridge, key| send!(bridge, Step({ tap: [key] }))
+	texts! = |bridge| Ok(Str.join_with(ui_strings(widgets_ui!(bridge)?), " | "))
+	shows! = |bridge, { words, what }| {
+		texts = texts!(bridge)?
+		check!(shows(texts, words), "launcher: ${what}: ${texts}")
+	}
+	# Reads the reply of the last step, steps on until the Restart, and gives the
+	# Bridge of the run after it.
+	next_run! = |bridge, { reply, args, what }| {
+		want = JsonValue.Object([member("Restart", strings(args))])
+		var $found = commands_of(reply)?.any(|command| command.same_as(want))
+		var $steps = 0.U64
+		while !$found and $steps < 10 {
+			commands = commands_of(send!(bridge, Step({}))?)?
+			$found = commands.any(|command| command.same_as(want))
+			$steps = $steps + 1
+		}
+		check!($found, "launcher: ${what} restarts with ${Str.inspect(args)}")?
+		again = reconnect!(io, port)?
+		_ = send!(again, Step({ count: 3 }))?
+		Ok(again)
+	}
+	# Clicks the first or the last item of the menu whose title has the focus.
+	pick! = |bridge, way| {
+		_ = tap!(bridge, "Enter")?
+		_ = tap!(bridge, way)?
+		tap!(bridge, "Enter")
+	}
+
+	drive! = |first| {
+		_ = send!(first, Hello({}))?
+		_ = send!(first, Step({ count: 3 }))?
+		shows!(first, { words: first_run, what: "with nothing saved, the first run offers a path" })?
+		_ = tap!(first, "Tab")?
+		_ = tap!(first, "Enter")?
+		asked = commands_of(tap!(first, "Enter")?)?
+		check!(list_text(asked).contains("ChooseFolder"), "launcher: Enter in the Open project form opens the folder dialog: ${list_text(asked)}")?
+		shows!(first, { words: "Choosing ...", what: "the button says that the dialog is open" })?
+		again_asked = commands_of(tap!(first, "Enter")?)?
+		check!(again_asked.is_empty(), "launcher: a second Enter opens no second dialog: ${list_text(again_asked)}")?
+		_ = send!(first, Step({ choice: NotAvailable("no portal") }))?
+		shows!(first, { words: "There is no folder dialog: no portal.", what: "with no dialog, the form points to the path" })?
+		_ = send!(first, Screenshot(beside(shot, "-launcher-no-dialog")))?
+		_ = send!(first, Step({ text: bare }))?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({}))?
+		shows!(first, { words: "has no assets folder", what: "a folder with no assets says so and does not open" })?
+		_ = send!(first, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+		_ = tap!(first, "Enter")?
+		cancelled = commands_of(send!(first, Step({ choice: Cancelled }))?)?
+		check!(cancelled.is_empty(), "launcher: a cancelled dialog asks for nothing: ${list_text(cancelled)}")?
+		shows!(first, { words: "${bare} | ", what: "a cancelled dialog keeps the path" })?
+		_ = tap!(first, "Enter")?
+		opened = send!(first, Step({ choice: Chosen("${bare}/../yard-project") }))?
+
+		folder = next_run!(first, { reply: opened, args: [project], what: "a chosen project" })?
+		shows!(folder, { words: "PREFABS | tree | yard", what: "a folder alone lists its Prefabs" })?
+		_ = tap!(folder, "Right")?
+		_ = tap!(folder, "Enter")?
+		_ = send!(folder, Step({ count: 3 }))?
+		shows!(folder, { words: "Trees", what: "the picked Prefab opens" })?
+		shows!(folder, { words: "MISSING | mesh/lantern", what: "the Assets Pane shows a name that the project lacks" })?
+		for key in ["Tab", "Tab", "Tab", "Tab", "Down", "Tab"] {
+			_ = tap!(folder, key)?
+		}
+		_ = send!(folder, Step({ text: "Grove" }))?
+		_ = tap!(folder, "Enter")?
+		shows!(folder, { words: "Unsaved", what: "a new name of a Group is unsaved" })?
+		_ = send!(folder, Step({ held: ["LeftControl"], tap: ["F"] }))?
+		_ = send!(folder, Step({ text: "tree" }))?
+		_ = tap!(folder, "Enter")?
+		shows!(folder, { words: "tree opens in its place.", what: "another Prefab asks before it drops the edit" })?
+		_ = tap!(folder, "Escape")?
+		_ = tap!(folder, "Tab")?
+		_ = pick!(folder, "Down")?
+		shows!(folder, { words: "Save yard?", what: "the way back asks before it drops the edit" })?
+		_ = send!(folder, Screenshot(beside(shot, "-launcher-question")))?
+		saved = tap!(folder, "Enter")?
+
+		list = next_run!(folder, { reply: saved, args: no_args, what: "Save and leave" })?
+		check!(Path.read_utf8!(yard)?.contains("\"Grove\""), "launcher: the Prefab file has the new name")?
+		shows!(list, { words: "yard-project", what: "the project is in the list" })?
+		_ = send!(list, Screenshot(beside(shot, "-launcher-list")))?
+		recent = tap!(list, "Enter")?
+
+		again = next_run!(list, { reply: recent, args: [project, "prefab/yard"], what: "Enter on the recent project" })?
+		shows!(again, { words: "Grove", what: "the last Prefab opens with the saved name" })?
+		_ = send!(again, Step({ count: 12 }))?
+		pictures = Checks.items_at(send!(again, Scene)?, ["results", "ui", "drawn"])?
+		check!(pictures.len() == 3, "launcher: the Assets Pane has a picture of both Prefabs and the preview: ${Str.inspect(pictures.map(|id| id.to_compact_str()))}")?
+		for key in ["Tab", "Tab", "Tab"] {
+			_ = tap!(again, key)?
+		}
+		light = commands_of(pick!(again, "Up")?)?
+		check!(list_text(light).contains("SaveValue"), "launcher: the light UI theme goes to the Store: ${list_text(light)}")?
+		for _tab in [1, 2] {
+			_ = send!(again, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+		}
+		left = pick!(again, "Down")?
+
+		last = next_run!(again, { reply: left, args: no_args, what: "the way back with nothing unsaved" })?
+		Path.delete_all!(path_of(project))?
+		_ = tap!(last, "Enter")?
+		_ = send!(last, Step({}))?
+		shows!(last, { words: "Missing", what: "a project whose folder is gone says so" })?
+		_ = send!(last, Screenshot(beside(shot, "-launcher-missing")))?
+		_ = tap!(last, "Delete")?
+		_ = send!(last, Step({}))?
+		shows!(last, { words: first_run, what: "a remove empties the list" })?
+		_ = send!(last, Quit)?
+		Ok({})
+	}
+	Checks.run!(
+		{ ..io, free_port!: || Ok(port) },
+		{
+			label: "the Editor's launcher with a Store",
+			binary: "editor/app/editor${suffix}",
+			dir: "editor/app",
+			args: no_args,
+			env: [{ name: "ROCCO_STORE", value: store }, { name: "ROCCO_START_TIME", value: "1798617600,-300" }],
+			log: "${log_dir}/launcher.log",
+			drive!,
+		},
+	)?
+	names = names_in!("${store}/rocco-editor")?
+	check!(names == ["value-theme"], "launcher: the Store keeps the UI theme and no removed project: ${Str.inspect(names)}")?
+	wait_for_free_port!(io, port)?
+	check_relative_project!({ io, suffix, log_dir })?
+	check_project_starts!({ io, suffix, log_dir }, shot)?
+	check_new_project!({ io, suffix, log_dir }, shot)
+}
+
+names_in! = |folder| Ok(Path.list!(path_of(folder))?.map(|path| path.filename().map_ok(Path.display) ?? ""))
+
+# The values in a Store of the Editor whose key starts with a text.
+store_values! = |store, start| {
+	var $values = []
+	for path in Path.list!(path_of("${store}/rocco-editor"))? {
+		if path.display().contains("value-${start}") {
+			$values = $values.append(Path.read_utf8!(path)?)
+		}
+	}
+	Ok($values)
+}
+
+# Opens a project by a relative path and looks for its real path in the Store.
+check_relative_project! = |{ io, suffix, log_dir }| {
+	store = "${log_dir}/relative-store"
+	start = Env.cwd!()?.join("editor").join("app")
+	Checks.run!(
+		io,
+		{
+			label: "the Editor with a relative project",
+			binary: "editor/app/editor${suffix}",
+			dir: "editor/app",
+			args: ["../../examples/pong/../prefabs", "prefab/yard"],
+			env: [{ name: "ROCCO_STORE", value: store }, { name: "ROCCO_START_FOLDER", value: start.display() }],
+			log: "${log_dir}/relative-project.log",
+			drive!: |bridge| {
+				_ = send!(bridge, Hello({}))?
+				_ = send!(bridge, Step({ count: 5 }))?
+				_ = send!(bridge, Quit)?
+				Ok({})
+			},
+		},
+	)?
+	values = store_values!(store, "project-")?
+	real = Json.to_str(real_folder!("examples/prefabs")?)
+	check!(values.len() == 1 and values.all(|value| value.contains(real)), "relative project: the Store keeps ${real}: ${Str.inspect(values)}")
+}
+
+# Starts the Editor three times with one Store: with a good Prefab, with one that
+# does not load by another path of the project, and with an argument too many.
+check_project_starts! = |{ io, suffix, log_dir }, shot| {
+	store = "${log_dir}/starts-store"
+	games = "${log_dir}/starts"
+	Path.create_all!(path_of("${games}/yard"))?
+	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${games}/yard/assets"))?
+	Path.write_utf8!(path_of("${games}/yard/assets/prefabs/broken.json"), "{ not JSON")?
+	run! = |{ name, args, drive! }| {
+		Checks.run!(
+			io,
+			{
+				label: "the Editor with ${name}",
+				binary: "editor/app/editor${suffix}",
+				dir: "editor/app",
+				args,
+				env: [{ name: "ROCCO_STORE", value: store }],
+				log: "${log_dir}/starts.log",
+				drive!: |bridge| {
+					_ = send!(bridge, Hello({}))?
+					_ = send!(bridge, Step({ count: 40 }))?
+					drive!(bridge, Str.join_with(ui_strings(widgets_ui!(bridge)?), " | "))?
+					_ = send!(bridge, Quit)?
+					Ok({})
+				},
+			},
+		)?
+		values = store_values!(store, "project-")?
+		real = Json.to_str(real_folder!("${games}/yard")?)
+		check!(values.len() == 1 and values.all(|value| value.contains(real)), "starts: after ${name}, the Store has the project once: ${Str.inspect(values)}")?
+		lasts = store_values!(store, "prefab-")?
+		check!(lasts == ["prefab/yard"], "starts: after ${name}, the last Prefab is the yard: ${Str.inspect(lasts)}")
+	}
+	run!({ name: "a Prefab", args: ["${games}/yard", "prefab/yard"], drive!: |_, texts| check!(shows(texts, "Trees"), "starts: the yard is open: ${texts}") })?
+	run!({
+		name: "a Prefab that does not load",
+		args: ["${games}/yard/assets/../../yard", "prefab/broken"],
+		drive!: |bridge, texts| {
+			check!(shows(texts, "Cannot open prefab/broken"), "starts: the Editor says that the Prefab does not open: ${texts}")?
+			check!(shows(texts, "This Prefab did not load."), "starts: the preview says that the Prefab did not load: ${texts}")?
+			_ = send!(bridge, Screenshot(beside(shot, "-broken-prefab")))?
+			drawn = Checks.items_at(send!(bridge, Scene)?, ["results", "ui", "drawn"])?
+			check!(drawn.len() == 2, "starts: the two other Prefabs have a picture: ${Str.inspect(drawn.map(|id| id.to_compact_str()))}")
+		},
+	})?
+	run!({
+		name: "an argument too many",
+		args: ["${games}/yard", "prefab/tree", "prefab/yard"],
+		drive!: |_, texts| check!(shows(texts, "takes two arguments") and shows(texts, "Open project") and !shows(texts, "PREFABS"), "starts: a refused start opens the launcher: ${texts}"),
+	})
+}
+
+# Fills in the New project form. The folder of the check has the name of a real
+# project in it, so the first try must change nothing.
+check_new_project! = |{ io, suffix, log_dir }, shot| {
+	port = (io.free_port!)()?
+	games = "${log_dir}/new-games"
+	taken = path_of("${games}/orchard")
+	made = "${games}/orchard-run"
+	Path.create_all!(taken)?
+	Path.write_utf8!(taken.join("notes.txt"), "mine")?
+	before = Project.tree!(taken)?
+
+	tap! = |bridge, key| send!(bridge, Step({ tap: [key] }))
+	shows! = |bridge, { words, what }| {
+		texts = Str.join_with(ui_strings(widgets_ui!(bridge)?), " | ")
+		check!(shows(texts, words), "new project: ${what}: ${texts}")
+	}
+	drive! = |first| {
+		_ = send!(first, Hello({}))?
+		_ = send!(first, Step({ count: 3 }))?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({ text: "Orchard" }))?
+		_ = tap!(first, "Tab")?
+		_ = send!(first, Step({ text: "/nowhere" }))?
+		_ = tap!(first, "Tab")?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({ choice: Chosen(games) }))?
+		shows!(first, { words: "Orchard | ", what: "a chosen parent folder keeps the name" })?
+		for _tab in [1, 2] {
+			_ = send!(first, Step({ held: ["LeftShift"], tap: ["Tab"] }))?
+		}
+		_ = send!(first, Screenshot(beside(shot, "-launcher-new")))?
+		_ = tap!(first, "Enter")?
+		_ = send!(first, Step({}))?
+		shows!(first, { words: "has files in it", what: "a folder with a file is refused" })?
+		_ = send!(first, Screenshot(beside(shot, "-launcher-new-refused")))?
+		check!(Project.tree!(taken)? == before, "new project: the refused folder stays as it was")?
+		_ = send!(first, Step({ text: "Orchard Run" }))?
+		_ = tap!(first, "Enter")?
+		want = JsonValue.Object([member("Restart", strings([made, "prefab/start"]))])
+		commands = commands_of(send!(first, Step({}))?)?
+		# The Editor writes the path in the way of the system.
+		is_new = list_text(commands).replace_each("\\\\", "/") == list_text([want]).replace_each("\\\\", "/")
+		check!(is_new, "new project: the Editor restarts on the new project: ${list_text(commands)}")?
+		again = reconnect!(io, port)?
+		_ = send!(again, Step({ count: 3 }))?
+		shows!(again, { words: "Oak", what: "the starting Prefab is open" })?
+		_ = send!(again, Screenshot(beside(shot, "-launcher-new-opened")))?
+		_ = send!(again, Quit)?
+		Ok({})
+	}
+	Checks.run!(
+		{ ..io, free_port!: || Ok(port) },
+		{
+			label: "the Editor makes a new project",
+			binary: "editor/app/editor${suffix}",
+			dir: "editor/app",
+			args: no_args,
+			env: [{ name: "ROCCO_STORE", value: "${log_dir}/new-store" }, { name: "ROCCO_START_FOLDER", value: games }],
+			log: "${log_dir}/new-project.log",
+			drive!,
+		},
+	)?
+	tool = Project.make!({ folder: "${games}/by-tool", name: Name("Orchard Run"), engine: Released })
+	check!(tool.is_ok(), "new project: tools.roc project new: ${Str.inspect(tool)}")?
+	same = Project.tree!(path_of(made))? == Project.tree!(path_of("${games}/by-tool"))?
+	check!(same, "new project: the Editor and tools.roc project new make the same files")?
+	left = names_in!(games)?.sort_with(Text.compare)
+	check!(left == ["by-tool", "orchard", "orchard-run"], "new project: nothing else is left in the parent folder: ${Str.inspect(left)}")
+}
+
+no_values : List({ key : Str, value : Str })
+no_values = []
+
+no_args : List(Str)
+no_args = []
+
+start_text! = |bridge| {
+	_ = send!(bridge, Tell({ port: "start", message: "" }))?
+	messages = tell_messages(commands_of(send!(bridge, Step({}))?)?, "start")
+	Ok(messages.first() ?? "bridge-echo Told no start")
+}
+
+# The first game can still take a connection while it closes, so a try counts
+# only when hello gets its reply.
+reconnect! = |io, port| {
+	deadline = (io.driver.now_millis!)() + 60_000
+	while Bool.True {
+		answer = match Driver.connect!(io.driver, { port, wait_millis: 0 }) {
+			Ok(bridge) => send!(bridge, Hello({})).map_ok(|_| bridge).map_err(|problem| Str.inspect(problem))
+			Err(problem) => Err(Str.inspect(problem))
+		}
+		match answer {
+			Ok(bridge) => {
+				return Ok(bridge)
+			}
+			Err(why) => {
+				if (io.driver.now_millis!)() >= deadline {
+					return Err(GaveUp("the restarted game did not answer: ${why}"))
+				}
+				(io.driver.sleep_millis!)(100)
+			}
+		}
+	}
+}
+
+wait_for_free_port! = |io, port| {
+	deadline = (io.driver.now_millis!)() + 60_000
+	while Bool.True {
+		match Driver.connect!(io.driver, { port, wait_millis: 0 }) {
+			Err(_) => {
+				return check!(Bool.True, "restart: no game is left on the port")
+			}
+			Ok(_) => {
+				if (io.driver.now_millis!)() >= deadline {
+					return check!(Bool.False, "restart: a game is left on the port")
+				}
+				(io.driver.sleep_millis!)(100)
+			}
+		}
+	}
 }
 
 # bridge-echo casts its Raycast in the Scene of the click step, so the pick
@@ -1514,6 +2000,63 @@ find_panel = |elements, id| {
 	Ok(Checks.field(element, ["Panel", "config"]) ? |_| NoPanel(id))
 }
 
+# examples/inventory/main.roc: the ids of the slots and of the large picture,
+# and points in logical pixels.
+inventory_ids : List(I64)
+inventory_ids = [1, 2, 3, 4, 100]
+
+shield_point : Point
+shield_point = { x: 232, y: 305 }
+
+# The blade of the sword is near the top of the large picture, and its brass
+# pommel near the bottom.
+blade_point : Point
+blade_point = { x: 624, y: 240 }
+
+pommel_point : Point
+pommel_point = { x: 621, y: 392 }
+
+slots_box : PixelBox
+slots_box = { left: 166, top: 106, right: 442, bottom: 386 }
+
+large_box : PixelBox
+large_box = { left: 462, top: 163, right: 782, bottom: 435 }
+
+drive_inventory! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: 2 }))?
+	drawn = Checks.items_at(send!(bridge, Scene)?, ["results", "ui", "drawn"])?
+	check!(JsonValue.Array(drawn).same_as(ints(inventory_ids)), "each Small Scene has its picture: ${Str.inspect(drawn.map(|id| id.to_compact_str()))}")?
+
+	shoot! = |tag| {
+		path = beside(out, tag)
+		_ = send!(bridge, Screenshot(path))?
+		read_image!(path)
+	}
+	first = shoot!("-inventory")?
+	scale = first.width.to_i64_wrap() // window_width.to_i64_wrap()
+	scaled = |{ left, top, right, bottom }| { left: left * scale, top: top * scale, right: right * scale, bottom: bottom * scale }
+	colour = |{ x, y }| Checks.patch_mean(first, { centre: { x: x * scale, y: y * scale }, radius: 1 })
+	blade = colour(blade_point)
+	pommel = colour(pommel_point)
+	check!(blade.b >= blade.r and blade.g > 100, "the blade is at the top of the picture: ${rgb_text(blade)}")?
+	check!(pommel.r > pommel.b + 40, "the brass pommel is at the bottom of it: ${rgb_text(pommel)}")?
+
+	changed = |image, box| changed_pixels_in_box(image, { other: first, box: scaled(box), threshold: 8 })
+	_ = send!(bridge, Step({ count: 20, held: ["Right"] }))?
+	turned = shoot!("-inventory-turned")?
+	check!(changed(turned, large_box) > 0 and changed(turned, slots_box) == 0, "a held arrow turns only the large picture: ${changed(turned, large_box).to_str()} and ${changed(turned, slots_box).to_str()} pixels")?
+
+	_ = tap_at!(bridge, shield_point)?
+	_ = send!(bridge, Step({}))?
+	picked = shoot!("-inventory-shield")?
+	wood = Checks.patch_mean(picked, { centre: { x: 660 * scale, y: 330 * scale }, radius: 1 })
+	check!(wood.r > wood.b + 40, "a click on the shield shows it in the large picture: ${rgb_text(wood)}")?
+
+	_ = send!(bridge, Quit)?
+	Ok({})
+}
+
 drive_glow! = |bridge, out| {
 	_ = send!(bridge, Hello({}))?
 	_ = send!(bridge, Step({ count: half_turn_steps }))?
@@ -1812,6 +2355,11 @@ door_speakers = |scene| {
 		_ => Err(CheckFailed("expected one Group with id ${door_group_id.to_str()}, got ${short_text(JsonValue.Array(nodes))}"))
 	}
 }
+
+# The length of a temporary path decides where a text wraps, and " | " stands
+# between two lines.
+shows : Str, Str -> Bool
+shows = |texts, words| texts.contains(words) or texts.replace_each(" | ", " ").contains(words)
 
 # The strings of the Texts in a UI tree, depth first.
 ui_strings : List(JsonValue) -> List(Str)

@@ -18,6 +18,10 @@ Editor := [].{
 	Prefab : { name : Str, groups : List(Group) }
 	Context : { prefab : Prefab, selection : Selection, theme : Theme }
 
+	## A file of the Project, such as `mesh/Barrel`, or a name that a Prefab uses
+	## and the Project does not have. `users` are the loaded Prefabs that use it.
+	Asset : { name : Str, state : [Present, Open, Missing], users : List(Str) }
+
 	## The UI theme of the Editor. `ui` holds the roles that every interface
 	## has. The other roles are only for an Editor:
 	##
@@ -80,9 +84,11 @@ Editor := [].{
 		},
 	}
 
-	## Each of these sets one value of the Context. `SetTheme` carries the whole
-	## UI theme, so every Mod draws with it from the next view on.
-	Command : [Select(Path), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme)]
+	## Each of these but `OpenPrefab` sets one value of the Context. `SetTheme`
+	## carries the whole UI theme, so every Mod draws with it from the next view
+	## on. `OpenPrefab` changes nothing in the Shell: it asks the app to open
+	## another Prefab of the Project, which takes a Load.
+	Command : [Select(Path), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme), OpenPrefab(Str)]
 	Output(model, extra) : {
 		model : model,
 		commands : List(Command),

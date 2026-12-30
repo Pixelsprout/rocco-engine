@@ -54,8 +54,7 @@ Launch.capacity.meshes must be at least 5, for the Fallback mesh and the four Pr
 ```
 
 `launch` itself cannot fail. If your game wants to reject its Args, return
-`Quit` from the first `step`, because a `Quit` from `init` does not stop a
-windowed run yet.
+`Quit` from `init`. A windowed run then stops after its first frame.
 
 ## Past a capacity
 
@@ -101,6 +100,7 @@ The [Launch], [Window] and [Capacity] types describe each field.
 | `shadow_map` | 2048 | No |
 | `shadow_cascades` | 1 | No |
 | `assets` | `""` | No |
+| `store` | `""` | Lockstep and Headless keep no values without `ROCCO_STORE`. |
 | `capacity.meshes` | 64 | No |
 | `capacity.skies` | 16 | No |
 | `capacity.images` | 256 | No |
@@ -119,6 +119,9 @@ another shadow pass.
 that opens other projects, such as the Editor, uses it to read a project's
 files beside its own. See
 [Where the host looks for assets](assets.md#where-the-host-looks-for-assets).
+
+`store` names the place that keeps the game's saved values. See
+[Saving and restarting](saving.md).
 
 [Running and debugging](running.md) explains the run modes. A field changes
 only when the game starts again. No [Scene] field changes a field of the

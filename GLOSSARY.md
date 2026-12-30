@@ -174,14 +174,26 @@ _Avoid_: breaking change, API change
 
 **Config**:
 What the host gives `launch` and `init`: the Seed, the Args and the asset
-names found on disk. The names from the Launch's second assets folder are
-only in the one that `init` gets.
+names found on disk. The names from the Launch's second assets folder and the
+Saved values are only in the one that `init` gets. `started` is the time of
+the start, and 0 in a Lockstep, Headless or Bridge run. `folder` is the folder
+of the start, and empty in those runs.
 _Avoid_: settings, options, init args, environment
 
 **Launch**:
 What the game decides once before the window opens, such as its window, step
-rate, capacities and second assets folder. See ADR 0069.
+rate, capacities, second assets folder and Store. See ADR 0069 and ADR 0073.
 _Avoid_: settings, options, project file, conf, window config
+
+**Store**:
+The place that keeps a game's Saved values between runs. `Launch.store` names
+it: a folder of the person, or `localStorage` on the web. See ADR 0073.
+_Avoid_: save file, settings, database, preferences
+
+**Saved value**:
+One text under a key in the Store. `SaveValue` writes it, `RemoveValue` removes
+it, and `init` gets it in `Config.saved`.
+_Avoid_: setting, entry, record, Save (that is a Prefab)
 
 **Args**:
 The words after the game's name on the command line, as a list of strings in
@@ -361,6 +373,11 @@ _Avoid_: widget, Node (the 3D tree), Ui.Node (the package tree), control, view (
 **Panel**:
 An Element that is a rectangle and holds child Elements.
 _Avoid_: Box (a collider shape), div, container, frame
+
+**Small Scene**:
+A Camera, Nodes and an Environment that a Panel shows as a picture. The host
+draws it to a texture, and again only when it changes. See ADR 0078.
+_Avoid_: viewport, preview (the Editor's use of one), render texture, portal, sub-scene
 
 **Hit id**:
 The `id` of a Panel. A Panel with a non-zero id is tagged, and the host hit
@@ -653,8 +670,31 @@ _Avoid_: command, request, event
 
 **Command**:
 A value that says do this once, for what a Description cannot say: `Quit`,
-`Load`, `Unload`, `Play`, `Burst`, `Tell` or `Log`.
+`Restart`, `Load`, `Unload`, `Play`, `Burst`, `Tell`, `Log`, `Copy`,
+`SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder`, `ChooseFolder` or
+`MakeProject`.
 _Avoid_: description, effect, action, message, event
+
+**Restart**:
+The Command that ends the run and starts the same program with new Args. See
+ADR 0074.
+_Avoid_: relaunch, reload, exec
+
+**Folder check**:
+The question of a `CheckFolder` Command: what the folder at one path is. Its
+answer in `Input.folders` names no file. It gives the folder's real path.
+_Avoid_: directory listing, folder scan, stat
+
+**Folder dialog**:
+The window of the system in which the person chooses one folder. A
+`ChooseFolder` Command opens it, and `Input.choices` gives the answer. See
+ADR 0079.
+_Avoid_: file picker, file dialog, browser, open panel
+
+**Template**:
+The small game in an app's `assets/template` folder. A `MakeProject` Command
+copies it into a new project's folder. See ADR 0076.
+_Avoid_: starter, scaffold, boilerplate, example
 
 **Load**:
 The Command that starts loading a Pack's assets. The host calls `loaded` in a
@@ -919,6 +959,11 @@ _Avoid_: IDE, studio, inspector, tool
 A game's folder, with an `assets` folder in it, that the Editor opens.
 _Avoid_: workspace, repo, game folder
 
+**Launcher**:
+The screen of the Editor before it has a Project. It shows the recent Projects
+and opens one of them.
+_Avoid_: home, start page, welcome screen, hub
+
 **Shell**:
 The app that composes the Editor's Mods and lays out its Panes.
 _Avoid_: frame, host, workspace, window
@@ -936,6 +981,10 @@ _Avoid_: Theme alone (the look of a level), skin, style, palette, Look
 One rectangle of the Shell's layout where a Mod can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
+**Assets Pane**:
+The Pane that lists the assets of the Project by kind and opens a Prefab.
+_Avoid_: browser, library, content drawer, file list
+
 **Tool**:
 A Roc package for one editing job, such as browsing files. Its core names
 no Rocco type, so a Mod or another Roc app can use it.
@@ -945,6 +994,11 @@ _Avoid_: module, plugin, panel, dock, widget
 Which edits the Editor offers for the selected Group: `Select`, `Move`,
 `Rotate` or `Scale`. `Select` offers none.
 _Avoid_: tool (a Roc package), gizmo, edit tool
+
+**Gesture**:
+One drag or one held key, from the press until it goes up. One undo takes
+back all the edits of a gesture.
+_Avoid_: transaction, batch, undo group
 
 **Scene pane**:
 A Pane in which the Editor draws the game's Scene with its own camera,

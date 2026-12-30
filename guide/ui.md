@@ -194,9 +194,11 @@ The ui package also gives widgets, one module each. Import them as
 | [`Slider`][Slider] | A track with a thumb that picks a number. |
 | [`Split`][Split] | Two Panes with a handle between them to drag. |
 
-Three more modules draw nothing. [`Focus`][Focus] moves the keys from widget
+Five more modules draw nothing. [`Focus`][Focus] moves the keys from widget
 to widget, [`KeyRepeat`][KeyRepeat] repeats a held key, and
-[`Shortcut`][Shortcut] reads a key with Cmd or Ctrl.
+[`Shortcut`][Shortcut] reads a key with Cmd or Ctrl. For a list or a grid of
+your own, [`GridKeys`][GridKeys] turns the arrow keys into ways to move, and
+[`DoubleClick`][DoubleClick] finds the second click on one item.
 [`Widget`][Widget] holds the types that the widgets share, and small Nodes
 such as a `label`, a `row` and a `column`.
 
@@ -250,8 +252,10 @@ step = |model, input, results, dt| {
 	is_clicked = |id| events.contains(Clicked(id))
 	picked = model.filter.update(events)
 	number = model.number.update({ input, results, events, focus: keys.focus, fields: model.position, is_finished: False, theme, dt })
-	text = model.text.update({ input, results, events, focus: number.focus, fields: [name_field(model)], is_finished: False, theme, dt })
-	menu = model.menu.update({ input, events, focus: text.focus, menus: menus(model) })
+	text = model.text.update({ input, results, events, focus: number.focus, fields: text_fields(model), is_finished: False, theme, dt })
+	post = posts.find_first(|each| is_clicked(each.id))
+	focus = if (post.is_ok()) Focus.on(posts_id) else text.focus
+	menu = model.menu.update({ input, events, focus, menus: menus(model) })
 	tree = model.tree.update({ rows: lamps, selected: model.selected, input, results, events, focus: menu.focus, dt })
 	panes = model.panes.update({ input, results, size: lamp_size.width })
 	brightness = model.brightness.update({ input, results, focus: tree.focus, dt, width: slider_width(panes) })
@@ -285,9 +289,12 @@ step = |model, input, results, dt| {
 		},
 		text: text.text,
 		name: match text.applied {
-			Applied(new) => new.text
-			Unchanged => model.name
+			Applied({ id, text: name }) if id == name_id => name
+			_ => model.name
 		},
+		# The text now and not the applied one, so the list follows each key.
+		search: text.text.current(search_field(model)),
+		post: post.map_ok(|each| each.id) ?? model.post,
 		selected: match tree.selection {
 			Selected(id) => Selected(id)
 			Unchanged => model.selected
@@ -425,7 +432,9 @@ lamp_card = |model| {
 			focus,
 		}),
 	)
-	page = if model.tabs.selected() == tree_tab_id {
+	page = if model.tabs.selected() == find_tab_id {
+		find_page(model)
+	} else if model.tabs.selected() == tree_tab_id {
 		list = model.tree.view({ rows: lamps, selected: model.selected, buttons, theme })
 		Panel({ ..Ui.default_panel, width: Ui.grow, height: Ui.grow }, [list, model.tree.scrollbar(theme)])
 	} else {
@@ -499,9 +508,45 @@ the step of that key. The keys belong to the field during an edit: check
 `is_editing` before you read them for something else, as the example does for
 its level.
 
+For an undo of your own, `is_changed` says if the person typed something in the
+edit, and `cancel` ends the edit and drops it. The Editor uses both: its first
+Cmd+Z in a field drops the typed text, and the next one is an undo.
+
 For a shortcut of your own, such as a save, keep a `Shortcut` in your Model. It
 gives the keys that the person pressed with Cmd or Ctrl. A quick press counts
-too, and AltGr does not.
+too, and AltGr does not. `is_shifted` tells Shift+Cmd+Z from Cmd+Z.
+
+The `placeholder` of a field shows in the box while the text is empty, such as
+"Search by name". Use `""` for none. `current` gives the text of a field after
+each key, before Enter applies it. A search that filters a list with each key
+reads it. The Find tab of the example does that:
+
+<!-- region: examples/widgets/main.roc#widgets-find -->
+```roc
+# A search field that filters with each key, and the choices that match. The
+# list has the focus and not a choice.
+find_page : Model -> Ui.Node
+find_page = |model| {
+	{ buttons, focus, .. } = model
+	matches = posts.keep_if(|post| post.path.contains(model.search.trim().with_ascii_lowercased()))
+	choices = matches.map(
+		|{ id, path }| {
+			state = if (id != model.post) Idle else if (focus.is_on(posts_id)) Focused else Chosen
+			end = Ui.fit_text_start(Ui.text_in(theme.fonts.code, { str: path, size: Small, color: theme.text }), 240.0)
+			Panel(buttons.choice({ id, width: Fixed(260.0), theme, state }), [Text(end)])
+		},
+	)
+	list = Panel({ ..Ui.default_panel, id: posts_id, direction: Col, gap: theme.gap.parts }, choices)
+	Widget.column(12.0, [model.text.view({ field: search_field(model), buttons, focus, theme }), list])
+}
+```
+<!-- endregion -->
+
+Each row there is a [`Button.choice`][Button], for a list or a grid with one
+thing chosen. The chosen one has a border in the accent colour, and it gets the
+focus colour too while the list has the focus. Give the list one id and put
+that id in the focus order. The rows need none there, because the arrows can
+move the choice.
 
 The caret moves by whole characters and never stops inside one. If the font
 lacks a character, a small box stands in its place and the text keeps the
@@ -783,6 +828,9 @@ the children. The Panel's `radius` rounds the corners of the Image too. The
 tint multiplies each pixel, so a white icon takes the colour of its tint,
 and an alpha below 1 fades the Image.
 
+With `SmallScene(id)`, the Panel shows a live 3D picture instead, such as an
+item in an inventory. [Small Scenes](scene.md#small-scenes) explains it.
+
 A tagged Panel with an Image is hit tested like any other, so an icon
 button is a `Button.panel` with an `image`. The widgets example shows an
 icon button, a tinted icon, a whole sprite sheet in a `Fit` Panel and one
@@ -875,6 +923,10 @@ Text back with its `str` cut:
 Text(Ui.fit_text({ ..Ui.label(path), font: JetBrainsMono, size: 16.0, wrap: None }, 240.0))
 ```
 
+[`Ui.fit_text_start(text, width)`][Ui.fit_text_start] cuts the start of the
+`str` and not its end. Use it for a path, where the last parts say the most:
+`...prototypes/third-round`.
+
 The numbers match the host for whole-pixel sizes at a whole DPI scale. At
 a fractional DPI scale the host rounds the size, so the drawn text can
 drift from `Ui.measure` by a fraction of a pixel. Use whole-pixel sizes,
@@ -901,6 +953,8 @@ errors once, and keeps drawing:
 - an Image id that names no loaded Image: the host draws a checker. It
   logs each such id once.
 - an empty `Px` region: the host draws no Image for that Panel.
+- a `SmallScene` id that `Scene.small_scenes` does not have: the host draws no
+  picture for that Panel.
 
 The host also logs each kind of Clay error once, such as a `Percent` above
 1, and draws what fits.
@@ -927,12 +981,15 @@ The host also logs each kind of Clay error once, such as a `Percent` above
 [Ui.wrap]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.wrap
 [Ui.measure_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.measure_text
 [Ui.fit_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.fit_text
+[Ui.fit_text_start]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.fit_text_start
 [Ui.wrap_text]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.wrap_text
 [Ui.Node]: https://pixelsprout.dev/projects/rocco/api/ui/#Ui.Node
 [Widget]: https://pixelsprout.dev/projects/rocco/api/ui/Widget/
 [Button]: https://pixelsprout.dev/projects/rocco/api/ui/Button/
 [KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
 [Shortcut]: https://pixelsprout.dev/projects/rocco/api/ui/Shortcut/
+[GridKeys]: https://pixelsprout.dev/projects/rocco/api/ui/GridKeys/
+[DoubleClick]: https://pixelsprout.dev/projects/rocco/api/ui/DoubleClick/
 [Focus]: https://pixelsprout.dev/projects/rocco/api/ui/Focus/
 [Dropdown]: https://pixelsprout.dev/projects/rocco/api/ui/Dropdown/
 [MenuBar]: https://pixelsprout.dev/projects/rocco/api/ui/MenuBar/

@@ -18,9 +18,20 @@ json_write_roc_str :: proc(b: ^strings.Builder, s: ^Roc_Str) {
 	json_write_string(b, roc_str_string(s))
 }
 
-// With hide_copies, a Copy gives its size and not its text, which can be
-// private.
-json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_copies := false) {
+// With hidden, the text gives its size.
+json_write_private :: proc(b: ^strings.Builder, text: ^Roc_Str, hidden: bool) {
+	if !hidden {
+		json_write_roc_str(b, text)
+		return
+	}
+	json_key(b, "bytes", first = true)
+	strings.write_int(b, len(roc_str_string(text)))
+	strings.write_byte(b, '}')
+}
+
+// With hide_private, a Command with text that can be private gives a size and
+// not the text. A path often holds the name of the person.
+json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private := false) {
 	switch command.tag {
 	case .Quit:
 		strings.write_string(b, `"Quit"`)
@@ -42,14 +53,64 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_copies :
 		strings.write_byte(b, '}')
 	case .Copy:
 		json_key(b, "Copy", first = true)
-		if hide_copies {
-			json_key(b, "bytes", first = true)
-			strings.write_int(b, len(roc_str_string(&command.payload.copy)))
+		json_write_private(b, &command.payload.copy, hide_private)
+		strings.write_byte(b, '}')
+	case .SaveValue:
+		save := &command.payload.save_value
+		json_key(b, "SaveValue", first = true)
+		json_key(b, "key", first = true)
+		json_write_roc_str(b, &save.key)
+		if hide_private {
+			json_key(b, "bytes")
+			strings.write_int(b, len(roc_str_string(&save.value)))
+		} else {
+			json_key(b, "value")
+			json_write_roc_str(b, &save.value)
+		}
+		strings.write_string(b, "}}")
+	case .RemoveValue:
+		json_key(b, "RemoveValue", first = true)
+		json_write_roc_str(b, &command.payload.remove_value)
+		strings.write_byte(b, '}')
+	case .Restart:
+		json_key(b, "Restart", first = true)
+		if hide_private {
+			json_key(b, "args", first = true)
+			strings.write_int(b, int(command.payload.restart.length))
 			strings.write_byte(b, '}')
 		} else {
-			json_write_roc_str(b, &command.payload.copy)
+			json_write_list(b, command.payload.restart, json_write_roc_str)
 		}
 		strings.write_byte(b, '}')
+	case .CheckFolder:
+		json_key(b, "CheckFolder", first = true)
+		json_write_private(b, &command.payload.check_folder, hide_private)
+		strings.write_byte(b, '}')
+	case .ChooseFolder:
+		choose := &command.payload.choose_folder
+		json_key(b, "ChooseFolder", first = true)
+		json_key(b, "title", first = true)
+		json_write_private(b, &choose.title, hide_private)
+		json_key(b, "start")
+		json_write_private(b, &choose.start, hide_private)
+		strings.write_string(b, "}}")
+	case .MakeProject:
+		project := &command.payload.make_project
+		json_key(b, "MakeProject", first = true)
+		json_key(b, "folder", first = true)
+		json_write_private(b, &project.folder, hide_private)
+		json_key(b, "name")
+		json_write_private(b, &project.name, hide_private)
+		json_key(b, "engine")
+		switch project.engine.tag {
+		case .Released:
+			json_write_string(b, "Released")
+		case .Local:
+			json_key(b, "Local", first = true)
+			json_write_private(b, &project.engine.payload.local, hide_private)
+			strings.write_byte(b, '}')
+		}
+		strings.write_string(b, "}}")
 	case .SavePrefab:
 		save := &command.payload.save_prefab
 		json_key(b, "SavePrefab", first = true)
@@ -133,12 +194,12 @@ json_write_save_vec3 :: proc(b: ^strings.Builder, field: Save_Prefab_Vec3) {
 
 // b holds the elements of a JSON array with no brackets, so the Commands of
 // many steps join into one array.
-json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_copies := false) {
+json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_private := false) {
 	for &command in commands.elements[:commands.length] {
 		if strings.builder_len(b^) > 0 {
 			strings.write_byte(b, ',')
 		}
-		json_write_command(b, &command, hide_copies)
+		json_write_command(b, &command, hide_private)
 	}
 }
 
@@ -159,6 +220,22 @@ json_write_scene :: proc(b: ^strings.Builder, scene: ^Scene) {
 	json_write_list(b, scene.queries, json_write_query)
 	json_key(b, "debug")
 	json_write_debug(b, &scene.debug)
+	json_key(b, "small_scenes")
+	json_write_list(b, scene.small_scenes, json_write_small_scene)
+	strings.write_byte(b, '}')
+}
+
+json_write_small_scene :: proc(b: ^strings.Builder, small: ^Small_Scene) {
+	json_key(b, "id", first = true)
+	strings.write_u64(b, small.id)
+	json_key(b, "camera")
+	json_write_camera(b, &small.camera)
+	json_key(b, "nodes")
+	json_write_list(b, small.nodes, json_write_node)
+	json_key(b, "environment")
+	json_write_environment(b, &small.environment)
+	json_key(b, "update")
+	json_write_tag(b, small.update)
 	strings.write_byte(b, '}')
 }
 
@@ -267,6 +344,8 @@ json_write_ui_results :: proc(b: ^strings.Builder, ui: ^Ui_Results) {
 	strings.write_byte(b, '}')
 	json_key(b, "scroll")
 	json_write_list(b, ui.scroll, json_write_scroll_size)
+	json_key(b, "drawn")
+	json_write_ids(b, ui.drawn)
 	strings.write_byte(b, '}')
 }
 
@@ -725,6 +804,10 @@ json_write_panel_config :: proc(b: ^strings.Builder, config: ^Panel_Config) {
 		json_key(b, "fit")
 		json_write_tag(b, show._1)
 		strings.write_string(b, "}}")
+	case .SmallScene:
+		json_key(b, "SmallScene", first = true)
+		strings.write_u64(b, config.image.payload.small_scene)
+		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, '}')
 }

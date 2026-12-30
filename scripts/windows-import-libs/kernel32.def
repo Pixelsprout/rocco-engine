@@ -7,9 +7,11 @@ AcquireSRWLockShared
 AllocConsole
 AttachConsole
 CloseHandle
+CreateDirectoryW
 CreateEventA
 CreateFileA
 CreateFileW
+CreateProcessW
 CreateSemaphoreA
 CreateThread
 DeleteFileW
@@ -22,6 +24,7 @@ FreeLibrary
 GetCommandLineW
 GetConsoleMode
 GetConsoleOutputCP
+GetCurrentDirectoryW
 GetEnvironmentVariableW
 GetFileAttributesExW
 GetFileAttributesW
@@ -33,12 +36,15 @@ GetFinalPathNameByHandleW
 GetFullPathNameW
 GetLastError
 GetLogicalProcessorInformation
+GetModuleFileNameW
 GetModuleHandleA
 GetModuleHandleW
 GetProcAddress
 GetProcessHeap
 GetStdHandle
 GetSystemInfo
+GetSystemTimeAsFileTime
+GetTimeZoneInformation
 GlobalAlloc
 GlobalFree
 GlobalLock

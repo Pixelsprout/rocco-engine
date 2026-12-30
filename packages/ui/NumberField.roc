@@ -30,6 +30,16 @@ NumberField :: { line : TextLine }.{
 	is_editing : NumberField -> Bool
 	is_editing = |number| number.line.is_editing()
 
+	## True while a field has an edit in which the person typed, pasted or
+	## removed something.
+	is_changed : NumberField -> Bool
+	is_changed = |number| number.line.is_changed()
+
+	## Ends the edit and applies nothing, as Escape does. Use it before `update`
+	## for a reason of your own, such as the keys of an undo.
+	cancel : NumberField -> NumberField
+	cancel = |number| { line: number.line.cancel() }
+
 	## Give it the events of `Button.update` and `Focus.update`, the focus of
 	## `Focus.update`, and the fields that the last `view` drew. The focus order
 	## holds the id of each field.
@@ -104,7 +114,7 @@ NumberField :: { line : TextLine }.{
 line_of : NumberField.Field, Ui.Theme -> TextLine.Field
 line_of = |{ id, value, label, width, .. }, theme| {
 	font = theme.fonts.code
-	{ id, text: NumberField.show(value), width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
+	{ id, text: NumberField.show(value), placeholder: "", width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
 }
 
 parse : Str, [NoLimit, AboveZero] -> Try(F32, [NotInLimit])
@@ -337,4 +347,13 @@ expect {
 	}
 	new = Applied({ id: 1, value: 4.0 })
 	["4", "4.0", ""].map(enter) == [[new, new], [new, new], [Unchanged, Unchanged]]
+}
+
+## A cancel ends the edit and applies nothing. is_changed is true from the first typed character until the edit ends.
+expect {
+	opened = click(begin, 1)
+	typed = type_text(opened, "5")
+	cancelled = { ..typed, number: typed.number.cancel() }
+	after = press(cancelled, [End])
+	([begin, opened, typed, cancelled].map(|state| state.number.is_changed()), shown(after), after.applied, press(after, [Enter]).number.is_editing()) == ([False, False, True, False], "no edit", [], True)
 }

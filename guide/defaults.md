@@ -95,8 +95,8 @@ those defaults in one place. Each one links to the page that explains it.
 
 - **The host binds no key to Quit.** Escape does nothing until your game
   returns the `Quit` Command for it. See [Input](input.md).
-- **A `Quit` from `init` stops only a Headless run.** To reject bad Args in
-  a windowed run, return `Quit` from the first `step`.
+- **A game saves nothing until its Launch names a Store.** Without one,
+  `SaveValue` fails with `NoStore`. See [Saving and restarting](saving.md).
 - **`launch` runs once.** The host reads the Launch before the window opens
   and never again. Hot reload calls neither `launch` nor `init` again, so
   restart the game after you change them. See [Launch](launch.md).

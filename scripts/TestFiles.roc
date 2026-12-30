@@ -13,6 +13,7 @@ TestFiles := [].{
 		"packages/ui/TextCorpus.roc",
 		"scripts/lib/main.roc",
 		"editor/main.roc",
+		"editor/project/main.roc",
 	]
 
 	# Gives the files that the patterns name, in pattern order, each pattern's

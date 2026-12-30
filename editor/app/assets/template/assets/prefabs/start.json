@@ -1,0 +1,15 @@
+{"rocco_prefab": 1, "nodes": [
+  {"id": "e256b680b7b19884", "name": "Ground", "pos": [0, -0.5, 0], "scale": [24, 1, 24], "draw": {"mesh": "primitive/cube", "tint": [0.12, 0.25, 0.1]}},
+  {"id": "59b5e201fa833528", "name": "Player start", "pos": [0, 0, 4], "tags": ["player"], "marker": {}},
+  {"id": "8c1141221b8932cb", "name": "Crates", "pos": [-3, 0, 0], "group": {}, "children": [
+    {"id": "eb6c32529b4225c3", "name": "Big crate", "pos": [0, 0.75, 0], "scale": [1.5, 1.5, 1.5], "draw": {"mesh": "primitive/cube", "tint": [0.6, 0.3, 0.1]}},
+    {"id": "917f7775a7e0b466", "name": "Big crate box", "pos": [0, 0.75, 0], "collider": {"box": [0.75, 0.75, 0.75]}},
+    {"id": "5f4ecf64efab6709", "name": "Small crate", "pos": [1.4, 0.5, 0.4], "rot": [0, 0.2588190451, 0, 0.9659258263], "draw": {"mesh": "primitive/cube", "tint": [0.7, 0.4, 0.15]}},
+    {"id": "a622e30da080169d", "name": "Small crate box", "pos": [1.4, 0.5, 0.4], "rot": [0, 0.2588190451, 0, 0.9659258263], "collider": {"box": [0.5, 0.5, 0.5]}}
+  ]},
+  {"id": "0fa9608034bb3a51", "name": "Oak", "pos": [3.5, 0, -2], "group": {}, "children": [
+    {"id": "8dbb2b82b977de27", "name": "Trunk", "pos": [0, 1, 0], "scale": [0.5, 2, 0.5], "draw": {"mesh": "primitive/cylinder", "tint": [0.25, 0.12, 0.05]}},
+    {"id": "aa519c8e3974fc4d", "name": "Trunk box", "pos": [0, 1, 0], "collider": {"box": [0.25, 1, 0.25]}},
+    {"id": "4b6dfbd2e72167ed", "name": "Crown", "pos": [0, 3, 0], "scale": [2.6, 2.6, 2.6], "draw": {"mesh": "primitive/sphere", "tint": [0.1, 0.35, 0.08]}}
+  ]}
+]}

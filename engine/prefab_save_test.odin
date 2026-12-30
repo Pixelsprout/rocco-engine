@@ -257,7 +257,7 @@ test_a_save_writes_the_file_and_calls_loaded_again_with_the_same_id :: proc(t: ^
 
 	lines := fake_step_with(&s, fake_save("prefab/yard"))
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), PREFAB_SAVE_YARD_SAVED)
-	testing.expect(t, !os.exists(fmt.tprintf("%v/prefabs/yard.json.tmp", dir)))
+	testing.expect(t, !os.exists(fmt.tprintf("%v/prefabs/yard.json.1.tmp", dir)))
 	testing.expect_value(t, g_fake.loaded_order_len, before + 1)
 	testing.expect_value(t, g_fake.loaded_pack, "a")
 	testing.expect_value(t, len(lines), 3)
@@ -395,8 +395,7 @@ test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^
 	testing.expect_value(t, prefab_save_file(dir, "street.json"), PREFAB_SAVE_STREET)
 	testing.expect_value(t, prefab_save_file(dir, "world.json"), PREFAB_SAVE_WORLD)
 
-	// A folder where the temporary file goes stops the write.
-	testing.expect_value(t, os.make_directory(fmt.tprintf("%v.tmp", path)), nil)
+	replace_test_block(t, path)
 	fake_step_with(&s, fake_save("prefab/yard"))
 	want := []Fake_Save {
 		{prefab = "prefab/yard", failed = .UnknownGroup, group = 9},

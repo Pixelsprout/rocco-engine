@@ -16,8 +16,9 @@ import Widget
 TextField :: { line : TextLine }.{
 
 	## One text. You give the `width` of the box in pixels, because the host
-	## gives a game no Panel sizes.
-	Field : { id : U64, text : Str, width : F32 }
+	## gives a game no Panel sizes. The box shows `placeholder` while the text is
+	## empty, such as `"Search by name"`. Use `""` for none.
+	Field : { id : U64, text : Str, placeholder : Str, width : F32 }
 
 	## No field has the edit. Give it `Config.system`, so the field uses the
 	## person's own keys: Cmd and Option on macOS, Ctrl on the other systems.
@@ -27,6 +28,22 @@ TextField :: { line : TextLine }.{
 	## True while a field has the edit. Your own keys should wait then.
 	is_editing : TextField -> Bool
 	is_editing = |text| text.line.is_editing()
+
+	## True while a field has an edit in which the person typed, pasted or
+	## removed something.
+	is_changed : TextField -> Bool
+	is_changed = |text| text.line.is_changed()
+
+	## The text in the box now: the one of its edit, or else `field.text`. Read it
+	## after `update` to follow each key, as a search does. Keep it in your Model
+	## as the text of the field, so the text stays when the edit ends.
+	current : TextField, Field -> Str
+	current = |{ line }, { id, text, .. }| line.current(id) ?? text
+
+	## Ends the edit and applies nothing, as Escape does. Use it before `update`
+	## for a reason of your own, such as the keys of an undo.
+	cancel : TextField -> TextField
+	cancel = |text| { line: text.line.cancel() }
 
 	## Give it the events of `Button.update` and `Focus.update`, the focus of
 	## `Focus.update`, and the fields that the last `view` drew. The focus order
@@ -68,7 +85,7 @@ TextField :: { line : TextLine }.{
 }
 
 line_of : TextField.Field, Ui.Theme -> TextLine.Field
-line_of = |{ id, text, width }, theme| { id, text, width, label: [], font: theme.fonts.text, press: PlacesCaret }
+line_of = |{ id, text, placeholder, width }, theme| { id, text, placeholder, width, label: [], font: theme.fonts.text, press: PlacesCaret }
 
 State : { text : TextField, focus : Focus, applied : List(Str), copies : List(Str), shown : Str }
 
@@ -83,7 +100,7 @@ corner = { x: 100.0, y: 50.0 }
 
 # The first field has `shown`, as the Model of a game keeps it.
 fields_of : Str -> List(TextField.Field)
-fields_of = |shown| [{ id: 1, text: shown, width: 120.0 }, { id: 2, text: "Yard", width: 120.0 }]
+fields_of = |shown| [{ id: 1, text: shown, placeholder: "Name", width: 120.0 }, { id: 2, text: "Yard", placeholder: "", width: 120.0 }]
 
 begin : Widget.System, Str -> State
 begin = |system, shown| { text: TextField.new(system), focus: Focus.none, applied: [], copies: [], shown }
@@ -412,4 +429,46 @@ expect {
 	selected = press_with(long, { held: [LeftShift], keys: List.repeat(Right, 40) })
 	typed = |lead| look(type_text(tap(paste(selected, [Pasted("${lead}${"\u(4e2d)".repeat(12)}")]), 110.0), "Z"))
 	["", "a", "ab"].map(typed).map(|text| (text.contains("Z|"), text.contains("\u(fffd)"))) == List.repeat((True, False), 3)
+}
+
+## A cancel ends the edit and applies nothing. is_changed is true from the first typed character until the edit ends.
+expect {
+	opened = open(Other, "Inn")
+	typed = type_text(opened, "Mill")
+	cancelled = press({ ..typed, text: typed.text.cancel() }, [End])
+	([opened, typed, cancelled].map(|state| state.text.is_changed()), cancelled.text.is_editing(), cancelled.applied) == ([False, True, False], False, [])
+}
+
+## current follows each key and paste of the edit. The other fields, and a field with no edit, give their own text.
+expect {
+	now = |state| fields_of(state.shown).map(|field| state.text.current(field))
+	idle = begin(Other, "Mill")
+	typed = type_text(open(Other, "Mill"), "In")
+	pasted = paste(typed, [Pasted("n")])
+	[idle, typed, pasted, press(pasted, [Backspace]), press(pasted, [Escape])].map(now) == ["Mill", "In", "Inn", "In", "Mill"].map(|text| [text, "Yard"])
+}
+
+# The placeholder that the first field shows.
+hint : State, Ui.Theme -> List(Ui.Text)
+hint = |state, theme| {
+	field = fields_of(state.shown).first() ?? crash "hint: there is a field"
+	match state.text.view({ field, buttons: Button.idle, focus: state.focus, theme }) {
+		Panel(_, [Panel(_, [_, Text(text)])]) => [text]
+		_ => []
+	}
+}
+
+## The placeholder shows in the detail colour while the text is empty, also behind the caret. It is cut to the box.
+expect {
+	theme = Ui.light
+	field = { id: 1, text: "", placeholder: "A long placeholder", width: 80.0 }
+	cut = match TextField.new(Other).view({ field, buttons: Button.idle, focus: Focus.none, theme }) {
+		Panel(_, [Panel(_, [_, Text(text)])]) => text.str
+		_ => ""
+	}
+	empty = open(Other, "")
+	(
+		[begin(Other, ""), empty, type_text(empty, "I"), begin(Other, "Mill")].map(|state| hint(state, theme).map(|text| (text.str, text.color == theme.detail_text))),
+		cut.starts_with("A l") and cut.ends_with("..."),
+	) == ([[("Name", True)], [("Name", True)], [], []], True)
 }

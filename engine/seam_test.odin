@@ -116,6 +116,7 @@ Fake_Game :: struct {
 	launch_seed:      u64,
 	launch_assets:    []string,
 	launch_args:      []string,
+	launch_saved:     []Saved_Value,
 	launch_out:       Launch,
 	// The host owns it after launch returns it.
 	launch_in:        Maybe(Launch),
@@ -123,6 +124,7 @@ Fake_Game :: struct {
 	seed:             u64,
 	assets:           []string,
 	args:             []string,
+	saved:            []Saved_Value,
 	init_box:         rawptr,
 	init_commands:    []Command,
 	steps:            int,
@@ -204,6 +206,11 @@ Fake_Game :: struct {
 	text:             string,
 	pastes:           []Paste,
 	copies:           []Copy_Result,
+	values:           []Fake_Value_Result,
+	restarts:         []Restart_Failure_Tag,
+	folders:          []Fake_Folder_Answer,
+	projects:         []Fake_Project_Answer,
+	choices:          []Fake_Choice,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
 	images:           Image_Table,
@@ -276,10 +283,14 @@ fake_play :: proc(sound: u32, gain, pitch: f32, at: Place) -> Command {
 }
 
 // Copies the Config out and consumes it, as the Roc game does.
-fake_config_read :: proc(config: Config) -> (seed: u64, assets, args: []string) {
+fake_config_read :: proc(config: Config) -> (seed: u64, assets, args: []string, saved: []Saved_Value) {
 	seed = config.seed
 	assets = fake_strings_clone(config.assets)
 	args = fake_strings_clone(config.args)
+	saved = make([]Saved_Value, config.saved.length, context.temp_allocator)
+	for &entry, i in config.saved.elements[:config.saved.length] {
+		saved[i] = {strings.clone(roc_str_string(&entry.key), context.temp_allocator), strings.clone(roc_str_string(&entry.value), context.temp_allocator)}
+	}
 	roc_decref(config)
 	return
 }
@@ -295,13 +306,13 @@ fake_strings_clone :: proc(list: Roc_List(Roc_Str)) -> []string {
 fake_launch :: proc(config: Config) -> Launch {
 	g_fake.launches += 1
 	g_fake.launch_inits = g_fake.inits
-	g_fake.launch_seed, g_fake.launch_assets, g_fake.launch_args = fake_config_read(config)
+	g_fake.launch_seed, g_fake.launch_assets, g_fake.launch_args, g_fake.launch_saved = fake_config_read(config)
 	return g_fake.launch_in.? or_else launch_default()
 }
 
 fake_init :: proc(config: Config) -> Init_Result {
 	g_fake.inits += 1
-	g_fake.seed, g_fake.assets, g_fake.args = fake_config_read(config)
+	g_fake.seed, g_fake.assets, g_fake.args, g_fake.saved = fake_config_read(config)
 	g_fake.init_box = fake_box_new()
 	return {model = g_fake.init_box, commands = roc_list_from_slice(g_fake.init_commands)}
 }
@@ -348,6 +359,67 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 		}
 	}
 	g_fake.copies = slice.clone(input.copies.elements[:input.copies.length], context.temp_allocator)
+	g_fake.values = make([]Fake_Value_Result, input.values.length, context.temp_allocator)
+	for &value, i in input.values.elements[:input.values.length] {
+		fake := &g_fake.values[i]
+		fake.key = strings.clone(roc_str_string(&value.key), context.temp_allocator)
+		fake.tag = value.result.tag
+		if fake.tag != .Failed { continue }
+		failed := &value.result.payload.failed
+		fake.failed = failed.tag
+		if failed.tag == .WriteFailed {
+			fake.reason = strings.clone(roc_str_string(&failed.payload.write_failed), context.temp_allocator)
+		}
+	}
+	g_fake.restarts = make([]Restart_Failure_Tag, input.restarts.length, context.temp_allocator)
+	for failure, i in input.restarts.elements[:input.restarts.length] {
+		g_fake.restarts[i] = failure.tag
+	}
+	g_fake.folders = make([]Fake_Folder_Answer, input.folders.length, context.temp_allocator)
+	for &entry, i in input.folders.elements[:input.folders.length] {
+		fake := &g_fake.folders[i]
+		fake.path = strings.clone(roc_str_string(&entry.path), context.temp_allocator)
+		fake.tag = entry.result.tag
+		if fake.tag == .Found {
+			found := &entry.result.payload.found
+			fake.real, fake.holds = strings.clone(roc_str_string(&found.real), context.temp_allocator), found.holds
+		}
+		if fake.tag != .Failed { continue }
+		failed := &entry.result.payload.failed
+		fake.failed = failed.tag
+		if failed.tag == .Unreadable {
+			fake.reason = strings.clone(roc_str_string(&failed.payload.unreadable), context.temp_allocator)
+		}
+	}
+	g_fake.projects = make([]Fake_Project_Answer, input.projects.length, context.temp_allocator)
+	for &entry, i in input.projects.elements[:input.projects.length] {
+		fake := &g_fake.projects[i]
+		fake.folder = strings.clone(roc_str_string(&entry.folder), context.temp_allocator)
+		fake.tag = entry.result.tag
+		if fake.tag != .Failed { continue }
+		failed := &entry.result.payload.failed
+		fake.failed = failed.tag
+		if failed.tag == .WriteFailed {
+			fake.why = strings.clone(roc_str_string(&failed.payload.write_failed.why), context.temp_allocator)
+			if failed.payload.write_failed.left.tag == .Part {
+				fake.left = strings.clone(roc_str_string(&failed.payload.write_failed.left.payload.part), context.temp_allocator)
+			}
+		}
+	}
+	g_fake.choices = make([]Fake_Choice, input.choices.length, context.temp_allocator)
+	for &entry, i in input.choices.elements[:input.choices.length] {
+		fake := &g_fake.choices[i]
+		fake.tag = entry.tag
+		#partial switch entry.tag {
+		case .Chosen:
+			fake.text = strings.clone(roc_str_string(&entry.payload.chosen), context.temp_allocator)
+		case .Failed:
+			fake.failed = entry.payload.failed.tag
+			if fake.failed == .NotAvailable {
+				fake.text = strings.clone(roc_str_string(&entry.payload.failed.payload.not_available), context.temp_allocator)
+			}
+		}
+	}
 	g_fake.saves = make([]Fake_Save, input.saves.length, context.temp_allocator)
 	for &save, i in input.saves.elements[:input.saves.length] {
 		failed := &save.result.payload.failed

@@ -13,6 +13,8 @@ package engine
 // Pose is a position and a rot.
 Config :: Roc_Init_Arg0
 Person_System :: Roc_Init_Arg0_System
+Config_Saved :: Roc_Init_Arg0_Saved
+Start_Time :: Roc_Init_Arg0_Started
 Launch :: Roc_Launch
 Window :: Roc_Launch_Window
 Msaa :: Roc_Launch_Window_Samples
@@ -26,6 +28,7 @@ Command :: Roc_Init_Commands
 Load_Command :: Roc_Init_Commands_Load
 Play_Command :: Roc_Init_Commands_Play
 Tell_Command :: Roc_Init_Commands_Tell
+Save_Value_Command :: Roc_Init_Commands_SaveValue
 Save_Prefab_Command :: Roc_Init_Commands_SavePrefab
 Save_Prefab_Group :: Roc_Init_Commands_SavePrefab_Groups
 Save_Prefab_Vec3 :: Roc_Init_Commands_SavePrefab_Groups_Pos
@@ -35,6 +38,24 @@ Prefab_Save_Failure :: Roc_Step_Arg1_Saves_Result_Failed
 Prefab_Save_Failure_Tag :: Roc_Step_Arg1_Saves_Result_Failed_Tag
 Paste_Entry :: Roc_Step_Arg1_Pastes
 Copy_Result :: Roc_Step_Arg1_Copies
+Value_Entry :: Roc_Step_Arg1_Values
+Value_Result_Tag :: Roc_Step_Arg1_Values_Result_Tag
+Value_Failure :: Roc_Step_Arg1_Values_Result_Failed
+Value_Failure_Tag :: Roc_Step_Arg1_Values_Result_Failed_Tag
+Restart_Failure :: Roc_Step_Arg1_Restarts
+Restart_Failure_Tag :: Roc_Step_Arg1_Restarts_Tag
+Folder_Entry :: Roc_Step_Arg1_Folders
+Folder_Answer_Tag :: Roc_Step_Arg1_Folders_Result_Tag
+Folder_Failure_Tag :: Roc_Step_Arg1_Folders_Result_Failed_Tag
+Folder_Holds_Tag :: Roc_Step_Arg1_Folders_Result_Found_Holds
+Choose_Folder_Command :: Roc_Init_Commands_ChooseFolder
+Choice_Entry :: Roc_Step_Arg1_Choices
+Choice_Tag :: Roc_Step_Arg1_Choices_Tag
+Choice_Failure_Tag :: Roc_Step_Arg1_Choices_Failed_Tag
+Make_Project_Command :: Roc_Init_Commands_MakeProject
+Project_Entry :: Roc_Step_Arg1_Projects
+Project_Answer_Tag :: Roc_Step_Arg1_Projects_Result_Tag
+Project_Failure_Tag :: Roc_Step_Arg1_Projects_Result_Failed_Tag
 Place :: Roc_Init_Commands_Play_At
 Place_Tag :: Roc_Init_Commands_Play_At_Tag
 Place_At :: Roc_Init_Commands_Play_At_At
@@ -58,6 +79,8 @@ Port_Message :: Roc_Step_Arg2_Ports
 Ui_Results :: Roc_Step_Arg2_Ui
 Scroll_Size :: Roc_Step_Arg2_Ui_Scroll
 Scene :: Roc_View
+Small_Scene :: Roc_View_SmallScenes
+Small_Scene_Update :: Roc_View_SmallScenes_Update
 Debug :: Roc_View_Debug
 Debug_Line :: Roc_View_Debug_Lines
 Debug_Line_Depth :: Roc_View_Debug_Lines_Depth

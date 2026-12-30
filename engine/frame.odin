@@ -18,6 +18,8 @@ Frame_Platform :: struct {
 	// Puts text on the system clipboard. False when the system did not take
 	// it. nil when the run has no clipboard.
 	put_clipboard:  Clipboard_Put,
+	// Zero when the run opens no folder dialog.
+	folder_dialog:  Folder_Dialog_System,
 }
 
 // Runs one Frame: the fixed steps through the Seam's Game calls, their
@@ -35,6 +37,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	if s.capture.on { capture_frame_begin(&s.capture, s.frame_count+1, s.steps, platform.frame_duration, platform.window, platform.capture_start) }
 	s.input.pointer.locked = platform.mouse_locked
 	frame_time := platform.frame_duration if s.mode == .Real_Clock else s.clock.fixed_dt
+	s.small_scenes.limited = s.mode == .Real_Clock && !s.bridge.on
 	// A paused Bridge Frame runs no step, so it runs no upload pass either:
 	// the Model changes only in the steps that a Driver asks for.
 	// A blocking pass cannot wait for a fetch on the web, so the Frame runs no
@@ -44,6 +47,9 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		block := s.mode != .Real_Clock
 		fetching = seam_upload_pass(&s.seam, &s.bridge.loaded if s.bridge.on else nil, &s.spans, block) && block
 	}
+	if !s.bridge.on {
+		folder_dialog_run(&s.seam.dialog, platform.folder_dialog if s.mode == .Real_Clock else {}, &s.input)
+	}
 	if !fetching {
 		clock_add_frame(&s.clock, bridge_clock_time(&s.bridge, frame_time))
 	}
@@ -51,7 +57,9 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	for dt in clock_next_step(&s.clock) {
 		// seam_step consumes the results. Every step of a Frame gets the ui
 		// of the last hit test.
+		// The Scene of the step before has no pictures yet.
 		if steps > 0 {
+			clear(&s.ui.drawn)
 			seam_set_ui(&s.seam, ui_results(&s.ui))
 		}
 		before := roc_heap_counters()
@@ -76,7 +84,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		step_input.pointer.inside &&= pointer_in_window(step_input.pointer.pos, step_input.window)
 		s.pointer = {pos = step_input.pointer.pos, inside = step_input.pointer.inside}
 		s.seam.put_clipboard = frame_clipboard(&s.bridge, platform.put_clipboard)
-		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_copies = s.capture.on)
+		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_private = s.capture.on)
 		audio_advance(&s.audio, dt)
 		steps += 1
 		s.steps += 1
@@ -111,6 +119,8 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		view = frame_render_camera(&s.frame_render, prev, curr, alpha, aspect)
 	}
 	cursor := Cursor.Locked if s.use_debug_camera else curr.cursor
+	// The person needs the pointer in the dialog.
+	if s.seam.dialog.state == .Open { cursor = .Free }
 	if (cursor == .Locked) != platform.mouse_locked {
 		platform.lock_mouse(cursor == .Locked)
 	}
