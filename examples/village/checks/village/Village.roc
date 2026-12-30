@@ -32,6 +32,12 @@ Village := [].{
 		run_prefix : List(Str) ?? [],
 	}
 
+	## A place, a direction or a scale in the village.
+	Vec : { x : F64, y : F64, z : F64 }
+
+	## A turn in the village.
+	Quat : { x : F64, y : F64, z : F64, w : F64 }
+
 	## A size in pixels.
 	Size : { width : I64, height : I64 }
 
@@ -284,6 +290,20 @@ Village := [].{
 	number_at = |value, key| match value.get(key).map_ok(JsonValue.number) {
 		Ok(Ok(number)) => Ok(number)
 		_ => Err(NotNumber(key))
+	}
+
+	## The place, direction or scale at key.
+	vec_at : JsonValue, Str -> Try(Vec, _)
+	vec_at = |value, key| {
+		json = value.get(key)?
+		Ok({ x: number_at(json, "x")?, y: number_at(json, "y")?, z: number_at(json, "z")? })
+	}
+
+	## The turn at key.
+	quat_at : JsonValue, Str -> Try(Quat, _)
+	quat_at = |value, key| {
+		json = value.get(key)?
+		Ok({ x: number_at(json, "x")?, y: number_at(json, "y")?, z: number_at(json, "z")?, w: number_at(json, "w")? })
 	}
 
 	## Fails the check with the message unless the condition holds.

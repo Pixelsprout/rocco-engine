@@ -9,6 +9,7 @@ import pf.Path
 import pf.Stdout
 import lib.Driver
 import lib.JsonValue
+import village.Hands
 import village.Village
 
 usage =
@@ -31,15 +32,11 @@ usage =
 
 Options : { out : Str, window : [Hosted, Retina1080] }
 
-Vec : { x : F64, y : F64, z : F64 }
-
-Quat : { x : F64, y : F64, z : F64, w : F64 }
-
-Pose : { pos : Vec, rot : Quat, scale : Vec }
+Pose : { pos : Village.Vec, rot : Village.Quat, scale : Village.Vec }
 
 # One walk to the left at a fixed z: what the first ray hits, and where the
 # player stops.
-Lane : { hit : JsonValue, stop : Vec }
+Lane : { hit : JsonValue, stop : Village.Vec }
 
 Run : { scene : JsonValue, selected : JsonValue, north : Lane, south : Lane }
 
@@ -178,9 +175,9 @@ save_in_editor! = |project| {
 			for (x, y) in [(100, 188), (342, 136), (1183, 228), (342, 170), (1322, 289), (342, 204), (1322, 350)] {
 				click!(game, { x, y })?
 			}
-			Village.require(ui_texts(Village.scene!(game)?).contains("Unsaved"), "The Editor must show the edit as unsaved")?
+			Village.require(Hands.texts!(game)?.contains("Unsaved"), "The Editor must show the edit as unsaved")?
 			Village.step!(game, { held: ["LeftControl"], tap: ["S"] })?
-			wait_saved!(game, 120)?
+			Hands.wait_text!(game, { text: "Saved", left: 120 })?
 			_ = Village.screenshot!(game, project.join("editor-saved.png"))?
 			Ok({})
 		},
@@ -194,30 +191,6 @@ click! = |game, { x, y }| {
 	Village.step!(game, { pointer: Pointer(JsonValue.Object(at)) })?
 	Village.step!(game, { pointer: Pointer(JsonValue.Object(at.append({ key: "tap", value: JsonValue.Array([JsonValue.String("Left")]) }))) })?
 	Village.step!(game, {})
-}
-
-wait_saved! : Village.Game, U64 => Try({}, _)
-wait_saved! = |game, left| {
-	texts = ui_texts(Village.scene!(game)?)
-	if texts.contains("Saved") {
-		Ok({})
-	} else if left == 0 {
-		Err(CheckFailed("The Editor did not save: ${Str.join_with(texts, ", ")}"))
-	} else {
-		Village.step!(game, {})?
-		wait_saved!(game, left - 1)
-	}
-}
-
-ui_texts : JsonValue -> List(Str)
-ui_texts = |scene| strings(scene.get("ui") ?? JsonValue.Null)
-
-strings : JsonValue -> List(Str)
-strings = |value| match value {
-	JsonValue.String(text) => [text]
-	JsonValue.Array(items) => items.join_map(strings)
-	JsonValue.Object(members) => members.join_map(|member| strings(member.value))
-	_ => []
 }
 
 # Each run sends the same requests, so two runs of one placement match.
@@ -282,7 +255,7 @@ lane! = |game, steps| {
 	reply = Driver.send!(game.bridge, Scene)?
 	rays = (reply.value.get("results")?.get("rays")?).items()?
 	Village.advance!(game, { steps: 600, held: ["W", "LeftShift"] })?
-	stop = vec_at(Village.scene!(game)?.get("camera")?, "eye")?
+	stop = Village.vec_at(Village.scene!(game)?.get("camera")?, "eye")?
 	Ok({ hit: rays.first() ?? JsonValue.Null, stop })
 }
 
@@ -346,8 +319,8 @@ house_moved = |unedited, edited| {
 		Village.require(is_same_pose(actual, wanted), "A part of HouseA is at ${Str.inspect(actual)}, not ${Str.inspect(wanted)}")?
 	}
 	smoke = |nodes| nodes.find_first(is_smoke)?.get("Emitter")
-	old_smoke = vec_at(smoke(old)?, "pos")?
-	new_smoke = vec_at(smoke(new)?, "pos")?
+	old_smoke = Village.vec_at(smoke(old)?, "pos")?
+	new_smoke = Village.vec_at(smoke(new)?, "pos")?
 	Village.require(is_near(new_smoke, place(old_smoke)), "The smoke must rise from the moved chimney, not from ${Str.inspect(new_smoke)}")?
 	Ok(JsonValue.Object([{ key: "house_prefabs", value: JsonValue.Int(1) }, { key: "fittings", value: JsonValue.Array(fittings.map(|{ name, .. }| JsonValue.String(name))) }, { key: "windows", value: JsonValue.Int(10) }, { key: "smoke_emitters", value: JsonValue.Int(1) }]))
 }
@@ -378,7 +351,7 @@ walls_moved = |unedited, edited| {
 	passes = |lane| lane.stop.x < -16.9
 	Village.require(passes(unedited.south) and stops_at(edited.south, -2.978), "The new wall must stop the walk at z 4.987: ${Str.inspect((unedited.south.stop, edited.south.stop))}")?
 	Village.require(stops_at(unedited.north, -4.1001) and passes(edited.north), "The walk must pass where the old wall was at z -1.785: ${Str.inspect((unedited.north.stop, edited.north.stop))}")?
-	hits_at = |lane, x| match vec_at(lane.hit, "point") {
+	hits_at = |lane, x| match Village.vec_at(lane.hit, "point") {
 		Ok(point) => (point.x - x).abs() < 0.001
 		Err(_) => Bool.False
 	}
@@ -395,7 +368,7 @@ lanes_json = |run| {
 	JsonValue.Object([{ key: "z_4.987", value: lane(run.south) }, { key: "z_-1.785", value: lane(run.north) }])
 }
 
-vec_json : Vec -> JsonValue
+vec_json : Village.Vec -> JsonValue
 vec_json = |{ x, y, z }| JsonValue.Object([{ key: "x", value: JsonValue.Float(x) }, { key: "y", value: JsonValue.Float(y) }, { key: "z", value: JsonValue.Float(z) }])
 
 # A Prefab Node keeps its position and rotation in "pose". A Draw does not.
@@ -403,24 +376,12 @@ pose_of : JsonValue -> Try(Pose, _)
 pose_of = |node| match node.get("Prefab") {
 	Ok(placed) => {
 		pose = placed.get("pose")?
-		Ok({ pos: vec_at(pose, "pos")?, rot: quat_at(pose, "rot")?, scale: vec_at(placed, "scale")? })
+		Ok({ pos: Village.vec_at(pose, "pos")?, rot: Village.quat_at(pose, "rot")?, scale: Village.vec_at(placed, "scale")? })
 	}
 	Err(_) => {
 		draw = node.get("Draw")?
-		Ok({ pos: vec_at(draw, "pos")?, rot: quat_at(draw, "rot")?, scale: vec_at(draw, "scale")? })
+		Ok({ pos: Village.vec_at(draw, "pos")?, rot: Village.quat_at(draw, "rot")?, scale: Village.vec_at(draw, "scale")? })
 	}
-}
-
-vec_at : JsonValue, Str -> Try(Vec, _)
-vec_at = |value, key| {
-	json = value.get(key)?
-	Ok({ x: Village.number_at(json, "x")?, y: Village.number_at(json, "y")?, z: Village.number_at(json, "z")? })
-}
-
-quat_at : JsonValue, Str -> Try(Quat, _)
-quat_at = |value, key| {
-	json = value.get(key)?
-	Ok({ x: Village.number_at(json, "x")?, y: Village.number_at(json, "y")?, z: Village.number_at(json, "z")?, w: Village.number_at(json, "w")? })
 }
 
 moved_by_edit : Pose -> Pose
@@ -436,7 +397,7 @@ moved_by_edit = |{ pos, rot, scale }| {
 }
 
 # Scales, turns about Y, then moves a point of the village.
-place : Vec -> Vec
+place : Village.Vec -> Village.Vec
 place = |point| {
 	x = point.x * edit.scale.x
 	z = point.z * edit.scale.z
@@ -454,7 +415,7 @@ is_same_pose = |first, second| {
 	is_near(first.pos, second.pos) and is_near(first.scale, second.scale) and dot.abs() > 0.99999
 }
 
-is_near : Vec, Vec -> Bool
+is_near : Village.Vec, Village.Vec -> Bool
 is_near = |a, b| (a.x - b.x).abs() < 0.0001 and (a.y - b.y).abs() < 0.0001 and (a.z - b.z).abs() < 0.0001
 
 parse : List(Str) -> Try(Options, [Usage(Str)])

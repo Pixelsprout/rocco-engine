@@ -29,12 +29,10 @@ usage =
 	\\writes a screenshot of each view to <out>, saves nothing in the village
 	\\and takes about a minute.
 
-Vec : { x : F64, y : F64, z : F64 }
-
-Camera : { eye : Vec, target : Vec, fov_y : F64 }
+Camera : { eye : Village.Vec, target : Village.Vec, fov_y : F64 }
 
 # The first camera has this point in the middle of the Pane.
-village_middle : Vec
+village_middle : Village.Vec
 village_middle = { x: 0, y: 1, z: -5 }
 
 # HouseB, whose place is the village's middle. `center` and `half` are the box
@@ -128,7 +126,7 @@ drive! = |game, out| {
 
 	Village.require(Hands.selected(Hands.texts!(game)?) == [], "A drag of the camera must select nothing")?
 
-	select_house_b!(game)?
+	Hands.find_node!(game, "HouseB")?
 	Village.require(camera!(game)? == zoomed, "The filter and a selection must leave the camera")?
 	Hands.press!(game, "F")?
 	framed = camera!(game)?
@@ -171,15 +169,6 @@ pick_light! = |game, out| {
 	Village.require(Hands.selected(texts) == [lamp.id] and texts.contains("Lamp 1"), "A click on the mark of a Light must select it: ${Str.inspect(Hands.selected(texts))}")
 }
 
-# The filter brings HouseB to the first row of the Tree.
-select_house_b! : Village.Game => Try({}, _)
-select_house_b! = |game| {
-	Hands.click!(game, { x: 100, y: 155 })?
-	Village.step!(game, { text: "HouseB" })?
-	Hands.click!(game, { x: 100, y: 188 })?
-	Hands.move!(game, Hands.rest)
-}
-
 # Each case drags one Handle of HouseB from a place to another, both from the
 # middle of the house, and gives the Pose that the house must get. The house
 # starts with its place at the village's middle, no turn and a scale of 1. The
@@ -187,7 +176,7 @@ select_house_b! = |game| {
 handles! : Village.Game, Path => Try(List(Part), _)
 handles! = |game, out| {
 	Hands.wait_open!(game, { prefab: "village", left: 200 })?
-	select_house_b!(game)?
+	Hands.find_node!(game, "HouseB")?
 	Hands.press!(game, "F")?
 	camera = camera!(game)?
 	first = parts!(game)?
@@ -233,12 +222,12 @@ handles! = |game, out| {
 	pose = in_place(eighth, { ..one, x: 1.5 })
 	same_parts(shown, { wanted: first.map(|part| placed(pose, part)), of: "the turn and the uneven scale in the Editor" })?
 	Village.step!(game, { held: ["LeftControl"], tap: ["S"] })?
-	Hands.wait_saved!(game, 120)?
+	Hands.wait_text!(game, { text: "Saved", left: 120 })?
 	_ = Village.screenshot!(game, out.join("handles-saved.png"))?
 	Ok(shown)
 }
 
-pull_handle! : Village.Game, { camera : Camera, way : { from : Vec, to : Vec }, keys : List(Str) } => Try({}, _)
+pull_handle! : Village.Game, { camera : Camera, way : { from : Village.Vec, to : Village.Vec }, keys : List(Str) } => Try({}, _)
 pull_handle! = |game, { camera, way, keys }| {
 	at = |from_center| seen(camera, add(house_b.center, from_center))
 	(first, last) = (at(way.from), at(way.to))
@@ -264,7 +253,7 @@ plays_as_shown! = |game, { out, shown }| {
 	walls = (source.get("nodes")?).items()?.keep_if(|node| node.get("draw").is_ok())
 	children = (Village.group(scene, Village.houses.b)?.get("children")?).items()?
 	house = Village.prefabs(children).first()?
-	pose = { ..pose_at(house.get("pose")?)?, scale: vec_at(house, "scale")? }
+	pose = { ..pose_at(house.get("pose")?)?, scale: Village.vec_at(house, "scale")? }
 	played = List.join([
 		try_map(walls, |wall| Ok(placed(pose, listed(wall)?)))?,
 		try_map(Village.draws(children), part_of)?,
@@ -273,9 +262,7 @@ plays_as_shown! = |game, { out, shown }| {
 }
 
 # One mesh in the space of the village.
-Part : { pos : Vec, rot : Quat, scale : Vec }
-
-Quat : { x : F64, y : F64, z : F64, w : F64 }
+Part : { pos : Village.Vec, rot : Village.Quat, scale : Village.Vec }
 
 # The parts of the selected HouseB. The Editor replaces each with a Draw in the
 # space of the village.
@@ -288,14 +275,10 @@ parts! = |game| {
 }
 
 part_of : JsonValue -> Try(Part, _)
-part_of = |draw| Ok({ ..pose_at(draw)?, scale: vec_at(draw, "scale")? })
+part_of = |draw| Ok({ ..pose_at(draw)?, scale: Village.vec_at(draw, "scale")? })
 
 pose_at : JsonValue -> Try(Part, _)
-pose_at = |json| {
-	rot = json.get("rot")?
-	number = |key| Village.number_at(rot, key)
-	Ok({ pos: vec_at(json, "pos")?, rot: { x: number("x")?, y: number("y")?, z: number("z")?, w: number("w")? }, scale: { x: 1, y: 1, z: 1 } })
-}
+pose_at = |json| Ok({ pos: Village.vec_at(json, "pos")?, rot: Village.quat_at(json, "rot")?, scale: { x: 1, y: 1, z: 1 } })
 
 # A node in a Prefab file, which has its values in lists.
 listed : JsonValue -> Try(Part, _)
@@ -333,14 +316,14 @@ same_parts = |actual, { wanted, of }| {
 	Village.require(actual.len() == wanted.len() and lost.is_empty(), "HouseB is not right after ${of}. ${lost.len().to_str()} of ${wanted.len().to_str()} parts are in other places. The first must be at ${Str.inspect(lost.first())} and the house has ${Str.inspect(actual.first())}")
 }
 
-yaw : F64 -> Quat
+yaw : F64 -> Village.Quat
 yaw = |degrees| {
 	half = degrees * 3.141592653589793 / 360
 	{ x: 0, y: half.sin(), z: 0, w: half.cos() }
 }
 
 # The turn `b` and then the turn `a`.
-after : Quat, Quat -> Quat
+after : Village.Quat, Village.Quat -> Village.Quat
 after = |a, b| {
 	x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
 	y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
@@ -348,13 +331,13 @@ after = |a, b| {
 	w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
 }
 
-turned : Quat, Vec -> Vec
+turned : Village.Quat, Village.Vec -> Village.Vec
 turned = |rot, { x, y, z }| {
 	way = after(after(rot, { x, y, z, w: 0 }), { x: -rot.x, y: -rot.y, z: -rot.z, w: rot.w })
 	{ x: way.x, y: way.y, z: way.z }
 }
 
-times : Vec, Vec -> Vec
+times : Village.Vec, Village.Vec -> Village.Vec
 times = |a, b| { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z }
 
 # Goes down in the middle of the Pane, moves in two steps and goes up.
@@ -376,16 +359,10 @@ mode_text = |texts| if (texts.contains("+0.5")) "Move" else "Select"
 camera! : Village.Game => Try(Camera, _)
 camera! = |game| {
 	camera = Village.scene!(game)?.get("camera")?
-	Ok({ eye: vec_at(camera, "eye")?, target: vec_at(camera, "target")?, fov_y: Village.number_at(camera, "fov_y")? })
+	Ok({ eye: Village.vec_at(camera, "eye")?, target: Village.vec_at(camera, "target")?, fov_y: Village.number_at(camera, "fov_y")? })
 }
 
-vec_at : JsonValue, Str -> Try(Vec, _)
-vec_at = |value, key| {
-	json = value.get(key)?
-	Ok({ x: Village.number_at(json, "x")?, y: Village.number_at(json, "y")?, z: Village.number_at(json, "z")? })
-}
-
-Axes : { forward : Vec, right : Vec, up : Vec, focal : F64 }
+Axes : { forward : Village.Vec, right : Village.Vec, up : Village.Vec, focal : F64 }
 
 # `focal` is the pixels of one unit at a depth of one unit.
 axes : Camera -> Axes
@@ -401,7 +378,7 @@ axes = |{ eye, target, fov_y }| {
 }
 
 # Where a point lands in the window.
-seen : Camera, Vec -> Hands.At
+seen : Camera, Village.Vec -> Hands.At
 seen = |camera, point| {
 	{ forward, right, up, focal } = axes(camera)
 	way = sub(point, camera.eye)
@@ -410,45 +387,45 @@ seen = |camera, point| {
 }
 
 # The way from the eye through a window position.
-along : Camera, Hands.At -> Vec
+along : Camera, Hands.At -> Village.Vec
 along = |camera, { x, y }| {
 	{ forward, right, up, focal } = axes(camera)
 	unit(add(forward, add(scale(right, (x - 720) / focal), scale(up, (450 - y) / focal))))
 }
 
 # The point that an orbit goes around, at the depth of the camera's target.
-point_in_middle : Camera -> Vec
+point_in_middle : Camera -> Village.Vec
 point_in_middle = |camera| {
 	way = along(camera, Hands.middle)
 	forward = unit(sub(camera.target, camera.eye))
 	add(camera.eye, scale(way, distance(camera.eye, camera.target) / dot(way, forward)))
 }
 
-is_seen_at : Camera, { point : Vec, place : Hands.At } -> Bool
+is_seen_at : Camera, { point : Village.Vec, place : Hands.At } -> Bool
 is_seen_at = |camera, { point, place: { x, y } }| {
 	at = seen(camera, point)
 	(at.x - x).abs() < 0.5 and (at.y - y).abs() < 0.5
 }
 
-add : Vec, Vec -> Vec
+add : Village.Vec, Village.Vec -> Village.Vec
 add = |a, b| { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 
-sub : Vec, Vec -> Vec
+sub : Village.Vec, Village.Vec -> Village.Vec
 sub = |a, b| { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
 
-scale : Vec, F64 -> Vec
+scale : Village.Vec, F64 -> Village.Vec
 scale = |{ x, y, z }, by| { x: x * by, y: y * by, z: z * by }
 
-dot : Vec, Vec -> F64
+dot : Village.Vec, Village.Vec -> F64
 dot = |a, b| a.x * b.x + a.y * b.y + a.z * b.z
 
-distance : Vec, Vec -> F64
+distance : Village.Vec, Village.Vec -> F64
 distance = |a, b| dot(sub(a, b), sub(a, b)).sqrt()
 
-unit : Vec -> Vec
+unit : Village.Vec -> Village.Vec
 unit = |vec| scale(vec, 1 / dot(vec, vec).sqrt())
 
-is_near : Vec, Vec -> Bool
+is_near : Village.Vec, Village.Vec -> Bool
 is_near = |a, b| distance(a, b) < 0.002
 
 ahead_camera : Camera

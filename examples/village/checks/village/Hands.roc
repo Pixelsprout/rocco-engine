@@ -66,20 +66,6 @@ Hands := [].{
 		Village.require(wrong.is_empty(), "${log.display()} must have no such line: ${Str.join_with(wrong.take_first(3), "; ")}")
 	}
 
-	## Waits until the menu bar says "Saved".
-	wait_saved! : Village.Game, U64 => Try({}, _)
-	wait_saved! = |game, left| {
-		texts = texts!(game)?
-		if texts.contains("Saved") {
-			Ok({})
-		} else if left == 0 {
-			Err(CheckFailed("The Editor did not save: ${Str.join_with(texts, " | ")}"))
-		} else {
-			Village.step!(game, {})?
-			wait_saved!(game, left - 1)
-		}
-	}
-
 	## The ids in the Properties card, which has one for the selected node.
 	selected : List(Str) -> List(Str)
 	selected = |texts| texts.keep_if(|text| text.starts_with("[0x"))
@@ -168,7 +154,7 @@ Hands := [].{
 	save! : Village.Game => Try({}, _)
 	save! = |game| {
 		Village.step!(game, { held: ["LeftSuper"], tap: ["S"] })?
-		wait_saved!(game, 200)
+		wait_text!(game, { text: "Saved", left: 200 })
 	}
 
 	## Fails if this text does not show now.
