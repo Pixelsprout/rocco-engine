@@ -121,6 +121,7 @@ view = |m| {
 		camera: Cam.look_at({ x: 0.0, y: m.half * 2.0, z: m.half * 1.5 }, { x: 0.0, y: 0.0, z: 0.0 }),
 		nodes: m.bodies.map(|b| Collider(to_collider(b))),
 		cursor: Free,
+		holds_close: False,
 		environment: Environment.default,
 		shadow: Shadow.default,
 		debug: Debug.off,

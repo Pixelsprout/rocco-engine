@@ -111,7 +111,8 @@ assets:
 
 - `Quit` stops the game. The host binds no key to `Quit`, so if you want a
   quit key, return `Quit` from `step` when that key is pressed.
-  [Input](input.md) shows an example.
+  [Input](input.md) shows an example. To ask the player before the window
+  closes, see [Hold a close](input.md#hold-a-close).
 - `Restart` stops the game and starts it again with new Args. See
   [Restart](saving.md#restart).
 - `Load` loads the assets of a Pack. See [Assets and Packs](assets.md).

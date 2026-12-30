@@ -1174,9 +1174,10 @@ Roc_Step_Arg1 :: struct {
 	values: Roc_List(Roc_Step_Arg1_Values),
 	mouse: Roc_Step_Arg1_Pointer_Wheel,
 	window: Roc_Step_Arg1_Window,
+	close_asked: bool,
 }
 
-#assert(size_of(Roc_Step_Arg1) == (400 when ROC_POINTER_64 else 216))
+#assert(size_of(Roc_Step_Arg1) == (408 when ROC_POINTER_64 else 220))
 #assert(align_of(Roc_Step_Arg1) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg1, choices) == 0)
 #assert(size_of(type_of(Roc_Step_Arg1{}.choices)) == (24 when ROC_POINTER_64 else 12))
@@ -1208,6 +1209,8 @@ Roc_Step_Arg1 :: struct {
 #assert(size_of(type_of(Roc_Step_Arg1{}.mouse)) == 8)
 #assert(offset_of(Roc_Step_Arg1, window) == (392 when ROC_POINTER_64 else 208))
 #assert(size_of(type_of(Roc_Step_Arg1{}.window)) == 8)
+#assert(offset_of(Roc_Step_Arg1, close_asked) == (400 when ROC_POINTER_64 else 216))
+#assert(size_of(type_of(Roc_Step_Arg1{}.close_asked)) == 1)
 
 Roc_Step_Arg1_Choices_Tag :: enum u8 {
 	Cancelled = 0,
@@ -1813,6 +1816,7 @@ Roc_View :: struct {
 	environment: Roc_View_SmallScenes_Environment,
 	shadow: Roc_View_Shadow,
 	cursor: Roc_View_Cursor,
+	holds_close: bool,
 }
 
 #assert(size_of(Roc_View) == (344 when ROC_POINTER_64 else 240))
@@ -1839,6 +1843,8 @@ Roc_View :: struct {
 #assert(size_of(type_of(Roc_View{}.shadow)) == 24)
 #assert(offset_of(Roc_View, cursor) == (336 when ROC_POINTER_64 else 236))
 #assert(size_of(type_of(Roc_View{}.cursor)) == 1)
+#assert(offset_of(Roc_View, holds_close) == (337 when ROC_POINTER_64 else 237))
+#assert(size_of(type_of(Roc_View{}.holds_close)) == 1)
 
 Roc_View_Debug :: struct {
 	lines: Roc_List(Roc_View_Debug_Lines),

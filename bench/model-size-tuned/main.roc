@@ -104,6 +104,7 @@ view = |m| {
 		camera: Cam.look_at({ x: 0.0, y: 40.0, z: 30.0 }, { x: 0.0, y: 0.0, z: 0.0 }),
 		nodes,
 		cursor: Free,
+		holds_close: False,
 		environment: Environment.default,
 		shadow: Shadow.default,
 		debug: Debug.off,

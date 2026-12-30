@@ -156,7 +156,7 @@ A [Query] asks the host about the Colliders or the Draws. Put your Queries in
 | `ContactsOf` | each Collider that overlaps the owner's Collider | [`Query.contacts_of`][Query.contacts_of] |
 | `Raycast` | the nearest Collider along a ray | [`Query.ray`][Query.ray] or [`Query.ray_slot`][Query.ray_slot] |
 | `Overlap` | each Collider that a box or a sphere touches | [`Query.overlap`][Query.overlap] or [`Query.overlap_slot`][Query.overlap_slot] |
-| `DrawRay` | the nearest Draw along a ray | [`Query.draw_ray`][Query.draw_ray] or [`Query.draw_ray_slot`][Query.draw_ray_slot] |
+| `DrawRay` | the nearest Draw along a ray | [`Query.draw_ray`][Query.draw_ray] |
 
 Queries stay in world space, even for an owner inside a Group. Give a
 Query a world position. `Pose.compose` in `packages/linalg` gives the
@@ -196,7 +196,8 @@ The [QueryResults module][QueryResults module] reads the lists:
 - `QueryResults.overlaps(results, owner, slot)` gives the ids that the
   Overlap touched, in id order.
 - `QueryResults.draw_ray(results, owner)` gives the [RayHit] of a DrawRay in
-  slot 0, or `Err(Miss)`. `QueryResults.draw_ray_slot` takes a slot.
+  slot 0, or `Err(Miss)`. The hits of the other slots are in
+  `results.draw_rays`.
 - `results.contacts` is the list of [Contact]s.
 
 ## Contacts
@@ -253,7 +254,7 @@ instead, so an editor can select a wall, or a game can put a mark on any
 surface. It takes the same values as a Raycast:
 
 ```roc
-aim = Query.draw_ray(pick_owner, ray.origin, ray.dir, 1000.0)
+aim = Query.draw_ray({ owner: pick_owner, origin: ray.origin, dir: ray.dir, max_distance: 1000.0 })
 ```
 
 The next `step` reads the answer:
@@ -304,7 +305,6 @@ first `DrawRay` answers with its box, and the host logs its name.
 [Query.overlap]: https://pixelsprout.dev/projects/rocco/api/platform/Query/#Query.overlap
 [Query.overlap_slot]: https://pixelsprout.dev/projects/rocco/api/platform/Query/#Query.overlap_slot
 [Query.draw_ray]: https://pixelsprout.dev/projects/rocco/api/platform/Query/#Query.draw_ray
-[Query.draw_ray_slot]: https://pixelsprout.dev/projects/rocco/api/platform/Query/#Query.draw_ray_slot
 [QueryResults]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.QueryResults
 [QueryResults module]: https://pixelsprout.dev/projects/rocco/api/platform/QueryResults/
 [RayHit]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.RayHit

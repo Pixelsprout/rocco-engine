@@ -2,7 +2,8 @@ import Vocabulary exposing [Vec3]
 
 ## Builds the Queries that your game returns in `Scene.queries`. The owner is
 ## the draw id that a Query belongs to. The host skips the owner's own
-## Collider, and a DrawRay skips the owner's own Draw. Read the results in the next `step` with `QueryResults`.
+## Collider, and a DrawRay skips the owner's own Draw. Read the results in the
+## next `step` with `QueryResults`.
 Query := [].{
 
 	## Asks for each Contact that involves the owner's Collider.
@@ -30,13 +31,9 @@ Query := [].{
 
 	## Asks for the nearest Draw along `dir` within `max_distance`, in slot 0. It
 	## tests the triangles that the Scene shows, so the Draw needs no Collider.
-	draw_ray : U64, Vec3, Vec3, F32 -> Vocabulary.Query
-	draw_ray = |owner, origin, dir, max_distance| Query.draw_ray_slot(owner, 0, origin, dir, max_distance)
-
-	## The same as `draw_ray`, in a slot that you choose. Use a different slot
-	## for each DrawRay of one owner.
-	draw_ray_slot : U64, U32, Vec3, Vec3, F32 -> Vocabulary.Query
-	draw_ray_slot = |owner, slot, origin, dir, max_distance| DrawRay({ owner, slot, origin, dir, max_distance, exclude: [] })
+	## Build the `DrawRay` yourself to choose a slot or to exclude Draws.
+	draw_ray : { owner : U64, origin : Vec3, dir : Vec3, max_distance : F32 } -> Vocabulary.Query
+	draw_ray = |{ owner, origin, dir, max_distance }| DrawRay({ owner, slot: 0, origin, dir, max_distance, exclude: [] })
 }
 
 origin : Vec3
@@ -50,5 +47,4 @@ expect Query.ray(7, origin, down, 5.0) == Raycast({ owner: 7, slot: 0, origin, d
 expect Query.ray_slot(7, 2, origin, down, 5.0) == Raycast({ owner: 7, slot: 2, origin, dir: down, max_distance: 5.0, exclude: [] })
 expect Query.overlap(7, Sphere(2.0), origin) == Overlap({ owner: 7, slot: 0, shape: Sphere(2.0), pos: origin, exclude: [] })
 expect Query.overlap_slot(7, 3, Box(down), origin) == Overlap({ owner: 7, slot: 3, shape: Box(down), pos: origin, exclude: [] })
-expect Query.draw_ray(7, origin, down, 5.0) == DrawRay({ owner: 7, slot: 0, origin, dir: down, max_distance: 5.0, exclude: [] })
-expect Query.draw_ray_slot(7, 2, origin, down, 5.0) == DrawRay({ owner: 7, slot: 2, origin, dir: down, max_distance: 5.0, exclude: [] })
+expect Query.draw_ray({ owner: 7, origin, dir: down, max_distance: 5.0 }) == DrawRay({ owner: 7, slot: 0, origin, dir: down, max_distance: 5.0, exclude: [] })

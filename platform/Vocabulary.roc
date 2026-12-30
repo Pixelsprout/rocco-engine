@@ -280,9 +280,12 @@ Vocabulary := [].{
 	##   sent, in the order sent. `folder` is the path that the game sent.
 	## - `choices`: the answer to each `ChooseFolder` that ended since the
 	##   previous step.
+	## - `close_asked`: true if the person tried to close the window since the
+	##   previous step and `Scene.holds_close` kept it open. Return `Quit` to
+	##   close it. A web page never gets this.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), close_asked : Bool, held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
 	##
@@ -697,7 +700,12 @@ Vocabulary := [].{
 	##   computes. `Scene.empty` has `Debug.off`, which draws nothing.
 	## - `small_scenes`: the Small Scenes that Panels of `ui` show. `[]` draws
 	##   none.
-	Scene : { small_scenes : List(SmallScene), debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+	## - `holds_close`: while it is true, the window stays open when the person
+	##   closes it, and the next `step` gets `Input.close_asked`. A web page asks
+	##   its own "Leave site?" question instead. `Quit` and `Restart` do not
+	##   wait. Set it only while the player can lose something. `Scene.empty` has
+	##   false, so the window closes at once.
+	Scene : { small_scenes : List(SmallScene), debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, holds_close : Bool, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
 
 	## A 3D picture inside a Panel, such as an item in an inventory. A Panel with
 	## `image: SmallScene(id)` shows it. The host draws it to a texture of the

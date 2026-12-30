@@ -18,8 +18,8 @@ ROC_TYPE(Roc_Init, 16);
 ROC_TYPE(Roc_Launch, 92);
 ROC_TYPE(Roc_Str, 12);
 ROC_TYPE(Roc_List, 12);
-ROC_TYPE(Roc_Step_Arg1, 216);
-ROC_TYPE(Roc_Step_Arg2, 92);
+ROC_TYPE(Roc_Step_Arg1, 220);
+ROC_TYPE(Roc_Step_Arg2, 104);
 ROC_TYPE(Roc_View, 240);
 
 extern void roc_entrypoint_from_image(uint32_t entry, void *ops, void *ret, void *args, void *image, size_t image_len);

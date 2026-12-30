@@ -210,6 +210,8 @@ json_write_scene :: proc(b: ^strings.Builder, scene: ^Scene) {
 	json_write_list(b, scene.nodes, json_write_node)
 	json_key(b, "cursor")
 	json_write_tag(b, scene.cursor)
+	json_key(b, "holds_close")
+	strings.write_string(b, "true" if scene.holds_close else "false")
 	json_key(b, "environment")
 	json_write_environment(b, &scene.environment)
 	json_key(b, "shadow")

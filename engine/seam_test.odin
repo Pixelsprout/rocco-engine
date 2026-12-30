@@ -138,6 +138,7 @@ Fake_Game :: struct {
 	pressed_len:      int,
 	mouse:            [2]f32,
 	window:           [2]f32,
+	close_asked:      bool,
 	gamepads:         [GAMEPAD_SLOTS]Fake_Gamepad,
 	gamepads_len:     int,
 	pointer:          Fake_Pointer,
@@ -181,6 +182,7 @@ Fake_Game :: struct {
 	lights:           []Light,
 	speakers:         []Speaker,
 	cursor:           Cursor,
+	holds_close:      bool,
 	environment:      Environment,
 	commands_out:     int,
 	next_commands:    []Command,
@@ -330,6 +332,7 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	g_fake.pressed_len = copy(g_fake.pressed[:], input.pressed.elements[:input.pressed.length])
 	g_fake.mouse = {input.mouse.dx, input.mouse.dy}
 	g_fake.window = {input.window.width, input.window.height}
+	g_fake.close_asked = input.close_asked
 	g_fake.gamepads_len = int(input.gamepads.length)
 	for pad, i in input.gamepads.elements[:input.gamepads.length] {
 		fake := &g_fake.gamepads[i]
@@ -609,6 +612,7 @@ fake_view :: proc(model: rawptr) -> Scene {
 		camera = g_fake.camera,
 		nodes = roc_list_from_slice(nodes[:]),
 		cursor = g_fake.cursor,
+		holds_close = g_fake.holds_close,
 		environment = g_fake.environment,
 		queries = roc_list_from_slice(g_fake.queries),
 		ui = roc_list_from_slice(ui[:]),

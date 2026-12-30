@@ -14,7 +14,7 @@ QueryResults := [].{
 
 	## The hit of the owner's Raycast in `slot`, or `Miss`.
 	ray_slot : Vocabulary.QueryResults, U64, U32 -> Try(RayHit, [Miss])
-	ray_slot = |results, owner, slot| find_hit(results.rays, owner, slot)
+	ray_slot = |results, owner, slot| find_hit(results.rays, { owner, slot })
 
 	## The ids that the owner's Overlap in `slot` touched, in id order.
 	overlaps : Vocabulary.QueryResults, U64, U32 -> List(U64)
@@ -30,15 +30,11 @@ QueryResults := [].{
 
 	## The hit of the owner's DrawRay in slot 0, or `Miss`.
 	draw_ray : Vocabulary.QueryResults, U64 -> Try(RayHit, [Miss])
-	draw_ray = |results, owner| QueryResults.draw_ray_slot(results, owner, 0)
-
-	## The hit of the owner's DrawRay in `slot`, or `Miss`.
-	draw_ray_slot : Vocabulary.QueryResults, U64, U32 -> Try(RayHit, [Miss])
-	draw_ray_slot = |results, owner, slot| find_hit(results.draw_rays, owner, slot)
+	draw_ray = |results, owner| find_hit(results.draw_rays, { owner, slot: 0 })
 }
 
-find_hit : List(RayHit), U64, U32 -> Try(RayHit, [Miss])
-find_hit = |hits, owner, slot| match hits.find_first(|hit| hit.owner == owner and hit.slot == slot) {
+find_hit : List(RayHit), { owner : U64, slot : U32 } -> Try(RayHit, [Miss])
+find_hit = |hits, { owner, slot }| match hits.find_first(|hit| hit.owner == owner and hit.slot == slot) {
 	Ok(hit) => Ok(hit)
 	Err(NotFound) => Err(Miss)
 }
@@ -58,5 +54,4 @@ expect {
 	QueryResults.overlaps({ ..QueryResults.empty, overlaps: rows }, 7, 0) == [2, 6]
 }
 expect QueryResults.draw_ray({ ..QueryResults.empty, rays: [hit(7, 0)], draw_rays: [hit(3, 0), hit(7, 1), { ..hit(7, 0), id: 5 }] }, 7) == Ok({ ..hit(7, 0), id: 5 })
-expect QueryResults.draw_ray_slot({ ..QueryResults.empty, draw_rays: [hit(7, 0), hit(7, 1)] }, 7, 1) == Ok(hit(7, 1))
 expect QueryResults.draw_ray({ ..QueryResults.empty, rays: [hit(7, 0)] }, 7) == Err(Miss)
