@@ -98,7 +98,7 @@ Their module documents list exact messages.
 Walking uses all six rotated source collision boxes with a 0.3-metre margin.
 The free camera ignores these boxes.
 Selection sets one house Group and preserves its imported Draw colours.
-The outline uses the full selected Group union.
+The outline goes around the whole selected house, with its lanterns and ivy.
 
 ## Current settings and gates
 
@@ -137,7 +137,8 @@ The Prefab files in `assets/prefabs` belong to the author.
 Add, delete, move or rename any node there, in the Editor or by hand.
 The converter writes only a Prefab file that is missing, so it keeps every edit.
 [The preparation instructions](source/README-FOLIAGE.md#village-prefabs) say how to reset the Prefabs.
-The game finds a house by its `group` property, so keep that property.
+The game takes each Group with a `group` property as a house, so keep that property. The number can repeat.
+Each HouseA Group has its own walls, lamps, smoke and highlight. Its smoke rises from the node `HouseA/Prop_Chimney2`, so keep that name.
 `prefab/house_a` holds HouseA's two wall lanterns, their Lights and its ivy, so they move with HouseA.
 The barrels and crates beside HouseA are in `prefab/village_static`.
 The `mesh_info` Markers in `village.json` come from the meshes. If you change a mesh, update its Marker by hand.

@@ -3,7 +3,7 @@
 Status: implementation requires native operation validation.
 Hardware performance and human scene acceptance remain open.
 
-The capture uses the complete village, Group 20, all effects, and full density.
+The capture uses the complete village, HouseB selected, all effects, and full density.
 The full route requires 1920 by 1080 physical pixels.
 It uses X4 MSAA, 2048 shadow maps, and two cascades.
 It preserves the source tour, 75-degree lens, speed, hold, and all six waypoints.

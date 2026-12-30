@@ -247,6 +247,8 @@ Its Prefab nodes place `prefab/village_static` and `prefab/house_a` to `prefab/h
 Each `mesh_info` Marker keeps one mesh's kind, shader values, and source slot names and indices.
 The Prefabs hold all six source collision boxes, including rotations.
 Buildings A through D are Groups with a `group` property of 10, 20, 30, and 40.
+The property says that a Group is a building.
+The game makes a building's Group id from the id of its node, so two Groups can have one `group` value.
 A ray hit on a building's box selects that building's Group.
 Walking transforms the player into each box's local frame.
 It keeps the previous 0.3-metre margin.

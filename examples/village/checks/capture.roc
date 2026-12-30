@@ -59,7 +59,7 @@ check! = |args| {
 	Village.require(is_between(collision_b.x, { low: 4.2, high: 4.3 }) and is_near(collision_b.z, 5), "House B must stop the walk at x 4.2 to 4.3, z 5: ${Str.inspect(collision_b)}")?
 	Village.step!(game, { mouse: Moved({ dx: 392.6991, dy: 0 }) })?
 	Village.step!(game, { tap: ["Enter"] })?
-	house = Village.group(Village.scene!(game)?, 20)?
+	house = Village.group(Village.scene!(game)?, Village.houses.b)?
 	Village.require(house.get("selected") == Ok(JsonValue.Bool(Bool.True)), "The selected house must retain Group ancestry")?
 
 	view!(game, "walk")?
@@ -105,7 +105,7 @@ check! = |args| {
 			$views,
 			[
 				{ key: "collision_b", value: collision_b.json },
-				{ key: "selected_group", value: JsonValue.Int(20) },
+				{ key: "selected_group", value: JsonValue.Int(Village.houses.b) },
 				{ key: "collision_a", value: collision_a.json },
 				{ key: "free_camera", value: free_camera.get("eye") ?? JsonValue.Null },
 				{ key: "mouse_look", value: look },
