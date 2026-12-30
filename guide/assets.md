@@ -194,10 +194,9 @@ node that has it.
 
 ### Save a Prefab
 
-An editing tool can write the name and the Pose of a node back into the
-Prefab file.
-Send `SavePrefab` with the name of a loaded Prefab and a list of edits.
-This one moves a Group and leaves its name, rotation and scale alone:
+An editing tool can change the nodes of a Prefab and write them back into the
+Prefab file. Send `SavePrefab` with the name of a loaded Prefab and a list of
+edits. This one moves a Group and leaves its name, rotation and scale alone:
 
 ```roc
 SavePrefab({
@@ -206,26 +205,75 @@ SavePrefab({
 })
 ```
 
-`SetFields` works for a node of any kind. `id` is its local id, the last id of
-its Path. A `Set` Pose is local to the parent node. Only a Draw, a Group and a
-nested Prefab have a `scale` in the file, so the host writes none for the other
-kinds. A name can hold any text. The host writes it as a JSON string, and it
-does not check that another node has the same one. The host changes only those
-fields in `assets/prefabs/village.json`. The other nodes, the ids and the line
-layout stay as they are, so a diff shows only the edit.
+There are four edits. Each one names a node by its local id, the last id of its
+Path:
+
+- `SetFields` sets the name and the Pose of a node of any kind.
+- `AddNode` adds a node.
+- `DeleteNode(id)` deletes a node and all its children. If the file has no such
+  node, nothing happens.
+- `MoveNode` moves a node and its children to another parent, or to another
+  place in the same one.
+
+The host does the edits in list order, so an edit can name a node that an
+earlier one added. If one edit fails, the host writes none of them.
+
+The host changes only the text of the edits in
+`assets/prefabs/village.json`. The other nodes, the ids and the line layout stay
+as they are, so a diff shows only the edit.
+
+A `Set` Pose is local to the parent node. Only a Draw, a Group and a nested
+Prefab have a `scale` in the file, so the host writes none for the other kinds. A
+name can hold any text. The host writes it as a JSON string, and it does not
+check that another node has the same one.
 
 Send `Set` only for the fields that the person changed. The host reads the
 file from disk when it saves, and `Keep` leaves what is there, so a scale
 that someone else wrote in the meantime is not lost.
+
+An added node has the fields of a `PrefabNode`, with an `id` in the place of the
+Path. Your game makes the id, a random `U64` that no other node of the file
+uses. `parent` is `TopLevel` or `Under(id)` of a Group. `place` is `First`,
+`Last` or `After(id)` of another child of that parent. If the parent has no such
+child, the node goes last. This adds a Group with one barrel in it:
+
+```roc
+SavePrefab({
+	prefab: "prefab/village",
+	edits: [
+		AddNode({ node: { ..blank, id: yard, name: "Yard", kind: Group }, parent: TopLevel, place: Last }),
+		AddNode({ node: { ..blank, id: barrel, name: "Barrel", kind: barrel_draw }, parent: Under(yard), place: Last }),
+	],
+})
+```
+
+An added node has no children of its own, so add a Group first and then each
+child. The host writes the node in the layout of the file and leaves out each
+field that has its default value. The assets that a new node names load with
+the Prefab, and an asset that no node names any more unloads.
+
+`MoveNode` takes an `id`, a `parent` and a `place`. The Pose of the node keeps its
+numbers, which are then local to the new parent. If the node must stay where it
+is, send a `SetFields` with the new Pose in the same list.
 
 The next `step` gets the result in `Input.saves`, one entry for each
 `SavePrefab` in the order you sent them. Each entry has the `prefab` name and
 a `result`, which is `Saved` or `Failed(reason)`. The reasons are:
 
 - `NotLoaded`: no loaded Pack holds a Prefab of that name.
-- `UnknownNode(id)`: the Prefab has no node with that id.
+- `UnknownNode(id)`: a `SetFields` or a `MoveNode` names a node that the Prefab
+  does not have.
+- `UnknownParent({ id, parent })`: the node `id` cannot go under `parent`,
+  because the Prefab has no such node.
+- `NotGroup({ id, parent })`: `parent` is there, but it is not a Group.
+- `DuplicateId(id)`: an added node has the id of a node that is there.
+- `IntoItself({ id, parent })`: the Group `id` cannot move to `parent`, which is
+  the Group or a node in it.
+- `ContainsItself({ id, prefab })`: the added node `id` places `prefab`, which is
+  the saved Prefab or contains it, also through other Prefabs.
 - `NotFinite(id)`: a number for that node is NaN or infinite.
-- `BadPrefab(text)`: the file on disk cannot be read as a Prefab.
+- `BadPrefab(text)`: the file on disk cannot be read as a Prefab, or an added
+  node names an asset of the wrong kind.
 - `WriteFailed(text)`: the host could not write the file.
 - `NotSupported(text)`: a web build cannot save, and the host does not save
   a World.
