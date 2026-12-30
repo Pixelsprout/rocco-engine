@@ -109,8 +109,8 @@ Assets :: {
 	## The ids that take the focus, from left to right and then down.
 	focus_order : Assets, { assets : List(Editor.Asset), target : Target, ..shown } -> List(U64)
 	focus_order = |{ ids, query, .. } as model, { assets, .. } as shown| List.join([
-		if (model.placeable(shown) == Nothing) [] else [ids.place],
 		if (open_chosen(model, assets).is_empty()) [] else [ids.open],
+		if (model.placeable(shown) == Nothing) [] else [ids.place],
 		[ids.filter],
 		if (query == "") [] else [ids.clear],
 		[ids.grid],
@@ -547,10 +547,11 @@ head = |model, { chosen, shown, style }| {
 		[Widget.label(ui, "Assets")],
 	)
 	button = |id, label| buttons.tool({ id, label, look: Raised, theme: Button.field_corners(ui), focus })
-	# Open stays at one place, whether Place shows or not.
+	# Place comes last, so it is at one place with Open and without it. A second
+	# click there never opens a Prefab.
 	actions = List.join([
-		if (model.placeable(shown) == Nothing) [] else [button(model.ids.place, "Place")],
 		if (open_chosen(model, shown.assets).is_empty()) [] else [button(model.ids.open, "Open")],
+		if (model.placeable(shown) == Nothing) [] else [button(model.ids.place, "Place")],
 	])
 	room = shown.room.width - filter_width(shown.room.width) - 64.0 * actions.len().to_f32() - 110.0
 	about = match chosen {
@@ -977,7 +978,7 @@ expect {
 	(first_at(110.0), first_at(125.0)) == (Ok("prefab/house-100"), Ok("prefab/house-104"))
 }
 
-## The button places the chosen mesh or Prefab while the app has a place for it. The open Prefab, a missing name and a sound have no button. Enter and a double click still open.
+## The button places the chosen mesh or Prefab while the app has a place for it. The open Prefab, a missing name and a sound have no button. Enter and a double click still open. Place is at the end, so it stays at one place with Open and without it.
 expect {
 	open = yard.map(|asset| if (asset.name == "prefab/yard") { ..asset, state: Open } else asset)
 	with_target = { ..shown, assets: open, target: PrefabOpen }
@@ -985,7 +986,7 @@ expect {
 		{ model, focus, .. } = play(open, acts)
 		placed = { ..with_target, target }
 		{ commands, .. } = model.step({ context, shown: placed, input: still, results, events: [Clicked(ids.place)], focus, dt: 0.01 })
-		(model.placeable(placed), commands, model.focus_order(placed).contains(ids.place))
+		(model.placeable(placed), commands, model.focus_order(placed).keep_if(|id| [ids.open, ids.place].contains(id)))
 	}
 	cases = [
 		after([Click(105)], PrefabOpen),
@@ -995,6 +996,6 @@ expect {
 		after([Click(107)], PrefabOpen),
 		after([Click(102)], NoTarget),
 	]
-	nothing = (Nothing, [], False)
-	cases == [(Asset("prefab/tree"), [PlaceAsset("prefab/tree")], True), (Asset("mesh/Barrel"), [PlaceAsset("mesh/Barrel")], True), nothing, nothing, nothing, nothing]
+	nothing = (Nothing, [], [])
+	cases == [(Asset("prefab/tree"), [PlaceAsset("prefab/tree")], [ids.open, ids.place]), (Asset("mesh/Barrel"), [PlaceAsset("mesh/Barrel")], [ids.place]), nothing, nothing, nothing, nothing]
 }
