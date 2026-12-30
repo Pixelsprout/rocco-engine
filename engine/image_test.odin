@@ -1,6 +1,7 @@
 #+test
 package engine
 
+import "core:math"
 import "core:testing"
 
 // Writes the test image in frame memory.
@@ -143,6 +144,86 @@ test_texture_build_averages_mipmaps_in_linear_light :: proc(t: ^testing.T) {
 	want := [4]byte{188, 188, 188, 128}
 	for b, i in top {
 		testing.expect_value(t, b, want[i])
+	}
+}
+
+// Whether got is the nearest byte to the exact sRGB value of a linear value.
+// Between two bytes, f32 can round a tie to either one.
+@(private = "file")
+is_nearest_srgb8 :: proc(got: byte, linear: f64) -> bool {
+	encoded := linear * 12.92 if linear <= 0.0031308 else 1.055 * math.pow(linear, 1 / 2.4) - 0.055
+	return abs(encoded * 255 - f64(got)) < 0.5001
+}
+
+@(private = "file")
+exact_linear :: proc(v: byte) -> f64 {
+	c := f64(v) / 255
+	return c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
+}
+
+@(test)
+test_srgb_tables_give_the_exact_value_over_the_whole_range :: proc(t: ^testing.T) {
+	STEPS :: 1 << 20
+	tables: Srgb_Tables
+	srgb_tables_init(&tables)
+	differ := 0
+	for i in 0 ..= STEPS {
+		if !is_nearest_srgb8(srgb8_from_linear(&tables, f32(i) / STEPS), f64(i) / STEPS) { differ += 1 }
+	}
+	testing.expectf(t, differ == 0, "%v of %v values differ", differ, STEPS + 1)
+	for i in 0 ..< 256 {
+		testing.expect_value(t, srgb8_from_linear(&tables, tables.to_linear[i]), byte(i))
+	}
+}
+
+// Every pair of byte values, as 2 x 2 blocks of a 512 x 512 texture.
+@(test)
+test_texture_build_averages_every_pair_of_values_exactly :: proc(t: ^testing.T) {
+	rgba := make([]byte, 512 * 512 * 4, context.temp_allocator)
+	for y in 0 ..< 512 {
+		for x in 0 ..< 512 {
+			v := byte(x / 2) if (x + y) % 2 == 0 else byte(y / 2)
+			for k in 0 ..< 4 { rgba[(y * 512 + x) * 4 + k] = v }
+		}
+	}
+	for srgb in ([]bool{true, false}) {
+		tex := texture_build(512, 512, rgba, {mipmaps = true}, srgb, context.temp_allocator)
+		differ := 0
+		for y in 0 ..< 256 {
+			for x in 0 ..< 256 {
+				stored := byte((x + y + 1) / 2)
+				got := tex.levels[1].pixels[(y * 256 + x) * 4:][:4]
+				colour_ok := is_nearest_srgb8(got[0], (exact_linear(byte(x)) + exact_linear(byte(y))) / 2) if srgb else got[0] == stored
+				if !colour_ok || got[1] != got[0] || got[2] != got[0] || got[3] != stored { differ += 1 }
+			}
+		}
+		testing.expectf(t, differ == 0, "srgb %v: %v of 65536 pairs differ", srgb, differ)
+	}
+}
+
+@(test)
+test_texture_build_drops_the_last_texel_of_an_odd_side_and_repeats_a_single_one :: proc(t: ^testing.T) {
+	Case :: struct {
+		width, height: int,
+		values:        []byte,
+		want:          []byte,
+	}
+	cases := []Case {
+		{3, 1, {10, 20, 90}, {15}},
+		{1, 3, {10, 20, 90}, {15}},
+		{3, 3, {10, 20, 90, 30, 40, 90, 90, 90, 90}, {25}},
+		{4, 1, {10, 20, 30, 40}, {15, 35}},
+		{1, 4, {10, 20, 30, 40}, {15, 35}},
+	}
+	for c in cases {
+		rgba := make([]byte, len(c.values) * 4, context.temp_allocator)
+		for v, i in c.values {
+			for k in 0 ..< 4 { rgba[i * 4 + k] = v }
+		}
+		tex := texture_build(c.width, c.height, rgba, {mipmaps = true}, false, context.temp_allocator)
+		for v, i in tex.levels[1].pixels {
+			testing.expectf(t, v == c.want[i / 4], "%v x %v: byte %v is %v, want %v", c.width, c.height, i, v, c.want[i / 4])
+		}
 	}
 }
 
