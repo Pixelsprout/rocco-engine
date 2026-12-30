@@ -31,8 +31,9 @@ SceneParts : { settings : SceneSettings, ground : Vocabulary.Node, buildings : L
 
 # A Prefab that the village Prefab places. The game sends it as a Prefab Node,
 # inside its building's Group when `group` is not 0. `draws` holds its Draws
-# in its own space, for the Changes that stop them casting shadows.
-Placement : { id : U64, prefab : U32, group : U64, pos : Vec3, rot : Vocabulary.Quat, scale : Vec3, draws : List({ path : List(U64), draw : Vocabulary.Draw }) }
+# in its own space, for the Changes that stop them casting shadows. `lamps`
+# holds the Paths of its Lights, for the Changes that turn them off.
+Placement : { id : U64, prefab : U32, group : U64, pos : Vec3, rot : Vocabulary.Quat, scale : Vec3, draws : List({ path : List(U64), draw : Vocabulary.Draw }), lamps : List(List(U64)) }
 
 # What the game reads from the village Prefab besides the Draws it shades.
 # `buildings` holds the building Group ids. A ray that hits a box in `picks`
@@ -94,13 +95,20 @@ read_village = |manifest| {
 		|so_far, node| match node.node.kind {
 			Prefab(name) => {
 				(next, id) = so_far.ids.fresh()
-				draws = Prefab.world(manifest, { name, at: Prefab.identity }).keep_oks(
+				parts = Prefab.world(manifest, { name, at: Prefab.identity })
+				lamps = parts.keep_oks(
+					|part| match part.node.kind {
+						Light(_) => Ok(part.path)
+						_ => Err(NotALight)
+					},
+				)
+				draws = parts.keep_oks(
 					|inner| match inner.node.kind {
 						Draw(authored) => Ok({ path: inner.path, draw: { ..Draw.default, mesh: Mesh.resolve(manifest, authored.mesh), pos: inner.pos, rot: inner.rot, scale: inner.scale, tint: authored.tint, glow: authored.glow } })
 						_ => Err(NotADraw)
 					},
 				)
-				placement = { id, prefab: Mesh.resolve(manifest, name), group: group_of(node.path), pos: node.pos, rot: node.rot, scale: node.scale, draws }
+				placement = { id, prefab: Mesh.resolve(manifest, name), group: group_of(node.path), pos: node.pos, rot: node.rot, scale: node.scale, draws, lamps }
 				{ ids: next, placements: so_far.placements.append({ path: node.path, placement }) }
 			}
 			_ => so_far
@@ -329,12 +337,15 @@ field_group_id = 2
 group : U64, Bool -> { id : U64, pos : Vec3, rot : Vocabulary.Quat, selected : Bool }
 group = |id, selected| { id, pos: V.zero, rot: Quat.identity, selected }
 
-# The placed Prefabs of one building, or with 0 of no building. With shadow
-# casting off, a Change for each Draw stops it casting.
+# The placed Prefabs of one building, or with 0 of no building. With the lamps
+# off, a Change hides each Light. With shadow casting off, a Change for each
+# Draw stops it casting.
 prefab_nodes : Model, U64 -> List(Vocabulary.Node)
 prefab_nodes = |model, id| model.layout.placements.keep_if(|placement| placement.group == id).map(
 	|placement| {
-		changes = if (model.vegetation.casts_shadow) [] else placement.draws.map(|{ path, draw }| Replace(path, Draw({ ..draw, casts_shadow: Bool.False })))
+		dark = if (model.lighting.lamps) [] else placement.lamps.map(|path| Hide(path))
+		plain = if (model.vegetation.casts_shadow) [] else placement.draws.map(|{ path, draw }| Replace(path, Draw({ ..draw, casts_shadow: Bool.False })))
+		changes = List.join([dark, plain])
 		Prefab({ id: placement.id, prefab: placement.prefab, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes })
 	},
 )
@@ -471,7 +482,8 @@ reference_view = |model| if (!ready(model)) loading_view(model) else {
 	source = |id| model.prepared.source.keep_if(|placement| placement.group == id).map(|placement| Draw(Lighting.windows(Vegetation.draw(placement, model.vegetation), { asset: placement.asset, pack: village_pack, settings: model.lighting })))
 	identity = |id| { id, pos: V.zero, rot: Quat.identity, selected: model.selected == id }
 	casting = |draws| if (model.vegetation.casts_shadow) [] else draws.map(|{ path, draw }| Replace(path, Draw({ ..draw, casts_shadow: Bool.False })))
-	prefabs = |id| model.layout.placements.keep_if(|placement| placement.group == id).map(|placement| Prefab({ id: placement.id, prefab: placement.prefab, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: casting(placement.draws) }))
+	dark = |paths| if (model.lighting.lamps) [] else paths.map(|path| Hide(path))
+	prefabs = |id| model.layout.placements.keep_if(|placement| placement.group == id).map(|placement| Prefab({ id: placement.id, prefab: placement.prefab, pos: placement.pos, rot: placement.rot, scale: placement.scale, changes: List.join([dark(placement.lamps), casting(placement.draws)]) }))
 	buildings = model.layout.buildings.map(|id| Group(identity(id), List.join([prefabs(id), source(id)])))
 	nodes = List.join([[Lighting.ground(model.lighting)], buildings, prefabs(0), [Group(identity(1), source(0)), Group(identity(2), Vegetation.field_nodes(model.prepared, model.vegetation))], Lighting.nodes(model.lighting)])
 	environment = Lighting.environment(model.manifest, model.lighting)
@@ -676,6 +688,28 @@ expect {
 	}
 }
 
+## House A's Prefab holds its own lamps, and the root holds the other four. The
+## lamps switch takes out both.
+expect {
+	lamps = |settings| {
+		nodes = view({ ..ready_test_model, lighting: settings }).nodes
+		at_root = nodes.keep_oks(
+			|node| match node {
+				Light(Point(lamp)) => Ok(lamp.pos.z)
+				_ => Err(NotALamp)
+			},
+		)
+		house = nodes.join_map(
+			|node| match node {
+				Group(_, [Prefab(placed), ..]) => placed.changes
+				_ => []
+			},
+		)
+		{ at_root, house }
+	}
+	lamps(Lighting.default) == { at_root: [-16.279999, -16.279999, 3.9499998, 6.0499997], house: [] } and lamps(Lighting.compare(Lighting.default, "lamps")) == { at_root: [], house: [Hide([23])] }
+}
+
 ## The village Pack holds every mesh, so each leaf and window slot names it.
 expect {
 	slots = view(ready_test_model).nodes.join_map(
@@ -813,6 +847,7 @@ village_manifest_with = |{ pos, rot, scale }| [
 		content: Prefab([
 			fake_node({ path: [21], name: "HouseA/Prop_Chimney2", kind: fake_draw("mesh/Prop_Chimney"), pos: { x: -6.0, y: 5.0, z: 2.0 } }),
 			fake_node({ path: [22], name: "Collider 10", kind: Collider(Box({ x: 3.0, y: 3.0, z: 2.0 })), pos: { x: -6.4, y: 3.0, z: 1.0 } }),
+			fake_node({ path: [23], name: "Lamp 1", kind: Light(Point({ pos: V.zero, color: unit_rgb, range: 6.0 })), pos: { x: -3.28, y: 3.1, z: 2.05 } }),
 		]),
 	},
 	{ ..plain_entry, name: "mesh/CommonTree_1", id: 41 },

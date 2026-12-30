@@ -28,6 +28,29 @@ class WritePrefabs(unittest.TestCase):
     def files(self):
         return {path.name: path.read_text(encoding='utf-8') for path in prepare.PREFAB_DIR.glob('*.json')}
 
+    def test_house_a_holds_its_lanterns_lamps_and_ivy(self):
+        self.write()
+        house = nodes_by_name('house_a.json')
+        fittings = {name: [round(value, 3) for value in node['pos']] for name, node in house.items() if not name.startswith(('HouseA/', 'Collider'))}
+        self.assertEqual(fittings, {
+            'Lantern_Wall2': [-4.28, 2.35, 2.05],
+            'Lantern_Wall3': [-4.28, 2.35, -0.05],
+            'Prop_Vine62': [-4.28, 5.6, 2.9],
+            'Prop_Vine22': [-4.28, 2.9, -1.6],
+            'Lamp 1': [-3.28, 3.1, 2.05],
+            'Lamp 2': [-3.28, 3.1, -0.05],
+        })
+        for name in ('Lamp 1', 'Lamp 2'):
+            self.assertEqual(house[name]['light'], {'point': {'color': [2.2, 0.8648709, 0.2343863], 'range': 6.0}})
+        static = nodes_by_name('village_static.json')
+        self.assertFalse(fittings.keys() & static.keys())
+        beside = {'Props/Barrel2', 'Props/Barrel3', 'Props/Crate_Wooden2', 'Props/Crate_Wooden3', 'Lantern_Wall4', 'Lantern_Wall6'}
+        self.assertLessEqual(beside, static.keys())
+
+    def test_the_manifest_gives_each_placement_the_group_of_its_path(self):
+        wrong = [row['name'] for row in self.manifest['placements'] if row['group'] != prepare.building_of(row['name'])]
+        self.assertEqual(wrong, [])
+
     def test_an_edited_house_keeps_its_placement(self):
         village = prepare.PREFAB_DIR / 'village.json'
         group = '"properties": [{"name": "group", "i64": 10}], "group": {}'
@@ -89,6 +112,10 @@ class WritePrefabs(unittest.TestCase):
             validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
         self.write()
         self.assertEqual(self.files(), before)
+
+
+def nodes_by_name(file):
+    return {node['name']: node for node in json.loads((prepare.PREFAB_DIR / file).read_text(encoding='utf-8'))['nodes']}
 
 
 def drop_field(text, name, field):
