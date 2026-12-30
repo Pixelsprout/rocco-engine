@@ -86,7 +86,7 @@ evidence_limit = 1048576
 
 archive_inputs = ["sokol-odin", "miniaudio", "scripts/macos/", "scripts/miniaudio/"]
 
-link_inputs = List.join([archive_inputs, ["engine/", "platform/", "glue", "clay", "scripts/build.roc"]])
+link_inputs = List.join([archive_inputs, ["engine/", "platform/", "glue", "clay", "scripts/build.roc", "scripts/HostStamp.roc"]])
 
 ci_targets = ["darwin_arm64", "linux_amd64", "windows_amd64"]
 
@@ -411,6 +411,7 @@ expect {
 		\\platform roc: ${on_mac(["platform/main.roc"])}
 		\\submodule: ${on_mac(["sokol-odin"])}
 		\\build script: ${on_mac(["scripts/build.roc"])}
+		\\host stamp: ${on_mac(["scripts/HostStamp.roc"])}
 		\\miniaudio script: ${on_mac(["scripts/miniaudio/miniaudio.c"])}
 		\\package: ${on_mac(["packages/ui/main.roc"])}
 		\\editor: ${on_mac(["editor/Shell.roc"])}
@@ -424,6 +425,7 @@ expect {
 		\\platform roc: [LintRoc, LinkGame(KeepArchives)]
 		\\submodule: [LinkGame(RebuildArchives)]
 		\\build script: [LintRoc, LinkGame(KeepArchives)]
+		\\host stamp: [LintRoc, LinkGame(KeepArchives)]
 		\\miniaudio script: [LinkGame(RebuildArchives)]
 		\\package: [LintRoc, TestPackages]
 		\\editor: [LintRoc, TestPackages]
