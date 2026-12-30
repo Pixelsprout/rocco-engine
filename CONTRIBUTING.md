@@ -42,7 +42,7 @@ build of the same tag can report another commit and compile differently.
 `~/tools`, and `sh scripts/toolchain.sh check` compares them with `PATH`.
 
 On macOS, `roc scripts/tools.roc worktree setup` fills the submodules and
-builds the sokol and miniaudio archives and the debug inputs. It also puts
+builds the sokol and miniaudio archives and the local inputs. It also puts
 the pinned `sokol-shdc` in your cache, where the builds find it. Run it again
 after a pull that moves a submodule pin. `roc scripts/tools.roc worktree new
 <path> <branch>` fetches origin, adds a git worktree on a new branch from
@@ -149,8 +149,8 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | Command | When | What it runs |
 |---|---|---|
 | `glue` | When `platform/main.roc` changes. | `roc glue --no-cache glue/OdinGlue.roc ./engine platform/main.roc` |
-| `host` | When `engine/` changes. | `odin build engine -build-mode:static -debug -define:ROCCO_TRACK_ALLOC=true -vet -strict-style` into `platform/targets/<target>/`. With `--release`, it uses `-o:speed` and drops `-debug` and `ROCCO_TRACK_ALLOC`. `--release --track-alloc` keeps `ROCCO_TRACK_ALLOC`, which turns on the host tracking allocator and its leak report at exit. `--spans` and `--release --spans` add `-define:ROCCO_SPANS=true`, which turns on the Span timers. The step deletes the old library first. |
-| `inputs` | Once, and after a sokol, Clay, miniaudio or SDK update. | Copies the debug sokol archives, Clay's `clay.a` and the debug miniaudio archive into `platform/targets/<target>/`. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
+| `host` | When `engine/` changes. | `odin build engine -build-mode:static -debug -o:speed -define:ROCCO_TRACK_ALLOC=true -vet -strict-style` into `platform/targets/<target>/`. `--debug` and `--release` build another host. See "The host modes". `--release --track-alloc` adds `ROCCO_TRACK_ALLOC` to a release host. `--spans`, also after `--debug` or `--release`, adds `-define:ROCCO_SPANS=true`, which turns on the Span timers. The step keeps the library if no input changed since the last build. Otherwise it deletes the old library first. |
+| `inputs` | Once, and after a sokol, Clay, miniaudio or SDK update. | Copies the debug sokol archives, Clay's `clay.a` and the debug miniaudio archive into `platform/targets/<target>/`. `--debug` copies the same archives. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
 | `game <name>` | When anything changes. | `roc build` in `examples/<name>/`. The binary takes the name of the last folder, so `game tutorial/01-window` writes `examples/tutorial/01-window/01-window.bin`. |
 | `editor` | When the Editor changes. | `roc build` in `editor/app/`, after it builds the outline shader with `sokol-shdc`. See [the Editor's README](editor/app/README.md). |
 | `shaders` | When a file in `engine/shaders/` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin`, `engine/shader_particles.odin` and `engine/shader_debug_lines.odin`. Then `scripts/SokolShdc.roc` moves the GL storage buffers of the clustered sources to bindings 0 to 2. It runs the `sokol-shdc` in `ROCCO_SHDC`, or the one on `PATH`, or else the pinned one, and skips if the download fails. If a step fails, all files keep their old bytes. CI runs it on each OS and fails if a file changes. |
@@ -160,16 +160,12 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | `docs` | When a guide page, a region in its source or a `##` comment changes. | `roc docs` for `platform/main.roc`, `packages/linalg`, `packages/mesh`, `packages/ui`, `packages/camera`, `packages/collide`, `packages/controller` and `packages/stream`, each into `build/docs/<name>/`. It fails if an item in the API pages has no `##` comment. Then it copies each region into the `guide/` pages. With `--check`, it writes no guide page and fails if a page differs from its source. See "Docs". |
 | `target` | When a check script runs. | Prints `target=`, `suffix=` and `host_lib=` lines for this machine. `roc scripts/tools.roc alloc-check` and `roc scripts/tools.roc host-check` read them. |
 | `bench <game>[,<game>...] [n...] [--windowed]` | To measure one or more bench games. | `host --release --spans`, `inputs --release` and `roc build` in each `bench/<game>/`. Then it runs one sweep over N from 64 to 16,384 in powers of two, or only the N given, with all games and N in one shuffled order. See "Benchmarks". A Spans host stops any run without `ROCCO_SPANS_CSV` and `ROCCO_EXIT_AFTER_FRAMES`, so run `all` again before you run the examples. |
-| `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`, then `editor`. With `--release`, it passes `--release` to `host` and `inputs`. |
-
-Use debug for local work. Use `--release` for CI and the bundle, so CI tests
-the files that ship. `platform/main.roc` names the sokol archives with no
-mode, so it links the mode that `inputs` copied last. Run `host` and `inputs`
-with the same mode.
+| `all` | From a fresh checkout. | `glue`, `font-table`, `host`, `inputs`, `game cards`, `game entity-game`, `game pong`, `game bridge-echo`, `game glow`, `game mask`, `game widgets`, then `game` for each tutorial chapter, such as `game tutorial/01-window`, then `editor`. It passes `--debug` or `--release` to `host` and `inputs`. |
 
 The script stops at the first step that fails. After a change, run `glue`,
-`host` and `game` in that order. Each tool consumes the previous one's output
-and cannot tell whether that output is stale.
+`host` and `game` in that order. Only `host` can tell whether its inputs
+changed. Each other step always runs, and it cannot tell whether the output of
+the step before it is stale.
 
 `roc test scripts/build.roc` runs the script's tests. `roc test
 scripts/Keys.roc` runs only the tests of the Key generator. `roc test
@@ -318,7 +314,8 @@ check. Each count records what the game makes today. None is a target. The games
 stay in plain Roc, so a change that moves a count updates the table in
 `scripts/AllocCheck.roc`, and its commit says why. The check rebuilds the host with
 `host --release --track-alloc` and fails on a `LEAK` or `BAD Free` line. It
-leaves that host in place, so run `host` again after it. Run `inputs`
+leaves that host in place, so run `host` again after it. That run builds the host,
+because its flags differ. Run `inputs`
 first. Each game opens a window. Do not type into it during the check,
 because a key press allocates the `Input` lists.
 
@@ -473,8 +470,8 @@ archives and the miniaudio archive. Then it runs the `all` command of the build 
 each game under `xvfb-run` with software GL and `ROCCO_EXIT_AFTER_FRAMES=120`.
 Each run passes on exit code 0 and one `Frame Count: 120` line. Then it runs
 the Bridge check, the host check and `bench/check.sh`. The script builds
-the debug and the release sokol archives. `./scripts/linux/check.sh --release` checks the
-release build.
+the debug and the release sokol archives. The script checks the local build.
+`./scripts/linux/check.sh --release` checks the release build.
 
 The first run builds the Docker image. On Apple silicon, Docker emulates
 x86_64, so that first run takes several minutes. Later runs take about 15
@@ -565,6 +562,64 @@ a change to the `Model` type, restart the game.
 The host calls `launch` once per process, before the window opens. Hot reload
 does not call it again. After a change to `launch`, restart the game.
 
+### The host modes
+
+`host`, `inputs` and `all` take a mode:
+
+| Mode | Flag | Odin flags | Leak report | sokol and miniaudio archives | Use it for |
+|---|---|---|---|---|---|
+| local | none | `-debug -o:speed` | yes | debug, with sokol's validation layer | Daily work, on a game or on the engine. |
+| debug | `--debug` | `-debug` | yes | debug, the same files as local | Work in a debugger. |
+| release | `--release` | `-o:speed` | only with `--track-alloc` | release | CI and the bundle, so CI tests the files that ship. |
+
+The first line that `host` and `inputs` print names the mode.
+
+A local host loads and draws as fast as a release host. On an Apple M5 its
+build takes 12 to 18 seconds. A debug host builds in about 1 second. It loads the
+village about ten times slower and needs about five times the CPU time per
+Frame. With `-o:size`, a build is about 3 seconds shorter, but each Frame of the
+village takes about 20% more CPU time. So the local host uses `-o:speed`.
+`-debug` also sets `ODIN_DEBUG`, so a local host logs a typed id that is
+too high, as a debug host does.
+
+`platform/main.roc` names the sokol archives with no mode, so it links the mode
+that `inputs` copied last. Run `host` and `inputs` with the same mode. `web-host`
+has no local mode: it builds a debug host, or a release host with `--release`.
+
+`host` records the inputs of each build in `build/host/<target>.stamp`:
+
+- the Odin command with its flags
+- the version, the root and the program file of Odin
+- the library that the build wrote
+- the SHA-256 of each file that Odin read, and of each other source file in the
+  same folders. These include the generated files, the sokol and Clay bindings,
+  the `#load` files and Odin's own core library.
+
+If they are all the same, `host` keeps the library. A change to an engine test
+is not a change to the host. If a file changes during the build, or Odin's list
+of files cannot be read, `host` writes no stamp and the next run builds again.
+To force a build, delete the library.
+
+### Step through the host in a debugger
+
+Use the debug host. In a local host, the debugger finds the lines but most
+variables are optimised away.
+
+On macOS, the link that Roc does drops the debug map. In a game that
+`build.roc` linked, `lldb` knows the names of the procedures but no source
+lines. Link the game again with Apple's linker:
+
+```sh
+roc scripts/build.roc host --debug
+roc scripts/build.roc inputs --debug
+cd examples/pong
+roc build --target=arm64mac --keep-temp --output=./pong.bin main.roc   # prints a temporary directory
+xcrun --sdk macosx clang -arch arm64 <temporary directory>/*.o ../../platform/targets/arm64mac/*.a \
+  -framework Cocoa -framework QuartzCore -framework Metal -framework MetalKit \
+  -framework GameController -framework Security -o pong-debug.bin
+lldb ./pong-debug.bin
+```
+
 ## Layout
 
 | Path | Contents |
@@ -654,6 +709,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `bench/roc-heap/` | The Roc heap micro benchmark: alloc and free pairs and realloc lists through the Roc heap hooks. `odin run bench/roc-heap -o:speed -out:build/roc-heap` runs it. |
 | `scripts/build.roc` | The build script. Its `target` command gives the check scripts the Roc target, binary suffix and host library. |
 | `scripts/Keys.roc` | The Key generator. `build.roc` imports it to write `platform/Key.roc`. |
+| `scripts/HostStamp.roc` | The record of the inputs of a host build. `build.roc` imports it to skip a build that would change nothing. |
 | `scripts/FontTable.roc` | The font table generator. `build.roc` imports it to write `packages/ui/Font.roc`. |
 | `scripts/Regions.roc` | The region copy. `build.roc` imports it to copy each region into the `guide/` pages. |
 | `scripts/DocCheck.roc` | The missing-comment check. `build.roc` imports it to find each API item with no `##` comment. |
