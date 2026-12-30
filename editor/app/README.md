@@ -78,15 +78,15 @@ matches.
    such text never applies. See [Type a rotation](#type-a-rotation).
 5. **Local** in the capsule makes the Move steps and the axis lines follow
    the node's rotation. Click it to change to **World**, which keeps them
-   on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
-   **Whole village** moves it back. The button has the kind of the selected node, such
-   as **Frame Light**.
+   on the axes of the open Prefab. **Frame Group** moves the camera to the
+   Group, and **Whole village** moves it back. The button has the kind of the
+   selected node, such as **Frame Light**.
 6. Select another node to see HouseA without its outline. Its edits stay in
    the preview. A Light, a Collider, a Speaker or a Marker has no outline, and its
    axis lines show where it is. Tab moves the keys from the Tree to the card.
 7. Select HouseA and click **Open source Prefab** to inspect the original
-   `prefab/house_a` by itself. The **Prefab** menu opens each
-   Prefab that the village uses with no selection. The windows belong to the village.
+   `prefab/house_a` by itself. The **Prefab** menu opens each Prefab that the
+   village uses with no selection. The windows belong to the village.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 

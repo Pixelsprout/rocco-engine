@@ -209,10 +209,10 @@ SavePrefab({
 `SetFields` works for a node of any kind. `id` is its local id, the last id of
 its Path. A `Set` Pose is local to the parent node. Only a Draw, a Group and a
 nested Prefab have a `scale` in the file, so the host writes none for the other
-kinds. A name can hold any text. The host writes it as a JSON
-string, and it does not check that another node has the same one. The host changes only those fields in
-`assets/prefabs/village.json`. The other nodes, the ids and the line layout
-stay as they are, so a diff shows only the edit.
+kinds. A name can hold any text. The host writes it as a JSON string, and it
+does not check that another node has the same one. The host changes only those
+fields in `assets/prefabs/village.json`. The other nodes, the ids and the line
+layout stay as they are, so a diff shows only the edit.
 
 Send `Set` only for the fields that the person changed. The host reads the
 file from disk when it saves, and `Keep` leaves what is there, so a scale
