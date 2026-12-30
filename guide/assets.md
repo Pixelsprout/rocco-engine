@@ -66,6 +66,13 @@ Packs you have asked for, and send each `Load` once. If you send an
 `Unload` for a loading Pack, the host cancels the Load, and `loaded` never
 comes for it. A later `Load` of the same name starts again.
 
+The host reports no progress inside a `Load`. If a loading screen must count
+the assets, give each asset a Pack of its own and count the `loaded` calls.
+Send all those Loads in one step. The host then reads and decodes several
+assets at the same time. If you wait for each `loaded` before you send the next
+`Load`, most of the host's worker threads have nothing to do. The
+[village example](../examples/village/main.roc) loads its 93 meshes this way.
+
 The Manifest holds each name that the `Load` asked for, in the order asked,
 with its id. If the `Load` names a Prefab, the Manifest then holds each
 asset and Prefab that the Prefab names. See [Prefabs](#prefabs). `loaded`

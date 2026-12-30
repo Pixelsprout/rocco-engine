@@ -40,7 +40,7 @@ Placement : { id : U64, prefab : U32, group : U64, pos : Vec3, rot : Vocabulary.
 # selects that box's building.
 Layout : { buildings : List(U64), placements : List(Placement), boxes : List({ pos : Vec3, rot : Vocabulary.Quat, half : Vec3 }), picks : List({ collider : U64, group : U64 }), chimneys : List({ id : U64, pos : Vec3, rot : Vocabulary.Quat, scale : Vec3 }) }
 
-Model : { manifest : Manifest, requested : List(Str), loaded_packs : List(Str), meshes : List(Str), lighting : Lighting.Settings, effects : Effects.Settings, seed : U64, eye : Vec3, yaw : F32, pitch : F32, mode : [Walk, Free, Hero, Tour, Square], time : F32, route_i : U64, selected : U64, captured : Bool, vegetation : Vegetation.Settings, layout : Layout, prepared : Vegetation.Prepared, shadow : Vocabulary.Shadow, parts : [Unbuilt, Built(SceneParts)], capture : Capture.State }
+Model : { manifest : Manifest, loaded_packs : List(Str), meshes : List(Str), lighting : Lighting.Settings, effects : Effects.Settings, seed : U64, eye : Vec3, yaw : F32, pitch : F32, mode : [Walk, Free, Hero, Tour, Square], time : F32, route_i : U64, selected : U64, captured : Bool, vegetation : Vegetation.Settings, layout : Layout, prepared : Vegetation.Prepared, shadow : Vocabulary.Shadow, parts : [Unbuilt, Built(SceneParts)], capture : Capture.State }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| {
@@ -50,7 +50,10 @@ launch = |config| {
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |config| { model: { manifest: [], requested: [], loaded_packs: [], meshes: config.assets.keep_if(|name| name.starts_with("mesh/")), lighting: Lighting.default, effects: Effects.default, seed: config.seed, eye: { x: 0.0, y: 1.7, z: 17.0 }, yaw: 0.0, pitch: 0.0, mode: Hero, time: 0.0, route_i: 0, selected: 0, captured: Bool.False, vegetation: config.args.fold(Vegetation.default, |settings, arg| Vegetation.configure(settings, arg.drop_prefix("--"))), layout: empty_layout, prepared: Vegetation.empty, shadow: Quality.appearance(config.args), parts: Unbuilt, capture: Capture.start(config.args) }, commands: [] }
+init = |config| {
+	model = { manifest: [], loaded_packs: [], meshes: config.assets.keep_if(|name| name.starts_with("mesh/")), lighting: Lighting.default, effects: Effects.default, seed: config.seed, eye: { x: 0.0, y: 1.7, z: 17.0 }, yaw: 0.0, pitch: 0.0, mode: Hero, time: 0.0, route_i: 0, selected: 0, captured: Bool.False, vegetation: config.args.fold(Vegetation.default, |settings, arg| Vegetation.configure(settings, arg.drop_prefix("--"))), layout: empty_layout, prepared: Vegetation.empty, shadow: Quality.appearance(config.args), parts: Unbuilt, capture: Capture.start(config.args) }
+	{ model, commands: requests(model).map(|request| Load(request)) }
+}
 
 loaded : Model, Str, Manifest -> Model
 loaded = |model, pack, manifest| {
@@ -152,10 +155,7 @@ set_view = |model, name| match name {
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
 	if !ready(model) {
-		if (Key.pressed(input, Escape)) { model, commands: [Quit] } else match next_request(model) {
-			Ok(request) => { model: { ..model, requested: model.requested.append(request.pack) }, commands: [Load({ pack: request.pack, assets: request.assets })] }
-			Err(_) => { model, commands: [] }
-		}
+		{ model, commands: if (Key.pressed(input, Escape)) [Quit] else [] }
 	} else if model.capture.enabled {
 		if (Key.pressed(input, Escape)) { model, commands: [Capture.marker(model.capture, "aborted", model.route_i), Quit] } else capture_step(model, dt)
 	} else {
@@ -417,15 +417,11 @@ expect {
 ready : Model -> Bool
 ready = |model| requests(model).all(|request| model.loaded_packs.contains(request.pack)) and expected_assets.all(|asset| model.manifest.any(|entry| entry.name == asset and entry.id != 0)) and model.manifest.all(|entry| entry.id != 0)
 
-# A Load's loaded fires once its whole closure is in, and the host gives no
-# progress. One Pack per mesh, one at a time, lets the loading screen count
-# the meshes; the village Pack then finds its meshes loaded.
+# The host gives no progress within a Load, so each mesh is its own Pack and
+# the loading screen counts them. The village Pack goes after the meshes and
+# shares them.
 requests : Model -> List({ pack : Str, assets : List(Str) })
 requests = |model| List.join([model.meshes.map(|asset| { pack: asset, assets: [asset] }), [{ pack: village_pack, assets: [village_name] }, { pack: "lighting", assets: Lighting.assets }, { pack: "village-vegetation", assets: Vegetation.assets }, { pack: "effects", assets: Effects.assets }]])
-
-# The next Pack to ask for, once the last one has loaded. Each Load goes once.
-next_request : Model -> Try({ pack : Str, assets : List(Str) }, [NotFound, Waiting])
-next_request = |model| if (model.requested.any(|pack| !model.loaded_packs.contains(pack))) Err(Waiting) else requests(model).find_first(|request| !model.requested.contains(request.pack))
 
 expected_assets : List(Str)
 expected_assets = List.join([[village_name], Lighting.assets, Vegetation.assets.keep_if(|asset| !Lighting.assets.contains(asset)), Effects.assets])
@@ -810,17 +806,17 @@ expect {
 	slots == [{ pack: "village", asset: "mesh/Window_Wide_Round1" }, { pack: "village", asset: "mesh/CommonTree_1" }]
 }
 
-## Each mesh in the Config loads as its own Pack, one per step, and the
-## village Pack loads only after every mesh Pack.
+## init sends every Load at once: each mesh in the Config as its own Pack, then
+## the village Pack, which shares them.
 expect {
 	config = { ..Config.empty, assets: ["image/village_dust", "mesh/Barrel", "mesh/Bench", "prefab/village", "sky/village"] }
-	loads_sent(init(config).model, 16) == [
-		{ pack: "mesh/Barrel", assets: ["mesh/Barrel"] },
-		{ pack: "mesh/Bench", assets: ["mesh/Bench"] },
-		{ pack: village_pack, assets: [village_name] },
-		{ pack: "lighting", assets: Lighting.assets },
-		{ pack: "village-vegetation", assets: Vegetation.assets },
-		{ pack: "effects", assets: Effects.assets },
+	init(config).commands == [
+		Load({ pack: "mesh/Barrel", assets: ["mesh/Barrel"] }),
+		Load({ pack: "mesh/Bench", assets: ["mesh/Bench"] }),
+		Load({ pack: village_pack, assets: [village_name] }),
+		Load({ pack: "lighting", assets: Lighting.assets }),
+		Load({ pack: "village-vegetation", assets: Vegetation.assets }),
+		Load({ pack: "effects", assets: Effects.assets }),
 	]
 }
 
@@ -833,25 +829,43 @@ expect {
 	ready(twice) and view(twice) == view(once)
 }
 
-## A step while a Load is in flight sends nothing, so each Load goes once.
+## A step before the village is ready sends nothing, so each Load goes once.
 expect {
 	config = { ..Config.empty, assets: ["mesh/Barrel", "mesh/Bench"] }
-	first = step(init(config).model, Input.empty, QueryResults.empty, 1.0 / 120.0)
-	waiting = step(first.model, Input.empty, QueryResults.empty, 1.0 / 120.0)
-	arrived = step(loaded(waiting.model, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 4 }]), Input.empty, QueryResults.empty, 1.0 / 120.0)
-	first.commands == [Load({ pack: "mesh/Barrel", assets: ["mesh/Barrel"] })] and waiting.commands.is_empty() and arrived.commands == [Load({ pack: "mesh/Bench", assets: ["mesh/Bench"] })]
+	arrived = loaded(init(config).model, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 4 }])
+	[init(config).model, arrived].all(|model| step(model, Input.empty, QueryResults.empty, 1.0 / 120.0).commands.is_empty())
 }
 
-# Steps the model up to `steps` times. Each Load gets its assets back with
-# id 4 before the next step.
-loads_sent : Model, U64 -> List({ pack : Str, assets : List(Str) })
-loads_sent = |model, steps| if (steps == 0) [] else {
-	sent = step(model, Input.empty, QueryResults.empty, 1.0 / 120.0)
-	match sent.commands {
-		[Load(load)] => List.join([[load], loads_sent(loaded(sent.model, load.pack, load.assets.map(|name| { ..plain_entry, name, id: 4 })), steps - 1)])
-		_ => []
-	}
+## The loading screen counts each mesh as its Pack arrives.
+expect {
+	start = init({ ..Config.empty, assets: ["mesh/Barrel", "mesh/Bench"] }).model
+	barrel = loaded(start, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 4 }])
+	bench = loaded(barrel, "mesh/Bench", [{ ..plain_entry, name: "mesh/Bench", id: 5 }])
+	total = (2 + expected_assets.len()).to_str()
+	[start, barrel, bench].map(loading_texts) == [["Loading village", "0 / ${total} assets"], ["Loading village", "1 / ${total} assets"], ["Loading village", "2 / ${total} assets"]]
 }
+
+## A mesh that did not load shows the error, and later Packs keep it.
+expect {
+	start = init({ ..Config.empty, assets: ["mesh/Barrel", "mesh/Bench"] }).model
+	failed = loaded(start, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 0 }])
+	later = loaded(failed, "mesh/Bench", [{ ..plain_entry, name: "mesh/Bench", id: 5 }])
+	[failed, later].all(|model| loading_texts(model) == ["Village could not load", "Read the host log. Press Escape to exit."])
+}
+
+# The lines of the loading screen.
+loading_texts : Model -> List(Str)
+loading_texts = |model| view(model).ui.join_map(
+	|element| match element {
+		Panel(_, children) => children.keep_oks(
+			|child| match child {
+				Text(label) => Ok(label.str)
+				_ => Err(NotText)
+			},
+		)
+		_ => []
+	},
+)
 
 # House A in the cut-down village.
 test_house : U64
