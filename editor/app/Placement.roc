@@ -18,13 +18,17 @@ Placement :: { spacing : F32 }.{
 
 	step : Placement, { context : Editor.Context, input : List(Widget.Event) } -> Editor.Output(Placement, {})
 	step = |model, { context, input }| {
-		next = grids.fold(model, |current, grid| if (input.contains(Clicked(grid.id))) { spacing: grid.size } else current)
+		next = grids.fold(model, |current, each| if (input.contains(Clicked(each.id))) { spacing: each.size } else current)
 		commands = match Editor.selected_node(context) {
 			Ok(node) if input.contains(Clicked(PanelId.snap)) => [SetPosition(node.path, target(node.pos, next.spacing))]
 			_ => []
 		}
 		{ model: next, commands }
 	}
+
+	## The grid of the guide, of Snap and of a snapped Handle.
+	grid : Placement -> F32
+	grid = |{ spacing }| spacing
 
 	Control : { id : U64, title : Str, state : [Highlighted, Normal] }
 	View : { grids : List(Control), snap : [NoSnap, Snap(Control)], nodes : List(Node), lines : List(DebugLine) }
@@ -33,10 +37,10 @@ Placement :: { spacing : F32 }.{
 	view = |model, context| {
 		spacing = model.spacing
 		options = grids.map(
-			|grid| {
-				id: grid.id,
-				title: "Grid ${grid.size.to_str()}",
-				state: if (grid.size == spacing) Highlighted else Normal,
+			|each| {
+				id: each.id,
+				title: "Grid ${each.size.to_str()}",
+				state: if (each.size == spacing) Highlighted else Normal,
 			},
 		)
 		match Editor.selected_node(context) {

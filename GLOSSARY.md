@@ -488,7 +488,8 @@ ADR 0044.
 _Avoid_: path, file name, asset id, key
 
 **Manifest**:
-The name-to-id list the host hands `loaded` for one Pack.
+The name-to-id list the host hands `loaded` for one Pack, with the facts of each
+asset, such as the box of a mesh.
 _Avoid_: mesh table, catalogue, registry, asset list
 
 **Impostor**:
@@ -1022,6 +1023,15 @@ _Avoid_: tool (a Roc package), gizmo, edit tool
 A shape in the Scene pane that the person drags to move, turn or scale the
 selected node.
 _Avoid_: gizmo, manipulator, widget, pivot
+
+**Pivot**:
+The own place of a node, which its position gives. A Handle can sit there.
+_Avoid_: origin, anchor
+
+**Center**:
+The middle of the box around what a node draws. A Handle starts there, and a
+turn or a scale goes around it.
+_Avoid_: centroid, middle point
 
 **Gesture**:
 One drag or one held key, from the press until it goes up. One undo takes

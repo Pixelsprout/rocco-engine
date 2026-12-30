@@ -183,6 +183,26 @@ Village := [].{
 		Ok({ physical, logical })
 	}
 
+	## A folder with the village's assets, for a check that edits them. The Prefab
+	## files are copies. The other folders are links, since they take 700 MB
+	## and nothing writes them.
+	copy_assets! : Path, Path => Try(Path, _)
+	copy_assets! = |from, project| {
+		if project.exists!()? {
+			project.delete_all!()?
+		}
+		assets = project.join("assets")
+		assets.create_all!()?
+		for entry in from.list!()? {
+			name = entry.filename()?.display()
+			if entry.is_dir!()? and name != "prefabs" {
+				entry.symlink!(assets.join(name), Directory)?
+			}
+		}
+		from.join("prefabs").copy_dir!(assets.join("prefabs"))?
+		Ok(assets)
+	}
+
 	## The top-level Nodes of a scene.
 	nodes : JsonValue -> List(JsonValue)
 	nodes = |scene| scene.get("nodes").map_ok(|list| list.items() ?? []) ?? []

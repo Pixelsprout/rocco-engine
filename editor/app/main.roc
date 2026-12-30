@@ -12,6 +12,7 @@ app [init, launch, loaded, step, view] {
 import Bar
 import EditorOutline
 import FreeCamera
+import Handle
 import Host
 import Launcher
 import LauncherPane
@@ -73,6 +74,7 @@ Model : {
 	window : ScenePane.Window,
 	camera : FreeCamera,
 	pick : Pick,
+	handle : Handle,
 	marks : List(Marks.Mark),
 	facts : Try(Nodes.Facts, [NotOne]),
 	sources : List(Nodes.Source),
@@ -283,6 +285,7 @@ open_prefab = |{ system, manifest, project, theme, around }, destination| {
 		sources: Nodes.sources(prefab),
 		camera: first_camera(manifest, { name: prefab.name, document }),
 		pick: Pick.none,
+		handle: Handle.none,
 		marks: Marks.of(manifest, prefab),
 		document,
 	}
@@ -345,6 +348,22 @@ small_scenes = |model| {
 camera_of : Model -> Camera.View
 camera_of = |model| FreeCamera.view(model.camera, Panes.scene_area(model.widgets, model.window))
 
+# The Handle of the selected node, with the values of `context`. A source has no
+# selection, so it has none.
+handle_on : Model, Editor.Context -> Handle.On
+handle_on = |{ preview, controls: { mode, axes, origin, .. }, facts, placement, .. }, context| {
+	tool = match mode {
+		Select => return Nothing
+		Move => Move
+		Rotate => Rotate
+		Scale => Scale
+	}
+	match (preview, Editor.selected_node(context), facts) {
+		(Ready(_), Ok(node), Ok(found)) if found.path == node.path and (tool != Scale or Editor.has_scale(node.kind)) => On({ prefab: context.prefab, node, facts: found, tool, axes, origin, grid: placement.grid() })
+		_ => Nothing
+	}
+}
+
 # A source has no selection, so it has no marks to click.
 seen_marks : Model -> List(Marks.Seen)
 seen_marks = |model| match model.document {
@@ -366,6 +385,7 @@ apply = |model, action| {
 	match action {
 		PickMode(mode) => { ..model, controls: { ..controls, mode } }
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
+		SetOrigin(origin) => { ..model, controls: { ..controls, origin } }
 		SwitchMarks(kind) => {
 			marks = if (controls.marks.contains(kind)) controls.marks.drop_if(|each| each == kind) else controls.marks.append(kind)
 			{ ..model, controls: { ..controls, marks } }
@@ -475,7 +495,10 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	is_saving = is_asked_to_save or !saving.fired.is_empty()
 	undoing = model.undo_shortcut.update({ input, keys: [Key.code(Z), Key.code(Y)], command: OfSystem(model.system) })
 	before = pane_context(model)
-	asked = undo_of_keys({ fired: undoing.fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
+	# A drag of the Handle has the camera, the undo keys and the keys of the Edit mode.
+	is_handled = model.handle.is_held(input)
+	fired = if (is_handled) [] else undoing.fired
+	asked = undo_of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
 	{ widgets, events, tree, typed, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
@@ -499,14 +522,33 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Selects(selection) if selection != before.shell.preview.selection and !is_row_click => [Select(selection)]
 		_ => []
 	}
+	area = Panes.scene_area(widgets, input.window)
+	# A key can start or end an edit, and it is for the field in both steps.
+	has_keys = Panes.has_keys(model.widgets) or Panes.has_keys(widgets)
+	# The press that closes a menu is not for the camera.
+	is_free = results.ui.over.is_empty() and !model.widgets.menu.is_open()
+	camera = model.camera.update({ input, area, is_free: is_free and !is_handled, is_typing: has_keys, dt })
+	# The first of these takes a left press in the Scene: a Panel, the camera, the
+	# Handle, the nodes. A source has no selection.
+	is_in_scene = is_free and FreeCamera.is_in(area, input) and !camera.is_dragging() and before.stage == Shows and match model.document {
+		Root => True
+		Source(_) => False
+	}
+	{ handle, commands: pulled } = model.handle.update({
+		input,
+		lens: { camera: camera_of(model), window: model.window },
+		seen: handle_on(model, before.shell.preview),
+		target: handle_on(model, context.shell.preview),
+		is_free: is_in_scene,
+	})
 	next = entered.step_with({
 		input: {
 			tree,
 			properties: Panes.edits(context, events),
 		},
-		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked]),
+		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled]),
 		# The press that applies a typed value can start a drag, which is another edit.
-		gesture: if (typed.is_empty()) gesture_of(input) else New,
+		gesture: if (is_handled) Same else if (typed.is_empty()) gesture_of(input) else New,
 	})
 	way = if (asked.way == Stay) Panes.history_click(events) else asked.way
 	shell = match way {
@@ -521,26 +563,17 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
 	received = earlier.receive({ prefab: root_prefab(model).name, results: input.saves })
-	area = Panes.scene_area(widgets, input.window)
-	# A key can start or end an edit, and it is for the field in both steps.
-	has_keys = Panes.has_keys(model.widgets) or Panes.has_keys(widgets)
-	# The press that closes a menu is not for the camera.
-	is_free = results.ui.over.is_empty() and !model.widgets.menu.is_open()
-	camera = model.camera.update({ input, area, is_free, is_typing: has_keys, dt })
-	# The first of these takes a left press in the Scene: a Panel, the camera, the
-	# nodes. A source has no selection.
-	is_for_nodes = is_free and FreeCamera.is_in(area, input) and !camera.is_dragging() and before.stage == Shows and match model.document {
-		Root => True
-		Source(_) => False
-	}
 	pick = model.pick.update({
 		input,
 		camera: camera_of(model),
 		window: model.window,
 		marks: seen_marks(model),
-		is_free: is_for_nodes,
+		is_free: is_in_scene and !handle.is_dragging(),
 	})
-	keyed = if (has_keys) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
+	keyed = if (has_keys or is_handled) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
+	# A scale can change the middle of what the node draws. The Handle keeps the one
+	# from the press during a drag, so the node does not slide under the pointer.
+	is_new_middle = !handle.is_dragging() and (is_edited or model.handle.is_dragging())
 	updated = {
 		..model,
 		saves: received.saves,
@@ -552,9 +585,10 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		window: input.window,
 		camera,
 		pick,
+		handle,
 		marks: if (is_edited) Marks.of(model.manifest, shell.context().prefab) else model.marks,
 		controls: if (camera == model.camera) model.controls else { ..model.controls, framed: NoNode },
-		facts: if (way == Stay and shell.context().selection == before.shell.preview.selection) model.facts else facts_of(model.manifest, shell),
+		facts: if (way == Stay and !is_new_middle and shell.context().selection == before.shell.preview.selection) model.facts else facts_of(model.manifest, shell),
 		changes: if (is_still) model.changes else Preview.changes(model.manifest, shell.context()),
 	}
 	revealed = if (picked.is_empty()) updated else { ..updated, widgets: Panes.reveal(widgets, pane_context(updated)) }
@@ -645,8 +679,10 @@ view = |model| {
 		Root => { nodes: context.placement.nodes, lines: context.placement.lines }
 		Source(_) => { nodes: [], lines: [] }
 	}
-	axis_lines = match context.shell.properties {
+	target = handle_on(model, context.shell.preview)
+	node_lines = match context.shell.properties {
 		NotOne => []
+		Node(_) if target != Nothing => model.handle.view({ target, lens: { camera: camera_of(model), window: model.window }, theme })
 		Node({ node, .. }) => ScenePane.axis_lines(Nodes.world(context.shell.preview.prefab, node.path), { theme, space: model.controls.axes })
 	}
 	{
@@ -661,7 +697,7 @@ view = |model| {
 		},
 		post: if (context.shell.preview.selection.is_empty()) [] else [Post.after_tone_map(EditorOutline.draw(own_pack, { outline: display(theme.outline) }))],
 		queries: model.pick.queries(),
-		debug: { ..Debug.off, lines: guide.lines.concat(axis_lines) },
+		debug: { ..Debug.off, lines: guide.lines.concat(node_lines) },
 		ui: Panes.view(
 			context,
 			{
@@ -2848,4 +2884,174 @@ expect {
 		},
 	)
 	excluded == ids.drop_if(|id| floor.contains(id)) and !excluded.is_empty()
+}
+
+# The middle of what HouseA draws: its wall and its window, two cubes at one place.
+house_a_middle : Vec3.Vec3
+house_a_middle = { x: 5.0, y: 2.0, z: 1.0 }
+
+# Where a point of the Scene is in the window, this many pixels along `way` from `at`.
+on_handle : Model, { at : Vec3.Vec3, way : Vec3.Vec3, pixels : F32 } -> { x : F32, y : F32 }
+on_handle = |model, { at, way, pixels }| {
+	{ camera, .. } = view(model)
+	seen_in(model, Vec3.add(at, Vec3.scale(way, pixels * FreeCamera.pixel_at(camera, { window: { width: 1440.0, height: 900.0 }, point: at }))))
+}
+
+seen_in : Model, Vec3.Vec3 -> { x : F32, y : F32 }
+seen_in = |model, point| Camera.project(view(model).camera, { width: 1440.0, height: 900.0 }, point) ?? crash "seen_in: the point is behind the camera"
+
+left_at : { x : F32, y : F32 }, { held : List(U8), pressed : List(U8), released : List(U8) } -> Vocabulary.Input
+left_at = |{ x, y }, { held, pressed, released }| { ..in_scene, pointer: { ..in_scene.pointer, x, y, held, pressed, released } }
+
+press_at = |at| left_at(at, { held: [0], pressed: [0], released: [] })
+
+hold_at = |at| left_at(at, { held: [0], pressed: [], released: [] })
+
+release_at = |at| left_at(at, { held: [], pressed: [], released: [0] })
+
+with_keys : Vocabulary.Input, List(Key) -> Vocabulary.Input
+with_keys = |input, keys| { ..input, held: keys.map(Key.code), pressed: keys.map(Key.code) }
+
+# Drags the x arrow of the Handle on HouseA, `by` units along it. `models` has the
+# state after each step.
+drag_x : Model, { by : F32, keys : List(Key) } -> List(Model)
+drag_x = |model, { by, keys }| {
+	way = { x: 1.0, y: 0.0, z: 0.0 }
+	pixel = FreeCamera.pixel_at(view(model).camera, { window: { width: 1440.0, height: 900.0 }, point: house_a_middle })
+	grip = Vec3.add(house_a_middle, Vec3.scale(way, 60.0 * pixel))
+	(from, to) = (seen_in(model, grip), seen_in(model, Vec3.add(grip, Vec3.scale(way, by))))
+	half = { x: (from.x + to.x) / 2.0, y: (from.y + to.y) / 2.0 }
+	held = |input| { ..input, held: keys.map(Key.code) }
+	inputs = [press_at(from), held(hold_at(half)), held(hold_at(to)), held(release_at(to)), in_scene]
+	inputs.map_with_index(|_, index| inputs.take_first(index + 1).fold(model, |now, input| send(now, input).model))
+}
+
+undo_name : Model -> [Nothing, Edit(Str)]
+undo_name = |model| model.shell.history().undo
+
+## A drag of an arrow moves the node with the pointer. All its steps are one undo, and neither the press nor the release selects what is behind the arrow. A snapped drag goes in steps of the grid.
+expect {
+	selected = with_house_a(move_mode)?
+	dragged = drag_x(selected, { by: 2.2, keys: [LeftControl] })
+	after = dragged.last()?
+	twice = drag_x(after, { by: 0.0, keys: [] }).last()?
+	free = drag_x(selected, { by: 2.2, keys: [] }).last()?
+	{ x, .. } = Editor.resolve(root_prefab(free), [11])?.node.pos
+	actual =
+		\\Positions: ${Str.inspect(dragged.map(position_a))}
+		\\Free: ${Str.inspect((x - 6.2).abs() < 0.01)}
+		\\Undo: ${Str.inspect((undo_name(after), position_a(send(after, undo_keys).model), undo_name(send(after, undo_keys).model)))}
+		\\Rays: ${Str.inspect(dragged.map(|model| view(model).queries.len()))}
+		\\Camera: ${Str.inspect(after.camera == selected.camera and selection_of(twice) == [[11]])}
+		\\Saves: ${Str.inspect(send(after, save_keys).commands == saves_of([{ id: 11, pos: { x: 6.0, y: 2.0, z: 1.0 } }]))}
+	actual ==
+		\\Positions: ["4, 2, 1", "5, 2, 1", "6, 2, 1", "6, 2, 1", "6, 2, 1"]
+		\\Free: True
+		\\Undo: (Edit("Move HouseA"), "4, 2, 1", Nothing)
+		\\Rays: [0, 0, 0, 0, 0]
+		\\Camera: True
+		\\Saves: True
+}
+
+## Escape cancels a drag and leaves no undo. The rest of that drag selects nothing. Without a drag, Escape changes nothing.
+expect {
+	selected = with_house_a(move_mode)?
+	held = drag_x(selected, { by: 2.0, keys: [] }).get(2)?
+	at = on_handle(held, { at: house_a_middle, way: { x: 1.0, y: 0.0, z: 0.0 }, pixels: 60.0 })
+	cancelled = send(held, with_keys(hold_at(at), [Escape])).model
+	after = [hold_at({ x: 700.0, y: 500.0 }), release_at({ x: 700.0, y: 500.0 }), in_scene].fold(cancelled, |model, input| send(model, input).model)
+	actual =
+		\\Moved: ${Str.inspect(position_a(held) != position_a(selected))}
+		\\Back: ${Str.inspect([cancelled, after].map(|model| (position_a(model), undo_name(model), has_text(model, "Unsaved"))))}
+		\\Same Scene: ${Str.inspect((view(after).nodes == view(selected).nodes, view(after).queries.len(), selection_of(after)))}
+	actual ==
+		\\Moved: True
+		\\Back: [("4, 2, 1", Nothing, False), ("4, 2, 1", Nothing, False)]
+		\\Same Scene: (True, 0, [[11]])
+}
+
+# Drags the y ring of the Handle a quarter of the way around `at`, with a snap.
+turn_y : Model, Vec3.Vec3 -> Model
+turn_y = |model, at| {
+	on_ring : F32 -> { x : F32, y : F32 }
+	on_ring = |degrees| {
+		angle = degrees * 3.1415927 / 180.0
+		on_handle(model, { at, way: { x: angle.sin(), y: 0.0, z: angle.cos() }, pixels: 80.0 })
+	}
+	keys = [Key.code(LeftSuper)]
+	[press_at(on_ring(20.0)), { ..hold_at(on_ring(65.0)), held: keys }, { ..release_at(on_ring(108.0)), held: keys }, in_scene].fold(model, |now, input| send(now, input).model)
+}
+
+## The switch in the capsule says where the Handle sits. With Center a turn is on the spot, so it changes the position and the rotation in one undo. With Pivot the position stays. The fields show the stored values with both.
+expect {
+	selected = with_house_a(rotate_mode)?
+	center = turn_y(selected, house_a_middle)
+	switched = click(selected, "Center")?
+	pivot = turn_y(switched, { x: 4.0, y: 2.0, z: 1.0 })
+	saved = send(center, save_keys).commands.join_map(
+		|command| match command {
+			SavePrefab({ edits, .. }) => fields_of(edits).map(|{ id, pos, rot, scale, .. }| (id, pos != Keep, rot != Keep, scale != Keep))
+			_ => []
+		},
+	)
+	actual =
+		\\Center: ${Str.inspect((has_text(center, "POSITION x 5.0 y 2.0 z 2.0"), has_text(center, "ROTATION x 0.0 y 90.0 z 0.0")))}
+		\\One undo: ${Str.inspect((undo_name(center), view(send(center, undo_keys).model).nodes == view(selected).nodes, undo_name(send(center, undo_keys).model)))}
+		\\Saves: ${Str.inspect(saved)}
+		\\Pivot: ${Str.inspect((has_text(pivot, "POSITION x 4.0 y 2.0 z 1.0"), has_text(pivot, "ROTATION x 0.0 y 90.0 z 0.0")))}
+		\\Switch: ${Str.inspect((has_text(switched, "Pivot"), has_text(click(switched, "Pivot")?, "Center"), has_text(selected, "POSITION x 4.0 y 2.0 z 1.0")))}
+	actual ==
+		\\Center: (True, True)
+		\\One undo: (Edit("Rotate HouseA"), True, Nothing)
+		\\Saves: [(11, True, True, False)]
+		\\Pivot: (True, True)
+		\\Switch: (True, True, True)
+}
+
+## A number that the person typed applies at the press on the Handle, with its own undo. The drag goes on from it.
+expect {
+	typed = type_in(with_house_a(move_mode)?, { axis: "y", row: 0, text: "3" })?
+	dragged = drag_x(typed, { by: 2.0, keys: [LeftControl] }).last()?
+	undone = send(dragged, undo_keys).model
+	(position_a(dragged), position_a(undone), undo_name(undone)) == ("6, 3, 1", "4, 3, 1", Edit("Move HouseA"))
+}
+
+## During a drag the other buttons, the wheel, the undo keys and the keys of the Edit mode do nothing. The next step after it takes a new press.
+expect {
+	selected = with_house_a(move_mode)?
+	steps = drag_x(selected, { by: 2.0, keys: [LeftControl] })
+	(held, released) = (steps.get(2)?, steps.get(3)?)
+	at = on_handle(selected, { at: Vec3.add(house_a_middle, { x: 2.0, y: 0.0, z: 0.0 }), way: { x: 1.0, y: 0.0, z: 0.0 }, pixels: 60.0 })
+	hold = with_keys(hold_at(at), [LeftControl])
+	busy = [
+		{ ..hold, pointer: { ..hold.pointer, held: [0, 1], pressed: [1] } },
+		{ ..hold, pointer: { ..hold.pointer, wheel: { dx: 0.0, dy: 3.0 } } },
+		with_keys(hold_at(at), [LeftControl, Z]),
+	].map(|input| send(held, input).model)
+	turned = send(held, with_keys(hold_at(at), [E])).model
+	looking = fly(released, []).pressed
+	actual =
+		\\Same: ${Str.inspect(busy.map(|model| (position_a(model), model.camera == held.camera, model.controls.mode, undo_name(send(model, release_at(at)).model))))}
+		\\Mode: ${Str.inspect(turned.controls.mode)}
+		\\Next press: ${Str.inspect(looking.camera.is_dragging())}
+	actual ==
+		\\Same: [("6, 2, 1", True, Move, Edit("Move HouseA")), ("6, 2, 1", True, Move, Edit("Move HouseA")), ("6, 2, 1", True, Move, Edit("Move HouseA"))]
+		\\Mode: Move
+		\\Next press: True
+}
+
+## Only Move, Rotate and Scale have a Handle, on a node of the open Prefab that they can change. Select, a node without a scale and a source keep a drag for nothing.
+expect {
+	grabs = |model, at| send(model, press_at(on_handle(model, { at, way: { x: 1.0, y: 0.0, z: 0.0 }, pixels: 60.0 }))).model.handle.is_dragging()
+	lamp = |mode| Ok(tap(click(with_marks_open, "Lamp")?, [mode]))
+	lamp_at = { x: 0.0, y: 1.0, z: 0.0 }
+	source = click(click(with_house_a(move_mode)?, "HouseA")?, "Open source Prefab")?
+	actual =
+		\\HouseA: ${Str.inspect([PanelId.modes.select, move_mode, scale_mode].map(|mode| with_house_a(mode).map_ok(|model| grabs(model, house_a_middle)) ?? False))}
+		\\Lamp: ${Str.inspect([grabs(lamp(move_mode)?, lamp_at), grabs(lamp(scale_mode)?, lamp_at)])}
+		\\Source: ${Str.inspect(grabs(source, house_a_middle))}
+	actual ==
+		\\HouseA: [False, True, True]
+		\\Lamp: [True, False]
+		\\Source: False
 }

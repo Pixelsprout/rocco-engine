@@ -85,8 +85,13 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 		}
 		match edit {
 			[] => Nothing
-			[first, .. as others] => {
-				acts = if (others.all(|old| act(old) == act(first))) act(first) else "Edit"
+			[first, ..] => {
+				# A turn or a scale around another point than the place of the node moves it too.
+				is_part = |old| act(old) == "Move" and edit.any(|other| other.path == old.path and ["Rotate", "Scale"].contains(act(other)))
+				acts = match edit.drop_if(is_part).map(act) {
+					[one, .. as rest] if rest.all(|each| each == one) => one
+					_ => "Edit"
+				}
 				paths = paths_of(edit)
 				nodes = match Editor.resolve(prefab, first.path) {
 					Ok({ node, .. }) if paths.len() == 1 => node.name

@@ -80,6 +80,9 @@ fly. The other drags and keys work with the pointer in the Scene pane too:
 | Right drag | Look around |
 | W, A, S, D with the right button down | Fly forward, left, back and right |
 | Q, E with the right button down | Fly down and up |
+| Left drag on a Handle | Move, turn or scale the selected node |
+| Command or Ctrl during that drag | Snap to the grid, to 15 degrees or to 0.1 |
+| Escape during that drag | Put the node back |
 | Alt and a left drag | Orbit the point in the middle of the Scene pane |
 | Middle drag, or Shift, Alt and a left drag | Pan |
 | Scroll | Zoom toward the pointer |
@@ -93,17 +96,42 @@ is. In a text field each key is text, and a press of the right button in the Sce
 pane ends the edit. A save, an undo and another selection leave the camera where it
 is.
 
+Move, Rotate and Scale each put a **Handle** on the selected node. It has the same size
+on screen near and far, it shows through walls, and it takes the click before a mark
+or a mesh behind it. The part under the pointer lights up.
+
+- **Move** has an arrow for each axis, and a small square between two arrows that moves
+  along both.
+- **Rotate** has a ring for each axis.
+- **Scale** has a box at the end of each axis, and one in the middle that scales all
+  three. Pull the middle one right or up to make the node larger. Scale stays above zero.
+
+A part that points at the camera is hidden, because you could not aim at it. Orbit a
+little to get it back. Scale always follows the axes of the node, also with **World**,
+because a node cannot hold a slanted scale.
+
+The Handle starts at the middle of what the node draws, and a turn or a scale goes around
+that point. So a house turns on the spot although its own place, the pivot, is the middle
+of the village. Its Position changes too, in the same undo. Click **Center** in the
+capsule to change it to **Pivot**, which puts the Handle on the pivot and goes around it.
+The number fields show what the file holds with both, and the step buttons in the card
+always go around the pivot.
+
+A snapped move goes in steps of the grid from where the node was. **Snap 1** in the
+capsule puts the node on the grid itself. During a drag, the camera, the undo keys and
+the Edit mode keys wait. Escape leaves nothing to undo.
+
 1. Type `HouseA` in the filter and click **HouseA** in the Tree. Under it are the
    nested house and the ten windows authored alongside it. The Scene outlines the
-   Group and draws its x, y and z axis lines from its pivot. Properties shows its
+   Group. In **Select**, it also draws the x, y and z axis lines from the pivot. Properties shows its
    local transform and its World Pose.
 2. Pick an Edit mode from the rail at the top left of the Scene pane.
    **Select** shows the values alone. **Move** adds steps of 0.5 units under each Position
    field, **Rotate** turns by 15 degrees about local Y, and **Scale** changes
    all three components by 0.125. Scale stays positive. Only a Group, a Draw and a
    Prefab have a scale, so the other kinds show none. The house and windows
-   use village coordinates, so turning and scaling pivot around the Group
-   origin at the village origin.
+   use village coordinates, so these buttons turn and scale the house around the
+   village origin.
 3. Click the name at the top of Properties to change it. A double click selects
    a word. The Tree shows the new name when you press Enter. A blank name
    changes nothing.
@@ -113,7 +141,7 @@ is.
    field. A click elsewhere applies it too. The field turns to the error
    colour while its text is not a number, or not above zero for Scale, and
    such text never applies. See [Type a rotation](#type-a-rotation).
-5. **Local** in the capsule makes the Move steps and the axis lines follow
+5. **Local** in the capsule makes the Move steps, the Handle and the axis lines follow
    the node's rotation. Click it to change to **World**, which keeps them
    on the axes of the open Prefab. **Frame Group** does the same as F. Until the
    camera moves again, the button is **Whole village** and shows all of it. The
@@ -299,7 +327,7 @@ The **Prefab** menu has the same two with the name of the edit, such as
 **Undo Move HouseA**. An item shows only when it has an edit to change.
 
 A new name, position, rotation or scale has an undo. One click on a step button
-or **Snap** is one undo, and so is one typed value. A Mod that moves a node
+or **Snap** is one undo, and so are one typed value and one drag of a Handle. A Mod that moves a node
 during a drag or a held key also gets one undo for the whole drag. The
 selection, the UI theme, the camera, the Edit mode and the grid have none, and
 an undo leaves them as they are.
@@ -401,7 +429,7 @@ from the **View** menu. The orange marker at the center of the grid predicts
 **(0, 0, 1)**. Snap rounds local X and Z to the nearest grid intersection,
 breaking ties toward positive coordinates and keeping Y.
 
-Click **Snap 1** in the capsule at `416,588` twice. The first click should move
+Click **Snap 1** in the capsule at `486,588` twice. The first click should move
 the house and windows together and update Properties immediately. The second
 should leave them still. Check that rotation and scale stayed the same,
 HouseB stayed put and **Open source Prefab** still shows the original house.
@@ -465,8 +493,11 @@ Start the Editor on a new copy, as for the save check.
 
 To check the clicks and the camera of the Scene pane, run
 `roc examples/village/checks/scene_pane.roc /tmp/scene-pane` after you build the
-Editor. It selects HouseA, the Prefab in it, nothing and a Light by its mark. Then it
-flies, orbits, pans, zooms and frames HouseB. It writes a screenshot of each view.
+Editor and the village. It selects HouseA, the Prefab in it, nothing and a Light by its
+mark. It flies, orbits, pans, zooms and frames HouseB. Then it moves, turns and scales
+HouseB with the Handles in a copy of the village, with and without a snap, and takes
+each one back with one undo. Last, it saves a turned and stretched HouseB and compares
+each part of it with the village game. It writes a screenshot of each view.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

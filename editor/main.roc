@@ -291,6 +291,16 @@ expect {
 		\\Same rest: True
 }
 
+## A turn or a scale around another point than the place of the node also moves it. Its undo has the name of the turn or the scale.
+expect {
+	(pos, rot, scale) = ({ x: 1.0, y: 1.0, z: 1.0 }, Quat.from_yaw(1.0), Vec3.scale(Vec3.one, 3.0))
+	name = |commands| write(start.step(select_a).model, commands).history().undo
+	turned = name([SetPosition(house_a.path, pos), SetRotation(house_a.path, rot)])
+	scaled = name([SetScale(house_a.path, scale), SetPosition(house_a.path, pos)])
+	both = name([SetRotation(house_a.path, rot), SetScale(house_a.path, scale)])
+	(turned, scaled, both) == (Edit("Rotate HouseA"), Edit("Scale HouseA"), Edit("Edit HouseA"))
+}
+
 ## A new copy of the Prefab keeps the UI theme.
 expect write(start, [SetTheme(paper)]).reload({ ..village, nodes: [house_b] }).model.view().preview.theme == paper
 
@@ -619,7 +629,8 @@ expect {
 		[SetPosition(a, moved)],
 		[SetRotation(a, Quat.identity)],
 		[SetScale(a, Vec3.one)],
-		[SetScale(a, Vec3.one), SetPosition(a, moved)],
+		[SetScale(a, Vec3.one), SetRotation(a, Quat.identity)],
+		[SetScale(a, Vec3.one), SetPosition(b, moved)],
 		[SetPosition(a, moved), SetPosition(b, moved)],
 		[SetPosition(a, moved), SetName(b, "Inn")],
 		[Select([a]), SetTheme(paper)],
@@ -630,7 +641,7 @@ expect {
 			(after.history(), after.undo().history())
 		},
 	)
-	expected = ["Rename Inn", "Move HouseA", "Rotate HouseA", "Scale HouseA", "Edit HouseA", "Move 2 nodes", "Edit 2 nodes"].map(
+	expected = ["Rename Inn", "Move HouseA", "Rotate HouseA", "Scale HouseA", "Edit HouseA", "Edit 2 nodes", "Move 2 nodes", "Edit 2 nodes"].map(
 		|name| ({ undo: Edit(name), redo: Nothing }, { undo: Nothing, redo: Edit(if (name == "Rename Inn") "Rename HouseB" else name) }),
 	)
 	names == expected.append(({ undo: Nothing, redo: Nothing }, { undo: Nothing, redo: Nothing }))

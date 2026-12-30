@@ -86,9 +86,9 @@ check! = |args| {
 	source = village_assets.join("prefabs")
 	before = village_text!(source)?
 
-	unedited_assets = copy_assets!(village_assets, out.join("unedited"))?
-	editor_assets = copy_assets!(village_assets, out.join("editor"))?
-	agent_assets = copy_assets!(village_assets, out.join("agent"))?
+	unedited_assets = Village.copy_assets!(village_assets, out.join("unedited"))?
+	editor_assets = Village.copy_assets!(village_assets, out.join("editor"))?
+	agent_assets = Village.copy_assets!(village_assets, out.join("agent"))?
 	save_in_editor!(out.join("editor"))?
 	agent_assets.join("prefabs").join("village.json").write_utf8!(with_edit(before)?)?
 
@@ -127,25 +127,6 @@ check! = |args| {
 	Village.write_json!(out.join("saved-edit.json"), report)?
 	Stdout.line!(report.to_compact_str())?
 	Ok({})
-}
-
-# The Prefab files are copies. The other folders are links, since they take
-# 700 MB and nothing here writes them.
-copy_assets! : Path, Path => Try(Path, _)
-copy_assets! = |from, run| {
-	if run.exists!()? {
-		run.delete_all!()?
-	}
-	assets = run.join("assets")
-	assets.create_all!()?
-	for entry in from.list!()? {
-		name = entry.filename()?.display()
-		if entry.is_dir!()? and name != "prefabs" {
-			entry.symlink!(assets.join(name), Directory)?
-		}
-	}
-	from.join("prefabs").copy_dir!(assets.join("prefabs"))?
-	Ok(assets)
 }
 
 village_text! : Path => Try(Str, _)

@@ -1,5 +1,6 @@
 import Bar
 import FreeCamera
+import Handle
 import Marks
 import Nodes
 import PanelId
@@ -47,8 +48,9 @@ Panes := [].{
 
 	## What the person has picked in the app's own controls. `framed` is the node
 	## that the camera shows since the last framing, until the camera moves.
-	## `marks` are the kinds of nodes that have a mark in the Scene.
-	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, marks : List(Marks.Kind), framed : [NoNode, Framed(Editor.Path)] }
+	## `marks` are the kinds of nodes that have a mark in the Scene. `axes` and
+	## `origin` say how the Handle sits on the selected node.
+	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, origin : Handle.Origin, marks : List(Marks.Kind), framed : [NoNode, Framed(Editor.Path)] }
 
 	## The state of the widgets. `focus` moves along the menu titles, the filter
 	## of the Tree, the Tree and the fields of the Properties card, `name` first,
@@ -82,12 +84,13 @@ Panes := [].{
 	## The names of the edits that Undo and Redo would change.
 	History : { undo : [Nothing, Edit(Str)], redo : [Nothing, Edit(Str)] }
 
-	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
+	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetOrigin(Handle.Origin), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
 
 	start : Controls
 	start = {
 		mode: Select,
 		axes: Local,
+		origin: Center,
 		# A Prefab can keep its data in many Markers at one place.
 		marks: [Light, Speaker],
 		framed: NoNode,
@@ -398,9 +401,10 @@ mark_switches = [
 bindings : Panes.Context -> List({ id : U64, action : Panes.Action })
 bindings = |context| {
 	other = if (context.controls.axes == Local) World else Local
+	other_origin = if (context.controls.origin == Center) Pivot else Center
 	List.join([
 		modes.map(|{ id, mode, .. }| { id, action: PickMode(mode) }),
-		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.frame, action: Frame(next_framing(context)) }],
+		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.origin, action: SetOrigin(other_origin) }, { id: PanelId.frame, action: Frame(next_framing(context)) }],
 		mark_switches.map(|{ id, kind, .. }| { id, action: SwitchMarks(kind) }),
 		match context.document {
 			Source(_) => [{ id: PanelId.source_back, action: ReturnToRoot }, { id: PanelId.menu_back, action: ReturnToRoot }]
@@ -757,7 +761,10 @@ capsule = |context, buttons| {
 			radius: 16.0,
 		},
 		List.join([
-			[button(PanelId.axes, if (context.controls.axes == Local) "Local" else "World")],
+			[
+				button(PanelId.axes, if (context.controls.axes == Local) "Local" else "World"),
+				button(PanelId.origin, if (context.controls.origin == Center) "Center" else "Pivot"),
+			],
 			snap,
 			[button(PanelId.frame, if (next_framing(context) == Whole) "Whole ${root_name(context)}" else "Frame ${selected_kind(context)}")],
 		]),

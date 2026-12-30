@@ -43,6 +43,9 @@ PanelId := [].{
 	frame : U64
 	frame = 31
 
+	origin : U64
+	origin = 78
+
 	theme : U64
 	theme = 32
 
@@ -156,6 +159,7 @@ expect {
 		PanelId.menus.project,
 		PanelId.axes,
 		PanelId.frame,
+		PanelId.origin,
 		PanelId.over_scene.modes,
 		PanelId.over_scene.capsule,
 		PanelId.over_scene.side,
