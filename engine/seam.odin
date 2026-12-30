@@ -196,9 +196,10 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	answers := seam_query_search(s)
 	span = span_close(spans, .Queries, span)
 	s.results = {
-		contacts = roc_list_from_slice(answers.contacts),
-		rays     = roc_list_from_slice(answers.rays),
-		overlaps = roc_list_from_slice(answers.overlaps),
+		contacts  = roc_list_from_slice(answers.contacts),
+		rays      = roc_list_from_slice(answers.rays),
+		overlaps  = roc_list_from_slice(answers.overlaps),
+		draw_rays = roc_list_from_slice(answers.draw_rays),
 	}
 	span_close(spans, .Query_Results, span)
 
@@ -285,7 +286,9 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 		return {}
 	}
 	colliders := scene_colliders(seam_nodes(s), seam_meshes(s), context.temp_allocator)
-	return queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers := queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers.draw_rays = draw_rays_find(&s.search, s.packs, seam_nodes(s), s.curr.camera, queries)
+	return answers
 }
 
 // The host owns the commands list and frees it after running it, so every
@@ -539,15 +542,16 @@ seam_save_vec3 :: proc(field: Save_Prefab_Vec3) -> Maybe([3]f32) {
 
 @(private = "file")
 seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
-	groups := save.groups.elements[:save.groups.length]
-	placements := make([]Prefab_Placement, len(groups), context.temp_allocator)
-	for g, i in groups {
-		p := Prefab_Placement{id = g.id, pos = seam_save_vec3(g.pos), scale = seam_save_vec3(g.scale)}
-		if g.name.tag == .Set {
-			p.name = roc_str_string(&groups[i].name.payload.set)
+	edits := save.edits.elements[:save.edits.length]
+	placements := make([]Prefab_Placement, len(edits), context.temp_allocator)
+	for &edit, i in edits {
+		fields := &edit.set_fields
+		p := Prefab_Placement{id = fields.id, pos = seam_save_vec3(fields.pos), scale = seam_save_vec3(fields.scale)}
+		if fields.name.tag == .Set {
+			p.name = roc_str_string(&fields.name.payload.set)
 		}
-		if g.rot.tag == .Set {
-			rot := g.rot.payload.set
+		if fields.rot.tag == .Set {
+			rot := fields.rot.payload.set
 			p.rot = [4]f32{rot.x, rot.y, rot.z, rot.w}
 		}
 		placements[i] = p
@@ -560,9 +564,9 @@ seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
 		out.result.tag = .Saved
 	case Prefab_Save_Not_Loaded:
 		failed.tag = .NotLoaded
-	case Prefab_Save_Unknown_Group:
-		failed^ = {payload = {unknown_group = u64(err)}}
-		failed.tag = .UnknownGroup
+	case Prefab_Save_Unknown_Node:
+		failed^ = {payload = {unknown_node = u64(err)}}
+		failed.tag = .UnknownNode
 	case Prefab_Save_Not_Finite:
 		failed^ = {payload = {not_finite = u64(err)}}
 		failed.tag = .NotFinite

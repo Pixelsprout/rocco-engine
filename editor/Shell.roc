@@ -19,8 +19,8 @@ Shell :: {
 
 	init : { prefab : Editor.Prefab, theme : Editor.Theme } -> Shell
 	init = |{ prefab, theme }| {
-		context = { prefab, selection: NoSelection, theme }
-		compose({ context, history: History.none }, { tree: Tree.init({}), properties: Properties.init({}), extra: [] }).model
+		start = { prefab, selection: [], theme }
+		compose({ context: start, history: History.none }, { tree: Tree.init({}), properties: Properties.init({}), extra: [] }).model
 	}
 
 	## The stock Mods report which selection they saw during this step.
@@ -43,10 +43,10 @@ Shell :: {
 	## The Shell records their Commands for undo as it does for the stock Mods.
 	step_with : Shell, { input : Input, extra : List(Editor.Command), gesture : Gesture } -> Step
 	step_with = |shell, { input, extra, gesture }| {
-		context = shell.context
-		tree = shell.tree.step({ context, input: input.tree })
-		properties = shell.properties.step({ context, input: input.properties })
-		result = compose({ context, history: if (gesture == New) shell.history.close(context.prefab) else shell.history }, { tree, properties, extra })
+		before = shell.context
+		tree = shell.tree.step({ context: before, input: input.tree })
+		properties = shell.properties.step({ context: before, input: input.properties })
+		result = compose({ context: before, history: if (gesture == New) shell.history.close(before.prefab) else shell.history }, { tree, properties, extra })
 		{
 			model: result.model,
 			commands: result.commands,
@@ -54,24 +54,17 @@ Shell :: {
 		}
 	}
 
-	## Select nothing. No Command does this, because no Mod needs it.
-	deselect : Shell -> Shell
-	deselect = |shell| { ..shell, context: { ..shell.context, selection: NoSelection } }
-
 	## Put a newer copy of the open Prefab in its place. The Mods keep their
-	## Models, the UI theme stays, and the selection stays while its Group is
-	## still there. An edit of a Group that is gone has no undo any more, and
-	## `dropped` has the names of those Groups.
+	## Models, the UI theme stays, and each selected node stays selected while it
+	## is still there. An edit of a node that is gone has no undo any more, and
+	## `dropped` has the names of those nodes.
 	reload : Shell, Editor.Prefab -> { model : Shell, dropped : List(Str) }
 	reload = |shell, prefab| {
-		selection = match shell.context.selection {
-			Selected(path) if Editor.resolve(prefab, path).is_ok() => Selected(path)
-			_ => NoSelection
-		}
+		selection = shell.context.selection.keep_if(|path| Editor.resolve(prefab, path).is_ok())
 		reloaded = shell.history.reload(prefab)
 		{
 			model: { ..shell, context: { ..shell.context, prefab, selection }, history: reloaded.history },
-			dropped: reloaded.gone.map(|path| Editor.resolve(shell.context.prefab, path).map_ok(|{ group, .. }| group.name) ?? crash "Shell.reload: an edit has no Group"),
+			dropped: reloaded.gone.map(|path| Editor.resolve(shell.context.prefab, path).map_ok(|{ node, .. }| node.name) ?? crash "Shell.reload: an edit has no node"),
 		}
 	}
 
@@ -93,6 +86,11 @@ Shell :: {
 		name = |way| History.name(closed.take(way).edit, prefab)
 		{ undo: name(Undo), redo: name(Redo) }
 	}
+
+	## What every Mod reads. It costs nothing, and `view` makes the rows of the
+	## Tree.
+	context : Shell -> Editor.Context
+	context = |shell| shell.context
 
 	view : Shell -> View
 	view = |shell| {
@@ -138,21 +136,18 @@ apply : Editor.Context, Editor.Command -> Editor.Context
 apply = |context, command| {
 	prefab = context.prefab
 	edit = |path, update| match Editor.resolve(prefab, path) {
-		Ok({ group, index }) => {
-			groups = prefab.groups.set(index, update(group)) ?? crash "Shell.apply: invalid Group index"
-			{ ..context, prefab: { ..prefab, groups } }
+		Ok({ node, index }) => {
+			nodes = prefab.nodes.set(index, update(node)) ?? crash "Shell.apply: invalid node index"
+			{ ..context, prefab: { ..prefab, nodes } }
 		}
 		Err(NotFound) => context
 	}
 	match command {
-		Select(path) => match Editor.resolve(prefab, path) {
-			Ok(_) => { ..context, selection: Selected(path) }
-			Err(NotFound) => context
-		}
-		SetName(path, name) => edit(path, |group| { ..group, name })
-		SetPosition(path, pos) => edit(path, |group| { ..group, pos })
-		SetRotation(path, rot) => edit(path, |group| { ..group, rot })
-		SetScale(path, scale) => edit(path, |group| { ..group, scale })
+		Select(selection) => if (selection.all(|path| Editor.resolve(prefab, path).is_ok())) { ..context, selection } else context
+		SetName(path, name) => edit(path, |node| { ..node, name })
+		SetPosition(path, pos) => edit(path, |node| { ..node, pos })
+		SetRotation(path, rot) => edit(path, |node| { ..node, rot })
+		SetScale(path, scale) => edit(path, |node| if (Editor.has_scale(node.kind)) { ..node, scale } else node)
 		SetTheme(theme) => { ..context, theme }
 		OpenPrefab(_) => context
 	}

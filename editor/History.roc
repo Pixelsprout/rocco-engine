@@ -7,7 +7,7 @@ import linalg.Vec3
 ## `open` is the edit of a gesture that can go on.
 History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 
-	## One field of one Group and the value that goes back into it.
+	## One field of one node and the value that goes back into it.
 	Old : { path : Editor.Path, value : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Scale(Vec3.Vec3)] }
 
 	## What one undo takes back.
@@ -17,7 +17,7 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 	none = { past: [], open: [], future: [] }
 
 	## What `command` is about to replace in `prefab`. It is empty for a
-	## Command that changes nothing there, or no field of a Group.
+	## Command that changes nothing there, or no field of a node.
 	replaced_by : Editor.Command, Editor.Prefab -> List(Old)
 	replaced_by = |command, prefab| match old_of(command, prefab) {
 		Ok(old) if to_command(old) != command => [old]
@@ -62,7 +62,7 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 		}
 	}
 
-	## Drops what the Groups that `prefab` does not have would get back.
+	## Drops what the nodes that `prefab` does not have would get back.
 	reload : History, Editor.Prefab -> { history : History, gone : List(Editor.Path) }
 	reload = |{ past, open, future }, prefab| {
 		is_gone = |{ path, .. }| Editor.resolve(prefab, path).is_err()
@@ -88,11 +88,11 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 			[first, .. as others] => {
 				acts = if (others.all(|old| act(old) == act(first))) act(first) else "Edit"
 				paths = paths_of(edit)
-				groups = match Editor.resolve(prefab, first.path) {
-					Ok({ group, .. }) if paths.len() == 1 => group.name
-					_ => "${paths.len().to_str()} Groups"
+				nodes = match Editor.resolve(prefab, first.path) {
+					Ok({ node, .. }) if paths.len() == 1 => node.name
+					_ => "${paths.len().to_str()} nodes"
 				}
-				Edit("${acts} ${groups}")
+				Edit("${acts} ${nodes}")
 			}
 		}
 	}
@@ -117,15 +117,19 @@ to_command = |{ path, value }| match value {
 }
 
 # The value now in the field that a Command sets. The other Commands change no
-# part of the Prefab, so they have no undo.
+# part of the Prefab, so they have no undo, and neither has the scale of a kind
+# without one.
 old_of : Editor.Command, Editor.Prefab -> Try(History.Old, [NoUndo, NotFound])
 old_of = |command, prefab| {
-	old = |path, read| Editor.resolve(prefab, path).map_ok(|{ group, .. }| { path, value: read(group) })
+	old = |path, read| Editor.resolve(prefab, path).map_ok(|{ node, .. }| { path, value: read(node) })
 	match command {
-		SetName(path, _) => old(path, |group| Name(group.name))
-		SetPosition(path, _) => old(path, |group| Position(group.pos))
-		SetRotation(path, _) => old(path, |group| Rotation(group.rot))
-		SetScale(path, _) => old(path, |group| Scale(group.scale))
+		SetName(path, _) => old(path, |node| Name(node.name))
+		SetPosition(path, _) => old(path, |node| Position(node.pos))
+		SetRotation(path, _) => old(path, |node| Rotation(node.rot))
+		SetScale(path, _) => match Editor.resolve(prefab, path) {
+			Ok({ node, .. }) if Editor.has_scale(node.kind) => Ok({ path, value: Scale(node.scale) })
+			_ => Err(NoUndo)
+		}
 		Select(_) | SetTheme(_) | OpenPrefab(_) => Err(NoUndo)
 	}
 }

@@ -1,3 +1,4 @@
+import Nodes
 import PanelId
 import ScenePane
 import editor.Editor
@@ -13,8 +14,8 @@ Placement :: { spacing : F32 }.{
 	step : Placement, { context : Editor.Context, input : List(Widget.Event) } -> Editor.Output(Placement, {})
 	step = |model, { context, input }| {
 		next = grids.fold(model, |current, grid| if (input.contains(Clicked(grid.id))) { spacing: grid.size } else current)
-		commands = match Editor.selected_group(context) {
-			Group(group) if input.contains(Clicked(PanelId.snap)) => [SetPosition(group.path, target(group.pos, next.spacing))]
+		commands = match Editor.selected_node(context) {
+			Ok(node) if input.contains(Clicked(PanelId.snap)) => [SetPosition(node.path, target(node.pos, next.spacing))]
 			_ => []
 		}
 		{ model: next, commands }
@@ -33,18 +34,23 @@ Placement :: { spacing : F32 }.{
 				state: if (grid.size == spacing) Highlighted else Normal,
 			},
 		)
-		match Editor.selected_group(context) {
-			NoSelection => { grids: options, snap: NoSnap, nodes: [], lines: [] }
-			Group(group) => {
+		match Editor.selected_node(context) {
+			Err(NotOne) => { grids: options, snap: NoSnap, nodes: [], lines: [] }
+			Ok(node) => {
+				# The grid is the one of the parent, which can have its own Pose.
+				parent = Nodes.world(context.prefab, node.path.drop_last(1))
+				center = target(node.pos, spacing)
 				# Keep the marker and the grid above paving at ground level. Only they use
 				# this height. SetPosition preserves the authored Y.
-				snapped = target(group.pos, spacing)
-				center = { ..snapped, y: F32.max(snapped.y, 0.25) }
+				at = |point| {
+					there = Nodes.out(parent, point)
+					{ ..there, y: there.y + F32.max(0.25 - Nodes.out(parent, center).y, 0.0) }
+				}
 				{
 					grids: options,
 					snap: Snap({ id: PanelId.snap, title: "Snap ${spacing.to_str()}", state: Normal }),
-					nodes: [marker(context.theme, center)],
-					lines: grid_lines(context.theme, { center, spacing }),
+					nodes: [marker(context.theme, at(center))],
+					lines: grid_lines(context.theme, { center, spacing, at }),
 				}
 			}
 		}
@@ -73,12 +79,11 @@ marker = |theme, pos| Draw({
 	scale: Vec3.scale(Vec3.one, 0.42),
 })
 
-# The guide draws a Group's local position, which is its world position only
-# for a Group at the root.
-grid_lines : Editor.Theme, { center : Vec3.Vec3, spacing : F32 } -> List(DebugLine)
-grid_lines = |theme, { center, spacing }| {
+# `at` takes a point of the parent's space to the place where the guide draws it.
+grid_lines : Editor.Theme, { center : Vec3.Vec3, spacing : F32, at : Vec3.Vec3 -> Vec3.Vec3 } -> List(DebugLine)
+grid_lines = |theme, { center, spacing, at }| {
 	reach = spacing * 2.0
-	line = |from, to| { from, to, color: ScenePane.in_scene(theme.guide), depth: Tested }
+	line = |from, to| { from: at(from), to: at(to), color: ScenePane.in_scene(theme.guide), depth: Tested }
 	[
 		-2.0,
 		-1.0,
@@ -100,10 +105,10 @@ grid_lines = |theme, { center, spacing }| {
 ## Missing and stale selections contribute neither edits nor a guide.
 expect {
 	model = Placement.init({}).model
-	prefab = { name: "prefab/village", groups: [] }
+	prefab = { name: "prefab/village", nodes: [] }
 	ignored = |selection| {
 		context = { prefab, selection, theme: Editor.dark }
 		model.step({ context, input: [Clicked(PanelId.snap)] }).commands.is_empty() and model.view(context).nodes.is_empty()
 	}
-	ignored(NoSelection) and ignored(Selected([11]))
+	ignored([]) and ignored([[11]])
 }

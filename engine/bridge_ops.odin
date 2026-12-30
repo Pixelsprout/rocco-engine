@@ -26,7 +26,9 @@ import "core:strings"
 // 18: the scene reply gained small_scenes, the image SmallScene and drawn.
 // 19: step takes choice, and commands gained ChooseFolder.
 // 20: the close op, and the scene reply gained holds_close.
-BRIDGE_PROTOCOL :: 20
+// 21: the results in the scene reply gained draw_rays.
+// 22: SavePrefab has edits, and each one names a node of any kind.
+BRIDGE_PROTOCOL :: 22
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.

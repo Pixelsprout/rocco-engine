@@ -248,6 +248,8 @@ Glb_Loader :: struct {
 	rigid:            bool,
 	// Without decode, each PNG texture keeps its bytes and key for a decode job.
 	decode:           bool,
+	// Without textures, no part has a texture and no vertex a made tangent.
+	wants_textures:   bool,
 }
 
 // Named source materials cannot merge, even when their values match.
@@ -294,7 +296,7 @@ Glb_View :: struct {
 
 // Returned data must outlive parse scratch. Failed parses leave no retained allocations.
 // Skinned mesh nodes merge in bind-pose space with their Skin and Clips.
-glb_parse :: proc(bytes: []byte, allocator: mem.Allocator, decode := true) -> (data: Mesh_Data, notes: Glb_Notes, err: Glb_Error) {
+glb_parse :: proc(bytes: []byte, allocator: mem.Allocator, decode := true, textures := true) -> (data: Mesh_Data, notes: Glb_Notes, err: Glb_Error) {
 	// Keep allocator unchanged when the caller passes context.temp_allocator.
 	scratch: arenas.Arena
 	defer arenas.destroy(&scratch)
@@ -311,6 +313,7 @@ glb_parse :: proc(bytes: []byte, allocator: mem.Allocator, decode := true) -> (d
 		textures     = make([dynamic]Texture, context.temp_allocator),
 		texture_keys = make([dynamic]Glb_Texture_Key, context.temp_allocator),
 		decode       = decode,
+		wants_textures = textures,
 	}
 	if json.unmarshal(json_chunk, &l.gltf, allocator = context.temp_allocator) != nil {
 		return {}, {}, .Bad_Json
@@ -378,6 +381,9 @@ glb_parts :: proc(l: ^Glb_Loader, allocator: mem.Allocator) -> (indices: []u16, 
 // The part's material and texture slots, without its range.
 glb_part :: proc(l: ^Glb_Loader, run: ^Glb_Material_Run, allocator: mem.Allocator) -> (part: Mesh_Data_Part, err: Glb_Error) {
 	material := run.material
+	if !l.wants_textures {
+		return {material = material.values}, .None
+	}
 	part = {
 		material           = material.values,
 		texture            = glb_texture_slot(l, material.texture, srgb = true, allocator = allocator, alpha_cutoff = glb_mask_texture_cutoff(l, run)) or_return,
@@ -771,7 +777,7 @@ glb_add_primitive :: proc(l: ^Glb_Loader, p: ^Gltf_Primitive, world: Mat4, skinn
 		}
 		append(&run.indices, u16(base + index))
 	}
-	if normal_mapped && !has_tangent {
+	if normal_mapped && !has_tangent && l.wants_textures {
 		glb_lengyel_tangents(l.vertices[base:], run.indices[first_index:], base)
 		l.notes += {.Generated_Tangents}
 	}

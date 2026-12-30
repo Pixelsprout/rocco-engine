@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":20,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":22,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":20,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":22,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":20,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":22,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -382,7 +382,7 @@ host sends it on one line, and it is split into lines here:
    "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
   "shadow":{"distance":0,"normal_bias":0.05,"depth_bias":0,"distribution":0.5,"blend":0.1,"filter":"Pcf3"},
   "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false},"small_scenes":[]},
- "results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
+ "results":{"contacts":[],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
 ```
 
 The fields and the tags have the names you use in the game, from the
@@ -429,7 +429,7 @@ trimmed to the `queries` and the `results`:
 {"op":"step","n":27,"held":["W"]}
 {"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":8,"deallocs":7,"reallocs":3,"live":6,"step_us":1.8,"view_us":8.0}}
 {"op":"scene"}
-{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
+{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
 ```
 
 The game sees this Contact in its next step, and the pickup's Draw is then
@@ -461,7 +461,7 @@ After the first step of the [pointer](#pointer) example, bridge-echo's results a
 
 ```
 {"op":"scene"}
-{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"ports":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}],"drawn":[]}}}
+{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}],"drawn":[]}}}
 ```
 
 The `debug` field holds the [debug drawing](scene.md#debug-drawing) of the
@@ -907,7 +907,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 20. |
+| `protocol` | The version of the requests and replies. Today it is 22. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -934,7 +934,7 @@ Two things differ from a native run:
 | `loaded` | The pack names whose `loaded` fired in the steps, in order. |
 | `alloc` | `step`, `allocs`, `deallocs`, `reallocs`, `live`, `step_us` and `view_us` of the last step. |
 | `scene` | The Scene of the last step: `camera`, `nodes`, `cursor`, `holds_close`, `environment`, `ui` and `queries`. `nodes` mirrors the tree with local Poses. `environment` holds `sky`, `clear`, `tone_map`, `exposure`, `fog` and `bloom`. |
-| `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over`, `corner` and `scroll`. |
+| `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `draw_rays`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over`, `corner` and `scroll`. |
 | `path` | The PNG file. The host writes it, from the game's folder. |
 | `physical` | `[width, height]` of the PNG, in pixels. |
 | `logical` | `[width, height]` in the window's units. |

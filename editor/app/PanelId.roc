@@ -1,5 +1,6 @@
 import editor.Assets
 import editor.Editor
+import editor.Filter
 import pf.Prefab
 
 ## The ids of the tagged Panels. The Editor and its Mods share one set, so each
@@ -54,6 +55,9 @@ PanelId := [].{
 	tree_tab : U64
 	tree_tab = 62
 
+	tree_filter : Filter.Ids
+	tree_filter = { field: 73, clear: 74 }
+
 	split : U64
 	split = 63
 
@@ -82,11 +86,11 @@ PanelId := [].{
 
 	Axis : [X, Y, Z]
 
-	## What a Panel does for one Group. A `Step` button changes a value by a
+	## What a Panel does for one node. A `Step` button changes a value by a
 	## fixed amount.
 	Part : [Row, OpenSource, MenuOpenSource, Step([Move(Axis), Turn, Size], [Less, More]), Name, Field([Position, Rotation, Scale], Axis)]
 
-	## The id for one Group. It follows the Path, so a reordered row keeps its
+	## The id for one node. It follows the Path, so a reordered row keeps its
 	## hit target.
 	of : Editor.Path, Part -> U64
 	of = |path, part| {
@@ -148,6 +152,8 @@ expect {
 		PanelId.tree,
 		PanelId.tree_thumb,
 		PanelId.tree_tab,
+		PanelId.tree_filter.field,
+		PanelId.tree_filter.clear,
 		PanelId.split,
 		PanelId.scene_split,
 		PanelId.assets.filter,

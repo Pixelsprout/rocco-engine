@@ -273,7 +273,6 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 		kind_key = key
 	}
 	if kind_key == "" { return fmt.tprintf("%s: has no kind", at) }
-	if "scale" in o && kind_key != "draw" && kind_key != "prefab" && kind_key != "group" { return fmt.tprintf("%s: scale is only for a draw, a group or a prefab", at) }
 	if "children" in o && kind_key != "group" { return fmt.tprintf("%s: children are only for a group", at) }
 
 	if tags, has_tags := o["tags"]; has_tags {
@@ -298,6 +297,7 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 	if rot, has_rot := o["rot"]; has_rot { if !prefab_file_numbers(rot, node.rot[:]) { return fmt.tprintf("%s: rot must be 4 numbers", at) } }
 	if scale, has_scale := o["scale"]; has_scale { if !prefab_file_numbers(scale, node.scale[:]) { return fmt.tprintf("%s: scale must be 3 numbers", at) } }
 	if err := prefab_file_kind(r, node, kind_key, o[kind_key], at); err != "" { return err }
+	if "scale" in o && !prefab_kind_has_scale(node.kind) { return fmt.tprintf("%s: scale is only for a draw, a group or a prefab", at) }
 
 	if children, has_children := o["children"]; has_children {
 		list, is_list := children.(json.Array)
@@ -307,6 +307,13 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 		}
 	}
 	return ""
+}
+
+prefab_kind_has_scale :: proc(kind: Prefab_File_Kind) -> bool {
+	#partial switch _ in kind {
+	case Prefab_File_Draw, Prefab_File_Group, Prefab_File_Instance: return true
+	}
+	return false
 }
 
 prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: string, value: json.Value, at: string) -> string {

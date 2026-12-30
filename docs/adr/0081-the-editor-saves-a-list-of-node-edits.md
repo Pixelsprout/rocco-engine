@@ -1,6 +1,7 @@
 # 0081: The Editor saves a list of node edits, not a whole Prefab
 
-Status: accepted, 2026-12-30. Grilled for ahwfdp1z. Not built yet. Extends
+Status: accepted, 2026-12-30. Grilled for ahwfdp1z. The list and the edit that
+sets fields (`SetFields`) are built. Add, delete and move are not built yet. Extends
 [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md),
 which deferred this choice.
 

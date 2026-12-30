@@ -61,7 +61,6 @@ packages/ui/Ui.roc: positional-arguments: line_text
 platform/Collider.roc: positional-arguments: box
 platform/Collider.roc: positional-arguments: capsule
 platform/Collider.roc: positional-arguments: sphere
-platform/Collider.roc: unused-member: capsule
 platform/Image.roc: unused-member: size
 platform/Light.roc: positional-arguments: point
 platform/Query.roc: positional-arguments: overlap

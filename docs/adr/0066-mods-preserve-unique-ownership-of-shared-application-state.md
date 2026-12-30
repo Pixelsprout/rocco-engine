@@ -77,6 +77,10 @@ Every Command that sets a value must obey these laws:
 5. **A missing target changes nothing.** The Shell does not redirect the
    write.
 
+The Prefab of the Context holds every node, not only the Groups. A kind that uses
+no scale is a missing target for `SetScale`. The selection is a list of Paths, and a
+`Select` with one missing Path changes nothing.
+
 `Select` and `SetTheme` follow the same laws for the selection and the
 UI theme. A Command that asks for work, such as a Save, is not a setter.
 Neither is a reload, which replaces the Context from a file. The laws do

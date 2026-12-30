@@ -269,7 +269,8 @@ The hit names the Collider's id, so give each thing you want to pick a
 Collider. The answer comes one step after the click, like every Query. Skip
 the pick when `results.ui.over` is not empty, so a click on a Panel does not
 also pick what is behind it. `examples/bridge-echo` picks its cube this way.
-See [Collisions](collisions.md) for Raycasts.
+See [Collisions](collisions.md) for Raycasts. To pick a mesh that has no Collider,
+send a [DrawRay](collisions.md#rays-against-the-draws) instead.
 
 ## The mouse lock
 

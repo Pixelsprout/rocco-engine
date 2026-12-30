@@ -13,7 +13,7 @@ PREFAB_POSE_KEYS := [3]string{"pos", "rot", "scale"}
 @(rodata)
 PREFAB_HEAD_KEYS := [4]string{"id", "name", "tags", "properties"}
 
-// The new name and placement of the Group whose local id is id. The file
+// The new name and placement of the node whose local id is id. The file
 // keeps its own value of a nil field.
 Prefab_Placement :: struct {
 	id:    u64,
@@ -24,7 +24,7 @@ Prefab_Placement :: struct {
 }
 
 Prefab_Save_Not_Loaded :: struct {}
-Prefab_Save_Unknown_Group :: distinct u64
+Prefab_Save_Unknown_Node :: distinct u64
 Prefab_Save_Not_Finite :: distinct u64
 Prefab_Save_Bad_Prefab :: distinct string
 Prefab_Save_Not_Supported :: distinct string
@@ -33,7 +33,7 @@ Prefab_Save_Write_Failed :: distinct string
 // nil is a success. A text lives in the temp allocator.
 Prefab_Save_Error :: union {
 	Prefab_Save_Not_Loaded,
-	Prefab_Save_Unknown_Group,
+	Prefab_Save_Unknown_Node,
 	Prefab_Save_Not_Finite,
 	Prefab_Save_Bad_Prefab,
 	Prefab_Save_Not_Supported,
@@ -118,10 +118,11 @@ prefab_save :: proc(p: ^Packs, name: string, placements: []Prefab_Placement) -> 
 	return nil
 }
 
-// The Prefab file with each placement written into its Group. Only a name or
+// The Prefab file with each placement written into its node. Only a name or
 // a number that reads back as another value changes, and a field is added only
-// when its value is not the default. The last value of each field wins. The
-// result lives in the temp allocator.
+// when its value is not the default. The last value of each field wins. A kind
+// that can have no scale in the file gets none. The result lives in the temp
+// allocator.
 prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: string, err: Prefab_Save_Error) {
 	asset, reason := prefab_file_parse(text, context.temp_allocator)
 	if reason != "" {
@@ -132,8 +133,8 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 		if !prefab_save_finite(p.pos) || !prefab_save_finite(p.rot) || !prefab_save_finite(p.scale) {
 			return "", Prefab_Save_Not_Finite(p.id)
 		}
-		if !prefab_save_has_group(asset, p.id) {
-			return "", Prefab_Save_Unknown_Group(p.id)
+		if !prefab_save_has_node(asset, p.id) {
+			return "", Prefab_Save_Unknown_Node(p.id)
 		}
 		merged := wanted[p.id]
 		if p.name != nil { merged.name = p.name }
@@ -157,7 +158,9 @@ prefab_save_text :: proc(text: string, placements: []Prefab_Placement) -> (out: 
 		}
 		prefab_save_field(&edits, at, 0, node.pos, p.pos)
 		prefab_save_field(&edits, at, 1, node.rot, p.rot)
-		prefab_save_field(&edits, at, 2, node.scale, p.scale)
+		if prefab_kind_has_scale(node.kind) {
+			prefab_save_field(&edits, at, 2, node.scale, p.scale)
+		}
 	}
 	// Stable, so new fields at one place keep the order pos, rot, scale.
 	slice.stable_sort_by(edits[:], proc(a, b: Text_Edit) -> bool { return a.start < b.start })
@@ -181,12 +184,9 @@ prefab_save_finite :: proc(value: Maybe([$N]f32)) -> bool {
 }
 
 @(private = "file")
-prefab_save_has_group :: proc(asset: Prefab_Asset, id: u64) -> bool {
+prefab_save_has_node :: proc(asset: Prefab_Asset, id: u64) -> bool {
 	for node in asset.nodes {
-		if node.id == id {
-			_, is_group := node.kind.(Prefab_File_Group)
-			return is_group
-		}
+		if node.id == id { return true }
 	}
 	return false
 }

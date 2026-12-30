@@ -14,9 +14,10 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 	Input : List(Edit)
 	Step : Editor.Output(Properties, { observed : Editor.Selection })
 
-	## `degrees` is the rotation of the Group. x is from -90 to 90 and y and z
+	## `NotOne` is no selection or more than one node. `degrees` is the rotation of
+	## the node. x is from -90 to 90 and y and z
 	## are from -180 to 180, unless the person typed others in this session.
-	View : [NoSelection, Group({ group : Editor.Group, degrees : Vec3.Vec3 })]
+	View : [NotOne, Node({ node : Editor.Node, degrees : Vec3.Vec3 })]
 
 	init : {} -> Editor.Output(Properties, {})
 	init = |_| { model: { turned: NotTurned }, commands: [] }
@@ -24,8 +25,7 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 	step : Properties, { context : Editor.Context, input : Input } -> Step
 	step = |model, { context, input }| {
 		commands = match context.selection {
-			NoSelection => []
-			Selected(path) => input.join_map(
+			[path] => input.join_map(
 				|edit| match edit {
 					Name(text) => if (text.trim() == "") [] else [SetName(path, text.trim())]
 					Position(pos) => [SetPosition(path, pos)]
@@ -34,11 +34,12 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 					Scale(scale) => [SetScale(path, scale)]
 				},
 			)
+			_ => []
 		}
 		turned = input.fold(
 			model.turned,
 			|latest, edit| match (edit, context.selection) {
-				(Degrees(degrees), Selected(path)) => Turned({ path, rot: Degrees.to_quat(degrees), degrees })
+				(Degrees(degrees), [path]) => Turned({ path, rot: Degrees.to_quat(degrees), degrees })
 				_ => latest
 			},
 		)
@@ -50,14 +51,14 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 	}
 
 	view : Properties, Editor.Context -> View
-	view = |model, context| match Editor.selected_group(context) {
-		NoSelection => NoSelection
-		Group(group) => {
+	view = |model, context| match Editor.selected_node(context) {
+		Err(NotOne) => NotOne
+		Ok(node) => {
 			degrees = match model.turned {
-				Turned(turned) if turned.path == group.path and turned.rot == group.rot => turned.degrees
-				_ => Degrees.from_quat(group.rot)
+				Turned(turned) if turned.path == node.path and turned.rot == node.rot => turned.degrees
+				_ => Degrees.from_quat(node.rot)
 			}
-			Group({ group, degrees })
+			Node({ node, degrees })
 		}
 	}
 }

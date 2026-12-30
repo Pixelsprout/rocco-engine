@@ -1,5 +1,5 @@
 import Bar
-import Groups
+import Nodes
 import editor.Editor
 import linalg.Quat
 import linalg.Vec3
@@ -86,7 +86,7 @@ ScenePane := [].{
 		).map_ok(|node| node.pos) ?? Prefab.identity.pos,
 	)
 
-	## A camera beside a Group, a little above its centre.
+	## A camera beside a node, a little above its centre.
 	close_up : Vec3.Vec3 -> Camera
 	close_up = |center| {
 		target = { ..center, y: center.y + 1.0 }
@@ -104,9 +104,9 @@ ScenePane := [].{
 		}
 	}
 
-	## Three lines from the Group's pivot. `Local` lines turn with the Group.
+	## Three lines from the node's pivot. `Local` lines turn with the node.
 	## They are also the directions of the Move steps.
-	axis_lines : Groups.Pose, { theme : Editor.Theme, space : Axes } -> List(DebugLine)
+	axis_lines : Nodes.Pose, { theme : Editor.Theme, space : Axes } -> List(DebugLine)
 	axis_lines = |pose, { theme, space }| {
 		{ axes, .. } = theme
 		rot = if (space == Local) pose.rot else Quat.identity

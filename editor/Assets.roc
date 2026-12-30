@@ -1,4 +1,5 @@
 import Editor
+import Filter
 import ui.Button
 import ui.Card
 import ui.DoubleClick
@@ -7,7 +8,6 @@ import ui.GridKeys
 import ui.KeyRepeat
 import ui.Scroll
 import ui.Shortcut
-import ui.TextField
 import ui.Ui
 import ui.Widget
 
@@ -18,7 +18,7 @@ Assets :: {
 	ids : Assets.Ids,
 	query : Str,
 	chosen : [Default, Named(Str)],
-	filter : TextField,
+	filter : Filter,
 	scroll : Scroll,
 	repeat : KeyRepeat,
 	shortcut : Shortcut,
@@ -55,7 +55,7 @@ Assets :: {
 			ids,
 			query: "",
 			chosen: Default,
-			filter: TextField.new(system),
+			filter: Filter.new(system),
 			scroll: Scroll.new({ id: ids.grid, thumb: ids.thumb, line: cell_height + gap, stick: NoStick }),
 			repeat: KeyRepeat.idle,
 			shortcut: Shortcut.idle,
@@ -250,17 +250,12 @@ is_prefab = |name| name.starts_with("prefab/")
 # section of its own is under Other, with its whole name.
 sections_of : Str, List(Editor.Asset) -> List(Section)
 sections_of = |query, assets| {
-	words = query.with_ascii_lowercased().split_on(" ").drop_if(Str.is_empty)
+	words = Filter.words(query)
 	placed = assets.map_with_index(|asset, index| { id: index, asset })
 	matched = if words.is_empty() {
 		placed
 	} else {
-		placed.keep_if(
-			|{ asset, .. }| {
-				name = asset.name.with_ascii_lowercased()
-				words.all(|word| name.contains(word))
-			},
-		)
+		placed.keep_if(|{ asset, .. }| Filter.matches(words, asset.name))
 	}
 	is_missing = |{ asset, .. }| asset.state == Missing
 	present = matched.drop_if(is_missing)
@@ -484,29 +479,11 @@ move = |model, { shown: { assets, room }, way }| {
 	{ ..model, chosen: Named(asset.name) }
 }
 
-# The filter with the focus always has its edit open. So `filter_keys` has the
-# keys that would end the edit.
 write : Acting, { context : Editor.Context, shown : Assets.Shown, input : Assets.Input(_, _), results : Assets.Results(_, _), events : List(Widget.Event), dt : F32 } -> { model : Assets, focus : Focus, copies : List(Str) }
 write = |{ model, focus, .. }, { context, shown, input, results, events, dt }| {
-	ends = [key.enter, key.kp_enter, key.escape]
-	begun = if (focus.is_on(model.ids.filter) and !model.filter.is_editing()) [Clicked(model.ids.filter)] else []
-	field = field_of(model, shown.room.width)
-	written = model.filter.update({
-		input: { ..input, pressed: input.pressed.drop_if(|code| ends.contains(code)) },
-		results,
-		events: events.concat(begun),
-		focus,
-		fields: [field],
-		is_finished: False,
-		theme: context.theme.ui,
-		dt,
-	})
-	query = match written.applied {
-		Applied({ text, .. }) => text
-		Unchanged => written.text.current(field)
-	}
+	{ filter, query, focus: next, copies } = model.filter.update({ ids: filter_ids(model), query: model.query, width: filter_width(shown.room.width), input, results, events, focus, theme: context.theme.ui, dt })
 	chosen = if (query == model.query) model.chosen else Default
-	{ model: { ..model, filter: written.text, query, chosen }, focus: written.focus, copies: written.copies }
+	{ model: { ..model, filter, query, chosen }, focus: next, copies }
 }
 
 # The first row shows its caption too.
@@ -537,8 +514,8 @@ reveal = |model, { assets, room }| {
 filter_width : F32 -> F32
 filter_width = |width| if (width < 700.0) 180.0 else 260.0
 
-field_of : Assets, F32 -> TextField.Field
-field_of = |{ ids, query, .. }, width| { id: ids.filter, text: query, placeholder: "Filter", width: filter_width(width) }
+filter_ids : Assets -> Filter.Ids
+filter_ids = |{ ids, .. }| { field: ids.filter, clear: ids.clear }
 
 head : Assets, { chosen : Try(Cell, [NoAsset]), shown : Assets.Shown, style : Style } -> Ui.Node
 head = |model, { chosen, shown, style }| {
@@ -559,7 +536,7 @@ head = |model, { chosen, shown, style }| {
 	parts = List.join([
 		[tab, Panel({ ..Ui.default_panel, width: Ui.grow, gap: 10.0, child_align: { x: Start, y: Center } }, about)],
 		open,
-		[filter_box(model, { width: shown.room.width, style })],
+		[model.filter.view({ ids: filter_ids(model), query: model.query, width: filter_width(shown.room.width), theme: ui, buttons, focus })],
 	])
 	Panel({ ..Ui.default_panel, width: Ui.grow, height: Fixed(head_height), gap: gap * 2.0, child_align: { x: Start, y: Center } }, parts)
 }
@@ -582,19 +559,6 @@ about_asset = |{ name, state, users }, { ui, room }| {
 	detail = Ui.fit_text(Ui.text_in(ui.fonts.text, { str: words, size: Small, color }), left.max(0.0))
 	[Text(label)].concat(if (words == "" or left < 40.0) [] else [Text(detail)])
 }
-
-filter_box : Assets, { width : F32, style : Style } -> Ui.Node
-filter_box = |model, { width, style: { theme: { ui, .. }, buttons, focus } }| {
-	field = field_of(model, width)
-	{ left, right, .. } = ui.pad.field
-	shown = if (model.filter.is_editing()) field else { ..field, text: Ui.fit_text(Ui.text_in(ui.fonts.text, { str: field.text, size: Body, color: ui.text }), field.width - clear_width - left - right).str }
-	input = model.filter.view({ field: shown, buttons, focus, theme: ui })
-	clear = buttons.in_field({ id: model.ids.clear, label: "Clear", theme: ui, focus })
-	Panel(Ui.default_panel, if (model.query == "") [input] else [input, clear])
-}
-
-clear_width : F32
-clear_width = 56.0
 
 grid : Assets, { sections : List(Section), chosen : Try(Cell, [NoAsset]), shown : Assets.Shown, pictures : Assets.Pictures, style : Style } -> Ui.Node
 grid = |model, { sections, chosen, shown: { assets, room }, pictures, style }| {
@@ -748,7 +712,7 @@ no_pictures : Assets.Pictures
 no_pictures = { ready: [], broken: [] }
 
 context : Editor.Context
-context = { prefab: { name: "", groups: [] }, selection: NoSelection, theme: Editor.dark }
+context = { prefab: { name: "", nodes: [] }, selection: [], theme: Editor.dark }
 
 still = {
 	text: "",
