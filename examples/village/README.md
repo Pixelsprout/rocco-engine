@@ -141,6 +141,7 @@ It stops and writes no Prefab if a file holds a Group that the source scene does
 Run `python3 examples/village/source/validate.py` after an edit.
 Run `roc examples/village/checks/saved_edit.roc /tmp/saved-edit` to check that a saved edit moves HouseA, its windows and its walls in the game.
 The [saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md) records a run on macOS.
+Run `roc examples/village/checks/scene_pane.roc /tmp/scene-pane` to check the camera of the Editor's Scene pane with the village open.
 Run `python3 examples/village/source/test_prefabs.py` after a change to the converter.
 
 ## Credits and terms

@@ -13,13 +13,15 @@ Nodes := [].{
 
 	## What a node holds, itself included. A move, a turn or a scale of the node
 	## changes none of it, so the app reads it once for each selection.
-	## `center` and `box` are in the node's own space. `box` holds full sizes.
+	## `center`, `reach` and `box` are in the node's own space. `reach` is how far
+	## the node goes from its center, and `box` holds full sizes.
 	Facts : {
 		path : Editor.Path,
 		source : [NoSource, Source(Str)],
 		draws : U64,
 		box : [NoBox, Box(Vec3.Vec3)],
 		center : Vec3.Vec3,
+		reach : F32,
 	}
 
 	Pose : { pos : Vec3.Vec3, rot : Quat.Quat, scale : Vec3.Vec3 }
@@ -38,7 +40,7 @@ Nodes := [].{
 		inside = placed(manifest, prefab).keep_if(|each| each.path.starts_with(path))
 		draws = inside.keep_oks(
 			|each| match each.node.kind {
-				Draw(_) => Ok(each.pos)
+				Draw(_) => Ok({ pos: each.pos, scale: each.scale })
 				_ => Err(Other)
 			},
 		)
@@ -48,6 +50,14 @@ Nodes := [].{
 				_ => Err(Other)
 			},
 		)
+		center = match boxes {
+			[{ pos, .. }, ..] => pos
+			[] => if (draws.is_empty()) pose.pos else Vec3.scale(draws.fold(Vec3.zero, |sum, { pos, .. }| Vec3.add(sum, pos)), 1.0 / draws.len().to_f32())
+		}
+		reaches = List.join([
+			draws.map(|draw| Vec3.length(Vec3.sub(draw.pos, center)) + mesh_reach * largest(draw.scale)),
+			boxes.map(|box| Vec3.length(Vec3.sub(box.pos, center)) + Vec3.length(box.size) / 2.0),
+		])
 		children = prefab.nodes.keep_if(|node| node.path.len() == path.len() + 1 and node.path.starts_with(path))
 		{
 			path,
@@ -60,10 +70,8 @@ Nodes := [].{
 				[{ size, .. }] => Box(divide(size, pose.scale))
 				_ => NoBox
 			},
-			center: match boxes {
-				[{ pos, .. }, ..] => into(pose, pos)
-				[] => if (draws.is_empty()) Vec3.zero else into(pose, Vec3.scale(draws.fold(Vec3.zero, Vec3.add), 1.0 / draws.len().to_f32()))
-			},
+			center: into(pose, center),
+			reach: reaches.fold(least_reach, F32.max) / largest(pose.scale),
 		}
 	}
 
@@ -96,10 +104,26 @@ Nodes := [].{
 		$pose
 	}
 
+	## The sphere around what a node draws, in the open Prefab's space.
+	sphere : Pose, Facts -> { center : Vec3.Vec3, reach : F32 }
+	sphere = |pose, { center, reach, .. }| { center: Nodes.out(pose, center), reach: reach * largest(pose.scale) }
+
 	## A point in the space of `pose` to the space around it.
 	out : Pose, Vec3.Vec3 -> Vec3.Vec3
 	out = |pose, point| Vec3.add(pose.pos, Quat.rotate(Vec3.mul(point, pose.scale), pose.rot))
 }
+
+# The Manifest has no size of a mesh, so each Draw counts as a ball of this radius
+# around its place.
+mesh_reach : F32
+mesh_reach = 2.0
+
+# For a node that draws nothing, such as a Light.
+least_reach : F32
+least_reach = 1.5
+
+largest : Vec3.Vec3 -> F32
+largest = |{ x, y, z }| x.max(y).max(z)
 
 prefab_name : Editor.Kind -> Try(Str, [NotPrefab])
 prefab_name = |kind| match kind {

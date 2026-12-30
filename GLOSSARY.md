@@ -1028,6 +1028,11 @@ A Pane in which the Editor draws the game's Scene with its own camera,
 selection and Handles.
 _Avoid_: viewport, scene view, editor view
 
+**Free camera**:
+The Editor's own camera in a Scene pane. The person looks, flies, orbits, pans and
+zooms with it, and it never changes the Camera of the game.
+_Avoid_: debug camera (the host's own), fly cam, viewport camera
+
 **Game pane**:
 A Pane that shows the game's own frames.
 _Avoid_: viewport, game view, play window

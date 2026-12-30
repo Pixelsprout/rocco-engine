@@ -1,4 +1,5 @@
 app [init, launch, loaded, step, view] {
+	cam: "../../packages/camera/main.roc",
 	editor: "../main.roc",
 	linalg: "../../packages/linalg/main.roc",
 	mesh: "../../packages/mesh/main.roc",
@@ -10,6 +11,7 @@ app [init, launch, loaded, step, view] {
 
 import Bar
 import EditorOutline
+import FreeCamera
 import Host
 import Launcher
 import LauncherPane
@@ -43,6 +45,7 @@ import pf.Image
 import pf.Input
 import pf.Key
 import pf.Launch
+import pf.MouseButton
 import pf.Post
 import pf.Prefab
 import pf.QueryResults
@@ -65,7 +68,7 @@ Model : {
 	save_shortcut : Shortcut,
 	undo_shortcut : Shortcut,
 	window : ScenePane.Window,
-	camera : Vocabulary.Camera,
+	camera : FreeCamera,
 	facts : Try(Nodes.Facts, [NotOne]),
 	sources : List(Nodes.Source),
 	document : Panes.Document,
@@ -228,7 +231,7 @@ reopen = |model, destination| {
 		save_shortcut: model.save_shortcut,
 		undo_shortcut: model.undo_shortcut,
 		widgets: Panes.renew(model.widgets, { system: model.system, assets: next.assets }),
-		controls: { ..model.controls, framing: Whole },
+		controls: { ..model.controls, framed: NoNode },
 	}
 }
 
@@ -272,13 +275,19 @@ open_prefab = |{ system, manifest, project, theme, around }, destination| {
 		changes: Preview.changes(manifest, shell.context()),
 		facts: facts_of(manifest, shell),
 		sources: Nodes.sources(prefab),
-		camera: match document {
-			Root => ScenePane.overview(manifest, prefab.name)
-			Source(_) => ScenePane.source_view(Prefab.nodes(manifest, prefab.name))
-		},
+		camera: first_camera(manifest, { name: prefab.name, document }),
 		document,
 	}
 }
+
+# It shows the whole Prefab.
+first_camera : Manifest, { name : Str, document : Panes.Document } -> FreeCamera
+first_camera = |manifest, { name, document }| FreeCamera.from_view(
+	match document {
+		Root => ScenePane.overview(manifest, name)
+		Source(_) => ScenePane.source_view(Prefab.nodes(manifest, name))
+	},
+)
 
 authored_prefab : Manifest, Str -> Editor.Prefab
 authored_prefab = |manifest, name| { name, nodes: Prefab.nodes(manifest, name) }
@@ -338,7 +347,11 @@ apply = |model, action| {
 	match action {
 		PickMode(mode) => { ..model, controls: { ..controls, mode } }
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
-		SetFraming(framing) => { ..model, controls: { ..controls, framing } }
+		Frame(Whole) => {
+			whole = first_camera(model.manifest, { name: model.shell.context().prefab.name, document: model.document })
+			{ ..model, camera: model.camera.go_to(whole), controls: { ..controls, framed: NoNode } }
+		}
+		Frame(OneNode({ path, center, reach })) => { ..model, camera: model.camera.frame({ center, reach }), controls: { ..controls, framed: Framed(path) } }
 		OpenSource(name) => open(Source(name, model.shell))
 		ReturnToRoot => match model.document {
 			Source({ parent, .. }) => open(Back(parent))
@@ -473,6 +486,13 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	# An edit clears the last result, but not one that comes in this step.
 	earlier = if (is_edited) model.saves.edited() else model.saves
 	received = earlier.receive({ prefab: root_prefab(model).name, results: input.saves })
+	area = Panes.scene_area(widgets, input.window)
+	# A key can start or end an edit, and it is for the field in both steps.
+	has_keys = Panes.has_keys(model.widgets) or Panes.has_keys(widgets)
+	# The press that closes a menu is not for the camera.
+	is_free = results.ui.over.is_empty() and !model.widgets.menu.is_open()
+	camera = model.camera.update({ input, area, is_free, is_typing: has_keys, dt })
+	keyed = if (has_keys) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
 	updated = {
 		..model,
 		saves: received.saves,
@@ -482,10 +502,12 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		save_shortcut: saving.shortcut,
 		undo_shortcut: undoing.shortcut,
 		window: input.window,
+		camera,
+		controls: if (camera == model.camera) model.controls else { ..model.controls, framed: NoNode },
 		facts: if (way == Stay and shell.context().selection == before.shell.preview.selection) model.facts else facts_of(model.manifest, shell),
 		changes: if (is_still) model.changes else Preview.changes(model.manifest, shell.context()),
 	}
-	acted = Panes.actions(context, events).fold(updated, apply)
+	acted = Panes.actions(context, events).concat(keyed).fold(updated, apply)
 	opened = next.commands.keep_oks(
 		|command| match command {
 			OpenPrefab(name) => Ok(name)
@@ -568,7 +590,6 @@ view = |model| {
 		Loading | Missing | Closed(_) => []
 	}
 	context = pane_context(model)
-	{ left, bottom } = Panes.scene_edges(model.widgets, model.window)
 	guide = match model.document {
 		Root => { nodes: context.placement.nodes, lines: context.placement.lines }
 		Source(_) => { nodes: [], lines: [] }
@@ -577,15 +598,11 @@ view = |model| {
 		NotOne => []
 		Node({ node, .. }) => ScenePane.axis_lines(Nodes.world(context.shell.preview.prefab, node.path), { theme, space: model.controls.axes })
 	}
-	base = match model.controls.framing {
-		Whole => model.camera
-		OneNode(_, center) => ScenePane.close_up(center)
-	}
 	{
 		..Scene.empty,
 		holds_close: context.saves.is_unsaved,
 		small_scenes: small_scenes(model),
-		camera: ScenePane.frame(base, { window: model.window, left, bottom }),
+		camera: FreeCamera.view(model.camera, Panes.scene_area(model.widgets, model.window)),
 		environment: {
 			..Scene.empty.environment,
 			clear: backdrop(theme),
@@ -1281,12 +1298,115 @@ expect {
 	distance(close) < distance(selected) and view(back).camera == view(selected).camera
 }
 
+# The pointer in the Scene pane.
+in_scene : Vocabulary.Input
+in_scene = { ..still, pointer: { ..still.pointer, x: 700.0, y: 400.0, inside: True } }
+
+key_in_scene : Model, Key -> Model
+key_in_scene = |model, key| send(model, { ..in_scene, held: [Key.code(key)], pressed: [Key.code(key)] }).model
+
+# The right button goes down and the pointer moves with `keys` held.
+fly : Model, List(Key) -> { pressed : Model, held : Model, after : Model }
+fly = |model, keys| {
+	right = MouseButton.code(Right)
+	pressed = send(model, { ..in_scene, pointer: { ..in_scene.pointer, held: [right], pressed: [right] } }).model
+	codes = keys.map(Key.code)
+	held = send(pressed, { ..in_scene, text: "w", held: codes, pressed: codes, pointer: { ..in_scene.pointer, x: 760.0, held: [right] } }).model
+	{ pressed, held, after: send(held, { ..in_scene, pointer: { ..in_scene.pointer, x: 760.0, released: [right] } }).model }
+}
+
+## F frames the selection, or the whole Prefab with nothing selected, from the same direction. It needs the pointer in the Scene pane and no edit of a field.
+expect {
+	flown = fly(click(opened, "HouseA")?, [W]).after
+	close = key_in_scene(flown, F)
+	whole = key_in_scene(fly(opened, [W]).after, F)
+	direction = |model| {
+		{ eye, target, .. } = view(model).camera
+		Vec3.normalize(Vec3.sub(target, eye))
+	}
+	is_same = |a, b| Vec3.length(Vec3.sub(a, b)) < 0.001
+	length = |model| {
+		{ eye, target, .. } = view(model).camera
+		Vec3.length(Vec3.sub(target, eye))
+	}
+	typing = type_in(flown, { axis: "x", row: 0, text: "7" })?
+	actual =
+		\\Framed: ${Str.inspect(length(close) < length(flown) and is_same(direction(close), direction(flown)))}
+		\\Whole: ${Str.inspect((length(whole) - length(opened)).abs() < 0.001 and !is_same(direction(whole), direction(opened)))}
+		\\Pointer elsewhere: ${Str.inspect(view(press_key(flown, F)).camera == view(flown).camera)}
+		\\Typing: ${Str.inspect(key_in_scene(typing, F).camera == typing.camera)}
+	actual ==
+		\\Framed: True
+		\\Whole: True
+		\\Pointer elsewhere: True
+		\\Typing: True
+}
+
+## The camera stays where it is after a selection, a move, an undo, a save and the new tree. The button frames the Group again after the camera moved.
+expect {
+	framed = click(click(opened, "HouseA")?, "Frame Group")?
+	flown = fly(framed, [W, E]).after
+	moved = click(tap(click(flown, "HouseB")?, [move_mode]), "+0.5")?
+	undone = send(moved, undo_keys).model
+	saved = loaded(send(send(moved, save_keys).model, answered(still, Saved)).model, "prefab 1", file_after(send(moved, save_keys).commands))
+	actual =
+		\\Moved: ${Str.inspect(view(flown).camera != view(framed).camera)}
+		\\Stays: ${Str.inspect([moved, undone, saved].map(|model| view(model).camera == view(flown).camera))}
+		\\Button: ${Str.inspect([framed, flown].map(|model| has_text(model, "Whole village")))}
+	actual ==
+		\\Moved: True
+		\\Stays: [True, True, True]
+		\\Button: [True, False]
+}
+
+## Q, W, E and R pick the Edit mode while the right button is up, in no text field and with no command key.
+expect {
+	selected = click(opened, "HouseA")?
+	picked = [W, E, R, Q].map(|key| press_key(selected, key).controls.mode)
+	moving = press_key(selected, W)
+	typing = type_filter(moving, "house")
+	kept = [
+		fly(moving, [E]).held,
+		fly(moving, [Q]).after,
+		send(typing, { ..still, text: "e", pressed: [Key.code(E)] }).model,
+		send(moving, { ..still, held: [Key.code(LeftSuper), Key.code(R)], pressed: [Key.code(R)] }).model,
+		press_key(click(moving, "View")?, R),
+	]
+	(picked, kept.map(|model| model.controls.mode)) == ([Move, Rotate, Scale, Select], [Move, Move, Move, Move, Move])
+}
+
+## A press of the right button in the Scene applies a typed number and ends the filter, so the keys of a flight are no text. With an open menu it closes only the menu.
+expect {
+	typed = type_in(click(opened, "HouseA")?, { axis: "x", row: 0, text: "7" })?
+	flown = fly(typed, [W])
+	filtered = fly(type_filter(opened, "house"), [W])
+	open = click(opened, "View")?
+	closed = fly(open, [W])
+	actual =
+		\\Number: ${position_a(flown.after)}
+		\\Query: ${filtered.after.shell.view().tree.query}
+		\\Flies: ${Str.inspect([flown.held.camera != typed.camera, filtered.held.camera != opened.camera])}
+		\\Menu: ${Str.inspect((has_text(open, "Grid 2"), has_text(closed.pressed, "Grid 2"), closed.after.camera == open.camera))}
+	actual ==
+		\\Number: 7, 2, 1
+		\\Query: house
+		\\Flies: [True, True]
+		\\Menu: (True, False, True)
+}
+
+## The wheel over a card is for the card, and over the Scene for the camera.
+expect {
+	wheel = { ..in_scene, pointer: { ..in_scene.pointer, wheel: { dx: 0.0, dy: 2.0 } } }
+	selected = click(opened, "HouseA")?
+	[[PanelId.side_card], []].map(|over| tap_with(selected, { input: wheel, over }).model.camera == selected.camera) == [True, False]
+}
+
 # A step with the left button held at `x`, on the handle of the Split.
 hold_handle : F32, List(U8) -> Vocabulary.Input
 hold_handle = |x, pressed| { ..still, pointer: { ..Input.empty.pointer, x, y: 500.0, held: [0], pressed } }
 
 scene_left : Model -> F32
-scene_left = |model| Panes.scene_edges(model.widgets, model.window).left
+scene_left = |model| Panes.scene_area(model.widgets, model.window).left
 
 # The handle is at 291 to 297 in the first window. A drag moves it to `x`, over
 # the row of HouseB, and lets go there.
@@ -1302,7 +1422,7 @@ drag_handle = |model, x| {
 ## A drag of the handle resizes the Tree and moves the framing to the new Scene pane, in the same step and after it. It keeps the selection and the camera's target.
 expect {
 	selected = click(opened, "HouseA")?
-	framed = |model, left| view(model).camera == ScenePane.frame(selected.camera, { window: { width: 1440.0, height: 900.0 }, left, bottom: 624.0 })
+	framed = |model, left| view(model).camera == FreeCamera.view(selected.camera, { window: { width: 1440.0, height: 900.0 }, left, top: 64.0, right: 1420.0, bottom: 624.0 })
 	wide = drag_handle(selected, 494.0)?
 	narrow = drag_handle(selected, 0.0)?
 	actual =
@@ -1743,7 +1863,7 @@ expect {
 		\\Undo before: ${Str.inspect(saved.shell.history().undo)}
 		\\Undo after: ${Str.inspect((house.shell.history().undo, menu.is_ok()))}
 		\\Selection: ${Str.inspect(house.shell.view().preview.selection)}
-		\\Camera: ${Str.inspect(house.camera == ScenePane.overview(assets, "prefab/house_a"))}
+		\\Camera: ${Str.inspect(house.camera == FreeCamera.from_view(ScenePane.overview(assets, "prefab/house_a")))}
 		\\Kept: ${Str.inspect((house.controls.mode, scene_left(house), house.widgets.focus == Focus.on(PanelId.assets.grid)))}
 		\\Open: ${Str.inspect(house.assets.keep_if(|asset| asset.state == Open).map(|asset| asset.name))}
 		\\Then: ${Str.inspect(next.commands == [Unload("prefab 1"), home_last("prefab/house_a")])}

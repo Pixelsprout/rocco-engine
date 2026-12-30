@@ -38,6 +38,7 @@ SideCard := [].{
 		Panel(
 			{
 				..card,
+				id: PanelId.over_scene.side,
 				direction: Row,
 				pad: { ..card.pad, right: 0.0 },
 				gap: (right - track_width) / 2.0,

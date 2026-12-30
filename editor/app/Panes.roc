@@ -1,4 +1,5 @@
 import Bar
+import FreeCamera
 import Nodes
 import PanelId
 import Placement
@@ -16,6 +17,7 @@ import linalg.Vec3
 import pf.Image
 import pf.Input
 import pf.Key
+import pf.MouseButton
 import pf.Prefab
 import pf.Vocabulary exposing [Command, Element]
 import ui.Button
@@ -39,10 +41,12 @@ Panes := [].{
 	## places. The parent keeps the edits of the Root and their undo meanwhile.
 	Document : [Root, Source({ node_count : U64, parent : Shell })]
 
-	Framing : [Whole, OneNode(Editor.Path, Vec3.Vec3)]
+	## What the camera can go to.
+	Framing : [Whole, OneNode({ path : Editor.Path, center : Vec3.Vec3, reach : F32 })]
 
-	## What the person has picked in the app's own controls.
-	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, framing : Framing }
+	## What the person has picked in the app's own controls. `framed` is the node
+	## that the camera shows since the last framing, until the camera moves.
+	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, framed : [NoNode, Framed(Editor.Path)] }
 
 	## The state of the widgets. `focus` moves along the menu titles, the filter
 	## of the Tree, the Tree and the fields of the Properties card, `name` first,
@@ -76,13 +80,13 @@ Panes := [].{
 	## The names of the edits that Undo and Redo would change.
 	History : { undo : [Nothing, Edit(Str)], redo : [Nothing, Edit(Str)] }
 
-	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetFraming(Framing), OpenSource(Str), ReturnToRoot]
+	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), Frame(Framing), OpenSource(Str), ReturnToRoot]
 
 	start : Controls
 	start = {
 		mode: Select,
 		axes: Local,
-		framing: Whole,
+		framed: NoNode,
 	}
 
 	new : Widget.System -> Widgets
@@ -137,8 +141,11 @@ Panes := [].{
 			assets.focus_order(context.assets),
 		])
 		pointer = buttons.update({ input, results })
+		# The left button gives its own event. A press of another one in the Scene
+		# ends an edit too, so the keys of a flight are not text.
+		elsewhere = if (results.ui.over.is_empty() and (MouseButton.pressed(input, Right) or MouseButton.pressed(input, Middle))) [Pressed(Nowhere)] else []
 		keys = focus.update({ input, order: List.join([menu.focus_order(shown), if (context.stage == Shows) [PanelId.tree_filter.field] else [], if (rows.is_empty()) [] else [PanelId.tree], tabbed]) })
-		events = pointer.events.concat(keys.events)
+		events = List.join([pointer.events, elsewhere, keys.events])
 		# A bad number keeps the focus at a Tab, so the name must see it after that.
 		entered = number.update({ input, results, events, focus: keys.focus, fields, is_finished: is_saving, theme: theme.ui, dt })
 		named = name.update({ input, results, events, focus: entered.focus, fields: names, is_finished: is_saving, theme: theme.ui, dt })
@@ -198,6 +205,28 @@ Panes := [].{
 	actions = |context, events| bindings(context).keep_oks(
 		|{ id, action }| if (events.contains(Clicked(id))) Ok(action) else Err(Idle),
 	)
+
+	## The actions of the keys with no text field and no menu open: Q, W, E and R
+	## pick the Edit mode, and F frames the selection or the whole Prefab. The
+	## right button gives Q, W, E and R to the camera.
+	key_actions : Context, { input : Vocabulary.Input, is_in_scene : Bool } -> List(Action)
+	key_actions = |context, { input, is_in_scene }| {
+		is_down = |keys| keys.map(Key.code).any(|code| input.held.contains(code) or input.pressed.contains(code))
+		is_shortcut = is_down([LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper])
+		if context.stage != Shows or is_shortcut {
+			return []
+		}
+		is_flying = MouseButton.held(input, Right) or MouseButton.pressed(input, Right)
+		picked = match context.document {
+			Root if !is_flying => modes.keep_oks(|{ key, mode, .. }| if (Key.pressed(input, key)) Ok(PickMode(mode)) else Err(Idle))
+			_ => []
+		}
+		if (is_in_scene and Key.pressed(input, F)) picked.append(Frame(selected_framing(context))) else picked
+	}
+
+	## True while a text field or an open menu has the keys.
+	has_keys : Widgets -> Bool
+	has_keys = |{ menu, name, number, tree_filter, assets, .. }| menu.is_open() or name.is_editing() or number.is_editing() or tree_filter.is_editing() or assets.is_editing()
 
 	## Save is apart from the actions, because it changes no control.
 	is_save_click : Context, List(Widget.Event) -> Bool
@@ -268,10 +297,13 @@ Panes := [].{
 	wanted : Widgets, { assets : List(Editor.Asset), window : ScenePane.Window } -> { chosen : List({ id : U64, name : Str }), list : List({ id : U64, name : Str }), turn : Assets.Turn }
 	wanted = |widgets, { assets, window }| widgets.assets.wanted({ assets, room: assets_room(widgets, window) })
 
-	## The left and the bottom edge of the Scene pane in the window.
-	scene_edges : Widgets, ScenePane.Window -> { left : F32, bottom : F32 }
-	scene_edges = |{ split, scene_split, .. }, { width, height }| {
+	## The Scene pane in the window.
+	scene_area : Widgets, ScenePane.Window -> FreeCamera.Area
+	scene_area = |{ split, scene_split, .. }, { width, height } as window| {
+		window,
 		left: width - split.sizes(width).second + inner_margin,
+		top: Bar.height + ScenePane.margin,
+		right: width - ScenePane.margin,
 		bottom: Bar.height + scene_split.sizes(height - Bar.height).first - inner_margin,
 	}
 }
@@ -329,12 +361,12 @@ search = |{ filter, query, focus } as before, { width, input, results, events, t
 }
 
 # `icon` is the left edge of the drawing in editor_icons.png.
-modes : List({ id : U64, mode : PropertiesCard.Mode, icon : U32 })
+modes : List({ id : U64, mode : PropertiesCard.Mode, key : Key, icon : U32 })
 modes = [
-	{ id: PanelId.modes.select, mode: Select, icon: 0 },
-	{ id: PanelId.modes.move, mode: Move, icon: 40 },
-	{ id: PanelId.modes.rotate, mode: Rotate, icon: 80 },
-	{ id: PanelId.modes.scale, mode: Scale, icon: 120 },
+	{ id: PanelId.modes.select, mode: Select, key: Q, icon: 0 },
+	{ id: PanelId.modes.move, mode: Move, key: W, icon: 40 },
+	{ id: PanelId.modes.rotate, mode: Rotate, key: E, icon: 80 },
+	{ id: PanelId.modes.scale, mode: Scale, key: R, icon: 120 },
 ]
 
 bindings : Panes.Context -> List({ id : U64, action : Panes.Action })
@@ -342,7 +374,7 @@ bindings = |context| {
 	other = if (context.controls.axes == Local) World else Local
 	List.join([
 		modes.map(|{ id, mode, .. }| { id, action: PickMode(mode) }),
-		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.frame, action: SetFraming(next_framing(context)) }],
+		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.frame, action: Frame(next_framing(context)) }],
 		match context.document {
 			Source(_) => [{ id: PanelId.source_back, action: ReturnToRoot }, { id: PanelId.menu_back, action: ReturnToRoot }]
 			Root => List.join([
@@ -356,21 +388,22 @@ bindings = |context| {
 	])
 }
 
+# The button goes back to the whole Prefab while the camera shows the node.
 next_framing : Panes.Context -> Panes.Framing
-next_framing = |context| match context.shell.properties {
+next_framing = |context| match (selected_framing(context), context.controls.framed) {
+	(OneNode({ path, .. }), Framed(framed)) if path == framed => Whole
+	(framing, _) => framing
+}
+
+selected_framing : Panes.Context -> Panes.Framing
+selected_framing = |context| match context.shell.properties {
 	NotOne => Whole
-	Node({ node, .. }) => {
-		is_framed = match context.controls.framing {
-			OneNode(path, _) => path == node.path
-			Whole => False
+	Node({ node: { path, .. }, .. }) => match facts_of(context, path) {
+		Ok(facts) => {
+			{ center, reach } = Nodes.sphere(Nodes.world(context.shell.preview.prefab, path), facts)
+			OneNode({ path, center, reach })
 		}
-		if is_framed {
-			Whole
-		} else {
-			pose = Nodes.world(context.shell.preview.prefab, node.path)
-			center = facts_of(context, node.path).map_ok(|facts| facts.center) ?? Vec3.zero
-			OneNode(node.path, Nodes.out(pose, center))
-		}
+		Err(NotOne) => Whole
 	}
 }
 
@@ -639,9 +672,9 @@ scene_pane = |context, { widgets, icons, window }| {
 # the capsule, which is at the same bottom edge.
 card_room : Panes.Widgets, ScenePane.Window -> F32
 card_room = |widgets, window| {
-	{ left, bottom } = Panes.scene_edges(widgets, window)
-	is_narrow = window.width - ScenePane.margin - left < 640.0
-	bottom - Bar.height - ScenePane.margin - 32.0 - (if (is_narrow) 52.0 else 0.0)
+	{ left, top, right, bottom, .. } = Panes.scene_area(widgets, window)
+	is_narrow = right - left < 640.0
+	bottom - top - 32.0 - (if (is_narrow) 52.0 else 0.0)
 }
 
 assets_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
@@ -660,11 +693,12 @@ mode_rail : PropertiesCard.Mode, { ui : Ui.Theme, buttons : Button, icons : U32 
 mode_rail = |active, { ui, buttons, icons }| Panel(
 	{
 		..in_parent(Card.panel(ui), { at: LeftTop, offset: { x: 16.0, y: 16.0 } }),
+		id: PanelId.over_scene.modes,
 		pad: Ui.pad_all(6.0),
 		gap: ui.gap.items,
 	},
 	modes.map(
-		|{ id, mode, icon }| buttons.icon({
+		|{ id, mode, icon, .. }| buttons.icon({
 			id,
 			image: { ..Image.default, id: icons, region: Px({ x: icon, y: 0, w: 36, h: 36 }) },
 			look: if (mode == active) Active else Flat,
@@ -686,6 +720,7 @@ capsule = |context, buttons| {
 	Panel(
 		{
 			..in_parent(Card.panel(ui), { at: LeftBottom, offset: { x: 16.0, y: -16.0 } }),
+			id: PanelId.over_scene.capsule,
 			direction: Row,
 			pad: Ui.pad_all(4.0),
 			gap: ui.gap.items,

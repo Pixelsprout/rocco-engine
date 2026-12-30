@@ -76,6 +76,10 @@ PanelId := [].{
 	side_card_thumb : U64
 	side_card_thumb = 71
 
+	## The cards over the Scene, so the Scene gets no pointer through their edges.
+	over_scene : { modes : U64, capsule : U64, side : U64 }
+	over_scene = { modes: 75, capsule: 76, side: 77 }
+
 	## The launcher shows no project, so its cards need no Path.
 	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64, new_form : U64, name : U64, parent : U64, copy : U64, released : U64, local : U64, choose : U64, choose_parent : U64, choose_copy : U64 }
 	launcher = { search: 80, clear: 81, open_form: 82, cards: 83, previous: 84, next: 85, open: 86, remove: 87, path: 88, submit: 89, back: 90, holder: 91, open_query: 92, clear_query: 93, new_form: 94, name: 95, parent: 96, copy: 97, released: 98, local: 99, choose: 100, choose_parent: 101, choose_copy: 102 }
@@ -148,6 +152,9 @@ expect {
 		PanelId.menus.project,
 		PanelId.axes,
 		PanelId.frame,
+		PanelId.over_scene.modes,
+		PanelId.over_scene.capsule,
+		PanelId.over_scene.side,
 		PanelId.theme,
 		PanelId.tree,
 		PanelId.tree_thumb,
