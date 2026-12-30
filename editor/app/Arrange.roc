@@ -15,6 +15,13 @@ import pf.Vocabulary exposing [Manifest]
 ## Shell, so one undo takes it back.
 Arrange := [].{
 
+	## What the person asks to do with the nodes of the open Prefab.
+	Arranging : [Place(Str), Duplicate, Delete, NewGroup]
+
+	## A row of the Tree that the person let go on the Group `to`, or below the rows
+	## for the top level. `Arrange.move` says if the node can go there.
+	Drop : [NoDrop, Drop({ path : Editor.Path, to : Editor.Path })]
+
 	## Deletes the selected nodes with all that is in them.
 	delete : Editor.Context -> List(Editor.Command)
 	delete = |context| outermost(context.selection).map(|path| DeleteNode(path))
@@ -120,6 +127,27 @@ Arrange := [].{
 			},
 		)
 		{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
+	}
+
+	## What `arranging` changes in the open Prefab, and the ids after it. A Place
+	## waits for its asset in `Placing`, so it changes nothing here.
+	run : Editor.Context, { arranging : [Nothing, Arrange(Arranging)], ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
+	run = |context, { arranging, ids }| match arranging {
+		Arrange(Delete) => { commands: Arrange.delete(context), ids }
+		Arrange(Duplicate) => Arrange.duplicate(context, ids)
+		Arrange(NewGroup) => Arrange.new_group(context, ids)
+		Arrange(Place(_)) | Nothing => { commands: [], ids }
+	}
+
+	## What a drop in the Tree changes, or the notice that says why it cannot.
+	drop : Editor.Context, Drop -> { commands : List(Editor.Command), refused : List(Str) }
+	drop = |context, dropped| match dropped {
+		Drop(row) => match Arrange.move(context, row) {
+			Moves(commands) => { commands, refused: [] }
+			Refused(why) => { commands: [], refused: ["Not moved. ${why}"] }
+			Stays => { commands: [], refused: [] }
+		}
+		NoDrop => { commands: [], refused: [] }
 	}
 
 	## The name of an asset without its folder.

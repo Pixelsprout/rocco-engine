@@ -89,13 +89,6 @@ Panes := [].{
 
 	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetOrigin(Handle.Origin), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
 
-	## What the person asks to do with the nodes of the open Prefab.
-	Arranging : [Place(Str), Duplicate, Delete, NewGroup]
-
-	## A row of the Tree that the person let go on the Group `to`, or below the rows
-	## for the top level. `Arrange.move` says if the node can go there.
-	Drop : [NoDrop, Drop({ path : Editor.Path, to : Editor.Path })]
-
 	start : Controls
 	start = {
 		mode: Select,
@@ -142,7 +135,7 @@ Panes := [].{
 	## for. The context is the one that the last `view` drew. `is_saving` ends the
 	## edit of a field, so the save holds it. During a drag of a row, only the Tree
 	## has the keys. While `is_handled`, a drag of the Handle has them.
-	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_handled : Bool, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, drop : Drop, asked : List(Editor.Command), commands : List(Command) }
+	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_handled : Bool, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, drop : Arrange.Drop, asked : List(Editor.Command), commands : List(Command) }
 	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, assets }, input: given, results, is_handled, is_saving, dt }| {
 		no_keys = { ..given, pressed: [], held: [], text: "" }
 		for_tree = if (is_handled) no_keys else given
@@ -280,7 +273,7 @@ Panes := [].{
 	}
 
 	## What a menu item asks to do with the nodes.
-	arrange_click : Context, List(Widget.Event) -> [Nothing, Arrange(Arranging)]
+	arrange_click : Context, List(Widget.Event) -> [Nothing, Arrange(Arrange.Arranging)]
 	arrange_click = |context, events| match arrange_items(context).find_first(|{ id, .. }| events.contains(Clicked(id))) {
 		Ok({ arranging, .. }) => Arrange(arranging)
 		Err(NotFound) => Nothing
@@ -293,7 +286,7 @@ Panes := [].{
 	## What a key asks to do with the nodes, with no text field and no menu open.
 	## The camera has the keys of a flight. `commanded` has the letters that were
 	## pressed with the command key.
-	arrange_key : Context, { input : Vocabulary.Input, commanded : List(U16) } -> [Nothing, Arrange(Arranging)]
+	arrange_key : Context, { input : Vocabulary.Input, commanded : List(U16) } -> [Nothing, Arrange(Arrange.Arranging)]
 	arrange_key = |context, { input, commanded }| if !has_selection(context) or is_flying(input) {
 		Nothing
 	} else if commanded.contains(Key.code(D)) {
@@ -410,7 +403,7 @@ target_of = |{ stage, document, .. }| match document {
 	_ => NoTarget
 }
 
-arrange_items : Panes.Context -> List({ id : U64, title : Str, arranging : Panes.Arranging })
+arrange_items : Panes.Context -> List({ id : U64, title : Str, arranging : Arrange.Arranging })
 arrange_items = |context| {
 	{ place, duplicate, delete, new_group } = PanelId.arrange
 	selection = selection_name(context)

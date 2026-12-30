@@ -35,6 +35,7 @@ import Saves
 import ScenePane
 import Session
 import Start
+import Undoing
 import Unsaved
 import StoredTheme
 import cam.Camera
@@ -560,7 +561,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	# So does a drag of a row in the Tree.
 	is_busy = is_handled or model.widgets.tree.is_dragging()
 	fired = if (is_busy) [] else undoing.fired
-	asked = undo_of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
+	asked = Undoing.of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
 	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_handled, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
@@ -626,20 +627,8 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Nothing => { arranging: button_arranging, arranged_in: keyed_context.shell.preview }
 		clicked => { arranging: clicked, arranged_in: context.shell.preview }
 	}
-	arranged = match arranging {
-		Arrange(Delete) => { commands: Arrange.delete(arranged_in), ids: model.around.ids }
-		Arrange(Duplicate) => Arrange.duplicate(arranged_in, model.around.ids)
-		Arrange(NewGroup) => Arrange.new_group(context.shell.preview, model.around.ids)
-		Arrange(Place(_)) | Nothing => { commands: [], ids: model.around.ids }
-	}
-	moved = match drop {
-		Drop(way_to) => match Arrange.move(context.shell.preview, way_to) {
-			Moves(commands) => { moves: commands, refused: [] }
-			Refused(why) => { moves: [], refused: ["Not moved. ${why}"] }
-			Stays => { moves: [], refused: [] }
-		}
-		NoDrop => { moves: [], refused: [] }
-	}
+	arranged = Arrange.run(arranged_in, { arranging, ids: model.around.ids })
+	moved = Arrange.drop(context.shell.preview, drop)
 	properties = Panes.edits(context, events)
 	way = if (asked.way == Stay) Panes.history_click(events) else asked.way
 	asked_for = match arranging {
@@ -650,7 +639,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	# waits for a click that is on its way, and for a step with no other edit, so it
 	# has an undo of its own. A source shows no node of the Root.
 	is_editing = is_busy or widgets.name.is_editing() or widgets.number.is_editing() or MouseButton.held(input, Left) and !MouseButton.released(input, Left)
-	has_edit = way != Stay or !properties.is_empty() or !List.join([placement.commands, arranged.commands, moved.moves]).is_empty()
+	has_edit = way != Stay or !properties.is_empty() or !List.join([placement.commands, arranged.commands, moved.commands]).is_empty()
 	placed = asked_for.step({
 		manifest: model.manifest,
 		context: context.shell.preview,
@@ -660,9 +649,9 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	})
 	next = entered.step_with({
 		input: { tree, properties },
-		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled, arranged.commands, moved.moves, placed.commands]),
+		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled, arranged.commands, moved.commands, placed.commands]),
 		# The press that applies a typed value can start a drag, which is another edit.
-		gesture: if (is_handled) Same else if (typed.is_empty() and placed.commands.is_empty()) gesture_of(input) else New,
+		gesture: if (is_handled) Same else if (typed.is_empty() and placed.commands.is_empty()) Undoing.gesture(input) else New,
 	})
 	shell = match way {
 		Undo => next.model.undo()
@@ -748,42 +737,6 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	# The bar still names the nodes that this step moved.
 	named = if (received.homeless.is_empty()) saves else saves.moved_to_top(homed.saves.view(root_prefab(homed).nodes).at_top)
 	{ model: in_step({ ..homed, saves: named }), commands: List.join([received.commands, commands, copies]), wish }
-}
-
-# Typed text is the last thing that the person did, so the undo keys drop it
-# first and a redo waits for it. An edit without any gives way, because its field
-# would keep the number from before the undo.
-undo_of_keys : { fired : List(U16), is_shifted : Bool, system : Widget.System, history : Panes.History, widgets : Panes.Widgets } -> { way : [Stay, Undo, Redo], widgets : Panes.Widgets }
-undo_of_keys = |{ fired, is_shifted, system, history, widgets }| {
-	# A filter has no undo of its own, and its keys must not change the Prefab.
-	if widgets.assets.is_editing() or widgets.tree_filter.is_editing() {
-		return { way: Stay, widgets }
-	}
-	is_typed = widgets.name.is_changed() or widgets.number.is_changed()
-	ended = { ..widgets, name: widgets.name.cancel(), number: widgets.number.cancel() }
-	is_z = fired.contains(Key.code(Z))
-	# Y with the command key is no redo on macOS.
-	is_redo = if (is_z) is_shifted else !fired.is_empty() and system != MacOS
-	if is_redo {
-		if (is_typed or history.redo == Nothing) { way: Stay, widgets } else { way: Redo, widgets: ended }
-	} else if is_z and is_typed {
-		{ way: Stay, widgets: ended }
-	} else if is_z and history.undo != Nothing {
-		{ way: Undo, widgets: ended }
-	} else {
-		{ way: Stay, widgets }
-	}
-}
-
-# A step goes on with a gesture while the button or the key of the step before is
-# still down, and in the step in which the button goes up. A press starts a new one.
-gesture_of : Vocabulary.Input -> Shell.Gesture
-gesture_of = |{ held, pressed, pointer, .. }| {
-	modifiers = [LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper].map(Key.code)
-	keys = |codes| codes.drop_if(|code| modifiers.contains(code))
-	is_dragging = !pointer.held.is_empty() or !pointer.released.is_empty()
-	is_new = if (is_dragging) !pointer.pressed.is_empty() else keys(held).is_empty() or !keys(pressed).is_empty()
-	if (is_new) New else Same
 }
 
 choose : Launcher, { icons : U32 } -> Vocabulary.Scene
@@ -2543,27 +2496,6 @@ expect {
 		},
 	)
 	seen == List.repeat((True, True, True, False, False), 2)
-}
-
-## A held button or key goes on with its gesture until it goes up. A new press starts another one, and a modifier alone is no gesture.
-expect {
-	point = |{ held, pressed, released }| { ..still, pointer: { ..still.pointer, held, pressed, released } }
-	keys = |{ held, pressed }| { ..still, held: held.map(Key.code), pressed: pressed.map(Key.code) }
-	new = [
-		still,
-		point({ held: [0], pressed: [0], released: [] }),
-		point({ held: [], pressed: [0], released: [0] }),
-		keys({ held: [Right], pressed: [Right] }),
-		keys({ held: [LeftSuper, LeftShift], pressed: [] }),
-	]
-	same = [
-		point({ held: [0], pressed: [], released: [] }),
-		point({ held: [], pressed: [], released: [0] }),
-		{ ..point({ held: [0], pressed: [], released: [] }), pressed: [Key.code(LeftShift)] },
-		keys({ held: [Right], pressed: [] }),
-		keys({ held: [Right, LeftShift], pressed: [LeftShift] }),
-	]
-	(new.map(gesture_of), same.map(gesture_of)) == (new.map(|_| New), same.map(|_| Same))
 }
 
 ## A long Group name does not make the menu wider than the window.
