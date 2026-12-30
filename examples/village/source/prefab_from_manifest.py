@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Write the village Prefabs from source/manifest.json without the source archive.
+"""Write the missing village Prefabs from source/manifest.json without the source archive.
 
 The manifest holds the placements, mesh info and colliders that prepare.py read
-from world.tscn, so this gives the same Prefabs as a full prepare.py run.
+from world.tscn, so this gives the same Prefabs as prepare.py.
 """
+import argparse
 import json
 
-from prepare import OUT, write_prefabs
+import prepare
 
 
-def main():
-    path = OUT / 'source/manifest.json'
-    manifest = json.loads(path.read_text())
-    manifest.pop('layout_sha256', None)
-    manifest['prefab_sha256'] = write_prefabs(manifest['placements'], manifest['mesh_info'], manifest['colliders'])
-    path.write_text(json.dumps(manifest, indent=2) + '\n')
-    print(f"Wrote {len(manifest['prefab_sha256'])} Prefabs from {len(manifest['placements'])} placements")
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    prepare.add_reset_flag(parser)
+    args = parser.parse_args(arguments)
+    manifest = json.loads((prepare.OUT / 'source/manifest.json').read_text())
+    prepare.write_prefabs(manifest, args.reset_prefabs)
 
 
 if __name__ == '__main__':

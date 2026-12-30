@@ -323,11 +323,9 @@ shows one changed line for each node:
 +  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "pos": [0.5, 0, 0], "rot": [0, 0.13052621, 0, 0.9914449], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
 ```
 
-The next start of the Editor opens the saved placement. `write_prefabs` in
-the village's `source/prepare.py` keeps the placement of a Group, together with the
-ids, when it writes the Prefab files again. It does not keep an edit of another
-kind of node. To see the saved village in the game, build
-and run it again:
+The next start of the Editor opens the saved placement. The
+village's `source/prepare.py` writes a Prefab file only if it is missing, so it
+keeps your edits. To see the saved village in the game, build and run it again:
 
 ```sh
 roc scripts/build.roc game village

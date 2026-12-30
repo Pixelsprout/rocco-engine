@@ -196,7 +196,8 @@ runs the tests of the bench scripts.
 that only a clean CI artifact can claim the published gate of the external
 authoring proof.
 `python3 examples/village/source/test_prefabs.py` checks that the village
-converter keeps the placement of each house Group.
+converter keeps the edits in a Prefab file, and that a reset gives the
+generated files with the same ids.
 
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
