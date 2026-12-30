@@ -17,8 +17,9 @@ usage =
 	\\Checks that a HouseA placement saved in village.json moves the house in a
 	\\separate village run. It makes the same edit two ways, each in its own
 	\\copy of the Prefab files: with the Editor and its Save, and as text
-	\\with no Editor. Both runs must match, and the house, its ten windows, its
-	\\smoke and its Collider must move together against an unedited run.
+	\\with no Editor. Both runs must match. The house with its lanterns, their
+	\\lamps and its ivy, its ten windows, its smoke and its Collider must move
+	\\together against an unedited run.
 	\\
 	\\Run it from the repository root on macOS or Linux, after
 	\\`roc scripts/build.roc game village` and `roc scripts/build.roc editor`.
@@ -57,6 +58,21 @@ house_group = 10
 
 smoke_emitter = 70001
 
+# What prefab/house_a holds on the east wall. The scene reply shows a Prefab Node
+# and not its parts, so the check reads these in the file.
+fittings : List({ name : Str, kind : Str })
+fittings = [
+	{ name: "Lantern_Wall2", kind: "draw" },
+	{ name: "Lantern_Wall3", kind: "draw" },
+	{ name: "Lamp 1", kind: "light" },
+	{ name: "Lamp 2", kind: "light" },
+	{ name: "Prop_Vine62", kind: "draw" },
+	{ name: "Prop_Vine22", kind: "draw" },
+]
+
+# The lamps of the other houses, which the game itself puts at the root.
+other_lamps = 4
+
 shots = ["square", "hero", "house", "selected"]
 
 main! : List(OsStr) => Try({}, [Exit(I32)])
@@ -80,6 +96,7 @@ check! = |args| {
 		only_house_line_changed(before, village_text!(assets.join("prefabs"))?)?
 		same_house_source!(source, assets.join("prefabs"))?
 	}
+	holds_fittings(source.join("house_a.json").read_utf8!()?)?
 	Village.require(village_text!(source)? == before, "The check must not change the repository's village.json")?
 
 	unedited = play!({ out: out.join("unedited"), assets: unedited_assets, window: options.window })?
@@ -310,6 +327,21 @@ only_house_line_changed = |before, after| {
 	Village.require(old.len() == new.len() and changed.len() == 1 and changed.all(|(line, _)| is_house_line(line)), "The edit must change only the HouseA line of village.json, not ${changed.len().to_str()} lines")
 }
 
+# Requires the lanterns, lamps and ivy of HouseA in the text of house_a.json.
+holds_fittings : Str -> Try({}, _)
+holds_fittings = |text| {
+	nodes = (JsonValue.parse(text)?.get("nodes")?).items()?
+	missing = fittings.drop_if(|{ name, kind }| nodes.any(|node| node.get("name") == Ok(JsonValue.String(name)) and node.get(kind).is_ok()))
+	Village.require(missing.is_empty(), "house_a.json must hold ${Str.join_with(missing.map(|{ name, .. }| name), ", ")}")
+}
+
+# A Change could hide or replace a part of the placed Prefab.
+keeps_its_parts : JsonValue -> Try({}, _)
+keeps_its_parts = |node| {
+	changes = (node.get("Prefab")?.get("changes")?).items()?
+	Village.require(changes.is_empty(), "HouseA's Prefab must have no Changes, not ${changes.len().to_str()}")
+}
+
 # Requires that the edit moved the nested house, the ten windows and the
 # chimney smoke by one transform, and that every other Node stayed the same.
 house_moved : JsonValue, JsonValue -> Try(JsonValue, _)
@@ -320,10 +352,16 @@ house_moved = |unedited, edited| {
 	others = |nodes| nodes.drop_if(|node| is_house(node) or is_smoke(node))
 	Village.require(JsonValue.Array(others(old)).same_as(JsonValue.Array(others(new))), "The edit must not change a Node outside HouseA")?
 
+	lamps = new.count_if(is_lamp)
+	Village.require(lamps == other_lamps, "The root must hold the ${other_lamps.to_str()} lamps of the other houses, not ${lamps.to_str()}")?
+
 	old_children = children_of(Village.group(unedited, house_group)?)
 	new_children = children_of(Village.group(edited, house_group)?)
 	Village.require(old_children.len() == 11 and new_children.len() == 11, "HouseA must have its Prefab and ten windows")?
 	for (first, second) in List.map2(old_children, new_children, |first, second| (first, second)) {
+		if first.get("Prefab").is_ok() {
+			keeps_its_parts(second)?
+		}
 		wanted = moved_by_edit(pose_of(first)?)
 		actual = pose_of(second)?
 		Village.require(is_same_pose(actual, wanted), "A part of HouseA is at ${Str.inspect(actual)}, not ${Str.inspect(wanted)}")?
@@ -332,7 +370,7 @@ house_moved = |unedited, edited| {
 	old_smoke = vec_at(smoke(old)?, "pos")?
 	new_smoke = vec_at(smoke(new)?, "pos")?
 	Village.require(is_near(new_smoke, place(old_smoke)), "The smoke must rise from the moved chimney, not from ${Str.inspect(new_smoke)}")?
-	Ok(JsonValue.Object([{ key: "house_prefabs", value: JsonValue.Int(1) }, { key: "windows", value: JsonValue.Int(10) }, { key: "smoke_emitters", value: JsonValue.Int(1) }]))
+	Ok(JsonValue.Object([{ key: "house_prefabs", value: JsonValue.Int(1) }, { key: "fittings", value: JsonValue.Array(fittings.map(|{ name, .. }| JsonValue.String(name))) }, { key: "windows", value: JsonValue.Int(10) }, { key: "smoke_emitters", value: JsonValue.Int(1) }]))
 }
 
 is_house : JsonValue -> Bool
@@ -340,6 +378,12 @@ is_house = |node| node.get("Group").map_ok(|group| Village.int_at(group, "id") =
 
 is_smoke : JsonValue -> Bool
 is_smoke = |node| node.get("Emitter").map_ok(|emitter| Village.int_at(emitter, "id") == Ok(smoke_emitter)) ?? Bool.False
+
+is_lamp : JsonValue -> Bool
+is_lamp = |node| match node.get("Light") {
+	Ok(light) => light.get("Point").is_ok()
+	Err(_) => Bool.False
+}
 
 children_of : JsonValue -> List(JsonValue)
 children_of = |group| group.get("children").map_ok(|list| list.items() ?? []) ?? []
@@ -457,4 +501,11 @@ expect {
 		Ok(edited) => only_house_line_changed(text, edited) == Ok({}) and edited.starts_with("  {\"name\": \"HouseA\", \"pos\": [0.5, 0, 0]") and only_house_line_changed(text, text).is_err()
 		Err(_) => Bool.False
 	}
+}
+
+## house_a.json needs each lantern, lamp and ivy node, with its own kind.
+expect {
+	file = |nodes| "{\"rocco_prefab\": 1, \"nodes\": [${Str.join_with(nodes.map(|{ name, kind }| "{\"name\": \"${name}\", \"${kind}\": {}}"), ", ")}]}"
+	unlit = fittings.map(|part| if (part.name == "Lamp 2") { ..part, kind: "marker" } else part)
+	(holds_fittings(file(fittings)), holds_fittings(file(unlit)), holds_fittings(file([]))) == (Ok({}), Err(CheckFailed("house_a.json must hold Lamp 2")), Err(CheckFailed("house_a.json must hold Lantern_Wall2, Lantern_Wall3, Lamp 1, Lamp 2, Prop_Vine62, Prop_Vine22")))
 }

@@ -147,10 +147,22 @@ def roc_rows(rows):
 SHADED_KINDS = ('Canopy', 'Plant')
 LIT_WINDOWS = ('Window_Thin_Round1', 'Window_Wide_Round1')
 BUILDINGS = {10: ('HouseA', 'house_a'), 20: ('HouseB', 'house_b'), 30: ('HouseC', 'house_c'), 40: ('HouseD', 'house_d')}
+# The scene keeps the wall lanterns and the ivy of House A at its root.
+HOUSE_A_FITTINGS = ('Lantern_Wall2', 'Lantern_Wall3', 'Prop_Vine62', 'Prop_Vine22')
+# The light of each House A lantern. Lighting.lamp_positions has the other four.
+HOUSE_A_LAMPS = ([-3.2800002, 3.1, 2.0499997], [-3.2800002, 3.1, -0.050000116])
+LAMP = {'point': {'color': [2.2, 0.8648709, 0.2343863], 'range': 6.0}}
 PREFAB_DIR = OUT / 'assets/prefabs'
 
 # The fields of a Group that belong to the Prefab file, not to the source scene.
 AUTHORED_FIELDS = ('name', 'pos', 'rot', 'scale')
+
+def building_of(path):
+    """The number in BUILDINGS of the house that a scene path belongs to, or 0."""
+    if path in HOUSE_A_FITTINGS:
+        return 10
+    owner = path.split('/')[0]
+    return next((number for number, (name, _) in BUILDINGS.items() if name == owner), 0)
 
 def old_prefab_nodes():
     """The nodes in the Prefabs on disk: the ids by node name, and each Group
@@ -245,6 +257,8 @@ def write_prefabs(rows, info, boxes):
     village += [draw(row) for row in rows if row['group'] == 0 and shaded(row)]
     for group, (name, stem) in BUILDINGS.items():
         files[stem] = [draw(row) for row in rows if row['group'] == group and not shaded(row)] + [collider(box) for box in boxes if box['id'] == group]
+        if name == 'HouseA':
+            files[stem] += [node(f'Lamp {i}', pos=pos, light=LAMP) for i, pos in enumerate(HOUSE_A_LAMPS, 1)]
         children = [node('prefab/' + stem, prefab='prefab/' + stem)] + [draw(row) for row in rows if row['group'] == group and shaded(row)]
         kept = groups.get(group, {'id': None, 'name': name})
         placement = {field: kept[field] for field in ('pos', 'rot', 'scale') if field in kept}
@@ -385,8 +399,7 @@ def prepare(root, blender, maximum):
         key = Path(src).stem
         assets[key] = src
         categories[key] = 'Canopy' if any(g in header for g in ('"trees"', '"bushes"')) else 'Plant' if '"grass"' in header else categories.get(key, 'Static')
-        group = {'HouseA': 10, 'HouseB': 20, 'HouseC': 30, 'HouseD': 40}.get(path.split('/')[0], 0)
-        rows.append({'id': baseline.get(path, 10000 + len(rows)), 'name': path, 'asset': key, 'pos': vec(pos), 'rot': dict(zip('xyzw', rot)), 'scale': vec(scale), 'group': group})
+        rows.append({'id': baseline.get(path, 10000 + len(rows)), 'name': path, 'asset': key, 'pos': vec(pos), 'rot': dict(zip('xyzw', rot)), 'scale': vec(scale), 'group': building_of(path)})
     field_rows, field_tries = field(root)
     for row in field_rows:
         assets[row['asset']] = f"assets/nature/{row['asset']}.gltf"

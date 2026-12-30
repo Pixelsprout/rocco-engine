@@ -352,8 +352,8 @@ to let the Pack load. After the click on the filter, step with the text `HouseA`
 | Back to village | `1254,167` | The village with the edits and no selection |
 
 Before opening the source, inspect the village Prefab Changes in `scene`.
-The 40 nested Draws, ten window Draws and one box Collider all have
-Paths starting with HouseA's local id `9057650765bacd2f` (hex). The box
+The 44 nested Draws, two nested Lights, ten window Draws and one box Collider
+all have Paths starting with HouseA's local id `9057650765bacd2f` (hex). The box
 center is approximately (-6.1635, 3.375, 2.9502) and its half extents
 are (3.375, 3.375, 2.25).
 
