@@ -140,7 +140,9 @@ capture! = |{ out, case, options, binary_sha256 }| {
 		children = house.get("children").map_ok(|list| list.items() ?? []) ?? []
 		Village.require(house.get("selected") == Ok(JsonValue.Bool(Bool.True)), "The house must be selected")?
 		Village.require(children.len() > 1, "The selected house must keep its Draws")?
-		Village.require(children.all(is_white), "Selection must not tint the house")?
+		# The house Prefab is a child too, and a Prefab Node has no tint.
+		windows = children.keep_if(|child| child.get("Draw").is_ok())
+		Village.require(!windows.is_empty() and windows.all(is_white), "Selection must not tint the house")?
 	}
 	if case.view == "occluded" {
 		Village.tell!(game, { port: "view", message: "walk" })?
