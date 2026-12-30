@@ -167,13 +167,21 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 			Deleted(_) => if (way == Undo) "Delete" else "Add"
 			Moved(_) => "Reparent"
 		}
+		is_move = |old| match old {
+			Field({ value: Position(_), .. }) => True
+			_ => False
+		}
+		is_turn_or_scale = |old| match old {
+			Field({ value: Rotation(_), .. }) | Field({ value: Scale(_), .. }) => True
+			_ => False
+		}
 		branches = edit.drop_if(is_field).map(path_of)
 		own = edit.drop_if(|old| is_field(old) and branches.any(|path| path_of(old).starts_with(path)))
 		match own {
 			[] => Nothing
 			[first, ..] => {
 				# A turn or a scale around another point than the place of the node moves it too.
-				is_part = |old| act(old) == "Move" and own.any(|other| path_of(other) == path_of(old) and ["Rotate", "Scale"].contains(act(other)))
+				is_part = |old| is_move(old) and own.any(|other| path_of(other) == path_of(old) and is_turn_or_scale(other))
 				acts = match own.drop_if(is_part).map(act) {
 					[one, .. as rest] if rest.all(|each| each == one) => one
 					_ => "Edit"

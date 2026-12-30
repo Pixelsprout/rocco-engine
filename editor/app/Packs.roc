@@ -29,7 +29,7 @@ Packs :: { count : U64, open : [NoPack, Pack(Str)], wanted : [NoPack, Pack(Str)]
 	need : Packs, List(Str) -> Packs
 	need = |packs, names| {
 		new = names.fold([], |found, name| if (found.contains(name) or packs.extra.any(|extra| extra.names.contains(name))) found else found.append(name))
-		if (new.is_empty()) packs else { ..packs, extra: packs.extra.append({ pack: "", names: new, manifest: [] }) }
+		if (new.is_empty()) packs else { ..packs, extra: packs.extra.append({ pack: NoPack, names: new, manifest: [] }) }
 	}
 
 	## What a `loaded` of the host means. `Opened` is the Prefab that `open`
@@ -42,13 +42,18 @@ Packs :: { count : U64, open : [NoPack, Pack(Str)], wanted : [NoPack, Pack(Str)]
 				Pack(before) => [before]
 				NoPack => []
 			}
-			extra = packs.extra.map(|each| each.pack).drop_if(|each| each == "")
+			extra = packs.extra.keep_oks(
+				|each| match each.pack {
+					Pack(old_extra) => Ok(old_extra)
+					NoPack => Err(NoPack)
+				},
+			)
 			{ packs: { ..packs, open: Pack(pack), wanted: NoPack, old: List.join([packs.old, old, extra]), extra: [] }, what: Opened }
 		}
 		Pack(_) => { packs, what: Other }
 		NoPack if packs.open == Pack(pack) => { packs, what: Again }
-		NoPack if packs.extra.any(|extra| extra.pack == pack) => {
-			extra = packs.extra.map(|each| if (each.pack == pack) { ..each, manifest } else each)
+		NoPack if packs.extra.any(|extra| extra.pack == Pack(pack)) => {
+			extra = packs.extra.map(|each| if (each.pack == Pack(pack)) { ..each, manifest } else each)
 			{ packs: { ..packs, extra }, what: Extra }
 		}
 		NoPack => { packs, what: Other }
@@ -67,9 +72,9 @@ Packs :: { count : U64, open : [NoPack, Pack(Str)], wanted : [NoPack, Pack(Str)]
 	step = |packs| {
 		named = packs.extra.fold(
 			{ count: packs.extra_count, extra: [], loads: [] },
-			|{ count, extra, loads }, each| if each.pack == "" {
+			|{ count, extra, loads }, each| if each.pack == NoPack {
 				pack = "extra ${(count + 1).to_str()}"
-				{ count: count + 1, extra: extra.append({ ..each, pack }), loads: loads.append(Load({ pack, assets: each.names })) }
+				{ count: count + 1, extra: extra.append({ ..each, pack: Pack(pack) }), loads: loads.append(Load({ pack, assets: each.names })) }
 			} else {
 				{ count, extra: extra.append(each), loads }
 			},
@@ -81,7 +86,7 @@ Packs :: { count : U64, open : [NoPack, Pack(Str)], wanted : [NoPack, Pack(Str)]
 }
 
 # It has no Pack name until its Load goes out.
-Extra : { pack : Str, names : List(Str), manifest : Manifest }
+Extra : { pack : [NoPack, Pack(Str)], names : List(Str), manifest : Manifest }
 
 yard : { packs : Packs, commands : List(Command) }
 yard = Packs.none.open("prefab/yard")
