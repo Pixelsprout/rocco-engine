@@ -146,6 +146,8 @@ Fake_Game :: struct {
 	contacts_len:     int,
 	rays:             [FAKE_RAYS_MAX]Ray_Hit,
 	rays_len:         int,
+	draw_rays:        [FAKE_RAYS_MAX]Ray_Hit,
+	draw_rays_len:    int,
 	overlaps:         [FAKE_OVERLAPS_MAX]Overlap_Hit,
 	overlaps_len:     int,
 	ports:            [FAKE_PORTS_MAX]Fake_Port,
@@ -441,6 +443,7 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	roc_decref(input)
 	g_fake.contacts_len = copy(g_fake.contacts[:], results.contacts.elements[:results.contacts.length])
 	g_fake.rays_len = copy(g_fake.rays[:], results.rays.elements[:results.rays.length])
+	g_fake.draw_rays_len = copy(g_fake.draw_rays[:], results.draw_rays.elements[:results.draw_rays.length])
 	g_fake.overlaps_len = copy(g_fake.overlaps[:], results.overlaps.elements[:results.overlaps.length])
 	g_fake.ports_len = min(int(results.ports.length), FAKE_PORTS_MAX)
 	for &row, i in results.ports.elements[:g_fake.ports_len] {

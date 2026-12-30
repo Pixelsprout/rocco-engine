@@ -185,6 +185,7 @@ test_json_write_query_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		test_ray(1, 2, {0, 0, 0}, {1, 0, 0}, 10, exclude = []u64{3, 4}),
 		test_overlap_box(1, 3, {0, 0, 0}, {1, 1, 1}),
 		test_overlap_sphere(1, 4, {0, 1, 0}, 2, exclude = []u64{5}),
+		{tag = .DrawRay, payload = {draw_ray = {owner = 1, slot = 5, dir = {y = 1}, max_distance = 9}}},
 	}
 	b := strings.builder_make(context.temp_allocator)
 
@@ -196,7 +197,8 @@ test_json_write_query_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		`[{"ContactsOf":7},` +
 		`{"Raycast":{"owner":1,"slot":2,"origin":{"x":0,"y":0,"z":0},"dir":{"x":1,"y":0,"z":0},"max_distance":10,"exclude":[3,4]}},` +
 		`{"Overlap":{"owner":1,"slot":3,"shape":{"Box":{"x":1,"y":1,"z":1}},"pos":{"x":0,"y":0,"z":0},"exclude":[]}},` +
-		`{"Overlap":{"owner":1,"slot":4,"shape":{"Sphere":2},"pos":{"x":0,"y":1,"z":0},"exclude":[5]}}]`,
+		`{"Overlap":{"owner":1,"slot":4,"shape":{"Sphere":2},"pos":{"x":0,"y":1,"z":0},"exclude":[5]}},` +
+		`{"DrawRay":{"owner":1,"slot":5,"origin":{"x":0,"y":0,"z":0},"dir":{"x":0,"y":1,"z":0},"max_distance":9,"exclude":[]}}]`,
 	)
 }
 
@@ -329,10 +331,12 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 	contacts := []Contact{{a = 1, b = 2, normal = {1, 0, 0}, depth = 0.5}}
 	rays := []Ray_Hit{{owner = 1, slot = 2, id = 3, point = {1, 2, 3}, normal = {0, 1, 0}, distance = 4}}
 	overlaps := []Overlap_Hit{{owner = 1, slot = 3, id = 2}}
+	draw_rays := []Ray_Hit{{owner = 1, slot = 4, id = 9, point = {0, 0, 1}, normal = {0, 0, 1}, distance = 2}}
 	results := Query_Results {
 		contacts = json_test_list(contacts),
 		rays     = json_test_list(rays),
 		overlaps = json_test_list(overlaps),
+		draw_rays = json_test_list(draw_rays),
 	}
 	b := strings.builder_make(context.temp_allocator)
 
@@ -343,7 +347,8 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 		&b,
 		`{"contacts":[{"a":1,"b":2,"normal":{"x":1,"y":0,"z":0},"depth":0.5}],` +
 		`"rays":[{"owner":1,"slot":2,"id":3,"point":{"x":1,"y":2,"z":3},"normal":{"x":0,"y":1,"z":0},"distance":4}],` +
-		`"overlaps":[{"owner":1,"slot":3,"id":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
+		`"overlaps":[{"owner":1,"slot":3,"id":2}],` +
+		`"draw_rays":[{"owner":1,"slot":4,"id":9,"point":{"x":0,"y":0,"z":1},"normal":{"x":0,"y":0,"z":1},"distance":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
 	)
 }
 

@@ -177,7 +177,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 21
+protocol = 22
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -1144,8 +1144,9 @@ wait_for_free_port! = |io, port| {
 	}
 }
 
-# bridge-echo casts its Raycast in the Scene of the click step, so the pick
-# Tell arrives one step later.
+# bridge-echo casts its rays in the Scene of the click step, so the pick Tell
+# arrives one step later. The cube is a Collider and a Draw with one id, so the
+# DrawRay gives the same answer.
 pick_at! = |bridge, point| {
 	_ = send!(bridge, hover(point))?
 	clicked = commands_of(send!(bridge, point_step(point, tap_left))?)?
@@ -1154,6 +1155,8 @@ pick_at! = |bridge, point| {
 	picks = tell_messages(commands, "pick")
 	check!(picks.len() == 1, "one pick Tell after the click: ${Str.inspect(picks)}")?
 	pick = picks.first() ?? ""
+	meshes = tell_messages(commands, "mesh")
+	check!(meshes == picks, "the DrawRay finds what the Raycast finds: ${Str.inspect(meshes)}")?
 	log = JsonValue.Object([member("Log", JsonValue.String("picked ${pick}"))])
 	check!(commands.any(|command| command.same_as(log)), "the step reply carries the pick Log: ${list_text(commands)}")?
 	Ok(pick)
