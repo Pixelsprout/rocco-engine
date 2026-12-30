@@ -27,7 +27,7 @@ usage =
 	\\Run it from the repository root on macOS or Linux, after
 	\\`roc scripts/build.roc editor` and `roc scripts/build.roc game village`. It
 	\\writes the screenshots and the changed Prefab files to <out>, changes
-	\\nothing in the village and takes about a minute.
+	\\nothing in the village and takes about two minutes.
 
 # Places in the Editor's 1440 by 900 window.
 tree_filter = { x: 100, y: 155 }
