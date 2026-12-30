@@ -1019,6 +1019,25 @@ expect {
 	}
 }
 
+## An unsaved move of HouseA takes the lamp in its Prefab along, and the lamp keeps its range.
+expect {
+	lamp = { ..group_a, path: [77], name: "Lamp", pos: { x: 0.0, y: 3.0, z: 0.0 }, kind: Light(Point({ pos: Vec3.zero, color: Draw.default.tint, range: 6.0 })) }
+	lit = assets.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == "prefab/house_a" => { ..entry, content: Prefab(nodes.append(lamp)) }
+			_ => entry
+		},
+	)
+	moved = click(tap(click(loaded(init(config).model, "prefab 1", lit), "HouseA")?, [move_mode]), "+0.5")?
+	lamps = village_changes(view(moved)).keep_oks(
+		|change| match change {
+			Replace(path, Light(Point(light))) => Ok((path, light.pos, light.range))
+			_ => Err(Other)
+		},
+	)
+	lamps == [([11, 22, 77], { x: 4.5, y: 5.0, z: 1.0 }, 6.0)]
+}
+
 ## Six yaw steps turn local +X toward -Z. The wall, window and box turn together.
 expect {
 	var $current = with_house_a(rotate_mode)?

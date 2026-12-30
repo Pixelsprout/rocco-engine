@@ -68,6 +68,8 @@ Preview := [].{
 						size = Vec3.mul(half, placed.scale)
 						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
 					}
+					# As the host does, a move keeps the range.
+					Light(Point(point)) if changed => Ok(Replace(placed.path, Light(Point({ ..point, pos: placed.pos }))))
 					_ => Err(Other)
 				}
 			},
