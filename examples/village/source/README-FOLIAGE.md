@@ -35,14 +35,31 @@ python3 -m venv /tmp/village-converter
 python3 examples/village/source/validate.py --archive /tmp/cq-godot-3d-village-look.zip
 ```
 
-Without the archive, `python3 examples/village/source/prefab_from_manifest.py` writes the same Prefabs from `source/manifest.json`.
-Both keep each node's id by its name from the Prefabs on disk.
-
 The archive checksum remains `2f766abd37bc15c19053eaa99f3eec49790724315f7e486f5e08a1bc5c8eff2d`.
 The archive validator compares every source transform.
 The archive validator also repeats the complete field recipe.
 It checks original texture hashes and conservative shader displacement bounds.
 The normal validator checks committed products without the archive.
+
+## Village Prefabs
+
+The Prefab files in `assets/prefabs` belong to the author.
+A run of `prepare.py` writes only a Prefab file that is missing.
+A new rule in `prepare.py` does not reach a Prefab file that exists.
+
+Without the archive, this command writes the missing files from `source/manifest.json`:
+
+```sh
+python3 examples/village/source/prefab_from_manifest.py
+```
+
+Add `--reset-prefabs` to either command to write all six generated files again.
+A reset loses every edit in them.
+It does not delete a Prefab file that the author added.
+
+`prefab_ids` in the manifest holds the id of each generated node by its name.
+A reset gives the same ids each time, so Paths stay the same.
+If a new rule adds a node, add its id there.
 
 ## Field recipe
 

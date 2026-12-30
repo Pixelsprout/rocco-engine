@@ -4,6 +4,8 @@ Status: accepted, 2026-12-29. For gl09zt6u. Builds on
 [ADR 0043](0043-a-prefab-is-a-pack-asset-the-host-expands.md). Extended by
 [ADR 0081](0081-the-editor-saves-a-list-of-node-edits.md): the list holds edits of
 nodes of any kind, `groups` is now `edits`, and `UnknownGroup` is now `UnknownNode`.
+[ADR 0082](0082-the-author-owns-the-village-prefab-files.md) replaces the rules for
+`prepare.py` and the manifest digest: the author owns the whole village Prefab files.
 
 ## Context
 

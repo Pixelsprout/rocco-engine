@@ -1,7 +1,7 @@
 # 0082: The author owns the village Prefab files
 
-Status: accepted, 2026-12-30. Grilled for ahwfdp1z. Not built yet. Replaces
-the rules for `prepare.py` in
+Status: accepted, 2026-12-30. Grilled for ahwfdp1z. Built for qfyfcduo.
+Replaces the rules for `prepare.py` in
 [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md).
 
 ## Context
@@ -15,8 +15,12 @@ delete anything. The scene is a fixed download that never changes.
 
 - The Prefab files in `examples/village/assets/prefabs/` belong to the author.
 - `prepare.py` writes a Prefab file only if it is missing, or for all of them
-  with a reset flag. A reset loses every edit, and the flag's help says so.
+  with `--reset-prefabs`. A reset loses every edit, and the flag's help says so.
+- `prefab_ids` in `source/manifest.json` holds the id of each generated node. A
+  reset takes the ids from there, not from the old files, so Paths stay the same
+  also if an author deleted or renamed a node.
 - `validate.py` does not compare the Prefabs with generated digests any more.
+  It checks only that each Draw names a prepared mesh.
 - The move of HouseA's lanterns and ivy into its Group (vcgkk7rc) goes first,
   while `prepare.py` can still make it.
 

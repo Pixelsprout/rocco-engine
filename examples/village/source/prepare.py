@@ -5,7 +5,6 @@ import copy
 import hashlib
 import json
 import math
-import random
 from pathlib import Path
 import re
 import struct
@@ -154,48 +153,12 @@ HOUSE_A_LAMPS = ([-3.2800002, 3.1, 2.0499997], [-3.2800002, 3.1, -0.050000116])
 LAMP = {'point': {'color': [2.2, 0.8648709, 0.2343863], 'range': 6.0}}
 PREFAB_DIR = OUT / 'assets/prefabs'
 
-# The fields of a Group that belong to the Prefab file, not to the source scene.
-AUTHORED_FIELDS = ('name', 'pos', 'rot', 'scale')
-
 def building_of(path):
     """The number in BUILDINGS of the house that a scene path belongs to, or 0."""
     if path in HOUSE_A_FITTINGS:
         return 10
     owner = path.split('/')[0]
     return next((number for number, (name, _) in BUILDINGS.items() if name == owner), 0)
-
-def old_prefab_nodes():
-    """The nodes in the Prefabs on disk: the ids by node name, and each Group
-    by its number in BUILDINGS, which a rename does not change.
-
-    Stop if a file holds a Group that the source scene does not have, because
-    a new file would lose it."""
-    ids, groups = {}, {}
-    def walk(file, nodes):
-        for node in nodes:
-            if 'group' in node:
-                number = next((p.get('i64') for p in node.get('properties', []) if p['name'] == 'group'), None)
-                where = f"{file}: the Group {node['name']} ({node['id']})"
-                if number not in BUILDINGS:
-                    raise SystemExit(f'{where} is not in the source scene. No Prefab was written.')
-                if number in groups:
-                    raise SystemExit(f"{where} has the same group property as {groups[number]['name']}. No Prefab was written.")
-                groups[number] = node
-            else:
-                ids[node['name']] = node['id']
-            walk(file, node.get('children', []))
-    for path in sorted(PREFAB_DIR.glob('*.json')):
-        walk(path.name, json.loads(path.read_text(encoding='utf-8'))['nodes'])
-    return ids, groups
-
-def generated_digest(text):
-    """The sha256 of a Prefab file without the names and placements of its Groups."""
-    def strip(node):
-        out = {k: v for k, v in node.items() if not ('group' in node and k in AUTHORED_FIELDS)}
-        if 'children' in node:
-            out['children'] = [strip(child) for child in node['children']]
-        return out
-    return hashlib.sha256(prefab_text([strip(node) for node in json.loads(text)['nodes']]).encode()).hexdigest()
 
 def prefab_text(nodes):
     """One node on each line; a Group's children follow it, indented."""
@@ -216,26 +179,18 @@ def prefab_text(nodes):
         return [indent + text[:-1] + ', "children": ['] + siblings(children, depth + 1) + [indent + ']}']
     return '{"rocco_prefab": 1, "nodes": [\n' + '\n'.join(siblings(nodes, 1)) + '\n]}\n'
 
-def write_prefabs(rows, info, boxes):
-    """Write village.json and the Prefabs it places. Return each file's generated_digest.
+def write_prefabs(manifest, reset=False):
+    """Write each Prefab file that is missing, or all of them for a reset.
 
-    The Prefab files own the names and placements of their Groups, which the
-    Editor or a person can edit, so each Group keeps what it has there."""
-    ids, groups = old_prefab_nodes()
-    taken = {*ids.values(), *(node['id'] for node in groups.values())}
-    def node_id(name):
-        if name in ids:
-            return ids[name]
-        while True:
-            fresh = f'{random.getrandbits(64):016x}'
-            if fresh not in taken:
-                taken.add(fresh)
-                return fresh
+    The files belong to the author, so only a reset changes a file that exists.
+    The ids come from the manifest, so that Paths stay the same."""
+    rows, info, boxes, ids = (manifest[key] for key in ('placements', 'mesh_info', 'colliders', 'prefab_ids'))
     names = set()
     def node(name, **fields):
         assert name not in names, f'Two Prefab nodes are named {name}'
+        assert name in ids, f'Add an id for {name} to prefab_ids in source/manifest.json'
         names.add(name)
-        return {'id': node_id(name), 'name': name, **fields}
+        return {'id': ids[name], 'name': name, **fields}
     def pose(row):
         return {'pos': list(row['pos'].values()), 'rot': list(row['rot'].values())}
     def draw(row):
@@ -260,18 +215,19 @@ def write_prefabs(rows, info, boxes):
         if name == 'HouseA':
             files[stem] += [node(f'Lamp {i}', pos=pos, light=LAMP) for i, pos in enumerate(HOUSE_A_LAMPS, 1)]
         children = [node('prefab/' + stem, prefab='prefab/' + stem)] + [draw(row) for row in rows if row['group'] == group and shaded(row)]
-        kept = groups.get(group, {'id': None, 'name': name})
-        placement = {field: kept[field] for field in ('pos', 'rot', 'scale') if field in kept}
-        # A person can give a Group any name, also one that another node has.
-        village.append({'id': kept['id'] or node_id(name), 'name': kept['name']} | dict(properties=[{'name': 'group', 'i64': group}], **placement, group={}, children=children))
+        village.append(node(name, properties=[{'name': 'group', 'i64': group}], group={}, children=children))
     files['village'] = village
     PREFAB_DIR.mkdir(exist_ok=True)
-    digests = {}
+    written = []
     for stem, nodes in sorted(files.items()):
         path = PREFAB_DIR / f'{stem}.json'
-        path.write_text(prefab_text(nodes), encoding='utf-8')
-        digests[f'{stem}.json'] = generated_digest(path.read_text(encoding='utf-8'))
-    return digests
+        if reset or not path.exists():
+            path.write_text(prefab_text(nodes), encoding='utf-8')
+            written.append(path.name)
+    print(f"Wrote {len(written)} of {len(files)} Prefabs: {', '.join(written) or 'each file exists'}")
+
+def add_reset_flag(parser):
+    parser.add_argument('--reset-prefabs', action='store_true', help='Write all the generated village Prefabs again. This loses every edit in them. Without this flag, a run writes only the missing files.')
 
 def write_field(field_rows):
     field_rows = [{**row, 'asset': 'mesh/' + row['asset']} for row in field_rows]
@@ -365,15 +321,15 @@ def mesh_info(src, category):
     return {'asset': src.stem, 'kind': category, 'leaves': leaves, 'canopy_center': vec([(a + b) / 2 for a, b in zip(lo, hi)]), 'canopy_radius': max((hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, .3), 'canopy_base': lo[1], 'plant_height': max(p[1] for p in points), 'vertex_weights': has_weights, 'parts': parts}
 
 
-def prepare(root, blender, maximum):
-    old_prefab_nodes()  # Stops before the first write if write_prefabs would stop.
+def prepare(root, blender, maximum, reset_prefabs=False):
     text = (root / 'scenes/world.tscn').read_text()
     resources = dict(((i, p) for p, i in re.findall('\\[ext_resource type="PackedScene" path="res://([^"]+)" id="([^"]+)"\\]', text)))
     nodes = {}
     rows = []
     assets = {}
     categories = {}
-    baseline = {p['name']: p['id'] for p in json.loads((OUT / 'source/manifest.json').read_text())['placements']}
+    old_manifest = json.loads((OUT / 'source/manifest.json').read_text())
+    baseline = {p['name']: p['id'] for p in old_manifest['placements']}
     boxes = []
     shapes = {name: [float(v) / 2 for v in size.split(',')] for name, size in re.findall(r'\[sub_resource type="BoxShape3D" id="([^"]+)"\]\nsize = Vector3\(([^)]+)\)', text)}
     for header, body in re.findall('^\\[node ([^\\n]+)\\]\\n(.*?)(?=^\\[|\\Z)', text, re.M | re.S):
@@ -431,12 +387,12 @@ def prepare(root, blender, maximum):
         image_list.write_text(json.dumps(images))
         subprocess.run([blender, '--background', '--python', str(OUT / 'source/resize_textures.py'), '--', str(image_list), str(maximum)], check=True)
     report = {name: pack(root / src, OUT / 'assets/meshes' / f'{name}.glb') for name, src in sorted(assets.items())}
-    (OUT / 'source/manifest.json').write_text(json.dumps({'archive_sha256': CHECKSUM, 'texture_max_side': maximum, 'original_texture_sha256': image_sources, 'decoded_texture_sha256': decoded_images, 'decoded_texture_metadata': decoded_metadata, 'assets': report, 'placements': rows, 'mesh_info': info, 'colliders': boxes, 'field': {'seed': 777, 'tries': field_tries, 'placements': field_rows}, 'capacities': capacities}, indent=2) + '\n')
+    (OUT / 'source/manifest.json').write_text(json.dumps({'archive_sha256': CHECKSUM, 'texture_max_side': maximum, 'original_texture_sha256': image_sources, 'decoded_texture_sha256': decoded_images, 'decoded_texture_metadata': decoded_metadata, 'assets': report, 'placements': rows, 'mesh_info': info, 'colliders': boxes, 'field': {'seed': 777, 'tries': field_tries, 'placements': field_rows}, 'capacities': capacities, 'prefab_ids': old_manifest['prefab_ids']}, indent=2) + '\n')
     write_field(field_rows)
     manifest = json.loads((OUT / 'source/manifest.json').read_text())
     manifest['field_sha256'] = hashlib.sha256((OUT / 'Field.roc').read_bytes()).hexdigest()
-    manifest['prefab_sha256'] = write_prefabs(rows, info, boxes)
     (OUT / 'source/manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    write_prefabs(manifest, reset_prefabs)
     for src, dest in [('README.md', 'UPSTREAM-README.md'), ('assets/LICENSE_CC0_Quaternius.txt', 'LICENSE_CC0_Quaternius.txt')]:
         content = (root / src).read_bytes()
         if dest == 'LICENSE_CC0_Quaternius.txt':
@@ -444,16 +400,17 @@ def prepare(root, blender, maximum):
         (OUT / 'source' / dest).write_bytes(content)
     print(f'Prepared {len(assets)} meshes and {len(rows)} placements')
 
-def main():
-    parser = argparse.ArgumentParser()
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
     parser.add_argument('--blender', default='/Applications/Blender.app/Contents/MacOS/Blender')
     parser.add_argument('--max-texture-side', type=int, default=0)
-    args = parser.parse_args()
+    add_reset_flag(parser)
+    args = parser.parse_args(arguments)
     assert hashlib.sha256(args.archive.read_bytes()).hexdigest() == CHECKSUM, 'Source archive checksum differs'
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(args.archive) as archive:
             archive.extractall(tmp)
-        prepare(Path(tmp) / 'cq-godot-3d-village-look', args.blender, args.max_texture_side)
+        prepare(Path(tmp) / 'cq-godot-3d-village-look', args.blender, args.max_texture_side, args.reset_prefabs)
 if __name__ == '__main__':
     main()
