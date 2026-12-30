@@ -1,8 +1,7 @@
 # The Editor
 
-The Editor opens a Prefab of a project, renames, moves and turns its nodes and saves
-them. After
-you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
+The Editor opens a Prefab of a project. It adds, copies, deletes, renames, moves and
+turns the nodes in it and saves them. After you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
 this command from the repository root. The build compiles the outline shader
 with the pinned `sokol-shdc`, which it downloads the first time.
 
@@ -155,6 +154,35 @@ the Edit mode keys wait. Escape leaves nothing to undo.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 
+## Place, duplicate and delete nodes
+
+To add a mesh or a Prefab, choose it in [the Assets Pane](#the-assets-pane) and click
+**Place**. The new node goes on the ground, at y = 0, in the middle of the Scene pane.
+If the camera looks past the ground, it goes below the point that the camera looks at.
+It is always the last node of the top level, also while a Group is selected. The
+Editor selects it and picks **Move**, so you can drag it to its spot.
+
+If the open Prefab does not use that asset yet, it must load first. The menu bar says
+**Loading mesh/Barrel ...** and the node comes when the asset is there, at the spot of
+your click. A Prefab cannot go into itself, also not through another one. The menu bar
+then says why, such as **Not placed. village has village_static in it.**
+
+| Key | What it does |
+| --- | --- |
+| Cmd+D or Ctrl+D | Copy the selected node with all that is in it |
+| Delete or Backspace | Delete the selected node with all that is in it |
+
+A copy lands at the same place as the original, right after it in the same Group, and
+the Editor selects it. A copy of **HouseA** gets the name **HouseA 2**, or the next
+number that no node beside it has. The nodes inside keep their names, and everything
+keeps its properties. A delete asks nothing, because Undo brings the nodes back.
+
+The **Prefab** menu has the same three, such as **Place Barrel**, **Duplicate HouseA**
+and **Delete HouseA**. In a text field the keys edit the text, and during a flight
+they wait. In a source, which you can only look at, none of them do anything.
+
+## The UI theme
+
 **Light theme** in the **View** menu changes the whole Editor to light
 colours, and a second click changes it back. The next start has the
 same one. Every Pane
@@ -179,6 +207,8 @@ a new project fills in over a few seconds. A picture shows the file, not your
 unsaved edits, and it changes after a save. A narrow Pane has no preview.
 
 Double click a Prefab to open it, or choose it and press Enter or click **Open**.
+**Place** adds the chosen mesh or Prefab to the open one, as
+[Place, duplicate and delete nodes](#place-duplicate-and-delete-nodes) says.
 Type in the filter to shorten the list. Each word must match.
 
 | Key | What it does |
@@ -326,7 +356,8 @@ and y holds both.
 The **Prefab** menu has the same two with the name of the edit, such as
 **Undo Move HouseA**. An item shows only when it has an edit to change.
 
-A new name, position, rotation or scale has an undo. One click on a step button
+A new name, position, rotation or scale has an undo, and so has a new or a deleted
+node. One click on a step button
 or **Snap** is one undo, and so are one typed value and one drag of a Handle. A Mod that moves a node
 during a drag or a held key also gets one undo for the whole drag. The
 selection, the UI theme, the camera, the Edit mode and the grid have none, and
@@ -337,6 +368,10 @@ ends the edit of the field, as Escape does. The Prefab stays as it was. The next
 one takes back the last edit of the Prefab. If you have typed nothing in the
 field, such as after a Tab, the first one already does that. Redo does nothing
 while a field has typed text.
+
+An undo of a delete brings back the node with all that was in it, at its old place in
+the Tree, and selects it. It is the same node for the game too, because it keeps its
+id. If its mesh is not loaded any more, it shows a moment later.
 
 A save keeps the undo. After it, an undo is an unsaved edit like any other, and
 the next save writes the old value. If you undo every edit since the last save,
@@ -357,7 +392,8 @@ of a field, those keys apply the text or the number first and then save. The
 undo keys work there too, as [Undo an edit](#undo-an-edit) says. No other
 shortcut of the Editor works during an edit.
 
-A save writes each name, position, rotation or scale you changed into
+A save writes each name, position, rotation or scale you changed, and each node you
+added or deleted, into
 `examples/village/assets/prefabs/village.json`. That file owns the
 placement of its nodes. The house Prefabs stay as they are, and `git diff`
 shows one changed line for each node:
@@ -366,6 +402,10 @@ shows one changed line for each node:
 -  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
 +  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "pos": [0.5, 0, 0], "rot": [0, 0.13052621, 0, 0.9914449], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
 ```
+
+A new node is a new line, or one line for each node of a new Group. A deleted node
+takes its lines with it. The other lines stay as they are, except that a new last node
+puts a comma after the one before it.
 
 The next start of the Editor opens the saved placement. The
 village's `source/prepare.py` writes a Prefab file only if it is missing, so it
@@ -388,6 +428,10 @@ If someone removed a node that you edited, or gave it another id, the save
 still writes your other edits. The Tree then shows the file, and the menu bar
 says **The edit of HouseA had no node to go to.** until your next save. The
 Editor never writes that edit to another node.
+
+If someone removed the Group that you added a node to, the node goes to the top level
+and keeps its place in the Scene. The menu bar says **Window 2 is at the top level,
+because the file lost its Group.** until your next save.
 
 `source/icons.svg` draws the logo and the Edit mode icons of
 `assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
@@ -498,6 +542,14 @@ mark. It flies, orbits, pans, zooms and frames HouseB. Then it moves, turns and 
 HouseB with the Handles in a copy of the village, with and without a snap, and takes
 each one back with one undo. Last, it saves a turned and stretched HouseB and compares
 each part of it with the village game. It writes a screenshot of each view.
+
+To check new, copied and deleted nodes, run
+`roc examples/village/checks/arrange.roc /tmp/arrange` after the same two builds. In a
+copy of the village, it duplicates and moves HouseA, places a barrel and deletes a
+crate. It takes each back with undo, before and after a save, and compares the files.
+It also places a mesh that must load first, asks for a Prefab that has the open one in
+it, and saves a new node whose Group is gone from the file. Then the village plays the
+copy with one more house.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

@@ -78,6 +78,8 @@ Panes := [].{
 		placement : Placement.View,
 		saves : Saves.View,
 		history : History,
+		placeable : [Nothing, Asset(Str)],
+		note : [NoNote, Note(Str)],
 		problems : List(Str),
 	}
 
@@ -85,6 +87,9 @@ Panes := [].{
 	History : { undo : [Nothing, Edit(Str)], redo : [Nothing, Edit(Str)] }
 
 	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetOrigin(Handle.Origin), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
+
+	## What the person asks to do with the nodes of the open Prefab.
+	Arranging : [Place(Str), Duplicate, Delete]
 
 	start : Controls
 	start = {
@@ -118,7 +123,7 @@ Panes := [].{
 	## with its focus stay.
 	renew : Widgets, { system : Widget.System, assets : List(Editor.Asset) } -> Widgets
 	renew = |{ split, scene_split, assets: browser, focus, buttons, .. }, { system, assets }| {
-		is_kept = browser.focus_order(assets).any(|id| focus.is_on(id))
+		is_kept = browser.focus_order({ assets, target: NoTarget }).any(|id| focus.is_on(id))
 		{ ..new(system), split, scene_split, assets: browser, buttons, focus: if (is_kept) focus else Focus.none }
 	}
 
@@ -145,7 +150,7 @@ Panes := [].{
 		tabbed = if (menu.is_open()) [] else List.join([
 			names.map(|field| field.id),
 			fields.map(|field| field.id),
-			assets.focus_order(context.assets),
+			assets.focus_order({ assets: context.assets, target: target_of(context) }),
 		])
 		pointer = buttons.update({ input, results })
 		# The left button gives its own event. A press of another one in the Scene
@@ -177,7 +182,7 @@ Panes := [].{
 		}
 		browsed = assets.step({
 			context: context.shell.preview,
-			shown: { assets: context.assets, room: assets_room(splits, input.window) },
+			shown: { assets: context.assets, room: assets_room(splits, input.window), target: target_of(context) },
 			input,
 			results,
 			events,
@@ -228,17 +233,39 @@ Panes := [].{
 	## right button gives Q, W, E and R to the camera.
 	key_actions : Context, { input : Vocabulary.Input, is_in_scene : Bool } -> List(Action)
 	key_actions = |context, { input, is_in_scene }| {
-		is_down = |keys| keys.map(Key.code).any(|code| input.held.contains(code) or input.pressed.contains(code))
-		is_shortcut = is_down([LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper])
-		if context.stage != Shows or is_shortcut {
+		if context.stage != Shows or is_shortcut(input) {
 			return []
 		}
-		is_flying = MouseButton.held(input, Right) or MouseButton.pressed(input, Right)
 		picked = match context.document {
-			Root if !is_flying => modes.keep_oks(|{ key, mode, .. }| if (Key.pressed(input, key)) Ok(PickMode(mode)) else Err(Idle))
+			Root if !is_flying(input) => modes.keep_oks(|{ key, mode, .. }| if (Key.pressed(input, key)) Ok(PickMode(mode)) else Err(Idle))
 			_ => []
 		}
 		if (is_in_scene and Key.pressed(input, F)) picked.append(Frame(selected_framing(context))) else picked
+	}
+
+	## What a menu item asks to do with the nodes.
+	arrange_click : Context, List(Widget.Event) -> [Nothing, Arrange(Arranging)]
+	arrange_click = |context, events| match arrange_items(context).find_first(|{ id, .. }| events.contains(Clicked(id))) {
+		Ok({ arranging, .. }) => Arrange(arranging)
+		Err(NotFound) => Nothing
+	}
+
+	## The asset that Place in the menu would add.
+	placeable : Widgets, { assets : List(Editor.Asset), stage : Stage, document : Document } -> [Nothing, Asset(Str)]
+	placeable = |widgets, { assets, stage, document }| widgets.assets.placeable({ assets, target: target_of({ stage, document }) })
+
+	## What a key asks to do with the nodes, with no text field and no menu open.
+	## The camera has the keys of a flight. `commanded` has the letters that were
+	## pressed with the command key.
+	arrange_key : Context, { input : Vocabulary.Input, commanded : List(U16) } -> [Nothing, Arrange(Arranging)]
+	arrange_key = |context, { input, commanded }| if !has_selection(context) or is_flying(input) {
+		Nothing
+	} else if commanded.contains(Key.code(D)) {
+		Arrange(Duplicate)
+	} else if !is_shortcut(input) and [Delete, Backspace].any(|key| Key.pressed(input, key)) {
+		Arrange(Delete)
+	} else {
+		Nothing
 	}
 
 	## True while a text field or an open menu has the keys.
@@ -328,6 +355,36 @@ Panes := [].{
 		right: width - ScenePane.margin,
 		bottom: Bar.height + scene_split.sizes(height - Bar.height).first - inner_margin,
 	}
+}
+
+is_shortcut : Vocabulary.Input -> Bool
+is_shortcut = |{ held, pressed, .. }| [LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper].map(Key.code).any(|code| held.contains(code) or pressed.contains(code))
+
+is_flying : Vocabulary.Input -> Bool
+is_flying = |input| MouseButton.held(input, Right) or MouseButton.pressed(input, Right)
+
+# True for a selection that the person can change. A source has none.
+has_selection : Panes.Context -> Bool
+has_selection = |context| target_of(context) == PrefabOpen and !context.shell.preview.selection.is_empty()
+
+# A source is only to look at.
+target_of : { stage : Panes.Stage, document : Panes.Document, ..context } -> Assets.Target
+target_of = |{ stage, document, .. }| match document {
+	Root if stage == Shows => PrefabOpen
+	_ => NoTarget
+}
+
+arrange_items : Panes.Context -> List({ id : U64, title : Str, arranging : Panes.Arranging })
+arrange_items = |context| {
+	{ place, duplicate, delete } = PanelId.arrange
+	selection = selection_name(context)
+	List.join([
+		match context.placeable {
+			Asset(name) => [{ id: place, title: "Place ${name.split_last("/").map_ok(|{ after, .. }| after) ?? name}", arranging: Place(name) }]
+			Nothing => []
+		},
+		if (has_selection(context)) [{ id: duplicate, title: "Duplicate ${selection}", arranging: Duplicate }, { id: delete, title: "Delete ${selection}", arranging: Delete }] else [],
+	])
 }
 
 # The inside of the card that holds the Assets Pane.
@@ -448,14 +505,14 @@ facts_of = |context, path| match context.facts {
 menus : Panes.Context -> List(MenuBar.Menu)
 menus = |context| {
 	root = root_name(context)
+	# A menu is as wide as its longest item, and a node name has no limit.
+	item = |id, words| {
+		ui = theme_of(context).ui
+		{ id, label: Ui.fit_text(Ui.text_in(ui.fonts.text, { str: words, size: Body, color: ui.text }), 320.0).str, mark: NoMark }
+	}
 	history_item = |{ id, title, edit }| match edit {
 		Nothing => []
-		Edit(name) => {
-			ui = theme_of(context).ui
-			# A menu is as wide as its longest item, and a node name has no limit.
-			label = Ui.fit_text(Ui.text_in(ui.fonts.text, { str: "${title} ${name}", size: Body, color: ui.text }), 320.0).str
-			[{ id, label, mark: NoMark }]
-		}
+		Edit(name) => [item(id, "${title} ${name}")]
 	}
 	[
 		Bar.project_menu,
@@ -466,6 +523,7 @@ menus = |context| {
 				if (context.saves.is_unsaved) [{ id: PanelId.save, label: "Save ${root}", mark: NoMark }] else [],
 				history_item({ id: PanelId.undo, title: "Undo", edit: context.history.undo }),
 				history_item({ id: PanelId.redo, title: "Redo", edit: context.history.redo }),
+				arrange_items(context).map(|{ id, title, .. }| item(id, title)),
 				match context.document {
 					Source(_) => [{ id: PanelId.menu_back, label: "Back to ${root}", mark: NoMark }]
 					Root => context.sources.map(
@@ -490,6 +548,12 @@ menus = |context| {
 			]),
 		},
 	]
+}
+
+selection_name : Panes.Context -> Str
+selection_name = |context| match Editor.selected_node(context.shell.preview) {
+	Ok({ name, .. }) => name
+	Err(NotOne) => "${context.shell.preview.selection.len().to_str()} nodes"
 }
 
 root_name : Panes.Context -> Str
@@ -520,7 +584,7 @@ menu_bar = |context, { widgets, icons, width }| {
 
 save_status : Panes.Context, { ui : Ui.Theme, room : F32 } -> Ui.Node
 save_status = |context, { ui, room }| {
-	{ is_unsaved, result, lost, no_undo } = context.saves
+	{ is_unsaved, result, lost, no_undo, at_top } = context.saves
 	mark = |title, color| {
 		label = Ui.text_in(ui.fonts.text, { str: title, size: Small, color: ui.text })
 		{
@@ -542,6 +606,11 @@ save_status = |context, { ui, room }| {
 			[name] => ["The edit of ${name} had no node to go to."]
 			_ => ["The edits of ${Str.join_with(lost, ", ")} had no node to go to."]
 		},
+		match at_top {
+			[] => []
+			[name] => ["${name} is at the top level, because the file lost its Group."]
+			_ => ["${Str.join_with(at_top, ", ")} are at the top level, because the file lost their Groups."]
+		},
 		if (no_undo.is_empty()) [] else ["Undo can no longer change ${Str.join_with(no_undo, ", ")}."],
 		match result {
 			NotSaved(reason) => ["Not saved. ${reason}"]
@@ -549,8 +618,13 @@ save_status = |context, { ui, room }| {
 		},
 		context.problems,
 	])
-	error = if (problems.is_empty()) [] else [Text(Ui.fit_text(Ui.text_in(ui.fonts.text, { str: Str.join_with(problems, " "), size: Small, color: ui.error }), room - badge.width))]
-	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, error.concat(badge.parts))
+	line = |str, color| [Text(Ui.fit_text(Ui.text_in(ui.fonts.text, { str, size: Small, color }), room - badge.width))]
+	words = match context.note {
+		_ if !problems.is_empty() => line(Str.join_with(problems, " "), ui.error)
+		Note(text) => line(text, ui.detail_text)
+		NoNote => []
+	}
+	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, words.concat(badge.parts))
 }
 
 status_gap : F32
@@ -714,7 +788,7 @@ card_room = |widgets, window| {
 assets_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
 assets_pane = |context, { widgets, window }| {
 	theme = theme_of(context)
-	shown = { assets: context.assets, room: assets_room(widgets, window) }
+	shown = { assets: context.assets, room: assets_room(widgets, window), target: target_of(context) }
 	pane = widgets.assets.pane({ shown, pictures: context.pictures, theme, buttons: widgets.buttons, focus: widgets.focus })
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
 	Panel(

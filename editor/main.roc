@@ -1,5 +1,5 @@
 package
-	[Assets, Editor, Filter, Properties, Shell, Tree]
+	[Assets, Branch, Editor, Edits, Filter, Properties, Shell, Tree]
 	{
 		linalg: "../packages/linalg/main.roc",
 		ui: "../packages/ui/main.roc",
@@ -304,10 +304,10 @@ expect {
 ## A new copy of the Prefab keeps the UI theme.
 expect write(start, [SetTheme(paper)]).reload({ ..village, nodes: [house_b] }).model.view().preview.theme == paper
 
-## OpenPrefab reaches the app and changes nothing in the Shell. It has no undo.
+## OpenPrefab and PlaceAsset reach the app and change nothing in the Shell. They have no undo.
 expect {
-	next = start.step(select_a).model.step_with({ input: idle, extra: [OpenPrefab("prefab/inn")], gesture: New })
-	(next.commands, next.model.view() == selected_a, next.model.history().undo) == ([OpenPrefab("prefab/inn")], True, Nothing)
+	next = start.step(select_a).model.step_with({ input: idle, extra: [OpenPrefab("prefab/inn"), PlaceAsset("mesh/Barrel")], gesture: New })
+	(next.commands, next.model.view() == selected_a, next.model.history().undo) == ([OpenPrefab("prefab/inn"), PlaceAsset("mesh/Barrel")], True, Nothing)
 }
 
 write : Shell, List(Editor.Command) -> Shell
@@ -528,8 +528,9 @@ expect {
 	}
 }
 
-# Every setting Command for both Houses, one for a Group that is not there and
-# two that change no Prefab. The values repeat, so some of them change nothing.
+# Every Command that changes a node, for both Houses and for a shed that comes
+# and goes. One is for a Group that is not there and two change no Prefab. The
+# values repeat, so some of them change nothing.
 any_command : List(Editor.Command)
 any_command = List.join([
 	[house_a.path, house_b.path].join_map(
@@ -544,8 +545,20 @@ any_command = List.join([
 			SetScale(path, moved),
 		],
 	),
-	[SetPosition([42], moved), Select([house_b.path]), SetTheme(paper)],
+	[First, Last, After(house_a.path), After([42])].map(|place| AddNodes({ nodes: shed([]), place })),
+	[house_a.path, shed_path].map(|parent| AddNodes({ nodes: shed(parent), place: Last })),
+	[house_a.path, house_b.path, shed_path, shed_path.append(4)].map(|path| DeleteNode(path)),
+	[SetPosition(shed_path.append(4), moved), SetPosition([42], moved), Select([house_b.path]), SetTheme(paper)],
 ])
+
+shed_path : Editor.Path
+shed_path = [3]
+
+shed : Editor.Path -> List(Editor.Node)
+shed = |parent| [
+	{ ..house_b, path: List.join([parent, shed_path]), name: "Shed" },
+	{ ..house_b, path: List.join([parent, shed_path, [4]]), name: "Shelf" },
+]
 
 # Lists of steps with up to 3 Commands each, from a small random generator.
 random_steps : U64 -> List(List(Editor.Command))
@@ -701,4 +714,161 @@ expect {
 	theirs = { ..village, nodes: [{ ..house_a, pos: Vec3.one }, house_b] }
 	loaded = named.reload(theirs).model
 	[loaded.undo(), loaded.undo().redo()].map(|shell| context_of(shell).prefab) == [village, theirs]
+}
+
+# A Group with a Group in it, between two top-level nodes. The names give the order.
+yard : Editor.Prefab
+yard = {
+	name: "prefab/yard",
+	nodes: [
+		{ ..house_b, path: [1], name: "Well" },
+		{ ..house_b, path: [2], name: "Shed" },
+		{ ..house_b, path: [2, 3], name: "Shelf" },
+		{ ..house_b, path: [2, 3, 4], name: "Jar" },
+		{ ..house_b, path: [2, 5], name: "Lamp" },
+		{ ..house_b, path: [6], name: "Gate" },
+	],
+}
+
+in_yard : Shell
+in_yard = Shell.init({ prefab: yard, theme: Editor.dark })
+
+names_of : Shell -> List(Str)
+names_of = |shell| shell.context().prefab.nodes.map(|node| node.name)
+
+## A delete takes the node and all that is in it, also from the selection. One undo gives the same nodes back in their old places, and a redo takes them again.
+expect {
+	cases = [
+		([1], ["Shed", "Shelf", "Jar", "Lamp", "Gate"]),
+		([2], ["Well", "Gate"]),
+		([2, 3], ["Well", "Shed", "Lamp", "Gate"]),
+		([2, 5], ["Well", "Shed", "Shelf", "Jar", "Gate"]),
+		([6], ["Well", "Shed", "Shelf", "Jar", "Lamp"]),
+		([9], ["Well", "Shed", "Shelf", "Jar", "Lamp", "Gate"]),
+	]
+	broken = cases.drop_if(
+		|(path, left)| {
+			gone = write(in_yard, [Select([path]), DeleteNode(path)])
+			back = gone.undo()
+			names_of(gone) == left and gone.context().selection == [] and back.context().prefab == yard and names_of(back.redo()) == left
+		},
+	)
+	both = write(in_yard, [Select([[2, 3, 4], [6]]), DeleteNode([2])])
+	(broken, both.context().selection) == ([], [[6]])
+}
+
+## A new node goes to its place among the nodes with the same parent. The parent must be a Group of the Prefab, and no node may have the Path already.
+expect {
+	jar = { ..house_b, path: [8], name: "Jar 2", kind: Marker }
+	add = |parent, place| names_of(write(in_yard, [AddNodes({ nodes: [{ ..jar, path: List.join([parent, [8]]) }], place })]))
+	placed = [
+		add([], First),
+		add([], After([2])),
+		add([], Last),
+		add([2], First),
+		add([2], After([2, 3])),
+		add([2], After([2, 99])),
+	]
+	in_marker = write(write(in_yard, [AddNodes({ nodes: [jar], place: Last })]), [AddNodes({ nodes: [{ ..jar, path: [8, 9] }], place: Last })])
+	refused = [
+		add([99], Last),
+		names_of(write(in_yard, [AddNodes({ nodes: [{ ..jar, path: [2] }], place: Last })])),
+		names_of(write(in_yard, [AddNodes({ nodes: [], place: Last })])),
+		names_of(write(in_yard, [AddNodes({ nodes: [jar, { ..jar, path: [2, 9] }], place: Last })])),
+	]
+	(placed, refused, names_of(in_marker).len()) == (
+		[
+			["Jar 2", "Well", "Shed", "Shelf", "Jar", "Lamp", "Gate"],
+			["Well", "Shed", "Shelf", "Jar", "Lamp", "Jar 2", "Gate"],
+			["Well", "Shed", "Shelf", "Jar", "Lamp", "Gate", "Jar 2"],
+			["Well", "Shed", "Jar 2", "Shelf", "Jar", "Lamp", "Gate"],
+			["Well", "Shed", "Shelf", "Jar", "Jar 2", "Lamp", "Gate"],
+			["Well", "Shed", "Shelf", "Jar", "Lamp", "Jar 2", "Gate"],
+		],
+		List.repeat(names_of(in_yard), 4),
+		7,
+	)
+}
+
+## An add and a delete have the same name for the undo and for the redo. What the same edit changes in a new node is part of the add.
+expect {
+	added = [AddNodes({ nodes: shed([]), place: Last }), SetPosition(shed_path, moved), SetName(shed_path.append(4), "Top"), Select([shed_path])]
+	names = [added, [DeleteNode(house_a.path)], [DeleteNode(house_a.path), DeleteNode(house_b.path)], [DeleteNode(house_a.path), SetPosition(house_b.path, moved)]].map(
+		|commands| {
+			after = write(start, commands)
+			(after.history().undo, after.undo().history().redo)
+		},
+	)
+	names == ["Add Shed", "Delete HouseA", "Delete 2 nodes", "Edit 2 nodes"].map(|name| (Edit(name), Edit(name)))
+}
+
+## An undo or a redo that gives nodes back selects them, so the next edit is of what came back. One that takes them away selects nothing.
+expect {
+	deleted = write(start, [Select([house_a.path]), DeleteNode(house_a.path)])
+	added = write(start, [AddNodes({ nodes: shed([]), place: Last }), Select([shed_path])])
+	walks = [deleted.undo(), deleted.undo().redo(), added.undo(), added.undo().redo()]
+	walks.map(|shell| shell.context().selection) == [[house_a.path], [], [], [shed_path]]
+}
+
+## A new copy of the Prefab keeps the undo of an add and of a delete while it has a place. An undo that the copy has no use for is gone, and the names say which.
+expect {
+	deleted = write(in_yard, [DeleteNode([2, 3])])
+	added = write(in_yard, [AddNodes({ nodes: [{ ..house_b, path: [8], name: "Jar 2" }], place: First })])
+	of = |shell| shell.context().prefab
+	without = |prefab, path| { ..prefab, nodes: prefab.nodes.drop_if(|node| node.path.starts_with(path)) }
+	reload = |shell, prefab| {
+		{ model, dropped } = shell.reload(prefab)
+		(dropped, names_of(model.undo()), names_of(model.redo()))
+	}
+	cases = [
+		reload(deleted, without(of(deleted), [6])),
+		reload(deleted, without(of(deleted), [2])),
+		reload(deleted, yard),
+		reload(added, without(of(added), [8])),
+		reload(added.undo(), without(yard, [6])),
+	]
+	cases == [
+		([], ["Well", "Shed", "Shelf", "Jar", "Lamp"], ["Well", "Shed", "Lamp"]),
+		(["Shelf"], ["Well", "Gate"], ["Well", "Gate"]),
+		(["Shelf"], names_of(in_yard), names_of(in_yard)),
+		(["Jar 2"], names_of(in_yard), names_of(in_yard)),
+		([], ["Well", "Shed", "Shelf", "Jar", "Lamp"], ["Jar 2", "Well", "Shed", "Shelf", "Jar", "Lamp"]),
+	]
+}
+
+## The undo of an older edit of a node stays while the undo of its delete can give the node back.
+expect {
+	deleted = write(write(in_yard, [SetPosition([1], moved)]), [DeleteNode([1])])
+	{ model, dropped } = deleted.reload(deleted.context().prefab)
+	(dropped, model.undo().undo().context().prefab) == ([], yard)
+}
+
+## A new node leaves a Group that the file lost, with all that is in it. It becomes the last node, it stays selected, and each older undo still works there.
+expect {
+	old = { ..house_b, path: [2, 8], name: "Crate" }
+	lid = { ..house_b, path: [2, 8, 9], name: "Lid" }
+	added = write(in_yard, [AddNodes({ nodes: [old, lid], place: First }), Select([[2, 8]])])
+	edited = write(write(added, [SetPosition([2, 8], moved)]), [SetName([2, 8, 9], "Top")])
+	# The Group is 100 to the right.
+	out = |node| { ..node, pos: { ..node.pos, x: node.pos.x + 100.0 } }
+	home = edited.to_top({ path: [2, 8], out })
+	at = |shell, path| Editor.resolve(shell.context().prefab, path).map_ok(|{ node, .. }| (node.name, node.pos.x))
+	actual = {
+		names: names_of(home),
+		selection: home.context().selection,
+		places: [home, home.undo(), home.undo().undo()].map(|shell| [at(shell, [8]), at(shell, [8, 9])]),
+		none: names_of(times(home, 3, Shell.undo)),
+		again: times(times(home, 3, Shell.undo), 3, Shell.redo).context().prefab == home.context().prefab,
+	}
+	actual == {
+		names: ["Well", "Shed", "Shelf", "Jar", "Lamp", "Gate", "Crate", "Top"],
+		selection: [[8]],
+		places: [
+			[Ok(("Crate", 97.0)), Ok(("Top", 8.0))],
+			[Ok(("Crate", 97.0)), Ok(("Lid", 8.0))],
+			[Ok(("Crate", 108.0)), Ok(("Lid", 8.0))],
+		],
+		none: names_of(in_yard),
+		again: True,
+	}
 }

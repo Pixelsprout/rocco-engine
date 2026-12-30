@@ -1,8 +1,8 @@
 # 0081: The Editor saves a list of node edits, not a whole Prefab
 
 Status: accepted, 2026-12-30. Grilled for ahwfdp1z. The host does all four edits:
-`SetFields`, `AddNode`, `DeleteNode` and `MoveNode`. The Editor sends only
-`SetFields` so far. Extends
+`SetFields`, `AddNode`, `DeleteNode` and `MoveNode`. The Editor does not send
+`MoveNode` yet. Extends
 [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md),
 which deferred this choice.
 
@@ -29,7 +29,8 @@ the same file.
   that is already gone is no error.
 - If the file lost the parent of an added or moved node, the save fails with
   that id. The Editor sends the node again for the top level, at the same place
-  in the Prefab, and names it in the menu bar.
+  in the Prefab, and names it in the menu bar. If the changed file reaches the
+  Editor before a save does, the same happens then.
 - An undo of a delete gives back the same ids.
 - An added or moved node says its place in the parent: first, last or after
   another child. If that child is gone, the node goes last and the save goes on,
@@ -41,6 +42,10 @@ the same file.
 - The save fails if an added node places a Prefab that contains the saved one.
   The host reads the files for this check, because a file can be newer than the
   Prefab that is loaded. A cycle that someone else made does not stop a save.
+
+- The Editor sends the fields first, then the new nodes with each parent before
+  its children, and the deletes last. So a new node can say that it comes after
+  one that the same save deletes.
 
 ## Considered options
 

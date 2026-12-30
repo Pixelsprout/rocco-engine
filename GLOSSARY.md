@@ -996,7 +996,8 @@ One rectangle of the Shell's layout where a Mod can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
 **Assets Pane**:
-The Pane that lists the assets of the Project by kind and opens a Prefab.
+The Pane that lists the assets of the Project by kind. It opens a Prefab, and
+places a mesh or a Prefab in the open one.
 _Avoid_: browser, library, content drawer, file list
 
 **Tool**:
@@ -1008,6 +1009,20 @@ _Avoid_: module, plugin, panel, dock, widget
 The Paths of the nodes that the person picked in the Editor. The next edit acts
 on them. The person picks one at a time.
 _Avoid_: focus (the Panel with the keys), active node, target
+
+**Place**:
+To add a node that shows a mesh or a Prefab from the Assets Pane to the open Prefab.
+_Avoid_: spawn (a game does that), instantiate, drop, insert
+
+**Duplicate**:
+A copy of a node with all that is in it, right after the original. It has new
+ids and a new name.
+_Avoid_: clone, copy and paste
+
+**Branch**:
+A node with all the nodes under it, and its place in its parent. A delete takes
+one away, and an undo gives the same one back.
+_Avoid_: subtree, fragment, clipboard
 
 **Mark**:
 A small disc over the Scene pane at the place of a Light, a Speaker or a Marker,

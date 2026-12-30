@@ -30,7 +30,7 @@ Assets :: {
 	## The Panel ids of the Mod, each one of its own. The asset at index `n` of the
 	## list has the id `first + n`. The Small Scene of its picture has the same
 	## id, and the one of the large preview has the id `preview`.
-	Ids : { filter : U64, clear : U64, open : U64, grid : U64, thumb : U64, preview : U64, first : U64 }
+	Ids : { filter : U64, clear : U64, open : U64, place : U64, grid : U64, thumb : U64, preview : U64, first : U64 }
 
 	## The angles of the preview in radians, on top of those of a picture.
 	Turn : { yaw : F32, pitch : F32 }
@@ -39,8 +39,11 @@ Assets :: {
 	## load.
 	Pictures : { ready : List(U64), broken : List(U64) }
 
-	## What the Mod shows: the assets and the size of its place in pixels.
-	Shown : { assets : List(Editor.Asset), room : { width : F32, height : F32 } }
+	## What the Mod shows: the assets and the size of its place in pixels. `target`
+	## says if the person has a Prefab open that can take an asset.
+	Shown : { assets : List(Editor.Asset), room : { width : F32, height : F32 }, target : Target }
+
+	Target : [PrefabOpen, NoTarget]
 
 	## The fields of `Vocabulary.Input` and `Vocabulary.QueryResults` that the
 	## Mod reads.
@@ -71,8 +74,9 @@ Assets :: {
 	##
 	## Command+F puts the focus in the filter from everywhere, and a slash does it
 	## from the grid. In the grid the arrows, Page Up, Page Down, Home and End
-	## move the choice. Enter or a double click opens the chosen Prefab. A drag on
-	## the preview turns it.
+	## move the choice. Enter or a double click opens the chosen Prefab, and a
+	## button asks the app to place the chosen mesh or Prefab. A drag on the preview
+	## turns it.
 	step : Assets, { context : Editor.Context, shown : Shown, input : Input(_, _), results : Results(_, _), events : List(Widget.Event), focus : Focus, dt : F32 } -> Step
 	step = |model, { context, shown, input, results, events, focus, dt }| {
 		clicked = click(model, { shown, events, focus, dt })
@@ -85,7 +89,14 @@ Assets :: {
 		is_moved = moved.query != model.query or moved.chosen != model.chosen
 		{
 			model: if (is_moved) reveal({ ..moved, turn: { yaw: 0.0, pitch: 0.0 }, drag: NoDrag }, shown) else moved,
-			commands: if (keyed.is_opening) open_chosen(moved, shown.assets) else [],
+			commands: match keyed.asks {
+				Open => open_chosen(moved, shown.assets)
+				Place => match moved.placeable(shown) {
+					Asset(name) => [PlaceAsset(name)]
+					Nothing => []
+				}
+				Nothing => []
+			},
 			focus: written.focus,
 			copies: written.copies,
 		}
@@ -96,13 +107,21 @@ Assets :: {
 	is_editing = |model| model.filter.is_editing()
 
 	## The ids that take the focus, from left to right and then down.
-	focus_order : Assets, List(Editor.Asset) -> List(U64)
-	focus_order = |{ ids, query, .. } as model, assets| List.join([
+	focus_order : Assets, { assets : List(Editor.Asset), target : Target, ..shown } -> List(U64)
+	focus_order = |{ ids, query, .. } as model, { assets, .. } as shown| List.join([
 		if (open_chosen(model, assets).is_empty()) [] else [ids.open],
+		if (model.placeable(shown) == Nothing) [] else [ids.place],
 		[ids.filter],
 		if (query == "") [] else [ids.clear],
 		[ids.grid],
 	])
+
+	## The chosen asset, if it can go into the open Prefab.
+	placeable : Assets, { assets : List(Editor.Asset), target : Target, ..shown } -> [Nothing, Asset(Str)]
+	placeable = |model, { assets, target, .. }| match chosen_of(model, sections_of(model.query, assets)) {
+		Ok({ asset: { name, state: Present, .. }, .. }) if target == PrefabOpen and (is_prefab(name) or name.starts_with("mesh/")) => Asset(name)
+		_ => Nothing
+	}
 
 	## The assets of one kind that the filter lets through, and the chosen one.
 	View : { sections : List({ title : Str, assets : List(Editor.Asset) }), chosen : [NoAsset, Chosen(Editor.Asset)] }
@@ -121,8 +140,8 @@ Assets :: {
 
 	## The Prefabs that need a picture: the chosen one, which has the preview,
 	## and those in the rows that show.
-	wanted : Assets, Shown -> { chosen : List({ id : U64, name : Str }), list : List({ id : U64, name : Str }), turn : Turn }
-	wanted = |model, { assets, room }| {
+	wanted : Assets, { assets : List(Editor.Asset), room : { width : F32, height : F32 }, ..shown } -> { chosen : List({ id : U64, name : Str }), list : List({ id : U64, name : Str }), turn : Turn }
+	wanted = |model, { assets, room, .. }| {
 		sections = sections_of(model.query, assets)
 		lines = lines_of(sections, grid_room(room).width)
 		want = |{ id, asset }| { id: model.ids.first + id, name: asset.name }
@@ -349,22 +368,24 @@ grid_room = |room| {
 
 # --- Step ---
 
-Acting : { model : Assets, focus : Focus, is_opening : Bool }
+Acting : { model : Assets, focus : Focus, asks : [Nothing, Open, Place] }
 
 # The pointer. The first click on a cell chooses it, and a second one opens it.
 click : Assets, { shown : Assets.Shown, events : List(Widget.Event), focus : Focus, dt : F32 } -> Acting
 click = |{ ids, .. } as model, { shown: { assets, .. }, events, focus, dt }| {
 	events.fold(
-		{ model: { ..model, clicks: model.clicks.wait(dt) }, focus, is_opening: False },
+		{ model: { ..model, clicks: model.clicks.wait(dt) }, focus, asks: Nothing },
 		|acting, event| match event {
 			Clicked(id) if id == ids.clear => { ..acting, model: search(acting.model, ""), focus: Focus.on(ids.filter) }
 			# The button is gone after it opened a Prefab, so the grid takes its focus.
-			Clicked(id) if id == ids.open => { ..acting, focus: Focus.on(ids.grid), is_opening: True }
+			Clicked(id) if id == ids.open => { ..acting, focus: Focus.on(ids.grid), asks: Open }
+			# The next keys are for the new node, so Enter must not place another one.
+			Clicked(id) if id == ids.place => { ..acting, focus: Focus.on(ids.grid), asks: Place }
 			Clicked(id) if id == ids.grid => { ..acting, focus: Focus.on(ids.grid) }
 			Clicked(id) if id >= ids.first => match assets.get(id - ids.first) {
 				Ok({ name, .. }) => {
 					{ clicks, is_second } = acting.model.clicks.click(name)
-					{ model: { ..acting.model, chosen: Named(name), clicks }, focus: Focus.on(ids.grid), is_opening: is_second }
+					{ model: { ..acting.model, chosen: Named(name), clicks }, focus: Focus.on(ids.grid), asks: if (is_second) Open else Nothing }
 				}
 				Err(_) => acting
 			}
@@ -419,7 +440,7 @@ filter_keys = |{ model, .. } as acting, { shown, input }| {
 	} else if is_pressed(input, [key.down]) and chosen_of(model, sections_of(model.query, shown.assets)).is_ok() {
 		in_grid
 	} else if is_pressed(input, [key.enter, key.kp_enter]) and !open_chosen(model, shown.assets).is_empty() {
-		{ ..in_grid, is_opening: True }
+		{ ..in_grid, asks: Open }
 	} else {
 		acting
 	}
@@ -435,14 +456,14 @@ grid_keys = |{ model, focus, .. } as acting, { shown, input, dt }| {
 	} else if is_pressed(input, [key.slash]) {
 		{ ..still, focus: Focus.on(model.ids.filter) }
 	} else if is_pressed(input, [key.enter, key.kp_enter]) {
-		{ ..still, is_opening: True }
+		{ ..still, asks: Open }
 	} else {
 		{ ..still, model: GridKeys.ways(fired).fold(still.model, |at, way| move(at, { shown, way })) }
 	}
 }
 
 move : Assets, { shown : Assets.Shown, way : GridKeys.Way } -> Assets
-move = |model, { shown: { assets, room }, way }| {
+move = |model, { shown: { assets, room, .. }, way }| {
 	sections = sections_of(model.query, assets)
 	placed = lines_of(sections, grid_room(room).width).keep_oks(
 		|{ content, top, .. }| match content {
@@ -488,7 +509,7 @@ write = |{ model, focus, .. }, { context, shown, input, results, events, dt }| {
 
 # The first row shows its caption too.
 reveal : Assets, Assets.Shown -> Assets
-reveal = |model, { assets, room }| {
+reveal = |model, { assets, room, .. }| {
 	sections = sections_of(model.query, assets)
 	lines = lines_of(sections, grid_room(room).width)
 	chosen = chosen_of(model, sections)
@@ -525,17 +546,21 @@ head = |model, { chosen, shown, style }| {
 		{ ..Ui.default_panel, height: Fixed(head_height), pad: { ..title.pad.button, top: 0.0, bottom: 0.0 }, child_align: { x: Center, y: Center }, radius: title.radius.button, background: title.button },
 		[Widget.label(ui, "Assets")],
 	)
-	can_open = !open_chosen(model, shown.assets).is_empty()
-	open_width = if (can_open) 64.0 else 0.0
-	room = shown.room.width - filter_width(shown.room.width) - open_width - 110.0
+	button = |id, label| buttons.tool({ id, label, look: Raised, theme: Button.field_corners(ui), focus })
+	# Place comes last, so it is at one place with Open and without it. A second
+	# click there never opens a Prefab.
+	actions = List.join([
+		if (open_chosen(model, shown.assets).is_empty()) [] else [button(model.ids.open, "Open")],
+		if (model.placeable(shown) == Nothing) [] else [button(model.ids.place, "Place")],
+	])
+	room = shown.room.width - filter_width(shown.room.width) - 64.0 * actions.len().to_f32() - 110.0
 	about = match chosen {
 		Ok({ asset, .. }) => about_asset(asset, { ui, room })
 		Err(NoAsset) => []
 	}
-	open = if (can_open) [buttons.tool({ id: model.ids.open, label: "Open", look: Raised, theme: Button.field_corners(ui), focus })] else []
 	parts = List.join([
 		[tab, Panel({ ..Ui.default_panel, width: Ui.grow, gap: 10.0, child_align: { x: Start, y: Center } }, about)],
-		open,
+		actions,
 		[model.filter.view({ ids: filter_ids(model), query: model.query, width: filter_width(shown.room.width), theme: ui, buttons, focus })],
 	])
 	Panel({ ..Ui.default_panel, width: Ui.grow, height: Fixed(head_height), gap: gap * 2.0, child_align: { x: Start, y: Center } }, parts)
@@ -561,7 +586,7 @@ about_asset = |{ name, state, users }, { ui, room }| {
 }
 
 grid : Assets, { sections : List(Section), chosen : Try(Cell, [NoAsset]), shown : Assets.Shown, pictures : Assets.Pictures, style : Style } -> Ui.Node
-grid = |model, { sections, chosen, shown: { assets, room }, pictures, style }| {
+grid = |model, { sections, chosen, shown: { assets, room, .. }, pictures, style }| {
 	{ ui, .. } = style.theme
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
 	if sections.is_empty() {
@@ -703,10 +728,10 @@ yard = [
 ]
 
 ids : Assets.Ids
-ids = { filter: 1, clear: 2, open: 3, grid: 4, thumb: 5, preview: 6, first: 100 }
+ids = { filter: 1, clear: 2, open: 3, grid: 4, thumb: 5, preview: 6, place: 7, first: 100 }
 
 shown : Assets.Shown
-shown = { assets: yard, room: { width: 1060.0, height: 300.0 } }
+shown = { assets: yard, room: { width: 1060.0, height: 300.0 }, target: NoTarget }
 
 no_pictures : Assets.Pictures
 no_pictures = { ready: [], broken: [] }
@@ -843,7 +868,7 @@ expect {
 ## The open Prefab and a Prefab of a project without a file have no button to open them.
 expect {
 	open = |state| [{ name: "prefab/yard", state, users: [] }]
-	order = |assets| play(assets, []).model.focus_order(assets)
+	order = |assets| play(assets, []).model.focus_order({ ..shown, assets })
 	(order(open(Present)), order(open(Open)), order(open(Missing))) == ([3, 1, 4], [1, 4], [1, 4])
 }
 
@@ -887,7 +912,7 @@ expect {
 small_scenes : List(Act), { ready : List(U64), room : { width : F32, height : F32 } } -> List(U64)
 small_scenes = |acts, { ready, room }| {
 	{ model, focus, .. } = play(yard, acts)
-	model.pane({ shown: { assets: yard, room }, pictures: { ready, broken: [] }, theme: Editor.dark, buttons: Button.idle, focus }).build({
+	model.pane({ shown: { ..shown, room }, pictures: { ready, broken: [] }, theme: Editor.dark, buttons: Button.idle, focus }).build({
 		panel: |panel, children| {
 			own = match panel.image {
 				SmallScene(id) => [id]
@@ -951,4 +976,26 @@ expect {
 		scrolled.wanted({ ..shown, assets: many }).list.first().map_ok(|each| each.name)
 	}
 	(first_at(110.0), first_at(125.0)) == (Ok("prefab/house-100"), Ok("prefab/house-104"))
+}
+
+## The button places the chosen mesh or Prefab while the app has a place for it. The open Prefab, a missing name and a sound have no button. Enter and a double click still open. Place is at the end, so it stays at one place with Open and without it.
+expect {
+	open = yard.map(|asset| if (asset.name == "prefab/yard") { ..asset, state: Open } else asset)
+	with_target = { ..shown, assets: open, target: PrefabOpen }
+	after = |acts, target| {
+		{ model, focus, .. } = play(open, acts)
+		placed = { ..with_target, target }
+		{ commands, .. } = model.step({ context, shown: placed, input: still, results, events: [Clicked(ids.place)], focus, dt: 0.01 })
+		(model.placeable(placed), commands, model.focus_order(placed).keep_if(|id| [ids.open, ids.place].contains(id)))
+	}
+	cases = [
+		after([Click(105)], PrefabOpen),
+		after([Click(102)], PrefabOpen),
+		after([Click(106)], PrefabOpen),
+		after([Click(103)], PrefabOpen),
+		after([Click(107)], PrefabOpen),
+		after([Click(102)], NoTarget),
+	]
+	nothing = (Nothing, [], [])
+	cases == [(Asset("prefab/tree"), [PlaceAsset("prefab/tree")], [ids.open, ids.place]), (Asset("mesh/Barrel"), [PlaceAsset("mesh/Barrel")], [ids.place]), nothing, nothing, nothing, nothing]
 }
