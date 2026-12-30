@@ -671,6 +671,23 @@ expect {
 	histories == [{ undo: Nothing, redo: Edit("Move HouseA") }, { undo: Nothing, redo: Edit("Move HouseA") }, { undo: Edit("Scale HouseA"), redo: Nothing }]
 }
 
+## A gesture that ends at its first values keeps the redo, as one that Escape cancels. The same is true if a new copy of the Prefab comes during it. One that changed something leaves nothing to redo.
+expect {
+	undone = write(start, [SetPosition(house_b.path, moved)]).undo()
+	scaled = undone.step_with({ input: idle, extra: [SetScale(house_a.path, moved)], gesture: New }).model
+	back = |shell| shell.step_with({ input: idle, extra: [SetScale(house_a.path, house_a.scale)], gesture: Same }).model
+	cancelled = back(scaled)
+	reloaded = back(scaled.reload(context_of(scaled).prefab).model)
+	none = { undo: Nothing, redo: Nothing }
+	(
+		[undone, scaled, cancelled, reloaded, write(cancelled, [])].map(Shell.history),
+		[cancelled, reloaded].map(|shell| context_of(shell.redo()).prefab == context_of(undone.redo()).prefab),
+	) == (
+		[{ ..none, redo: Edit("Move HouseB") }, { ..none, undo: Edit("Scale HouseA") }, { ..none, redo: Edit("Move HouseB") }, { ..none, redo: Edit("Move HouseB") }, { ..none, redo: Edit("Move HouseB") }],
+		[True, True],
+	)
+}
+
 ## An undo and a redo keep the selection and the UI theme.
 expect {
 	after = write(start, [SetPosition(house_a.path, moved), Select([house_b.path]), SetTheme(paper)])

@@ -7,7 +7,8 @@ import linalg.Vec3
 ## The edits of the open Prefab that a person can take back and make again.
 ## An edit costs one Path and one old value for each field that it changed, and
 ## the nodes of each Branch that it deleted.
-## `open` is the edit of a gesture that can go on.
+## `open` is the edit of a gesture that can go on. `future` stays until that gesture
+## ends, because one that ends at its first values keeps the redo.
 History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 
 	## What one Command changed: a field and the value that goes back into it, a
@@ -42,12 +43,13 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 	commands : Edit -> List(Editor.Command)
 	commands = |edit| edit.rev().map(to_command)
 
-	## Adds to the open edit. Nothing is left to redo after it.
+	## Adds to the open edit.
 	record : History, Edit -> History
-	record = |history, edit| if (edit.is_empty()) history else { ..history, open: merge(history.open, edit), future: [] }
+	record = |history, edit| if (edit.is_empty()) history else { ..history, open: merge(history.open, edit) }
 
-	## Ends the open edit. It leaves nothing to undo if `prefab` still has all
-	## its old values, such as after a drag that came back.
+	## Ends the open edit, and nothing is left to redo after it. But if `prefab`
+	## still has all its old values, such as after a drag that came back, there is
+	## nothing to undo and the redo stays.
 	close : History, Editor.Prefab -> History
 	close = |{ past, open, future }, prefab| {
 		changed = if open.all(is_field) {
@@ -57,7 +59,7 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 		} else {
 			open
 		}
-		{ past: if (changed.is_empty()) past else past.append(changed), open: [], future }
+		if (changed.is_empty()) { past, open: [], future } else { past: past.append(changed), open: [], future: [] }
 	}
 
 	## The edit to write back. Close the open one first. Give `put` what that
@@ -85,7 +87,8 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 	reload : History, { before : Editor.Prefab, after : Editor.Prefab } -> { history : History, dropped : List(Str) }
 	reload = |{ past, open, future }, { before, after }| {
 		undos = in_order(past.append(open).rev(), after)
-		redos = in_order(future.rev(), after)
+		# The redos start from the values before the open edit.
+		redos = in_order(future.rev(), commands(open).fold(after, Edits.apply))
 		all = List.join([past, [open], future]).join()
 		name_of = |path| match Editor.resolve(before, path) {
 			Ok({ node, .. }) => Ok(node.name)

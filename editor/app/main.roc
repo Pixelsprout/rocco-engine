@@ -3113,6 +3113,14 @@ expect {
 		\\Same Scene: (True, 0, [[11]])
 }
 
+## A cancelled drag keeps the redo of the last undo.
+expect {
+	undone = send(click(with_house_a(move_mode)?, "+0.5")?, undo_keys).model
+	held = drag_x(undone, { by: 2.0, keys: [] }).get(2)?
+	cancelled = send(send(held, with_keys(hold_at({ x: 700.0, y: 500.0 }), [Escape])).model, in_scene).model
+	[undone, held, cancelled].map(|model| model.shell.history().redo) == [Edit("Move HouseA"), Nothing, Edit("Move HouseA")]
+}
+
 # Drags the y ring of the Handle a quarter of the way around `at`, with a snap.
 turn_y : Model, Vec3.Vec3 -> Model
 turn_y = |model, at| {
