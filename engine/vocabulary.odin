@@ -30,8 +30,9 @@ Play_Command :: Roc_Init_Commands_Play
 Tell_Command :: Roc_Init_Commands_Tell
 Save_Value_Command :: Roc_Init_Commands_SaveValue
 Save_Prefab_Command :: Roc_Init_Commands_SavePrefab
-Save_Prefab_Group :: Roc_Init_Commands_SavePrefab_Groups
-Save_Prefab_Vec3 :: Roc_Init_Commands_SavePrefab_Groups_Pos
+Save_Prefab_Edit :: Roc_Init_Commands_SavePrefab_Edits
+Save_Prefab_Fields :: Roc_Init_Commands_SavePrefab_Edits_SetFields
+Save_Prefab_Vec3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos
 Prefab_Save :: Roc_Step_Arg1_Saves
 Prefab_Save_Result :: Roc_Step_Arg1_Saves_Result
 Prefab_Save_Failure :: Roc_Step_Arg1_Saves_Result_Failed

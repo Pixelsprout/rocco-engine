@@ -116,8 +116,8 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		json_key(b, "SavePrefab", first = true)
 		json_key(b, "prefab", first = true)
 		json_write_roc_str(b, &save.prefab)
-		json_key(b, "groups")
-		json_write_list(b, save.groups, json_write_save_group)
+		json_key(b, "edits")
+		json_write_list(b, save.edits, json_write_save_edit)
 		strings.write_string(b, "}}")
 	case .Log:
 		strings.write_string(b, `{"Log":`)
@@ -153,32 +153,34 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 	}
 }
 
-json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
+json_write_save_edit :: proc(b: ^strings.Builder, edit: ^Save_Prefab_Edit) {
+	fields := &edit.set_fields
+	json_key(b, "SetFields", first = true)
 	json_key(b, "id", first = true)
-	strings.write_u64(b, group.id)
+	strings.write_u64(b, fields.id)
 	json_key(b, "name")
-	switch group.name.tag {
+	switch fields.name.tag {
 	case .Keep:
-		json_write_tag(b, group.name.tag)
+		json_write_tag(b, fields.name.tag)
 	case .Set:
 		json_key(b, "Set", first = true)
-		json_write_roc_str(b, &group.name.payload.set)
+		json_write_roc_str(b, &fields.name.payload.set)
 		strings.write_byte(b, '}')
 	}
 	json_key(b, "pos")
-	json_write_save_vec3(b, group.pos)
+	json_write_save_vec3(b, fields.pos)
 	json_key(b, "rot")
-	switch group.rot.tag {
+	switch fields.rot.tag {
 	case .Keep:
-		json_write_tag(b, group.rot.tag)
+		json_write_tag(b, fields.rot.tag)
 	case .Set:
 		json_key(b, "Set", first = true)
-		json_write_quat(b, group.rot.payload.set)
+		json_write_quat(b, fields.rot.payload.set)
 		strings.write_byte(b, '}')
 	}
 	json_key(b, "scale")
-	json_write_save_vec3(b, group.scale)
-	strings.write_byte(b, '}')
+	json_write_save_vec3(b, fields.scale)
+	strings.write_string(b, "}}")
 }
 
 json_write_save_vec3 :: proc(b: ^strings.Builder, field: Save_Prefab_Vec3) {

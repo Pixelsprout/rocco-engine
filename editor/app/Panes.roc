@@ -1,5 +1,5 @@
 import Bar
-import Groups
+import Nodes
 import PanelId
 import Placement
 import PropertiesCard
@@ -8,10 +8,14 @@ import ScenePane
 import SideCard
 import editor.Assets
 import editor.Editor
+import editor.Filter
 import editor.Properties
 import editor.Shell
+import editor.Tree
 import linalg.Vec3
 import pf.Image
+import pf.Input
+import pf.Key
 import pf.Prefab
 import pf.Vocabulary exposing [Command, Element]
 import ui.Button
@@ -35,17 +39,17 @@ Panes := [].{
 	## places. The parent keeps the edits of the Root and their undo meanwhile.
 	Document : [Root, Source({ node_count : U64, parent : Shell })]
 
-	Framing : [Whole, OneGroup(Editor.Path, Vec3.Vec3)]
+	Framing : [Whole, OneNode(Editor.Path, Vec3.Vec3)]
 
 	## What the person has picked in the app's own controls.
 	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, framing : Framing }
 
-	## The state of the widgets. `focus` moves along the menu titles, the Tree
-	## and the fields of the Properties card, `name` first, and then the Assets
-	## Pane. `card` scrolls the Properties card. `split` has the handle between the
+	## The state of the widgets. `focus` moves along the menu titles, the filter
+	## of the Tree, the Tree and the fields of the Properties card, `name` first,
+	## and then the Assets Pane. `card` scrolls the Properties card. `split` has the handle between the
 	## Tree and the Scene pane, and `scene_split` the one between the Scene pane
 	## and the Assets Pane.
-	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, card : Scroll, tree : TreeView, split : Split, scene_split : Split, assets : Assets }
+	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, card : Scroll, tree_filter : Filter, tree : TreeView, split : Split, scene_split : Split, assets : Assets }
 
 	## What the Scene pane has: the open Prefab, or words that say why there is
 	## none.
@@ -61,8 +65,8 @@ Panes := [].{
 		shell : Shell.View,
 		document : Document,
 		controls : Controls,
-		facts : List(Groups.Facts),
-		roots : List(Groups.Leaf),
+		facts : Try(Nodes.Facts, [NotOne]),
+		sources : List(Nodes.Source),
 		placement : Placement.View,
 		saves : Saves.View,
 		history : History,
@@ -88,6 +92,7 @@ Panes := [].{
 		menu: MenuBar.closed,
 		name: TextField.new(system),
 		number: NumberField.new(system),
+		tree_filter: Filter.new(system),
 		tree: TreeView.new({ id: PanelId.tree, thumb: PanelId.tree_thumb }),
 		# The first Tree column is 291 of the 1440 pixels of the first window.
 		split: Split.new({ handle: PanelId.split, axis: Row, ratio: 291.0 / (1440.0 - Split.handle_size), min: { first: 207.0, second: 540.0 } }),
@@ -111,18 +116,17 @@ Panes := [].{
 	on_assets : Widgets -> Widgets
 	on_assets = |widgets| { ..widgets, focus: Focus.on(PanelId.assets.grid) }
 
-	## Gives the clicks of the pointer and the keys, the Group that the person
-	## picked in the Tree, the name or the number that they typed and what the
-	## Assets Mod asks for. The context
-	## is the one that the last `view` drew. `is_saving` ends the edit of a field,
-	## so the save holds it.
-	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : List([Click(Editor.Path)]), typed : Properties.Input, asked : List(Editor.Command), commands : List(Command) }
-	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree, split, scene_split, assets }, input, results, is_saving, dt }| {
+	## Gives the clicks of the pointer and the keys, what the person did in the
+	## Tree, the name or the number that they typed and what the Assets Mod asks
+	## for. The context is the one that the last `view` drew. `is_saving` ends the
+	## edit of a field, so the save holds it.
+	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, asked : List(Editor.Command), commands : List(Command) }
+	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, assets }, input, results, is_saving, dt }| {
 		shown = menus(context)
 		theme = theme_of(context)
 		{ names, values } = match context.shell.properties {
-			NoSelection => { names: [], values: [] }
-			Group(shown_group) => { names: [PropertiesCard.name_field(shown_group.group, theme.ui)], values: PropertiesCard.axis_fields(shown_group, theme) }
+			NotOne => { names: [], values: [] }
+			Node(shown_node) => { names: [PropertiesCard.name_field(shown_node.node, theme.ui)], values: PropertiesCard.axis_fields(shown_node, theme) }
 		}
 		fields = values.map(|value| value.field)
 		{ rows, selected } = tree_rows(context)
@@ -133,7 +137,7 @@ Panes := [].{
 			assets.focus_order(context.assets),
 		])
 		pointer = buttons.update({ input, results })
-		keys = focus.update({ input, order: List.join([menu.focus_order(shown), if (rows.is_empty()) [] else [PanelId.tree], tabbed]) })
+		keys = focus.update({ input, order: List.join([menu.focus_order(shown), if (context.stage == Shows) [PanelId.tree_filter.field] else [], if (rows.is_empty()) [] else [PanelId.tree], tabbed]) })
 		events = pointer.events.concat(keys.events)
 		# A bad number keeps the focus at a Tab, so the name must see it after that.
 		entered = number.update({ input, results, events, focus: keys.focus, fields, is_finished: is_saving, theme: theme.ui, dt })
@@ -149,12 +153,14 @@ Panes := [].{
 			},
 		])
 		opened = menu.update({ input, events, focus: named.focus, menus: shown })
-		moved = tree.update({ rows, selected, input, results, events, focus: opened.focus, dt })
+		splits = { split: split.update({ input, results, size: input.window.width }), scene_split: scene_split.update({ input, results, size: input.window.height - Bar.height }) }
+		before = { filter: tree_filter, query: context.shell.tree.query, focus: opened.focus }
+		searched = if (context.stage == Shows) search(before, { width: filter_width(splits, input.window), input, results, events, theme: theme.ui, dt }) else { filter: tree_filter, query: before.query, focus: before.focus, copies: [] }
+		moved = tree.update({ rows, selected, input, results, events, focus: searched.focus, dt })
 		picked = match moved.selection {
 			Selected(id) => context.shell.tree.rows.find_first(|row| PanelId.of(row.path, Row) == id).map_ok(|row| [Click(row.path)]) ?? []
 			Unchanged => []
 		}
-		splits = { split: split.update({ input, results, size: input.window.width }), scene_split: scene_split.update({ input, results, size: input.window.height - Bar.height }) }
 		browsed = assets.step({
 			context: context.shell.preview,
 			shown: { assets: context.assets, room: assets_room(splits, input.window) },
@@ -172,17 +178,17 @@ Panes := [].{
 		} else {
 			values.find_first(|value| browsed.focus.is_on(value.field.id)).map_ok(|value| Section(value.kind))
 		}
-		seen_card = match entered_part {
-			Ok(part) => scrolled.reveal(PropertiesCard.place(part, { mode: context.controls.mode, ui: theme.ui }))
-			Err(_) => scrolled
+		seen_card = match (entered_part, context.shell.properties) {
+			(Ok(part), Node({ node, .. })) => scrolled.reveal(PropertiesCard.place(part, { kind: node.kind, mode: context.controls.mode, ui: theme.ui }))
+			_ => scrolled
 		}
 		{
-			widgets: { buttons: pointer.buttons, focus: browsed.focus, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree: moved.tree, split: splits.split, scene_split: splits.scene_split, assets: browsed.model },
+			widgets: { buttons: pointer.buttons, focus: browsed.focus, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree_filter: searched.filter, tree: moved.tree, split: splits.split, scene_split: splits.scene_split, assets: browsed.model },
 			events,
-			tree: picked,
+			tree: if (searched.query == before.query) picked else picked.append(Filter(searched.query)),
 			typed,
 			asked: browsed.commands,
-			commands: List.join([entered.copies, named.copies, browsed.copies]).map(|text| Copy(text)),
+			commands: List.join([entered.copies, named.copies, searched.copies, browsed.copies]).map(|text| Copy(text)),
 		}
 	}
 
@@ -214,8 +220,8 @@ Panes := [].{
 
 	edits : Context, List(Widget.Event) -> Properties.Input
 	edits = |context, events| match context.shell.properties {
-		NoSelection => []
-		Group({ group, .. }) => PropertiesCard.edits(group, { mode: context.controls.mode, axes: context.controls.axes, events })
+		NotOne => []
+		Node({ node, .. }) => PropertiesCard.edits(node, { mode: context.controls.mode, axes: context.controls.axes, events })
 	}
 
 	## `over` floats over the bar, such as a question.
@@ -243,7 +249,7 @@ Panes := [].{
 					{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow },
 					[
 						widgets.split.view({
-							first: tree_pane(context, widgets),
+							first: tree_pane(context, { widgets, window }),
 							second: scenes,
 							size: window.width,
 							buttons: widgets.buttons,
@@ -291,6 +297,37 @@ inner_margin = (ScenePane.margin - Split.handle_size) / 2.0
 theme_of : Panes.Context -> Editor.Theme
 theme_of = |context| context.shell.preview.theme
 
+# The room of the filter in the card that holds the Tree.
+filter_width : { split : Split, ..widgets }, ScenePane.Window -> F32
+filter_width = |{ split, .. }, { width, .. }| (split.sizes(width).first - ScenePane.margin - inner_margin - pane_pad * 2.0).max(0.0)
+
+Searched : { filter : Filter, query : Str, focus : Focus }
+
+# A slash goes from the Tree to its filter. Escape clears the filter. Enter, Down
+# and an Escape with nothing to clear go back to the Tree, which reads Down too
+# and picks a row.
+search : Searched, { width : F32, input : Vocabulary.Input, results : Vocabulary.QueryResults, events : List(Widget.Event), theme : Ui.Theme, dt : F32 } -> { filter : Filter, query : Str, focus : Focus, copies : List(Str) }
+search = |{ filter, query, focus } as before, { width, input, results, events, theme, dt }| {
+	ids = PanelId.tree_filter
+	is_pressed = |keys| keys.any(|key| input.pressed.contains(Key.code(key)))
+	cleared = { filter: filter.cancel(), query: "", focus: Focus.on(ids.field) }
+	in_tree = { ..before, focus: Focus.on(PanelId.tree) }
+	next = if events.contains(Clicked(ids.clear)) {
+		cleared
+	} else if focus.is_on(PanelId.tree) {
+		if (is_pressed([Slash])) { ..before, focus: Focus.on(ids.field) } else before
+	} else if !focus.is_on(ids.field) {
+		before
+	} else if is_pressed([Escape]) {
+		if (query == "") in_tree else cleared
+	} else if is_pressed([Enter, KpEnter, Down]) {
+		in_tree
+	} else {
+		before
+	}
+	next.filter.update({ ids, query: next.query, width, input, results, events, focus: next.focus, theme, dt })
+}
+
 # `icon` is the left edge of the drawing in editor_icons.png.
 modes : List({ id : U64, mode : PropertiesCard.Mode, icon : U32 })
 modes = [
@@ -308,44 +345,40 @@ bindings = |context| {
 		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.frame, action: SetFraming(next_framing(context)) }],
 		match context.document {
 			Source(_) => [{ id: PanelId.source_back, action: ReturnToRoot }, { id: PanelId.menu_back, action: ReturnToRoot }]
-			Root => sources(context).join_map(
-				|{ path, name }| [
-					{ id: PanelId.of(path, OpenSource), action: OpenSource(name) },
-					{ id: PanelId.of(path, MenuOpenSource), action: OpenSource(name) },
-				],
-			)
+			Root => List.join([
+				match context.facts {
+					Ok({ path, source: Source(name), .. }) => [{ id: PanelId.of(path, OpenSource), action: OpenSource(name) }]
+					_ => []
+				},
+				context.sources.map(|{ path, name }| { id: PanelId.of(path, MenuOpenSource), action: OpenSource(name) }),
+			])
 		},
 	])
 }
 
 next_framing : Panes.Context -> Panes.Framing
 next_framing = |context| match context.shell.properties {
-	NoSelection => Whole
-	Group({ group, .. }) => {
+	NotOne => Whole
+	Node({ node, .. }) => {
 		is_framed = match context.controls.framing {
-			OneGroup(path, _) => path == group.path
+			OneNode(path, _) => path == node.path
 			Whole => False
 		}
 		if is_framed {
 			Whole
 		} else {
-			pose = Groups.world(context.shell.preview.prefab, group.path)
-			center = facts_of(context, group.path).map_ok(|facts| facts.center) ?? Vec3.zero
-			OneGroup(group.path, Groups.out(pose, center))
+			pose = Nodes.world(context.shell.preview.prefab, node.path)
+			center = facts_of(context, node.path).map_ok(|facts| facts.center) ?? Vec3.zero
+			OneNode(node.path, Nodes.out(pose, center))
 		}
 	}
 }
 
-facts_of : Panes.Context, Editor.Path -> Try(Groups.Facts, [NotFound])
-facts_of = |context, path| context.facts.find_first(|facts| facts.path == path)
-
-sources : Panes.Context -> List({ path : Editor.Path, name : Str })
-sources = |context| context.facts.keep_oks(
-	|facts| match facts.source {
-		Source(name) => Ok({ path: facts.path, name })
-		NoSource => Err(NoSource)
-	},
-)
+facts_of : Panes.Context, Editor.Path -> Try(Nodes.Facts, [NotOne])
+facts_of = |context, path| match context.facts {
+	Ok(facts) if facts.path == path => Ok(facts)
+	_ => Err(NotOne)
+}
 
 # The bar leaves out a menu with no items.
 menus : Panes.Context -> List(MenuBar.Menu)
@@ -355,7 +388,7 @@ menus = |context| {
 		Nothing => []
 		Edit(name) => {
 			ui = theme_of(context).ui
-			# A menu is as wide as its longest item, and a Group name has no limit.
+			# A menu is as wide as its longest item, and a node name has no limit.
 			label = Ui.fit_text(Ui.text_in(ui.fonts.text, { str: "${title} ${name}", size: Body, color: ui.text }), 320.0).str
 			[{ id, label, mark: NoMark }]
 		}
@@ -371,7 +404,7 @@ menus = |context| {
 				history_item({ id: PanelId.redo, title: "Redo", edit: context.history.redo }),
 				match context.document {
 					Source(_) => [{ id: PanelId.menu_back, label: "Back to ${root}", mark: NoMark }]
-					Root => sources(context).map(
+					Root => context.sources.map(
 						|{ path, name }| { id: PanelId.of(path, MenuOpenSource), label: "Open ${name}", mark: NoMark },
 					)
 				},
@@ -439,8 +472,8 @@ save_status = |context, { ui, room }| {
 	problems = List.join([
 		match lost {
 			[] => []
-			[name] => ["The edit of ${name} had no Group to go to."]
-			_ => ["The edits of ${Str.join_with(lost, ", ")} had no Group to go to."]
+			[name] => ["The edit of ${name} had no node to go to."]
+			_ => ["The edits of ${Str.join_with(lost, ", ")} had no node to go to."]
 		},
 		if (no_undo.is_empty()) [] else ["Undo can no longer change ${Str.join_with(no_undo, ", ")}."],
 		match result {
@@ -457,15 +490,27 @@ status_gap : F32
 status_gap = 8.0
 
 # The left column hides the Scene, so the Tree splits the window with the Scene pane.
-tree_pane : Panes.Context, Panes.Widgets -> Ui.Node
-tree_pane = |context, { buttons, focus, tree, .. }| {
+tree_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
+tree_pane = |context, { widgets, window }| {
+	{ buttons, focus, tree_filter, tree, .. } = widgets
 	ui = theme_of(context).ui
 	{ rows, selected } = tree_rows(context)
 	titled = { ..Ui.default_panel, pad: { ..horizontal(8.0), top: 12.0, bottom: 6.0 } }
 	content = match context.stage {
-		Shows => [Panel(titled, [Card.caption(ui, context.shell.preview.prefab.name)]), tree.view({ rows, selected, buttons, theme: ui })]
+		Shows => [
+			Panel(titled, [Card.caption(ui, context.shell.preview.prefab.name)]),
+			tree_filter.view({
+				ids: PanelId.tree_filter,
+				query: context.shell.tree.query,
+				width: filter_width(widgets, window),
+				theme: ui,
+				buttons,
+				focus,
+			}),
+			if (rows.is_empty()) Panel(titled, [Text(Ui.text_in(ui.fonts.text, { str: "No node matches", size: Small, color: ui.detail_text }))]) else tree.view({ rows, selected, buttons, theme: ui }),
+		]
 		Says(_) => {
-			words = Ui.text_in(ui.fonts.text, { str: "No Prefab is open. Its Groups show here.", size: Small, color: ui.detail_text })
+			words = Ui.text_in(ui.fonts.text, { str: "No Prefab is open. Its nodes show here.", size: Small, color: ui.detail_text })
 			[Panel({ ..titled, width: Ui.grow }, [Text({ ..words, wrap: Words })])]
 		}
 	}
@@ -495,46 +540,45 @@ tree_pane = |context, { buttons, focus, tree, .. }| {
 tree_tabs : Tabs
 tree_tabs = Tabs.new({ tabs: [{ id: PanelId.tree_tab, label: "Tree" }], selected: PanelId.tree_tab })
 
-# The Groups, and under the selected one the nodes that it holds. A Prefab
-# without a Group shows its nodes. Only a Group takes a click, so the other rows
-# have no id.
+# In a source, no row has an id, so none takes a click.
 tree_rows : Panes.Context -> { rows : List(TreeView.Row), selected : [NoSelection, Selected(U64)] }
 tree_rows = |context| {
 	theme = theme_of(context)
-	tree = context.shell.tree
-	nodes = { rows: context.roots.map(|leaf| leaf_row(leaf, { theme, depth: 0 })), selected: NoSelection }
-	match context.document {
-		_ if tree.rows.is_empty() => nodes
-		Source(_) => nodes
-		Root => {
-			rows: tree.rows.join_map(
-				|row| {
-					depth = row.path.len() - 1
-					group = { id: PanelId.of(row.path, Row), label: row.name, depth, mark: theme.nodes.group, detail: "Group" }
-					match facts_of(context, row.path) {
-						Ok(facts) if tree.selection == Selected(row.path) => List.join([[group], facts.leaves.map(|leaf| leaf_row(leaf, { theme, depth: depth + 1 }))])
-						_ => [group]
-					}
-				},
-			),
-			selected: match tree.selection {
-				Selected(path) => Selected(PanelId.of(path, Row))
-				NoSelection => NoSelection
+	{ rows, selection, .. } = context.shell.tree
+	is_root = match context.document {
+		Root => True
+		Source(_) => False
+	}
+	{
+		rows: rows.map(
+			|{ path, name, kind }| {
+				id: if (is_root) PanelId.of(path, Row) else 0,
+				label: name,
+				depth: path.len() - 1,
+				mark: mark_of(theme, kind),
+				detail: Editor.kind_name(kind),
 			},
-		}
+		),
+		selected: match selection {
+			[path] if is_root => Selected(PanelId.of(path, Row))
+			_ => NoSelection
+		},
 	}
 }
 
-leaf_row : Groups.Leaf, { theme : Editor.Theme, depth : U64 } -> TreeView.Row
-leaf_row = |leaf, { theme: { nodes, .. }, depth }| {
-	{ detail, mark } = match leaf.kind {
-		Draw => { detail: "Draw", mark: nodes.draw }
-		Collider => { detail: "Collider", mark: nodes.collider }
-		Prefab => { detail: "Prefab", mark: nodes.prefab }
-		Group => { detail: "Group", mark: nodes.group }
-		Other(name) => { detail: name, mark: nodes.other }
-	}
-	{ id: 0, label: leaf.name, depth, mark, detail }
+mark_of : Editor.Theme, Editor.Kind -> Ui.Rgba
+mark_of = |{ nodes, .. }, kind| match kind {
+	Draw(_) => nodes.draw
+	Collider(_) => nodes.collider
+	Prefab(_) => nodes.prefab
+	Group => nodes.group
+	Light(_) | Speaker(_) | Scatter(_) | Marker => nodes.other
+}
+
+selected_kind : Panes.Context -> Str
+selected_kind = |context| match context.shell.properties {
+	Node({ node, .. }) => Editor.kind_name(node.kind)
+	NotOne => ""
 }
 
 in_parent : Ui.PanelConfig, { at : Ui.AttachPoint, offset : Ui.Offset } -> Ui.PanelConfig
@@ -563,10 +607,10 @@ scene_pane = |context, { widgets, icons, window }| {
 		Source({ node_count, .. }) => [source_card(context, { node_count, room, widgets })]
 		Root => [mode_rail(context.controls.mode, { ui, buttons, icons })].concat(
 			match context.shell.properties {
-				NoSelection => []
-				Group(shown) => {
+				NotOne => []
+				Node(shown) => {
 					{ mode, axes, .. } = context.controls
-					card = PropertiesCard.view(shown, { prefab: context.shell.preview.prefab, facts: facts_of(context, shown.group.path), mode, axes, theme: theme_of(context), room, widgets })
+					card = PropertiesCard.view(shown, { prefab: context.shell.preview.prefab, facts: facts_of(context, shown.node.path), mode, axes, theme: theme_of(context), room, widgets })
 					[card, capsule(context, buttons)]
 				}
 			},
@@ -650,7 +694,7 @@ capsule = |context, buttons| {
 		List.join([
 			[button(PanelId.axes, if (context.controls.axes == Local) "Local" else "World")],
 			snap,
-			[button(PanelId.frame, if (next_framing(context) == Whole) "Whole ${root_name(context)}" else "Frame Group")],
+			[button(PanelId.frame, if (next_framing(context) == Whole) "Whole ${root_name(context)}" else "Frame ${selected_kind(context)}")],
 		]),
 	)
 }

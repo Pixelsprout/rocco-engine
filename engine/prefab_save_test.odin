@@ -48,14 +48,18 @@ prefab_save_file :: proc(dir, name: string) -> string {
 	return string(bytes)
 }
 
-// Moves the Group to x = 5 at twice its size and keeps its rot.
-fake_save :: proc(prefab: string, group: u64 = 1, x: f32 = 5) -> Command {
-	return fake_save_groups(prefab, {{id = group, pos = {tag = .Set, payload = {set = {x = x}}}, scale = {tag = .Set, payload = {set = {2, 2, 2}}}}})
+// Moves the node to x = 5 at twice its size and keeps its rot.
+fake_save :: proc(prefab: string, node: u64 = 1, x: f32 = 5) -> Command {
+	return fake_save_fields(prefab, {{id = node, pos = {tag = .Set, payload = {set = {x = x}}}, scale = {tag = .Set, payload = {set = {2, 2, 2}}}}})
 }
 
-fake_save_groups :: proc(prefab: string, groups: []Save_Prefab_Group) -> Command {
+fake_save_fields :: proc(prefab: string, fields: []Save_Prefab_Fields) -> Command {
+	edits := make([]Save_Prefab_Edit, len(fields), context.temp_allocator)
+	for f, i in fields {
+		edits[i] = {set_fields = f}
+	}
 	command := Command{tag = .SavePrefab}
-	command.payload.save_prefab = {prefab = roc_str_from_slice(prefab), groups = roc_list_from_slice(groups)}
+	command.payload.save_prefab = {prefab = roc_str_from_slice(prefab), edits = roc_list_from_slice(edits)}
 	return command
 }
 
@@ -118,6 +122,41 @@ test_prefab_save_adds_the_fields_a_group_does_not_have :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_a_save_sets_the_fields_of_a_node_of_each_kind :: proc(t: ^testing.T) {
+	text :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "a", "draw": {"mesh": "mesh/x"}},
+  {"id": "0000000000000002", "name": "a", "prefab": "prefab/x"},
+  {"id": "0000000000000003", "name": "a", "group": {}, "children": [
+    {"id": "0000000000000004", "name": "a", "light": {"point": {"color": [1, 1, 1], "range": 2}}}
+  ]},
+  {"id": "0000000000000005", "name": "a", "collider": {"box": [1, 2, 3]}},
+  {"id": "0000000000000006", "name": "a", "speaker": {"sound": "sound/x", "gain": 1, "pitch": 1, "range": 2, "repeat": "loop"}},
+  {"id": "0000000000000007", "name": "a", "scatter": {"scatter": "scatter/x"}},
+  {"id": "0000000000000008", "name": "a", "marker": {}}
+]}`
+	placement :: `"name": "b", "pos": [1, 2, 3], "rot": [0, 1, 0, 0]`
+	placements: [8]Prefab_Placement
+	for &p, i in placements {
+		p = fake_placement(u64(i) + 1, {1, 2, 3}, {0, 1, 0, 0}, 2)
+		p.name = "b"
+	}
+	want, _ := strings.replace_all(text, `"name": "a"`, placement, context.temp_allocator)
+	// No other kind can have a scale in the file.
+	for kind in ([]string{"draw", "prefab", "group"}) {
+		from := fmt.tprintf(`%s, "%s": `, placement, kind)
+		to := fmt.tprintf(`%s, "scale": [2, 2, 2], "%s": `, placement, kind)
+		want, _ = strings.replace(want, from, to, 1, context.temp_allocator)
+	}
+
+	got, err := prefab_save_text(text, placements[:])
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, got, want)
+	asset, reason := prefab_file_parse(got)
+	defer prefab_asset_destroy(asset)
+	testing.expect_value(t, reason, "")
+}
+
+@(test)
 test_prefab_save_of_the_same_placement_keeps_every_byte :: proc(t: ^testing.T) {
 	expect_prefab_save_text(
 		t,
@@ -145,7 +184,6 @@ test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
 	zero: f32
 	good := fake_placement(1)
 	unknown := fake_placement(9)
-	draw := fake_placement(2)
 	nan := Prefab_Placement{id = 1, scale = [3]f32{1, zero / zero, 1}}
 	infinite := Prefab_Placement{id = 1, pos = [3]f32{1 / zero, 0, 0}}
 	cases := []struct {
@@ -153,8 +191,7 @@ test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
 		placement: Prefab_Placement,
 		want:      Prefab_Save_Error,
 	} {
-		{PREFAB_SAVE_HOUSE, unknown, Prefab_Save_Unknown_Group(9)},
-		{PREFAB_SAVE_HOUSE, draw, Prefab_Save_Unknown_Group(2)},
+		{PREFAB_SAVE_HOUSE, unknown, Prefab_Save_Unknown_Node(9)},
 		{PREFAB_SAVE_HOUSE, nan, Prefab_Save_Not_Finite(1)},
 		{PREFAB_SAVE_HOUSE, infinite, Prefab_Save_Not_Finite(1)},
 		{`{"rocco_prefab": 2, "nodes": []}`, good, Prefab_Save_Bad_Prefab("rocco_prefab must be 1")},
@@ -235,7 +272,7 @@ test_a_rename_reaches_the_file_and_the_next_loaded :: proc(t: ^testing.T) {
 	defer fake_seam_shutdown(&s)
 
 	name := "A \"long\" name that does not fit in a small Roc string"
-	fake_step_with(&s, fake_save_groups("prefab/yard", {{id = 1, name = {tag = .Set, payload = {set = roc_str_from_slice(name)}}}}))
+	fake_step_with(&s, fake_save_fields("prefab/yard", {{id = 1, name = {tag = .Set, payload = {set = roc_str_from_slice(name)}}}}))
 	want, _ := strings.replace(PREFAB_SAVE_YARD, `"House"`, `"A \"long\" name that does not fit in a small Roc string"`, 1, context.temp_allocator)
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), want)
 	testing.expect_value(t, g_fake.loaded_prefabs[0][0].name, name)
@@ -330,9 +367,9 @@ test_a_save_loads_an_asset_that_another_author_added_to_the_file :: proc(t: ^tes
 	testing.expect(t, !old)
 }
 
-// An app that lost a Group asks for the tree on disk this way.
+// An app that lost a node asks for the tree on disk this way.
 @(test)
-test_a_save_with_no_groups_reads_the_file_again :: proc(t: ^testing.T) {
+test_a_save_with_no_edits_reads_the_file_again :: proc(t: ^testing.T) {
 	dir := prefab_save_dir(t)
 	defer os.remove_all(dir)
 	roc_heap_test_begin()
@@ -343,7 +380,7 @@ test_a_save_with_no_groups_reads_the_file_again :: proc(t: ^testing.T) {
 
 	edited, _ := strings.replace_all(PREFAB_SAVE_YARD, "0000000000000001", "0000000000000009", context.temp_allocator)
 	testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/prefabs/yard.json", dir), edited), nil)
-	fake_step_with(&s, fake_save_groups("prefab/yard", {}))
+	fake_step_with(&s, fake_save_fields("prefab/yard", {}))
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), edited)
 	testing.expect_value(t, g_fake.loaded_prefabs[0][0].path[0], 9)
 	fake_step_with(&s)
@@ -385,7 +422,7 @@ test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^
 
 	fake_step_with(
 		&s,
-		fake_save("prefab/yard", group = 9),
+		fake_save("prefab/yard", node = 9),
 		fake_save("prefab/yard", x = zero / zero),
 		fake_save("prefab/street"),
 		fake_save("prefab/../prefabs/yard"),
@@ -398,8 +435,8 @@ test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^
 	replace_test_block(t, path)
 	fake_step_with(&s, fake_save("prefab/yard"))
 	want := []Fake_Save {
-		{prefab = "prefab/yard", failed = .UnknownGroup, group = 9},
-		{prefab = "prefab/yard", failed = .NotFinite, group = 1},
+		{prefab = "prefab/yard", failed = .UnknownNode, node = 9},
+		{prefab = "prefab/yard", failed = .NotFinite, node = 1},
 		{prefab = "prefab/street", failed = .NotLoaded},
 		{prefab = "prefab/../prefabs/yard", failed = .NotLoaded},
 		{prefab = "prefab/world", failed = .NotSupported, reason = "prefab/world is a World"},

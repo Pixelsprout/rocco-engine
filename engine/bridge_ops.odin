@@ -25,7 +25,8 @@ import "core:strings"
 // 17: commands gained MakeProject.
 // 18: the scene reply gained small_scenes, the image SmallScene and drawn.
 // 19: step takes choice, and commands gained ChooseFolder.
-BRIDGE_PROTOCOL :: 19
+// 20: SavePrefab has edits, and each one names a node of any kind.
+BRIDGE_PROTOCOL :: 20
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.

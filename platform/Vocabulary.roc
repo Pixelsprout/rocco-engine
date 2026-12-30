@@ -297,13 +297,13 @@ Vocabulary := [].{
 	## `loaded` does not follow. A `Str` says what went wrong.
 	##
 	## - `BadPrefab`: the file on disk cannot be read as a Prefab.
-	## - `NotFinite`: the Group with this id has a NaN or an infinite number.
+	## - `NotFinite`: the node with this id has a NaN or an infinite number.
 	## - `NotLoaded`: no loaded Pack holds a Prefab of that name.
 	## - `NotSupported`: a web page cannot save, and the host does not save a
 	##   World.
-	## - `UnknownGroup`: the Prefab has no Group with this id.
+	## - `UnknownNode`: the Prefab has no node with this id.
 	## - `WriteFailed`: the host could not write the file.
-	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownGroup(U64), WriteFailed(Str)]
+	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownNode(U64), WriteFailed(Str)]
 
 	## Why a `SaveValue` or a `RemoveValue` failed. The Store keeps the old value.
 	##
@@ -916,13 +916,14 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
-	## - `SavePrefab`: write names and placements of Groups into the file of a loaded
-	##   Prefab, such as `prefab/village`. `id` is the Group's local id, the
-	##   last id of its Path. `Set` gives a field its value, local to the
-	##   parent, and `Keep` leaves what the file holds. The rest of the file
+	## - `SavePrefab`: write edits of nodes into the file of a loaded Prefab, such
+	##   as `prefab/village`, in list order. `SetFields` changes a node of any
+	##   kind. `id` is its local id, the last id of its Path. `Set` gives a
+	##   field its value, local to the parent, and `Keep` leaves what the file
+	##   holds. A kind that uses no `scale` gets none. The rest of the file
 	##   keeps its text. The next step gets the result in `Input.saves`. After
 	##   a save the host reads the Prefab again and calls `loaded` again for
-	##   each Pack that holds it, also if `groups` is empty. The Prefab keeps
+	##   each Pack that holds it, also if `edits` is empty. The Prefab keeps
 	##   its id.
 	## - `Copy`: put text on the system clipboard, for copy and cut. The next
 	##   step gets the result in `Input.copies`. For a cut, delete the text
@@ -977,7 +978,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List([SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] })]) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

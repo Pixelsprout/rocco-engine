@@ -1,78 +1,80 @@
+import Nodes
 import editor.Editor
+import linalg.Quat
 import linalg.Vec3
 import mesh.Mesh
 import pf.Collider
 import pf.Draw
 import pf.Prefab
+import pf.Scatter
+import pf.Speaker
 import pf.Vocabulary exposing [Manifest, Node]
 
-# Keep the translation from authored Groups to host Changes here so
+# Keep the translation from authored nodes to host Changes here so
 # navigation and input routing never have to handle individual leaves.
 Preview := [].{
 	Change : [Replace(Editor.Path, Node), Hide(Editor.Path)]
 
-	## Compose the open document with its original dependencies. The host
-	## still expands every leaf outside the edited and highlighted Groups.
+	## The nodes that differ from the ones in the host, each with its Pose in the
+	## open Prefab. These are the edited ones and the Draws of the selection. The
+	## host still expands every other leaf.
 	changes : Manifest, Editor.Context -> List(Change)
-	changes = |manifest, context| {
-		prefab = context.prefab
-		var $edited = []
-		var $nodes = []
-		for node in Prefab.nodes(manifest, prefab.name) {
-			local = match Editor.resolve(prefab, node.path) {
-				Ok({ group, index: _ }) => {
-					..node,
-					pos: group.pos,
-					rot: group.rot,
-					scale: group.scale,
-				}
-				Err(NotFound) => node
-			}
-			if local != node {
-				$edited = $edited.append(node.path)
-			}
-			$nodes = $nodes.append(local)
-		}
-		if $edited.is_empty() and context.selection == NoSelection {
+	changes = |manifest, { prefab, selection, .. }| {
+		edited = edited_paths(manifest, prefab)
+		if edited.is_empty() and selection.is_empty() {
 			return []
 		}
-		edited = $edited
-		nodes = $nodes
-		document = manifest.map(
-			|entry| if (entry.name == prefab.name) { ..entry, content: Prefab(nodes) } else entry,
-		)
-		Prefab.world(document, { name: prefab.name, at: Prefab.identity }).keep_oks(
+		holds = |paths, path| paths.any(|each| path.starts_with(each))
+		Nodes.placed(manifest, prefab).keep_oks(
 			|placed| {
-				selected = match context.selection {
-					NoSelection => False
-					Selected(path) => placed.path.starts_with(path)
-				}
-				changed = edited.any(|path| placed.path.starts_with(path))
+				is_selected = holds(selection, placed.path)
+				is_edited = holds(edited, placed.path)
 				match placed.node.kind {
-					Draw(d) if selected or changed => {
-						draw = Draw({
-							..Draw.default,
-							mesh: Mesh.resolve(manifest, d.mesh),
-							pos: placed.pos,
-							rot: placed.rot,
-							scale: placed.scale,
-							tint: d.tint,
-							casts_shadow: d.casts_shadow,
-							glow: d.glow,
-						})
-						# Only a Group can join the selection that the outline reads.
-						Ok(Replace(placed.path, if (selected) outlined(draw) else draw))
-					}
-					Collider(Box(half)) if changed => {
-						# The host bakes composed scale into each box's half extents.
-						size = Vec3.mul(half, placed.scale)
-						Ok(Replace(placed.path, Collider(Collider.box(0, placed.pos, placed.rot, size))))
-					}
-					_ => Err(Other)
+					# Only a Group can join the selection that the outline reads.
+					Draw(_) if is_selected => leaf(manifest, placed).map_ok(|draw| Replace(placed.path, outlined(draw)))
+					_ if is_edited => leaf(manifest, placed).map_ok(|node| Replace(placed.path, node))
+					_ => Err(NoLeaf)
 				}
 			},
 		)
 	}
+}
+
+# The file has the same order as the open Prefab, so the search is only for a
+# node out of place.
+edited_paths : Manifest, Editor.Prefab -> List(Editor.Path)
+edited_paths = |manifest, { name, nodes }| {
+	file = Prefab.nodes(manifest, name)
+	nodes.fold_with_index(
+		[],
+		|paths, node, index| {
+			there = match file.get(index) {
+				Ok(old) if old.path == node.path => Ok(old)
+				_ => file.find_first(|old| old.path == node.path)
+			}
+			match there {
+				Ok(old) if old != node => paths.append(node.path)
+				_ => paths
+			}
+		},
+	)
+}
+
+# What the host makes of a node. Keep in step with prefab_build_asset in
+# engine/prefab_expand.odin. The host gives each leaf with an id of 0 the id of
+# its place.
+leaf : Manifest, Prefab.Placed -> Try(Node, [NoLeaf])
+leaf = |manifest, { node, pos, rot, scale, .. }| match node.kind {
+	Draw({ mesh, tint, glow, casts_shadow }) => Ok(Draw({ ..Draw.default, mesh: Mesh.resolve(manifest, mesh), pos, rot, scale, tint, glow, casts_shadow }))
+	Scatter({ scatter, tint, glow, casts_shadow }) => Ok(Scatter({ ..Scatter.default, scatter: Mesh.resolve(manifest, scatter), pos, rot, tint, glow, casts_shadow }))
+	Light(Ambient(color)) => Ok(Light(Ambient(color)))
+	Light(Directional({ dir, color, shadow })) => Ok(Light(Directional({ dir: Quat.rotate(dir, rot), color, shadow })))
+	Light(Point({ color, range, .. })) => Ok(Light(Point({ pos, color, range })))
+	Collider(Box(half)) => Ok(Collider(Collider.box(0, pos, rot, Vec3.mul(half, scale))))
+	Collider(Sphere(radius)) => Ok(Collider({ id: 0, pos, rot, shape: Sphere(radius * scale.x.max(scale.y).max(scale.z)) }))
+	Collider(Capsule({ radius, half_height })) => Ok(Collider(Collider.capsule(0, pos, rot, radius * scale.x.max(scale.z), half_height * scale.y)))
+	Speaker({ sound, gain, pitch, range, repeat }) => Ok(Speaker({ ..Speaker.default, sound: Mesh.resolve(manifest, sound), gain, pitch, at: At({ pos, range }), repeat }))
+	Group | Prefab(_) | Marker => Err(NoLeaf)
 }
 
 outlined : Node -> Node

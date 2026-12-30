@@ -112,17 +112,20 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	groups := []Save_Prefab_Group{{id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}, {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}}
+	edits := []Save_Prefab_Edit {
+		{set_fields = {id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}},
+		{set_fields = {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}},
+	}
 	command := Command {
 		tag = .SavePrefab,
-		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), groups = roc_list_from_slice(groups)}},
+		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), edits = roc_list_from_slice(edits)}},
 	}
 	defer roc_decref(command)
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_command(&b, &command)
 
-	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"},{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}]}}`)
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"SetFields":{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}},{"SetFields":{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}}]}}`)
 }
 
 @(test)
