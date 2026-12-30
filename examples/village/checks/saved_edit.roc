@@ -54,9 +54,7 @@ edit = {
 
 edit_fields = "\"pos\": [0.5, 0, 0], \"rot\": [0, 0.13052621, 0, 0.9914449], \"scale\": [1.125, 1.125, 1.125]"
 
-house_group = 10
-
-smoke_emitter = 70001
+house_group = Village.houses.a
 
 # What prefab/house_a holds on the east wall. The scene reply shows a Prefab Node
 # and not its parts, so the check reads these in the file.
@@ -376,8 +374,9 @@ house_moved = |unedited, edited| {
 is_house : JsonValue -> Bool
 is_house = |node| node.get("Group").map_ok(|group| Village.int_at(group, "id") == Ok(house_group)) ?? Bool.False
 
+# The dust Emitters add their light instead.
 is_smoke : JsonValue -> Bool
-is_smoke = |node| node.get("Emitter").map_ok(|emitter| Village.int_at(emitter, "id") == Ok(smoke_emitter)) ?? Bool.False
+is_smoke = |node| node.get("Emitter").map_ok(|emitter| emitter.get("blend") == Ok(JsonValue.String("Alpha"))) ?? Bool.False
 
 is_lamp : JsonValue -> Bool
 is_lamp = |node| match node.get("Light") {

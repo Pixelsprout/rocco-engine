@@ -235,6 +235,16 @@ Village := [].{
 	is_field : JsonValue -> Bool
 	is_field = |draw| Village.int_at(draw, "id") ?? -1 >= 100_000
 
+	## The Group ids of the four houses. The game makes each from the id of the
+	## house's node in village.json, and a test in the game's main.roc pins them.
+	houses : { a : I64, b : I64, c : I64, d : I64 }
+	houses = { a: 3248842207799745014, b: 1010077498104054085, c: 2272982806698586981, d: 6645630663350971285 }
+
+	## The ids of the root Groups in order: the houses, the source Draws outside
+	## them, and the field.
+	root_groups : List(I64)
+	root_groups = [Village.houses.a, Village.houses.b, Village.houses.c, Village.houses.d, 1, 2]
+
 	## The top-level Group with this id.
 	group : JsonValue, I64 -> Try(JsonValue, [NoGroup(I64)])
 	group = |scene, id| {

@@ -98,7 +98,7 @@ Their module documents list exact messages.
 Walking uses all six rotated source collision boxes with a 0.3-metre margin.
 The free camera ignores these boxes.
 Selection sets one house Group and preserves its imported Draw colours.
-The outline uses the full selected Group union.
+The outline goes around the whole selected house, with its lanterns and ivy.
 
 ## Current settings and gates
 
@@ -139,6 +139,7 @@ The converter keeps those four fields and the id. It writes everything else from
 It finds each house by its `group` property, so do not change that number.
 The source scene keeps HouseA's two wall lanterns and its ivy outside the house.
 The converter puts them in `prefab/house_a`, with a Light for each lantern, so they move with HouseA.
+The game draws each HouseA Group that `village.json` holds, with its own walls, lamps, smoke and highlight.
 The barrels and crates beside HouseA stay in `prefab/village_static`.
 It stops and writes no Prefab if a file holds a Group that the source scene does not have.
 Run `python3 examples/village/source/validate.py` after an edit.

@@ -42,7 +42,7 @@ The `lighting` port accepts `all`, `none`, `sun`, `sky`, `exposure`, `bloom`, `h
 `none` disables every switch.
 Each individual name toggles only its switch.
 The lamps switch controls six lights and warm window properties together.
-HouseA's two lights are `Lamp 1` and `Lamp 2` in `prefab/house_a`, so they move with the house.
+HouseA's two lights are `Lamp 1` and `Lamp 2` in `prefab/house_a`, so they move with the house and a second HouseA has its own.
 With the lamps off, the game sends a Change that hides each of them.
 `Lighting.roc` places the other four.
 The sun switch removes the direct light when disabled.
