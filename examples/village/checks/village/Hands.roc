@@ -171,13 +171,6 @@ Hands := [].{
 		wait_saved!(game, 200)
 	}
 
-	## One of the two is the shortcut of this system.
-	with_command! : Village.Game, Str => Try({}, _)
-	with_command! = |game, key| {
-		Village.step!(game, { held: ["LeftControl"], tap: [key] })?
-		Village.step!(game, { held: ["LeftSuper"], tap: [key] })
-	}
-
 	## Fails if this text does not show now.
 	shows! : Village.Game, Str => Try({}, _)
 	shows! = |game, text| Village.require(texts!(game)?.contains(text), "The Editor must show \"${text}\"")
@@ -211,6 +204,13 @@ Hands := [].{
 		tail = same(old_rest.rev(), new_rest.rev())
 		{ gone: old_rest.drop_last(tail), new: new_rest.drop_last(tail) }
 	}
+}
+
+# One of the two is the shortcut of this system.
+with_command! : Village.Game, Str => Try({}, _)
+with_command! = |game, key| {
+	Village.step!(game, { held: ["LeftControl"], tap: [key] })?
+	Village.step!(game, { held: ["LeftSuper"], tap: [key] })
 }
 
 strings : JsonValue -> List(Str)
