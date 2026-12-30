@@ -35,18 +35,6 @@ NumberField :: { line : TextLine }.{
 	is_changed : NumberField -> Bool
 	is_changed = |number| number.line.is_changed()
 
-	## True while the edit has text that would apply another number, or that is no
-	## number in the limit. Give it the fields of the last `view`. Use it to ask
-	## before your game drops the edit, such as at a close of the window. An empty
-	## text is nothing to lose.
-	has_new_text : NumberField, List(Field) -> Bool
-	has_new_text = |{ line }, fields| line.is_changed() and fields.any(
-		|field| match line.current(field.id) {
-			Ok(text) => text.trim() != "" and new_value(text, field) != Err(SameValue)
-			Err(NoEdit) => False
-		},
-	)
-
 	## Ends the edit and applies nothing, as Escape does. Use it before `update`
 	## for a reason of your own, such as the keys of an undo.
 	cancel : NumberField -> NumberField
@@ -93,9 +81,10 @@ NumberField :: { line : TextLine }.{
 			dt,
 		})
 		applied = match next.applied {
-			Applied({ id, text, .. }) => match field_of(id) {
-				Ok(field) => new_value(text, field).map_ok(|value| Applied({ id, value })) ?? Unchanged
-				Err(NotFound) => Unchanged
+			Applied({ id, text, .. }) => match field_of(id).map_ok(|{ limit, value, .. }| { typed_value: parse(text, limit), value }) {
+				# The box rounds the number, so compare with the real one.
+				Ok({ typed_value: Ok(typed_value), value }) if typed_value != value => Applied({ id, value: typed_value })
+				_ => Unchanged
 			}
 			Unchanged => Unchanged
 		}
@@ -126,13 +115,6 @@ line_of : NumberField.Field, Ui.Theme -> TextLine.Field
 line_of = |{ id, value, label, width, .. }, theme| {
 	font = theme.fonts.code
 	{ id, text: NumberField.show(value), placeholder: "", width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
-}
-
-# The box rounds the number, so this compares with the real one.
-new_value : Str, NumberField.Field -> Try(F32, [NotInLimit, SameValue])
-new_value = |text, { limit, value, .. }| {
-	typed_value = parse(text, limit)?
-	if (typed_value == value) Err(SameValue) else Ok(typed_value)
 }
 
 parse : Str, [NoLimit, AboveZero] -> Try(F32, [NotInLimit])
@@ -274,13 +256,6 @@ expect {
 
 ## An edit that changes nothing, or writes the same number in another way, applies nothing.
 expect [press(edit(begin, 1), [Enter]), press(type_text(edit(begin, 1), "0"), [Tab]), click(press(type_text(edit(begin, 1), "5"), [Backspace]), 9)].map(|state| state.applied) == [[], [], []]
-
-## An edit has new text while Enter would apply another number, and while its text is no number. The same number in another way is not new, and neither is an empty text or an edit with nothing typed.
-expect {
-	cleared = press(click(begin, 1), [Backspace])
-	states = [type_text(click(begin, 1), "7"), type_text(click(begin, 1), "7-"), type_text(click(begin, 2), "0"), type_text(click(begin, 1), "4.00"), cleared, click(begin, 1), press(type_text(click(begin, 1), "7"), [Escape])]
-	states.map(|state| state.number.has_new_text(fields)) == [True, True, True, False, False, False, False]
-}
 
 ## Text that is not a finite number in the limit never applies. Enter and Tab keep the edit, and a press elsewhere drops it.
 expect {

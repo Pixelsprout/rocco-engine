@@ -280,9 +280,8 @@ the Prefab has unsaved edits, the Editor first asks if it should save them.
 The Editor asks the same when you close its window or choose Quit in the Dock of
 macOS. **Save and close** closes only after the save worked. If the save fails, the
 window stays open and the menu bar says why. A name or a number that you still type
-holds the window too, and **Save and close** applies it first, as Cmd+S does. If the
-text is not a number, it cannot apply, so the window stays open and the field keeps
-it. With nothing unsaved and nothing typed, the window closes at once.
+is not an edit yet, so it does not hold the window. With nothing unsaved, the window
+closes at once.
 
 **Open project** has a form with **Choose folder...**, which opens the folder
 dialog of the system. The project that you choose there opens at once. If the

@@ -520,10 +520,7 @@ its level.
 
 For an undo of your own, `is_changed` says if the person typed something in the
 edit, and `cancel` ends the edit and drops it. The Editor uses both: its first
-Cmd+Z in a field drops the typed text, and the next one is an undo. Before your game
-drops an edit, such as at a close of the window, ask `has_new_text` of a NumberField.
-It is false for the same number in another way. For a TextField, compare `current` with
-the text in your Model.
+Cmd+Z in a field drops the typed text, and the next one is an undo.
 
 For a shortcut of your own, such as a save, keep a `Shortcut` in your Model. It
 gives the keys that the person pressed with Cmd or Ctrl. A quick press counts

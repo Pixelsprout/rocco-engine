@@ -495,7 +495,7 @@ in_project = |model, { input, results, dt }| {
 	)
 	theme = theme_of(edited.model)
 	writes = session_commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
-	is_unsaved = edited.model.saves.view(root_prefab(edited.model).nodes).is_unsaved or has_work_on_the_way(edited.model)
+	is_unsaved = has_unsaved(edited.model)
 	has_failed = !Host.value_failures(input).is_empty() or !Host.restart_failures(input).is_empty() or (model.saves.is_waiting() and is_failed(edited.model.saves))
 	wish = if around.leaving.is_busy() {
 		NoWish
@@ -533,14 +533,9 @@ in_project = |model, { input, results, dt }| {
 	{ model: next.model, commands: List.join([pack_commands, edited.commands, writes, picture_commands, next.commands]) }
 }
 
-# True while the person has work that is not in the open Prefab yet: a Place that still
-# loads, or typed text. `pane_context` makes every row of the Tree, so ask first if
-# there is any text.
-has_work_on_the_way : Model -> Bool
-has_work_on_the_way = |model| {
-	{ name, number, .. } = model.widgets
-	model.placing.is_waiting() or (name.is_changed() or number.is_changed()) and Panes.has_typed(model.widgets, pane_context(model))
-}
+# True while a close or another Prefab would drop work of the person.
+has_unsaved : Model -> Bool
+has_unsaved = |model| model.saves.view(root_prefab(model).nodes).is_unsaved or model.placing.is_waiting()
 
 is_failed : Saves -> Bool
 is_failed = |saves| match saves.view([]).result {
@@ -822,7 +817,7 @@ view = |model| {
 	}
 	{
 		..Scene.empty,
-		holds_close: context.saves.is_unsaved or has_work_on_the_way(model),
+		holds_close: has_unsaved(model),
 		small_scenes: small_scenes(model),
 		camera: camera_of(model),
 		environment: {
@@ -2071,33 +2066,6 @@ expect {
 		\\Fails: ([], True, True)
 		\\Stays: ([], False, True)
 		\\Nothing unsaved: [Quit]
-}
-
-## A number or a name that the person still types holds the window too. Save and close applies it first, as Cmd+S does. Text that is no number keeps the window open. Text that says what the node has already, and a blank one, hold nothing.
-expect {
-	selected = with_house_a(move_mode)?
-	x_of = |text| type_in(selected, { axis: "x", row: 0, text })
-	name_of = |to| rename(selected, { from: "HouseA", to })
-	typing = [x_of("7")?, name_of("Inn")?, x_of("7-")?, x_of("4")?, x_of("4.00")?, name_of("HouseA")?, x_of("")?, name_of(" ")?, click_name(selected, "HouseA")?]
-	asked = typing.map(|model| close(model))
-	pick = |model, id| tap_with(model, { input: press, over: [id] })
-	saving = asked.take_first(3).map(|each| pick(each.model, PanelId.leave.save))
-	saved = saving.map(|each| send(each.model, answered(still, Saved)).commands)
-	stayed = pick(asked.first()?.model, PanelId.leave.stay).model
-	actual =
-		\\Holds: ${Str.inspect(typing.map(|model| view(model).holds_close))}
-		\\Asks: ${Str.inspect(asked.map(|each| (each.commands, has_text(each.model, "Save village?"))) == List.repeat(([], True), 3).concat(List.repeat(([Quit], False), 6)))}
-		\\Saves: ${Str.inspect(saving.map(|each| each.commands) == [saves_of([{ id: 11, pos: { ..moved_a, x: 7.0 } }]), set_name("Inn"), []])}
-		\\Then: ${Str.inspect(saved)}
-		\\Still typing: ${Str.inspect((saving.get(2)?.model.widgets.number.is_editing(), position_a(press_key(stayed, Enter))))}
-		\\Drops: ${Str.inspect(pick(asked.first()?.model, PanelId.leave.drop).commands)}
-	actual ==
-		\\Holds: [True, True, True, False, False, False, False, False, False]
-		\\Asks: True
-		\\Saves: True
-		\\Then: [[Quit], [Quit], []]
-		\\Still typing: (True, "7, 2, 1")
-		\\Drops: [Quit]
 }
 
 # Two clicks on a cell of the Assets Pane.
