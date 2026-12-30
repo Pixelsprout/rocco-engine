@@ -29,7 +29,9 @@ The [run of 2026-12-29](saved-village-edit-2026-12-29.md) is from before this ch
 ## Machine and commits
 
 Apple M5 (Mac17,2), macOS 27.2, Metal. The game ran at 960 by 540 pixels.
-Before: commit `8b74427`. After: commit `0e65662`. A build of the merge `f212ad6` gave the same counts as `0e65662`.
+No commit was written down with the screenshots, so these come from the file times and the Git log.
+Before: commit `121eba6`. After: the work that became commit `0e65662`, and again the merge `f212ad6`.
+The two sets after the change have no pixel that differs.
 
 ## Command
 
@@ -49,4 +51,4 @@ The script is not in the repository. These are its steps, with the helpers of `e
 5. Take `house-dark` with the lamps off. Send `casting` to `vegetation` and take `house-nocast`. Turn both back.
 6. Tap Enter and take `house-selected`.
 
-`compare` counts the pixels with `Driver.png_changed_pixels` of `scripts/lib`. Two runs of one build give 0 changed pixels.
+`compare` counts the pixels with `Driver.png_changed_pixels` of `scripts/lib`. The largest changes come from a second comparison of the same screenshots.
