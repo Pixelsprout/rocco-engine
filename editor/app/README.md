@@ -1,6 +1,7 @@
 # The Editor
 
-The Editor opens a Prefab of a project, renames and moves its Groups and saves them. After
+The Editor opens a Prefab of a project, renames, moves and turns its nodes and saves
+them. After
 you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
 this command from the repository root. The build compiles the outline shader
 with the pinned `sokol-shdc`, which it downloads the first time.
@@ -41,14 +42,29 @@ Pane is below the Scene pane. Drag the handle between two Panes to change their
 sizes. The camera moves to keep the same view in the middle of the Scene pane. If
 the Properties card is longer than the Scene pane, it scrolls.
 
-1. Click **HouseA** in the Tree. The row opens to show the nested house and
-   the ten windows authored alongside it. The Scene outlines the Group and
-   draws its x, y and z axis lines from its pivot. Properties shows its
+The Tree lists every node of the Prefab with its kind, and a Group has its children
+under it. The village has more than 1,300 nodes, so type in the filter above the
+list to find one. Each word must be in the name of a node or in the name of its
+kind: `barrel` and `light` both work. A Group stays in the list while a node in it
+matches.
+
+| Key | What it does |
+| --- | --- |
+| Up, Down | Select the node above or below |
+| `/`, in the Tree | Go to the filter |
+| Enter, in the filter | Go to the Tree |
+| Down, in the filter | Go to the Tree and select the next node |
+| Escape, in the filter | Clear the filter, then go back to the Tree |
+
+1. Type `HouseA` in the filter and click **HouseA** in the Tree. Under it are the
+   nested house and the ten windows authored alongside it. The Scene outlines the
+   Group and draws its x, y and z axis lines from its pivot. Properties shows its
    local transform and its World Pose.
 2. Pick an Edit mode from the rail at the top left of the Scene pane.
    **Select** shows the values alone. **Move** adds steps of 0.5 units under each Position
    field, **Rotate** turns by 15 degrees about local Y, and **Scale** changes
-   all three components by 0.125. Scale stays positive. The house and windows
+   all three components by 0.125. Scale stays positive. Only a Group, a Draw and a
+   Prefab have a scale, so the other kinds show none. The house and windows
    use village coordinates, so turning and scaling pivot around the Group
    origin at the village origin.
 3. Click the name at the top of Properties to change it. A double click selects
@@ -61,15 +77,16 @@ the Properties card is longer than the Scene pane, it scrolls.
    colour while its text is not a number, or not above zero for Scale, and
    such text never applies. See [Type a rotation](#type-a-rotation).
 5. **Local** in the capsule makes the Move steps and the axis lines follow
-   the Group's rotation. Click it to change to **World**, which keeps them
+   the node's rotation. Click it to change to **World**, which keeps them
    on the axes of the open Prefab. **Frame Group** moves the camera to the Group, and
-   **Whole village** moves it back.
-6. Select another Group to see HouseA without its outline. Its edits stay in
-   the preview. After a click in the Tree, Up and Down select the Group above
-   or below. Tab moves the keys to the menus.
+   **Whole village** moves it back. The button has the kind of the selected node, such
+   as **Frame Light**.
+6. Select another node to see HouseA without its outline. Its edits stay in
+   the preview. A Light, a Collider, a Speaker or a Marker has no outline, and its
+   axis lines show where it is. Tab moves the keys from the Tree to the card.
 7. Select HouseA and click **Open source Prefab** to inspect the original
-   `prefab/house_a` by itself. The **Prefab** menu opens any of the four
-   houses with no selection. The windows belong to the village.
+   `prefab/house_a` by itself. The **Prefab** menu opens each
+   Prefab that the village uses with no selection. The windows belong to the village.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
 
@@ -245,7 +262,7 @@ The **Prefab** menu has the same two with the name of the edit, such as
 **Undo Move HouseA**. An item shows only when it has an edit to change.
 
 A new name, position, rotation or scale has an undo. One click on a step button
-or **Snap** is one undo, and so is one typed value. A Mod that moves a Group
+or **Snap** is one undo, and so is one typed value. A Mod that moves a node
 during a drag or a held key also gets one undo for the whole drag. The
 selection, the UI theme, the camera, the Edit mode and the grid have none, and
 an undo leaves them as they are.
@@ -261,10 +278,10 @@ the next save writes the old value. If you undo every edit since the last save,
 nothing is unsaved. **Open source Prefab** keeps the undo of the village for the
 way back.
 
-If someone removed a Group from the file, the next save makes the Editor load
-the file again, and the Group's edits lose their undo. The menu bar says **Undo
+If someone removed a node from the file, the next save makes the Editor load
+the file again, and the edits of that node lose their undo. The menu bar says **Undo
 can no longer change HouseA.** until your next save. The undo of the other
-Groups still works.
+nodes still works.
 
 ## Save the Prefab
 
@@ -277,8 +294,8 @@ shortcut of the Editor works during an edit.
 
 A save writes each name, position, rotation or scale you changed into
 `examples/village/assets/prefabs/village.json`. That file owns the
-placement of its Groups. The house Prefabs stay as they are, and `git diff`
-shows one changed line for each Group:
+placement of its nodes. The house Prefabs stay as they are, and `git diff`
+shows one changed line for each node:
 
 ```diff
 -  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "group": {}, "children": [
@@ -286,8 +303,9 @@ shows one changed line for each Group:
 ```
 
 The next start of the Editor opens the saved placement. `write_prefabs` in
-the village's `source/prepare.py` keeps it, together with the ids, when it
-writes the Prefab files again. To see the saved village in the game, build
+the village's `source/prepare.py` keeps the placement of a Group, together with the
+ids, when it writes the Prefab files again. It does not keep an edit of another
+kind of node. To see the saved village in the game, build
 and run it again:
 
 ```sh
@@ -299,14 +317,14 @@ If a save fails, the menu bar says why, such as
 your edits stay in the Editor. Correct the cause and save again.
 
 An agent can edit `village.json` while the Editor is open. The next save
-keeps those changes and the Editor then shows them, also for a Group that you
-edited too. If you both changed the same field of one Group, such as its
+keeps those changes and the Editor then shows them, also for a node that you
+edited too. If you both changed the same field of one node, such as its
 position, the save writes your value.
 
-If someone removed a Group that you edited, or gave it another id, the save
+If someone removed a node that you edited, or gave it another id, the save
 still writes your other edits. The Tree then shows the file, and the menu bar
-says **The edit of HouseA had no Group to go to.** until your next save. The
-Editor never writes that edit to another Group.
+says **The edit of HouseA had no node to go to.** until your next save. The
+Editor never writes that edit to another node.
 
 `source/icons.svg` draws the logo and the Edit mode icons of
 `assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
@@ -318,11 +336,12 @@ Run `roc test editor/app/main.roc` for the pointer and Scene tests.
 For the real village, use the [Bridge](../../guide/bridge.md) with the
 default 1440 by 900 window. For each row, step with the pointer at the
 given coordinates, then tap Left there. Use two steps before the first tap
-to let the Pack load.
+to let the Pack load. After the click on the filter, step with the text `HouseA`.
 
 | Button | Pointer | Result |
 | --- | --- | --- |
-| HouseA | `100,157` | Position (0, 0, 0), identity rotation, unit scale |
+| Tree filter | `100,155` | The filter takes the text |
+| HouseA | `100,188` | Position (0, 0, 0), identity rotation, unit scale |
 | Move mode | `342,136` | Steps under Position |
 | X +0.5 | `1183,228` | Position (0.5, 0, 0) |
 | Rotate mode | `342,170` | Steps under Rotation |
@@ -340,7 +359,7 @@ are (3.375, 3.375, 2.25).
 
 ### Check Village Placement
 
-Select HouseA in a fresh village, pick the Move mode and click **X -0.5** at
+Select HouseA in a fresh village with the filter, pick the Move mode and click **X -0.5** at
 `1138,228` and **Z +0.5** at `1367,228` once each. Properties should show
 Position **(-0.5, 0, 0.5)**, identity rotation and unit scale. Choose **Grid 1**
 from the **View** menu. The orange marker at the center of the grid predicts
@@ -351,7 +370,8 @@ Click **Snap 1** in the capsule at `416,588` twice. The first click should move
 the house and windows together and update Properties immediately. The second
 should leave them still. Check that rotation and scale stayed the same,
 HouseB stayed put and **Open source Prefab** still shows the original house.
-The grid only appears for an editable selection in the village.
+The grid only appears for an editable selection in the village. For a node in a
+Group, the grid is the one of that Group.
 
 ### Check Save
 
@@ -382,7 +402,15 @@ editor/app/editor.bin /tmp/village prefab/village
    the Editor again on the copy: Position shows (-8.25, 0, 0) and Rotation
    (0, 90, 0). Press Tab through the Rotation fields and save. The file does not
    change.
-7. Double click the name at `1240,110`, press Cmd+A or Ctrl+A, type `The "Old" Inn`
+7. Move a barrel, a Light and a Collider. The village has no Light, so add one to
+   `village_static.json` first, such as
+   `{"id": "5a5a5a5a5a5a5a5a", "name": "Lamp", "pos": [-3, 1.2, 9], "light": {"point": {"color": [30, 6, 30], "range": 5}}},`
+   before the line of **Collider 50**. Commit the copy to a temporary Git
+   repository and open `prefab/village_static`. Find `Barrel2`, `Lamp` and
+   `Collider 60` with the filter, type a new Position for each, and save. `git diff`
+   shows three changed lines. The Light and the Collider have no Scale in the card.
+   To see all three in the game, run `village.bin` in the copy.
+8. Double click the name at `1240,110`, press Cmd+A or Ctrl+A, type `The "Old" Inn`
    and press Cmd+S or Ctrl+S. `diff -r` shows only the name of HouseA. Start the
    Editor again on the copy: the Tree shows the new name.
 

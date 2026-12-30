@@ -944,7 +944,7 @@ _Avoid_: override, patch, edit, variant
 
 **Save**:
 Writing the edits of a loaded Prefab's nodes into its source file. The Packs
-that hold the Prefab then load again. See ADR 0067.
+that hold the Prefab then load again. See ADRs 0067 and 0081.
 _Avoid_: export, commit, write back, bake
 
 **Import setting**:
@@ -995,6 +995,11 @@ _Avoid_: browser, library, content drawer, file list
 A Roc package for one editing job, such as browsing files. Its core names
 no Rocco type, so a Mod or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
+
+**Selection**:
+The Paths of the nodes that the person picked in the Editor. The next edit acts
+on them. The person picks one at a time.
+_Avoid_: focus (the Panel with the keys), active node, target
 
 **Edit mode**:
 Which edits the Editor offers for the selected node: `Select`, `Move`,

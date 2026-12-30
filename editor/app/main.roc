@@ -286,7 +286,7 @@ authored_prefab = |manifest, name| { name, nodes: Prefab.nodes(manifest, name) }
 facts_of : Manifest, Shell -> Try(Nodes.Facts, [NotOne])
 facts_of = |manifest, shell| {
 	context = shell.context()
-	Editor.selected_node(context).map_ok(|node| Nodes.facts(manifest, context.prefab, node))
+	Editor.selected_node(context).map_ok(|node| Nodes.facts(manifest, { prefab: context.prefab, node }))
 }
 
 pane_context : Model -> Panes.Context

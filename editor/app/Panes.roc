@@ -46,9 +46,9 @@ Panes := [].{
 
 	## The state of the widgets. `focus` moves along the menu titles, the filter
 	## of the Tree, the Tree and the fields of the Properties card, `name` first,
-	## and then the Assets Pane. `card` scrolls the Properties card. `split` has the handle between the
-	## Tree and the Scene pane, and `scene_split` the one between the Scene pane
-	## and the Assets Pane.
+	## and then the Assets Pane. `card` scrolls the Properties card. `split` has
+	## the handle between the Tree and the Scene pane, and `scene_split` the one
+	## between the Scene pane and the Assets Pane.
 	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, card : Scroll, tree_filter : Filter, tree : TreeView, split : Split, scene_split : Split, assets : Assets }
 
 	## What the Scene pane has: the open Prefab, or words that say why there is

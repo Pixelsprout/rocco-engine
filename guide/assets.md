@@ -194,20 +194,22 @@ node that has it.
 
 ### Save a Prefab
 
-An editing tool can write the name and the Pose of a Group back into the
+An editing tool can write the name and the Pose of a node back into the
 Prefab file.
-Send `SavePrefab` with the name of a loaded Prefab and the Groups to change.
+Send `SavePrefab` with the name of a loaded Prefab and a list of edits.
 This one moves a Group and leaves its name, rotation and scale alone:
 
 ```roc
 SavePrefab({
 	prefab: "prefab/village",
-	groups: [{ id, name: Keep, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep }],
+	edits: [SetFields({ id, name: Keep, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep })],
 })
 ```
 
-`id` is the Group's local id, the last id of its Path. A `Set` Pose is local
-to the parent node. A name can hold any text. The host writes it as a JSON
+`SetFields` works for a node of any kind. `id` is its local id, the last id of
+its Path. A `Set` Pose is local to the parent node. Only a Draw, a Group and a
+nested Prefab have a `scale` in the file, so the host writes none for the other
+kinds. A name can hold any text. The host writes it as a JSON
 string, and it does not check that another node has the same one. The host changes only those fields in
 `assets/prefabs/village.json`. The other nodes, the ids and the line layout
 stay as they are, so a diff shows only the edit.
@@ -221,8 +223,8 @@ The next `step` gets the result in `Input.saves`, one entry for each
 a `result`, which is `Saved` or `Failed(reason)`. The reasons are:
 
 - `NotLoaded`: no loaded Pack holds a Prefab of that name.
-- `UnknownGroup(id)`: the Prefab has no Group with that id.
-- `NotFinite(id)`: a number for that Group is NaN or infinite.
+- `UnknownNode(id)`: the Prefab has no node with that id.
+- `NotFinite(id)`: a number for that node is NaN or infinite.
 - `BadPrefab(text)`: the file on disk cannot be read as a Prefab.
 - `WriteFailed(text)`: the host could not write the file.
 - `NotSupported(text)`: a web build cannot save, and the host does not save
@@ -230,7 +232,7 @@ a `result`, which is `Saved` or `Failed(reason)`. The reasons are:
 
 A failed save leaves the file as it was, so keep the edits in your Model
 until you see `Saved`. After a save, the host reads the Prefab again and calls
-`loaded` for each Pack that holds it. It does this for an empty `groups` list
+`loaded` for each Pack that holds it. It does this for an empty `edits` list
 too, so you can ask for the tree on disk. The Prefab and its assets keep their
 ids. `loaded` can come before or after the step that gets the result.
 

@@ -32,8 +32,8 @@ Nodes := [].{
 		Prefab.world(document, { name, at: Prefab.identity })
 	}
 
-	facts : Manifest, Editor.Prefab, Editor.Node -> Facts
-	facts = |manifest, prefab, { path, kind, .. }| {
+	facts : Manifest, { prefab : Editor.Prefab, node : Editor.Node } -> Facts
+	facts = |manifest, { prefab, node: { path, kind, .. } }| {
 		pose = world(prefab, path)
 		inside = placed(manifest, prefab).keep_if(|each| each.path.starts_with(path))
 		draws = inside.keep_oks(

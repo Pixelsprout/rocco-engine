@@ -28,7 +28,7 @@ only setter, and asks that history does not keep whole Prefabs.
   and a recorded undo would have an undo of its own.
 - A save does not touch the history. The unsaved mark compares with the file, so
   it follows an undo without a rule of its own.
-- A reload drops the old values of a Group that is gone and gives its name to
+- A reload drops the old values of a node that is gone and gives its name to
   the app, which shows it.
 - The parent of an open source is its whole Shell, so its history waits with it.
 
