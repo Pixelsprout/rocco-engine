@@ -10,12 +10,14 @@ import ui.Focus
 import ui.Ui
 import ui.Widget
 
-## The way from the open Prefab to the launcher or to another Prefab. It asks
-## before it drops unsaved edits, and it goes only after the host answered each
-## write. A write that fails stops it, so the person sees the reason.
+## The way from the open Prefab to the launcher, to another Prefab or out of the
+## Editor. It asks before it drops unsaved edits, and it goes only after the host
+## answered each write. A write that fails stops it, so the person sees the
+## reason.
 Leaving :: [Staying, Asking({ buttons : Button, focus : Focus, to : Leaving.To }), Waiting({ edits : [Keep, Drop], to : Leaving.To }), Restarting].{
 
-	To : [Launcher, Prefab(Str)]
+	## `Desktop` ends the Editor.
+	To : [Launcher, Prefab(Str), Desktop]
 
 	staying : Leaving
 	staying = Staying
@@ -52,7 +54,7 @@ Leaving :: [Staying, Asking({ buttons : Button, focus : Focus, to : Leaving.To }
 	## The end of the step. `is_writing` is true while a write has no result, also
 	## for one that this step sends. `has_failed` is true if this step got the
 	## failure of a write or of the restart. `GoesTo` comes once, for the app to
-	## open the launcher or the Prefab.
+	## open the launcher or the Prefab, or to quit.
 	finish : Leaving, { is_writing : Bool, has_failed : Bool, is_unsaved : Bool } -> { leaving : Leaving, way : [Stays, GoesTo(To)] }
 	finish = |leaving, { is_writing, has_failed, is_unsaved }| match leaving {
 		Waiting(_) | Restarting if has_failed => { leaving: Staying, way: Stays }
@@ -69,6 +71,7 @@ Leaving :: [Staying, Asking({ buttons : Button, focus : Focus, to : Leaving.To }
 		Asking({ buttons, focus, to }) => {
 			{ reason, save } = match to {
 				Launcher => { reason: "The launcher closes this project.", save: "Save and leave" }
+				Desktop => { reason: "The window closes.", save: "Save and close" }
 				Prefab(name) => { reason: "${name.drop_prefix("prefab/")} opens in its place.", save: "Save and open" }
 			}
 			ui = theme.ui

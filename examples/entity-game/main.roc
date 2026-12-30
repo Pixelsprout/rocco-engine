@@ -18,6 +18,7 @@ import pf.Scene
 import pf.Collider
 import pf.Key
 import pf.Light
+import pf.ManifestEntry
 import pf.Query
 import pf.QueryResults
 
@@ -863,7 +864,7 @@ pi = 3.1415927
 
 # What the engine would hand loaded on this machine.
 manifest : Manifest
-manifest = [{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }, { name: "sky/meadow", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }]
+manifest = [{ ..ManifestEntry.empty, name: "mesh/sprout", id: 4 }, { ..ManifestEntry.empty, name: "sky/meadow", id: 1 }]
 
 test_meshes : MeshIds
 test_meshes = resolve_meshes(manifest)

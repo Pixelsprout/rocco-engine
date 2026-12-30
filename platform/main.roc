@@ -6,7 +6,7 @@ platform ""
 		step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Vocabulary.Command) },
 		view : Model -> Vocabulary.Scene
 	}
-	exposes [Collider, Config, Debug, Draw, Emitter, Environment, GamepadButton, Heightfield, Id, Image, Input, Key, Launch, Light, Material, MouseButton, Port, Pose, Post, Prefab, Query, QueryResults, Scatter, Scene, Shader, Shadow, Sound, Speaker, Vocabulary]
+	exposes [Collider, Config, Debug, Draw, Emitter, Environment, GamepadButton, Heightfield, Id, Image, Input, Key, Launch, Light, ManifestEntry, Material, MouseButton, Port, Pose, Post, Prefab, Query, QueryResults, Scatter, Scene, Shader, Shadow, Sound, Speaker, Vocabulary]
 	packages { roc: "0.1.0" }
 	provides {
 		"roc_drop_model": drop_model_for_host,
@@ -48,6 +48,7 @@ import Id
 import Image
 import Input
 import Launch
+import ManifestEntry
 import MouseButton
 import Port
 import Pose

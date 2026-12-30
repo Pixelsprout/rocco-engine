@@ -19,7 +19,7 @@ Worktree := [].{
 		\\  --task   Stop, and remove the new worktree, when dex does not find
 		\\           task <id> in it.
 		\\  setup    Fill the submodules of this worktree, then build the sokol
-		\\           and miniaudio archives and the debug inputs. It also puts the
+		\\           and miniaudio archives and the local inputs. It also puts the
 		\\           pinned sokol-shdc in the user's cache, where builds find it.
 		\\
 		\\A new worktree starts with empty submodules and no built archives.

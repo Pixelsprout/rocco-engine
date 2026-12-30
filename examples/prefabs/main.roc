@@ -13,6 +13,7 @@ import pf.Input
 import pf.Key
 import pf.Launch
 import pf.Light
+import pf.ManifestEntry
 import pf.Prefab
 import pf.QueryResults
 import pf.Scene
@@ -296,10 +297,6 @@ crown_id = 9
 fake_node : { path : List(U64), name : Str, kind : Vocabulary.PrefabKind, pos : Vec3, scale : Vec3 } -> PrefabNode
 fake_node = |{ path, name, kind, pos, scale }| { path, name, tags: [], properties: [], pos, rot: placement.rot, scale, kind }
 
-# Each fake Manifest entry updates this one.
-plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : Vocabulary.WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
-plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }
-
 unit : Vec3
 unit = { x: 1.0, y: 1.0, z: 1.0 }
 
@@ -314,7 +311,7 @@ steps = |model, { input, count }| List.repeat(input, count).fold(model, |so_far,
 fake_manifest : Manifest
 fake_manifest = [
 	{
-		..plain_entry,
+		..ManifestEntry.empty,
 		name: "prefab/yard",
 		id: 21,
 		content: Prefab([
@@ -325,17 +322,18 @@ fake_manifest = [
 		]),
 	},
 	{
-		..plain_entry,
+		..ManifestEntry.empty,
 		name: "prefab/tree",
 		id: 22,
 		content: Prefab([fake_node({ path: [crown_id], name: "Crown", kind: Draw({ mesh: "primitive/sphere", tint: { r: 0.2, g: 0.55, b: 0.25 }, glow: { r: 0.0, g: 0.0, b: 0.0 }, casts_shadow: Bool.True }), pos: { x: 0.0, y: 1.0, z: 0.0 }, scale: unit })]),
 	},
-	{ ..plain_entry, name: "primitive/sphere", id: Mesh.primitive(Sphere) },
+	{ ..ManifestEntry.empty, name: "primitive/sphere", id: Mesh.primitive(Sphere) },
 	{
-		..plain_entry,
+		..ManifestEntry.empty,
 		name: mound_name,
 		id: 23,
 		size: { w: 2, h: 2 },
+		bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } },
 		content: Heightfield({ columns: 2, rows: 2, cell: 0.5, scale: 0.05, origin: { x: 2.2, y: 0.1, z: 1.8 }, values: [2, 4, 6, 8] }),
 	},
 ]

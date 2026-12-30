@@ -81,6 +81,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		}
 		if s.capture.on { commands_json = &s.capture.builder }
 		step_input.window = ui_window_logical(platform.window)
+		step_input.close_asked, s.close_asked = s.close_asked, false
 		step_input.pointer.inside &&= pointer_in_window(step_input.pointer.pos, step_input.window)
 		s.pointer = {pos = step_input.pointer.pos, inside = step_input.pointer.inside}
 		s.seam.put_clipboard = frame_clipboard(&s.bridge, platform.put_clipboard)

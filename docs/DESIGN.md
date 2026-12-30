@@ -105,7 +105,15 @@ a capsule Collider and logs one line. If two Overlaps share an owner and a
 slot, the host logs once and answers the first. A Raycast and an Overlap can
 use the same owner and slot.
 
-The host answers the Queries in `engine/collision.odin`. Once per step it
+The host tests each DrawRay against the Draws of the Scene and needs no
+Collider. A sphere around each Draw comes first, then its box, then its
+triangles, nearest box first. It hits what the Scene shows, at the Poses of the
+current Scene with no interpolation. `engine/draw_ray.odin` holds the search and
+`engine/mesh_triangles.odin` the triangles, which a mesh keeps only after a
+DrawRay. ADR 0083 records what a skinned Draw, a Scatter, a LOD set and a cut-out
+texture do. Decision.
+
+The host answers the other Queries in `engine/collision.odin`. Once per step it
 composes each Collider's world Pose down the tree of the current Scene. It
 skips that walk when the Scene has no Queries. Then it builds the Shapes and
 a uniform grid over them on the ground plane. ADR 0005 records the grid. The
@@ -165,9 +173,9 @@ purpose.
 | `Config` | a seed; the asset names found on disk, with no ids; the Args; the values of the Store; the time of the start and the offset of the time zone; the folder of the start | how many pickups a round has; an id |
 | `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities; the names of a second assets folder and of the Store | anything that changes after the window opens |
 | `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values; for a World, its nodes and the column and row of each square with content | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
-| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel; the text typed since the last step; the text of each paste; the result of each `SavePrefab`, `Copy`, `SaveValue` and `RemoveValue` of the last step; why a `Restart` did not start; the answer to each `CheckFolder`; the result of each `MakeProject`; the answer to each `ChooseFolder` | the clipboard, unless the person pastes; a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
-| `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
-| `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
+| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel; the text typed since the last step; the text of each paste; the result of each `SavePrefab`, `Copy`, `SaveValue` and `RemoveValue` of the last step; why a `Restart` did not start; the answer to each `CheckFolder`; the result of each `MakeProject`; the answer to each `ChooseFolder`; if the person tried to close the window while the Scene held it | the clipboard, unless the person pastes; a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
+| `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `draw_rays` holds one RayHit for each DrawRay that hits, for the nearest Draw, in Query order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
+| `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; if the game holds a close of the window; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
 | `List(Command)` | what the host does once after this step: `Quit`, `Restart`, `Load`, `Unload`, `SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder`, `ChooseFolder`, `MakeProject`, `Copy`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
 
 Key codes are sokol's: `SPACE = 32`, `A = 65`, `W = 87`. Games name them with
@@ -182,6 +190,10 @@ The cursor is a state, so it is a field in `Scene` and not a command. Once
 per render frame the host reads `cursor` from the current `Scene`. It locks
 or frees the mouse only when the state changes. The debug camera forces
 `Locked` and ignores `Scene.cursor`. Decision.
+
+A held close is a state too: `Scene.holds_close`. The host reads it when the
+person closes the window. [ADR 0080](adr/0080-a-game-can-hold-a-window-close.md)
+gives the rules.
 
 A Collider has the id of the entity it belongs to. An entity with no
 Collider touches nothing, so a game opts in per entity. A Collider is a leaf
@@ -203,7 +215,8 @@ max_distance)`. `Query.ray` uses slot 0, and `Query.ray_slot` takes a slot.
 `QueryResults.ray_slot` takes a slot. `Query.overlap(owner, shape, pos)`
 uses slot 0, and `Query.overlap_slot` takes a slot.
 `QueryResults.overlaps(results, owner, slot)` gives the ids that Overlap
-touched. A game with no Queries gets empty
+touched. `Query.draw_ray` and `QueryResults.draw_ray` do the same for a DrawRay.
+A game with no Queries gets empty
 QueryResults. `QueryResults.empty` gives empty QueryResults for tests.
 
 The host latches input between fixed steps. A key press waits in a pending
@@ -632,9 +645,9 @@ any order. An asset named by two loaded packs loads once and keeps one id.
 Each asset counts the packs that hold it and unloads when the count is zero.
 A pack keeps only its name, the names its `Load` asked for and its asset list.
 
-A `SavePrefab` changes the placement of Groups in a Prefab file. The host
+A `SavePrefab` changes, adds, deletes and moves nodes in a Prefab file. The host
 puts the new Prefab in the slot of the old one, so its id stays, and loads
-each pack that holds it again. See ADR 0067.
+each pack that holds it again. See ADRs 0067 and 0081.
 
 A swap is `Load(new)`, then `loaded`, then `Unload(old)` from a later step.
 The new ids exist before the old ones go, so no frame draws a stale id.
@@ -1255,7 +1268,7 @@ spheres, and finds 191 Contacts.
 
 | Build | Mean per step, microseconds |
 |---|---|
-| `-debug`, as `scripts/build.roc` builds the debug host | about 1,300 |
+| `-debug`, as `scripts/build.roc host --debug` builds the host | about 1,300 |
 | `-o:speed` | about 230 |
 
 The cost does not come from the pairs. The same Colliders spread apart cost

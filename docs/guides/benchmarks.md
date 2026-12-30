@@ -400,7 +400,7 @@ A bench run uses a true release build:
 | Odin twin | `odin build bench/<game>-twin` | the host's target flags (`-no-crt -no-thread-local` on Windows), then `-o:speed -define:ROCCO_SPANS=true -vet -strict-style`, one executable with the engine and no Roc app |
 
 - The release host has no `-debug`, so `ODIN_DEBUG` is false.
-- The release host has no host tracking allocator. Only a debug host or
+- The release host has no host tracking allocator. Only a local host, a debug host or
   `host --release --track-alloc` has it.
 - `bench/analyse.py` and the chart scripts refuse a summary from a debug
   build. Each summary records the build flags and `odin_debug`.

@@ -136,11 +136,13 @@ capture! = |{ out, case, options, binary_sha256 }| {
 		Village.step!(game, { count: 600, held: ["D", "LeftShift"] })?
 		Village.step!(game, { count: 1, mouse: Moved({ dx: 392.6991, dy: 0 }) })?
 		Village.step!(game, { count: 1, tap: ["Enter"] })?
-		house = Village.group(Village.scene!(game)?, 20)?
+		house = Village.group(Village.scene!(game)?, Village.houses.b)?
 		children = house.get("children").map_ok(|list| list.items() ?? []) ?? []
 		Village.require(house.get("selected") == Ok(JsonValue.Bool(Bool.True)), "The house must be selected")?
 		Village.require(children.len() > 1, "The selected house must keep its Draws")?
-		Village.require(children.all(is_white), "Selection must not tint the house")?
+		# The house Prefab is a child too, and a Prefab Node has no tint.
+		windows = children.keep_if(|child| child.get("Draw").is_ok())
+		Village.require(!windows.is_empty() and windows.all(is_white), "Selection must not tint the house")?
 	}
 	if case.view == "occluded" {
 		Village.tell!(game, { port: "view", message: "walk" })?
@@ -167,7 +169,7 @@ capture! = |{ out, case, options, binary_sha256 }| {
 		{ key: "seed", value: JsonValue.Int(case.seed.to_i64_wrap()) },
 		{ key: "switches", value: JsonValue.Array(case.switches.map(|switch| JsonValue.String(switch))) },
 		{ key: "view", value: JsonValue.String(case.view) },
-		{ key: "selected", value: JsonValue.Int(if (case.selection == SelectHouse) 20 else 0) },
+		{ key: "selected", value: JsonValue.Int(if (case.selection == SelectHouse) Village.houses.b else 0) },
 		{ key: "ready_step", value: JsonValue.Int(ready.ready_step.to_i64_wrap()) },
 		{ key: "steps_after_view", value: JsonValue.Int(options.steps.to_i64_wrap()) },
 		{ key: "physical", value: JsonValue.Array([JsonValue.Int(shot.physical.width), JsonValue.Int(shot.physical.height)]) },

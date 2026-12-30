@@ -48,14 +48,22 @@ prefab_save_file :: proc(dir, name: string) -> string {
 	return string(bytes)
 }
 
-// Moves the Group to x = 5 at twice its size and keeps its rot.
-fake_save :: proc(prefab: string, group: u64 = 1, x: f32 = 5) -> Command {
-	return fake_save_groups(prefab, {{id = group, pos = {tag = .Set, payload = {set = {x = x}}}, scale = {tag = .Set, payload = {set = {2, 2, 2}}}}})
+// Moves the node to x = 5 at twice its size and keeps its rot.
+fake_save :: proc(prefab: string, node: u64 = 1, x: f32 = 5) -> Command {
+	return fake_save_fields(prefab, {{id = node, pos = {tag = .Set, payload = {set = {x = x}}}, scale = {tag = .Set, payload = {set = {2, 2, 2}}}}})
 }
 
-fake_save_groups :: proc(prefab: string, groups: []Save_Prefab_Group) -> Command {
+fake_save_fields :: proc(prefab: string, fields: []Save_Prefab_Fields) -> Command {
+	edits := make([]Save_Prefab_Edit, len(fields), context.temp_allocator)
+	for f, i in fields {
+		edits[i] = {tag = .SetFields, payload = {set_fields = f}}
+	}
+	return fake_save_edits(prefab, edits)
+}
+
+fake_save_edits :: proc(prefab: string, edits: []Save_Prefab_Edit) -> Command {
 	command := Command{tag = .SavePrefab}
-	command.payload.save_prefab = {prefab = roc_str_from_slice(prefab), groups = roc_list_from_slice(groups)}
+	command.payload.save_prefab = {prefab = roc_str_from_slice(prefab), edits = roc_list_from_slice(edits)}
 	return command
 }
 
@@ -64,8 +72,16 @@ fake_placement :: proc(id: u64, pos: [3]f32 = 0, rot: [4]f32 = {0, 0, 0, 1}, sca
 	return {id = id, pos = pos, rot = rot, scale = scale}
 }
 
+fake_placements :: proc(placements: []Prefab_Placement) -> []Prefab_Edit {
+	edits := make([]Prefab_Edit, len(placements), context.temp_allocator)
+	for p, i in placements {
+		edits[i] = p
+	}
+	return edits
+}
+
 expect_prefab_save_text :: proc(t: ^testing.T, placements: []Prefab_Placement, want: string, loc := #caller_location) {
-	got, err := prefab_save_text(PREFAB_SAVE_HOUSE, placements)
+	got, err := prefab_save_text(PREFAB_SAVE_HOUSE, fake_placements(placements))
 	testing.expect_value(t, err, nil, loc)
 	testing.expect_value(t, got, want, loc)
 }
@@ -118,6 +134,41 @@ test_prefab_save_adds_the_fields_a_group_does_not_have :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_a_save_sets_the_fields_of_a_node_of_each_kind :: proc(t: ^testing.T) {
+	text :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "a", "draw": {"mesh": "mesh/x"}},
+  {"id": "0000000000000002", "name": "a", "prefab": "prefab/x"},
+  {"id": "0000000000000003", "name": "a", "group": {}, "children": [
+    {"id": "0000000000000004", "name": "a", "light": {"point": {"color": [1, 1, 1], "range": 2}}}
+  ]},
+  {"id": "0000000000000005", "name": "a", "collider": {"box": [1, 2, 3]}},
+  {"id": "0000000000000006", "name": "a", "speaker": {"sound": "sound/x", "gain": 1, "pitch": 1, "range": 2, "repeat": "loop"}},
+  {"id": "0000000000000007", "name": "a", "scatter": {"scatter": "scatter/x"}},
+  {"id": "0000000000000008", "name": "a", "marker": {}}
+]}`
+	placement :: `"name": "b", "pos": [1, 2, 3], "rot": [0, 1, 0, 0]`
+	placements: [8]Prefab_Placement
+	for &p, i in placements {
+		p = fake_placement(u64(i) + 1, {1, 2, 3}, {0, 1, 0, 0}, 2)
+		p.name = "b"
+	}
+	want, _ := strings.replace_all(text, `"name": "a"`, placement, context.temp_allocator)
+	// No other kind can have a scale in the file.
+	for kind in ([]string{"draw", "prefab", "group"}) {
+		from := fmt.tprintf(`%s, "%s": `, placement, kind)
+		to := fmt.tprintf(`%s, "scale": [2, 2, 2], "%s": `, placement, kind)
+		want, _ = strings.replace(want, from, to, 1, context.temp_allocator)
+	}
+
+	got, err := prefab_save_text(text, fake_placements(placements[:]))
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, got, want)
+	asset, reason := prefab_file_parse(got)
+	defer prefab_asset_destroy(asset)
+	testing.expect_value(t, reason, "")
+}
+
+@(test)
 test_prefab_save_of_the_same_placement_keeps_every_byte :: proc(t: ^testing.T) {
 	expect_prefab_save_text(
 		t,
@@ -145,7 +196,6 @@ test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
 	zero: f32
 	good := fake_placement(1)
 	unknown := fake_placement(9)
-	draw := fake_placement(2)
 	nan := Prefab_Placement{id = 1, scale = [3]f32{1, zero / zero, 1}}
 	infinite := Prefab_Placement{id = 1, pos = [3]f32{1 / zero, 0, 0}}
 	cases := []struct {
@@ -153,8 +203,7 @@ test_prefab_save_text_names_what_is_wrong :: proc(t: ^testing.T) {
 		placement: Prefab_Placement,
 		want:      Prefab_Save_Error,
 	} {
-		{PREFAB_SAVE_HOUSE, unknown, Prefab_Save_Unknown_Group(9)},
-		{PREFAB_SAVE_HOUSE, draw, Prefab_Save_Unknown_Group(2)},
+		{PREFAB_SAVE_HOUSE, unknown, Prefab_Save_Unknown_Node(9)},
 		{PREFAB_SAVE_HOUSE, nan, Prefab_Save_Not_Finite(1)},
 		{PREFAB_SAVE_HOUSE, infinite, Prefab_Save_Not_Finite(1)},
 		{`{"rocco_prefab": 2, "nodes": []}`, good, Prefab_Save_Bad_Prefab("rocco_prefab must be 1")},
@@ -224,6 +273,340 @@ test_a_saved_name_is_valid_json_and_reads_back_the_same :: proc(t: ^testing.T) {
 	}
 }
 
+// A file as json.dump(indent=2) writes it.
+PREFAB_SAVE_TALL :: `{
+  "rocco_prefab": 1,
+  "nodes": [
+    {
+      "id": "0000000000000001",
+      "name": "House",
+      "pos": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "group": {},
+      "children": [
+        {
+          "id": "0000000000000002",
+          "name": "Cube",
+          "draw": {
+            "mesh": "mesh/x"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0000000000000003",
+      "name": "Shed",
+      "group": {}
+    }
+  ]
+}
+`
+PREFAB_SAVE_COMPACT :: `{"rocco_prefab":1,"nodes":[{"id":"0000000000000001","name":"House","group":{}},{"id":"0000000000000003","name":"Shed","group":{}}]}`
+
+fake_group :: proc(id: u64, name: string) -> Prefab_File_Node {
+	return {id = id, name = name, rot = {0, 0, 0, 1}, scale = 1, kind = Prefab_File_Group{}}
+}
+
+fake_cube :: proc(id: u64, name := "New") -> Prefab_File_Node {
+	return {id = id, name = name, pos = {1, 0.5, 0}, rot = {0, 0, 0, 1}, scale = 1, kind = Prefab_File_Draw{mesh = "mesh/z", tint = 1, casts_shadow = true}}
+}
+
+expect_prefab_edits :: proc(t: ^testing.T, text: string, edits: []Prefab_Edit, want: string, loc := #caller_location) {
+	got, err := prefab_save_text(text, edits)
+	testing.expect_value(t, err, nil, loc)
+	testing.expect_value(t, got, want, loc)
+	asset, reason := prefab_file_parse(got)
+	defer prefab_asset_destroy(asset)
+	testing.expect_value(t, reason, "", loc)
+}
+
+// Each pair in swaps is the text that goes and the text that comes.
+expect_prefab_edits_swap :: proc(t: ^testing.T, text: string, edits: []Prefab_Edit, swaps: ..[2]string, loc := #caller_location) {
+	want := text
+	for swap in swaps {
+		testing.expect_value(t, strings.count(want, swap[0]), 1, loc)
+		want, _ = strings.replace(want, swap[0], swap[1], 1, context.temp_allocator)
+	}
+	expect_prefab_edits(t, text, edits, want, loc)
+}
+
+PREFAB_SAVE_ROW :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "A", "group": {}, "children": [
+    {"id": "0000000000000011", "name": "A1", "marker": {}},
+    {"id": "0000000000000012", "name": "A2", "marker": {}},
+    {"id": "0000000000000013", "name": "A3", "marker": {}}
+  ]},
+  {"id": "0000000000000002", "name": "B", "group": {}},
+  {"id": "0000000000000003", "name": "C", "group": {}, "children": []},
+  {"id": "0000000000000004", "name": "D", "draw": {"mesh": "mesh/x"}}
+]}
+`
+
+@(test)
+test_an_added_node_stands_at_its_place_in_the_style_of_the_file :: proc(t: ^testing.T) {
+	NEW :: `{"id": "00000000000000ff", "name": "New", "pos": [1, 0.5, 0], "draw": {"mesh": "mesh/z"}}`
+	A1 :: `    {"id": "0000000000000011", "name": "A1", "marker": {}},` + "\n"
+	A2 :: `    {"id": "0000000000000012", "name": "A2", "marker": {}},` + "\n"
+	A3 :: `    {"id": "0000000000000013", "name": "A3", "marker": {}}`
+	LINE :: "    " + NEW
+	D :: `  {"id": "0000000000000004", "name": "D", "draw": {"mesh": "mesh/x"}}`
+	add :: proc(to: Prefab_Spot) -> []Prefab_Edit {
+		edits := make([]Prefab_Edit, 1, context.temp_allocator)
+		edits[0] = Prefab_Add{fake_cube(0xff), to}
+		return edits
+	}
+	row := PREFAB_SAVE_ROW
+	expect_prefab_edits_swap(t, row, add({parent = 1, place = Prefab_First{}}), {A1, LINE + ",\n" + A1})
+	expect_prefab_edits_swap(t, row, add({parent = 1, place = Prefab_After(0x11)}), {A2, LINE + ",\n" + A2})
+	expect_prefab_edits_swap(t, row, add({parent = 1, place = Prefab_After(0x13)}), {A3, A3 + ",\n" + LINE})
+	expect_prefab_edits_swap(t, row, add({parent = 1}), {A3, A3 + ",\n" + LINE})
+	// The node to follow is gone, or has another parent.
+	expect_prefab_edits_swap(t, row, add({parent = 1, place = Prefab_After(0x99)}), {A3, A3 + ",\n" + LINE})
+	expect_prefab_edits_swap(t, row, add({parent = 1, place = Prefab_After(2)}), {A3, A3 + ",\n" + LINE})
+	// Two Groups with no child: one has no list, and one has an empty list.
+	expect_prefab_edits_swap(t, row, add({parent = 2}), {`"B", "group": {}}`, `"B", "group": {}, "children": [` + "\n" + LINE + "\n  ]}"})
+	expect_prefab_edits_swap(t, row, add({parent = 3}), {`"C", "group": {}, "children": []}`, `"C", "group": {}, "children": [` + "\n" + LINE + "\n  ]}"})
+	expect_prefab_edits_swap(t, row, add({}), {D, D + ",\n  " + NEW})
+	expect_prefab_edits_swap(t, row, add({place = Prefab_First{}}), {`  {"id": "0000000000000001"`, "  " + NEW + `,` + "\n" + `  {"id": "0000000000000001"`})
+	expect_prefab_edits(t, `{"rocco_prefab": 1, "nodes": []}`, add({}), `{"rocco_prefab": 1, "nodes": [` + "\n  " + NEW + "\n]}")
+}
+
+@(test)
+test_an_added_group_takes_its_children_from_the_edits_after_it :: proc(t: ^testing.T) {
+	D :: `  {"id": "0000000000000004", "name": "D", "draw": {"mesh": "mesh/x"}}`
+	expect_prefab_edits_swap(
+		t,
+		PREFAB_SAVE_ROW,
+		{
+			Prefab_Add{fake_group(0xa0, "House 2"), {}},
+			Prefab_Add{fake_group(0xa1, "Roof"), {parent = 0xa0}},
+			Prefab_Add{fake_cube(0xa2), {parent = 0xa1}},
+			Prefab_Placement{id = 0xa0, name = "Inn", pos = [3]f32{0, 0, 9}},
+			Prefab_Move{0x11, {parent = 0xa0}},
+		},
+		{`    {"id": "0000000000000011", "name": "A1", "marker": {}},` + "\n", ""},
+		{D, D + `,
+  {"id": "00000000000000a0", "name": "Inn", "pos": [0, 0, 9], "group": {}, "children": [
+    {"id": "00000000000000a1", "name": "Roof", "group": {}, "children": [
+      {"id": "00000000000000a2", "name": "New", "pos": [1, 0.5, 0], "draw": {"mesh": "mesh/z"}}
+    ]},
+    {"id": "0000000000000011", "name": "A1", "marker": {}}
+  ]}`},
+	)
+}
+
+@(test)
+test_a_node_of_each_kind_reads_back_as_it_was_added :: proc(t: ^testing.T) {
+	kinds := []Prefab_File_Kind {
+		Prefab_File_Group{},
+		Prefab_File_Marker{},
+		Prefab_File_Instance{prefab = "prefab/yard"},
+		Prefab_File_Scatter{scatter = "scatter/x", tint = {1, 0.5, 1}, glow = {0, 0, 2}, casts_shadow = false},
+		Prefab_File_Scatter{scatter = "scatter/x", tint = 1, casts_shadow = true},
+		Prefab_File_Draw{mesh = "mesh/x", tint = {0.1, 0.2, 0.3}, glow = {1, 2, 3}, casts_shadow = false},
+		Prefab_File_Draw{mesh = "mesh/x", tint = 1, casts_shadow = true},
+		Prefab_File_Light(Prefab_File_Ambient{color = {1, 2, 3}}),
+		Prefab_File_Light(Prefab_File_Directional{dir = {0, -1, 0}, color = {1, 2, 3}, shadow = true}),
+		Prefab_File_Light(Prefab_File_Point{color = {1, 2, 3}, range = 4}),
+		Prefab_File_Collider(Prefab_File_Box{half = {1, 2, 3}}),
+		Prefab_File_Collider(Prefab_File_Sphere{radius = 0.25}),
+		Prefab_File_Collider(Prefab_File_Capsule{radius = 0.25, half_height = 2}),
+		Prefab_File_Speaker{sound = "sound/x", gain = 0.5, pitch = 2, range = 9, repeat = .Once},
+		Prefab_File_Speaker{sound = "sound/x", gain = 0.5, pitch = 2, range = 9, repeat = .Loop},
+	}
+	node := Prefab_File_Node {
+		id = 0xfedcba9876543210,
+		parent = -1,
+		name = "The \"Inn\"\n",
+		tags = {"a", "b \\"},
+		properties = {
+			{"bool", true},
+			{"i64", i64(min(i64))},
+			{"f32", f32(1e-7)},
+			{"str", string("x\"y")},
+			{"vec3", [3]f32{1, -2, 0.1}},
+			{"rgba", [4]f32{1, 0, 0, 0.5}},
+			{"asset", Prefab_Asset_Name("mesh/z")},
+		},
+		pos = {1, 2, 3},
+		rot = {0, 1, 0, 0},
+		scale = 1,
+	}
+	for text in ([]string{PREFAB_SAVE_ROW, PREFAB_SAVE_TALL, PREFAB_SAVE_COMPACT, PREFAB_SAVE_HOUSE}) {
+		for kind in kinds {
+			node.kind = kind
+			node.scale = 2 if prefab_kind_has_scale(kind) else 1
+			out, err := prefab_save_text(text, {Prefab_Add{node, {}}})
+			testing.expect_value(t, err, nil)
+			asset, reason := prefab_file_parse(out)
+			defer prefab_asset_destroy(asset)
+			testing.expect_value(t, reason, "")
+			if len(asset.nodes) == 0 { continue }
+			testing.expect_value(t, fmt.tprint(asset.nodes[len(asset.nodes) - 1]), fmt.tprint(node))
+		}
+	}
+}
+
+@(test)
+test_a_delete_takes_the_node_its_children_and_one_comma :: proc(t: ^testing.T) {
+	A1 :: `    {"id": "0000000000000011", "name": "A1", "marker": {}},` + "\n"
+	A2 :: `    {"id": "0000000000000012", "name": "A2", "marker": {}},` + "\n"
+	A3 :: `    {"id": "0000000000000013", "name": "A3", "marker": {}}`
+	row := PREFAB_SAVE_ROW
+	expect_prefab_edits_swap(t, row, {Prefab_Delete(0x11)}, {A1, ""})
+	expect_prefab_edits_swap(t, row, {Prefab_Delete(0x12)}, {A2, ""})
+	expect_prefab_edits_swap(t, row, {Prefab_Delete(0x13)}, {",\n" + A3, ""})
+	expect_prefab_edits_swap(t, row, {Prefab_Delete(0x13), Prefab_Delete(0x11), Prefab_Delete(0x12)}, {"\n" + A1 + A2 + A3 + "\n  ", ""})
+	expect_prefab_edits_swap(t, row, {Prefab_Delete(4)}, {`,` + "\n" + `  {"id": "0000000000000004", "name": "D", "draw": {"mesh": "mesh/x"}}`, ""})
+	expect_prefab_edits_swap(t, row, {Prefab_Delete(1)}, {`  {"id": "0000000000000001", "name": "A", "group": {}, "children": [` + "\n" + A1 + A2 + A3 + "\n  ]},\n", ""})
+	expect_prefab_edits(t, row, {Prefab_Delete(0x99), Prefab_Delete(0x99)}, row)
+	expect_prefab_edits(t, PREFAB_SAVE_STREET, {Prefab_Delete(3)}, `{"rocco_prefab": 1, "nodes": []}`)
+}
+
+@(test)
+test_a_move_keeps_the_text_of_the_node :: proc(t: ^testing.T) {
+	A1 :: `    {"id": "0000000000000011", "name": "A1", "marker": {}},` + "\n"
+	A2 :: `    {"id": "0000000000000012", "name": "A2", "marker": {}},` + "\n"
+	A3 :: `    {"id": "0000000000000013", "name": "A3", "marker": {}}`
+	D :: `  {"id": "0000000000000004", "name": "D", "draw": {"mesh": "mesh/x"}}`
+	row := PREFAB_SAVE_ROW
+	expect_prefab_edits_swap(t, row, {Prefab_Move{4, {parent = 1}}}, {",\n" + D, ""}, {A3, A3 + ",\n  " + D})
+	expect_prefab_edits_swap(t, row, {Prefab_Move{0x13, {}}}, {",\n" + A3, ""}, {D, D + `,
+  {"id": "0000000000000013", "name": "A3", "marker": {}}`})
+	expect_prefab_edits_swap(t, row, {Prefab_Move{0x11, {parent = 1, place = Prefab_After(0x12)}}}, {A1 + A2, A2 + A1})
+	// The lines of a Group's children move with it.
+	expect_prefab_edits_swap(
+		t,
+		row,
+		{Prefab_Move{1, {parent = 2}}, Prefab_Placement{id = 1, name = "Inn"}},
+		{`  {"id": "0000000000000001", "name": "A", "group": {}, "children": [` + "\n" + A1 + A2 + A3 + "\n  ]},\n", ""},
+		{`"B", "group": {}}`, `"B", "group": {}, "children": [
+    {"id": "0000000000000001", "name": "Inn", "group": {}, "children": [
+      {"id": "0000000000000011", "name": "A1", "marker": {}},
+      {"id": "0000000000000012", "name": "A2", "marker": {}},
+      {"id": "0000000000000013", "name": "A3", "marker": {}}
+    ]}
+  ]}`},
+	)
+	// There and back is no change.
+	expect_prefab_edits(t, row, {Prefab_Move{0x12, {}}, Prefab_Move{0x12, {parent = 1, place = Prefab_After(0x11)}}}, row)
+	expect_prefab_edits(t, row, {Prefab_Move{1, {parent = 3}}, Prefab_Move{1, {place = Prefab_First{}}}}, row)
+}
+
+@(test)
+test_the_edits_keep_the_layout_of_a_file_with_a_line_for_each_value :: proc(t: ^testing.T) {
+	expect_prefab_edits_swap(
+		t,
+		PREFAB_SAVE_TALL,
+		{Prefab_Move{2, {parent = 3}}, Prefab_Add{fake_cube(0xff), {parent = 1}}},
+		{`          "id": "0000000000000002",
+          "name": "Cube",
+          "draw": {
+            "mesh": "mesh/x"
+          }
+`, `          "id": "00000000000000ff",
+          "name": "New",
+          "pos": [
+            1,
+            0.5,
+            0
+          ],
+          "draw": {
+            "mesh": "mesh/z"
+          }
+`},
+		{`"name": "Shed",
+      "group": {}
+`, `"name": "Shed",
+      "group": {},
+      "children": [
+        {
+          "id": "0000000000000002",
+          "name": "Cube",
+          "draw": {
+            "mesh": "mesh/x"
+          }
+        }
+      ]
+`},
+	)
+	crlf, _ := strings.replace_all(PREFAB_SAVE_ROW, "\n", "\r\n", context.temp_allocator)
+	out, err := prefab_save_text(crlf, {Prefab_Add{fake_cube(0xff), {parent = 2}}, Prefab_Move{1, {parent = 3}}})
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, strings.count(out, "\n"), strings.count(out, "\r\n"))
+}
+
+@(test)
+test_the_edits_keep_a_compact_file_on_one_line :: proc(t: ^testing.T) {
+	expect_prefab_edits(
+		t,
+		PREFAB_SAVE_COMPACT,
+		{Prefab_Add{fake_cube(0xff), {parent = 1}}, Prefab_Add{fake_cube(0xfe), {place = Prefab_After(1)}}, Prefab_Placement{id = 3, pos = [3]f32{1, 2, 3}}},
+		`{"rocco_prefab":1,"nodes":[{"id":"0000000000000001","name":"House","group":{},"children":[{"id":"00000000000000ff","name":"New","pos":[1,0.5,0],"draw":{"mesh":"mesh/z"}}]},{"id":"00000000000000fe","name":"New","pos":[1,0.5,0],"draw":{"mesh":"mesh/z"}},{"id":"0000000000000003","name":"Shed","pos":[1,2,3],"group":{}}]}`,
+	)
+}
+
+@(test)
+test_the_edits_run_in_list_order :: proc(t: ^testing.T) {
+	row := PREFAB_SAVE_ROW
+	A1 :: `    {"id": "0000000000000011", "name": "A1", "marker": {}},` + "\n"
+	// An id is free again after its delete, as an undo of a delete needs.
+	expect_prefab_edits_swap(
+		t,
+		row,
+		{Prefab_Delete(0x11), Prefab_Add{fake_cube(0x11), {parent = 1, place = Prefab_First{}}}},
+		{A1, `    {"id": "0000000000000011", "name": "New", "pos": [1, 0.5, 0], "draw": {"mesh": "mesh/z"}},` + "\n"},
+	)
+	// A node that left the Group stays, and one that came goes with it.
+	expect_prefab_edits(t, PREFAB_SAVE_COMPACT, {Prefab_Move{3, {parent = 1}}, Prefab_Delete(1)}, `{"rocco_prefab":1,"nodes":[]}`)
+	cases := []struct {
+		edits: []Prefab_Edit,
+		want:  Prefab_Save_Error,
+	} {
+		{{Prefab_Delete(1), Prefab_Placement{id = 0x11}}, Prefab_Save_Unknown_Node(0x11)},
+		{{Prefab_Add{fake_cube(0xff), {parent = 0xa0}}, Prefab_Add{fake_group(0xa0, "G"), {}}}, Prefab_Save_Unknown_Parent{0xff, 0xa0}},
+		{{Prefab_Add{fake_cube(0xff), {}}, Prefab_Add{fake_cube(0xff), {}}}, Prefab_Save_Duplicate_Id(0xff)},
+	}
+	for c in cases {
+		text, err := prefab_save_text(row, c.edits)
+		testing.expect_value(t, err, c.want)
+		testing.expect_value(t, text, "")
+	}
+}
+
+@(test)
+test_an_edit_that_cannot_be_done_names_its_node :: proc(t: ^testing.T) {
+	infinite := fake_cube(0xff)
+	infinite.properties = {{"heat", f32(1e38) * 10}}
+	bad := fake_cube(0xff)
+	bad.kind = Prefab_File_Draw{mesh = "sound/x", tint = 1}
+	cases := []struct {
+		edit: Prefab_Edit,
+		want: Prefab_Save_Error,
+	} {
+		{Prefab_Add{fake_cube(0xff), {parent = 9}}, Prefab_Save_Unknown_Parent{0xff, 9}},
+		{Prefab_Move{4, {parent = 9}}, Prefab_Save_Unknown_Parent{4, 9}},
+		{Prefab_Add{fake_cube(0x11), {}}, Prefab_Save_Duplicate_Id(0x11)},
+		{Prefab_Add{fake_cube(0xff), {parent = 4}}, Prefab_Save_Not_Group{0xff, 4}},
+		{Prefab_Move{1, {parent = 0x11}}, Prefab_Save_Not_Group{1, 0x11}},
+		{Prefab_Move{1, {parent = 1}}, Prefab_Save_Into_Itself{1, 1}},
+		{Prefab_Move{9, {}}, Prefab_Save_Unknown_Node(9)},
+		{Prefab_Add{infinite, {}}, Prefab_Save_Not_Finite(0xff)},
+	}
+	for c in cases {
+		text, err := prefab_save_text(PREFAB_SAVE_ROW, {c.edit})
+		testing.expect_value(t, err, c.want)
+		testing.expect_value(t, text, "")
+	}
+	// A Group that is two levels down.
+	text, err := prefab_save_text(PREFAB_SAVE_ROW, {Prefab_Move{2, {parent = 1}}, Prefab_Move{3, {parent = 2}}, Prefab_Move{1, {parent = 3}}})
+	testing.expect_value(t, err, Prefab_Save_Into_Itself{1, 3})
+	testing.expect_value(t, text, "")
+}
+
 @(test)
 test_a_rename_reaches_the_file_and_the_next_loaded :: proc(t: ^testing.T) {
 	dir := prefab_save_dir(t)
@@ -235,7 +618,7 @@ test_a_rename_reaches_the_file_and_the_next_loaded :: proc(t: ^testing.T) {
 	defer fake_seam_shutdown(&s)
 
 	name := "A \"long\" name that does not fit in a small Roc string"
-	fake_step_with(&s, fake_save_groups("prefab/yard", {{id = 1, name = {tag = .Set, payload = {set = roc_str_from_slice(name)}}}}))
+	fake_step_with(&s, fake_save_fields("prefab/yard", {{id = 1, name = {tag = .Set, payload = {set = roc_str_from_slice(name)}}}}))
 	want, _ := strings.replace(PREFAB_SAVE_YARD, `"House"`, `"A \"long\" name that does not fit in a small Roc string"`, 1, context.temp_allocator)
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), want)
 	testing.expect_value(t, g_fake.loaded_prefabs[0][0].name, name)
@@ -330,9 +713,9 @@ test_a_save_loads_an_asset_that_another_author_added_to_the_file :: proc(t: ^tes
 	testing.expect(t, !old)
 }
 
-// An app that lost a Group asks for the tree on disk this way.
+// An app that lost a node asks for the tree on disk this way.
 @(test)
-test_a_save_with_no_groups_reads_the_file_again :: proc(t: ^testing.T) {
+test_a_save_with_no_edits_reads_the_file_again :: proc(t: ^testing.T) {
 	dir := prefab_save_dir(t)
 	defer os.remove_all(dir)
 	roc_heap_test_begin()
@@ -343,7 +726,7 @@ test_a_save_with_no_groups_reads_the_file_again :: proc(t: ^testing.T) {
 
 	edited, _ := strings.replace_all(PREFAB_SAVE_YARD, "0000000000000001", "0000000000000009", context.temp_allocator)
 	testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/prefabs/yard.json", dir), edited), nil)
-	fake_step_with(&s, fake_save_groups("prefab/yard", {}))
+	fake_step_with(&s, fake_save_fields("prefab/yard", {}))
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), edited)
 	testing.expect_value(t, g_fake.loaded_prefabs[0][0].path[0], 9)
 	fake_step_with(&s)
@@ -385,7 +768,7 @@ test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^
 
 	fake_step_with(
 		&s,
-		fake_save("prefab/yard", group = 9),
+		fake_save("prefab/yard", node = 9),
 		fake_save("prefab/yard", x = zero / zero),
 		fake_save("prefab/street"),
 		fake_save("prefab/../prefabs/yard"),
@@ -398,8 +781,8 @@ test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^
 	replace_test_block(t, path)
 	fake_step_with(&s, fake_save("prefab/yard"))
 	want := []Fake_Save {
-		{prefab = "prefab/yard", failed = .UnknownGroup, group = 9},
-		{prefab = "prefab/yard", failed = .NotFinite, group = 1},
+		{prefab = "prefab/yard", failed = .UnknownNode, node = 9},
+		{prefab = "prefab/yard", failed = .NotFinite, node = 1},
 		{prefab = "prefab/street", failed = .NotLoaded},
 		{prefab = "prefab/../prefabs/yard", failed = .NotLoaded},
 		{prefab = "prefab/world", failed = .NotSupported, reason = "prefab/world is a World"},
@@ -419,4 +802,187 @@ test_a_save_that_fails_reports_why_and_leaves_the_file_and_the_pack :: proc(t: ^
 	testing.expect_value(t, g_fake.saves[0].failed, Prefab_Save_Failure_Tag.BadPrefab)
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), "{")
 	testing.expect_value(t, g_fake.loadeds, loadeds)
+}
+
+fake_add :: proc(node: Save_Prefab_Node, under: u64 = 0) -> Save_Prefab_Edit {
+	parent := Save_Prefab_Parent{tag = .TopLevel}
+	if under != 0 { parent = {tag = .Under, payload = {under = under}} }
+	node := node
+	node.rot.w = 1
+	node.scale = {1, 1, 1}
+	return {tag = .AddNode, payload = {add_node = {node = node, parent = parent, place = {tag = .Last}}}}
+}
+
+fake_draw_kind :: proc(mesh: string) -> Prefab_Kind {
+	return {tag = .Draw, payload = {draw = {mesh = roc_str_from_slice(mesh), tint = {1, 1, 1}, casts_shadow = true}}}
+}
+
+fake_prefab_kind :: proc(prefab: string) -> Prefab_Kind {
+	return {tag = .Prefab, payload = {prefab = roc_str_from_slice(prefab)}}
+}
+
+@(test)
+test_a_save_of_new_nodes_loads_their_assets_and_drops_those_that_nothing_names :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+	yard := g_fake.loaded_manifest[0].id
+
+	lines := fake_step_with(
+		&s,
+		fake_save_edits(
+			"prefab/yard",
+			{
+				{tag = .DeleteNode, payload = {delete_node = 2}},
+				fake_add({id = 0xa0, name = roc_str_from_slice("Barrel"), pos = {x = 4}, kind = fake_draw_kind("mesh/z")}, under = 1),
+			},
+		),
+	)
+	testing.expect_value(
+		t,
+		prefab_save_file(dir, "yard.json"),
+		`{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "House", "group": {}, "children": [
+    {"id": "00000000000000a0", "name": "Barrel", "pos": [4, 0, 0], "draw": {"mesh": "mesh/z"}}
+  ]}
+]}`,
+	)
+	testing.expect_value(t, len(lines), 2)
+	if len(lines) != 2 { return }
+	testing.expect_value(t, lines[0], Manifest_Line{"prefab/yard", yard})
+	testing.expect_value(t, lines[1].name, "mesh/z")
+	testing.expect(t, !fake_draws_fallback(lines[1].id))
+	_, old := mesh_table_find(&g_fake.meshes, "mesh/x")
+	testing.expect(t, !old)
+	barrel := g_fake.loaded_prefabs[0][1]
+	testing.expect_value(t, barrel.name, "Barrel")
+	testing.expect_value(t, len(barrel.path), 2)
+	fake_step_with(&s)
+	testing.expect_value(t, g_fake.saves[0], Fake_Save{prefab = "prefab/yard"})
+
+	// The same nodes as an undo sends them, and then the move to the top level.
+	lines = fake_step_with(
+		&s,
+		fake_save_edits(
+			"prefab/yard",
+			{
+				{tag = .DeleteNode, payload = {delete_node = 0xa0}},
+				fake_add({id = 2, name = roc_str_from_slice("Cube"), pos = {x = 1}, kind = fake_draw_kind("mesh/x")}, under = 1),
+				{tag = .MoveNode, payload = {move_node = {id = 2, parent = {tag = .TopLevel}, place = {tag = .First}}}},
+				{tag = .MoveNode, payload = {move_node = {id = 2, parent = {tag = .Under, payload = {under = 1}}, place = {tag = .After, payload = {after = 7}}}}},
+			},
+		),
+	)
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), PREFAB_SAVE_YARD)
+	testing.expect_value(t, len(lines), 2)
+	testing.expect_value(t, lines[1].name, "mesh/x")
+	_, old = mesh_table_find(&g_fake.meshes, "mesh/z")
+	testing.expect(t, !old)
+}
+
+@(test)
+test_a_save_of_a_nested_prefab_loads_its_closure :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/prefabs/lot.json", dir), `{"rocco_prefab": 1, "nodes": []}`), nil)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/lot")})
+	defer fake_seam_shutdown(&s)
+
+	lines := fake_step_with(&s, fake_save_edits("prefab/lot", {fake_add({id = 5, name = roc_str_from_slice("Street"), kind = fake_prefab_kind("prefab/street")})}))
+	want := [?]string{"prefab/lot", "prefab/street", "prefab/yard", "mesh/x"}
+	testing.expect_value(t, len(lines), len(want))
+	for line, i in lines {
+		testing.expect_value(t, line.name, want[i])
+		testing.expect(t, line.id != 0)
+	}
+	lines = fake_step_with(&s, fake_save_edits("prefab/lot", {{tag = .DeleteNode, payload = {delete_node = 5}}}))
+	testing.expect_value(t, len(lines), 1)
+	_, street := prefab_table_find(&g_fake.packs.prefabs, "prefab/street")
+	_, mesh := mesh_table_find(&g_fake.meshes, "mesh/x")
+	testing.expect(t, !street && !mesh)
+}
+
+@(test)
+test_a_failed_edit_names_its_node_and_changes_no_file :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+	loadeds := g_fake.loadeds
+	under :: proc(id: u64) -> Save_Prefab_Parent {
+		return {tag = .Under, payload = {under = id}}
+	}
+	last := Save_Prefab_Place{tag = .Last}
+	// Each save has a good edit first, which must not reach the file.
+	save :: proc(edit: Save_Prefab_Edit) -> Command {
+		return fake_save_edits("prefab/yard", {fake_add({id = 0xa0, name = roc_str_from_slice("Good"), kind = {tag = .Marker}}), edit})
+	}
+
+	fake_step_with(
+		&s,
+		save(fake_add({id = 0xa1, kind = {tag = .Marker}}, under = 9)),
+		save({tag = .MoveNode, payload = {move_node = {id = 2, parent = under(9), place = last}}}),
+		save(fake_add({id = 2, kind = {tag = .Marker}})),
+		save(fake_add({id = 0xa1, kind = {tag = .Marker}}, under = 2)),
+		save({tag = .MoveNode, payload = {move_node = {id = 1, parent = under(1), place = last}}}),
+		save(fake_add({id = 0xa1, kind = fake_prefab_kind("prefab/yard")})),
+		// Only the file of the street says that it places the yard. No Pack holds it.
+		save(fake_add({id = 0xa1, kind = fake_prefab_kind("prefab/street")})),
+		save(fake_add({id = 0xa1, kind = fake_draw_kind("sound/x")})),
+	)
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), PREFAB_SAVE_YARD)
+	testing.expect_value(t, g_fake.loadeds, loadeds)
+	fake_step_with(&s)
+	want := []Fake_Save {
+		{failed = .UnknownParent, node = 0xa1, parent = 9},
+		{failed = .UnknownParent, node = 2, parent = 9},
+		{failed = .DuplicateId, node = 2},
+		{failed = .NotGroup, node = 0xa1, parent = 2},
+		{failed = .IntoItself, node = 1, parent = 1},
+		{failed = .ContainsItself, node = 0xa1, reason = "prefab/yard"},
+		{failed = .ContainsItself, node = 0xa1, reason = "prefab/street"},
+	}
+	testing.expect_value(t, len(g_fake.saves), len(want) + 1)
+	for save, i in want {
+		save := save
+		save.prefab = "prefab/yard"
+		testing.expect_value(t, g_fake.saves[i], save)
+	}
+	bad := g_fake.saves[len(want)]
+	testing.expect_value(t, bad.failed, Prefab_Save_Failure_Tag.BadPrefab)
+	testing.expect(t, strings.contains(bad.reason, "is not a mesh"))
+}
+
+// Someone else made a cycle in another file. It must not stop a save of this one.
+@(test)
+test_a_save_of_a_prefab_in_a_cycle_that_it_does_not_add_works :: proc(t: ^testing.T) {
+	dir := prefab_save_dir(t)
+	defer os.remove_all(dir)
+	loop :: `{"rocco_prefab": 1, "nodes": [{"id": "0000000000000001", "name": "Loop", "prefab": "prefab/loop"}]}`
+	testing.expect_value(t, os.write_entire_file(fmt.tprintf("%v/prefabs/loop.json", dir), loop), nil)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard", "prefab/loop")})
+	defer fake_seam_shutdown(&s)
+	fake_step_with(
+		&s,
+		fake_save_edits("prefab/yard", {fake_add({id = 5, name = roc_str_from_slice("L"), kind = fake_prefab_kind("prefab/loop")})}),
+		fake_save_edits("prefab/loop", {fake_add({id = 5, name = roc_str_from_slice("M"), kind = {tag = .Marker}})}),
+	)
+	fake_step_with(&s)
+	testing.expect_value(t, len(g_fake.saves), 2)
+	for save in g_fake.saves {
+		testing.expect_value(t, save.failed, nil)
+	}
 }

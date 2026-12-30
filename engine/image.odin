@@ -7,6 +7,10 @@ import "core:mem"
 // sokol takes at most 16 mip levels, and a 32768 texel side needs all 16.
 IMAGE_MAX_SIDE :: 1 << 15
 
+// A bucket must be narrower than 1 / (255 * 12.92), the smallest range of
+// linear values that one sRGB byte covers. Then a bucket holds at most two bytes.
+SRGB_BUCKETS :: 4096
+
 Texture_Sampler :: struct {
 	min_filter:    sg.Filter,
 	mag_filter:    sg.Filter,
@@ -34,6 +38,15 @@ Texture :: struct {
 	// The encoded PNG of a texture that waits for its decode job. It has no
 	// levels until the decode.
 	png:     []byte,
+}
+
+// Both directions of the sRGB curve, with no power function for each texel.
+Srgb_Tables :: struct {
+	to_linear: [256]f32,
+	// The smallest linear value that rounds to each byte. No value reaches the last one.
+	starts:    [257]f32,
+	// The byte at the low end of each bucket.
+	buckets:   [SRGB_BUCKETS + 1]byte,
 }
 
 // Gives each fully transparent pixel the average colour of the nearest
@@ -158,9 +171,9 @@ texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler
 	copy(tex.pixels, rgba[:width * height * 4])
 	tex.levels[0] = {width = width, height = height, pixels = tex.pixels[:width * height * 4]}
 
-	to_linear: [256]f32
-	for &v, i in to_linear {
-		v = srgb_to_linear(f32(i) / 255) if srgb else f32(i) / 255
+	tables: Srgb_Tables
+	if srgb && count > 1 {
+		srgb_tables_init(&tables)
 	}
 	offset := width * height * 4
 	for i in 1 ..< count {
@@ -168,22 +181,22 @@ texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler
 		w, h := max(src.width / 2, 1), max(src.height / 2, 1)
 		dst := Image_Level{width = w, height = h, pixels = tex.pixels[offset:][:w * h * 4]}
 		offset += w * h * 4
+		stride := src.width * 4
 		for y in 0 ..< h {
+			upper := src.pixels[min(2 * y, src.height - 1) * stride:][:stride]
+			lower := src.pixels[min(2 * y + 1, src.height - 1) * stride:][:stride]
+			out := dst.pixels[y * w * 4:][:w * 4]
 			for x in 0 ..< w {
-				x0, y0 := min(2 * x, src.width - 1), min(2 * y, src.height - 1)
-				x1, y1 := min(2 * x + 1, src.width - 1), min(2 * y + 1, src.height - 1)
-				corners := [4]int{y0 * src.width + x0, y0 * src.width + x1, y1 * src.width + x0, y1 * src.width + x1}
-				sum: [4]f32
-				for c in corners {
-					p := src.pixels[c * 4:]
-					sum += {to_linear[p[0]], to_linear[p[1]], to_linear[p[2]], f32(p[3]) / 255}
+				left, right := min(2 * x, src.width - 1) * 4, min(2 * x + 1, src.width - 1) * 4
+				for k in 0 ..< 4 {
+					p := [4]byte{upper[left + k], upper[right + k], lower[left + k], lower[right + k]}
+					if srgb && k < 3 {
+						sum := tables.to_linear[p[0]] + tables.to_linear[p[1]] + tables.to_linear[p[2]] + tables.to_linear[p[3]]
+						out[x * 4 + k] = srgb8_from_linear(&tables, sum / 4)
+					} else {
+						out[x * 4 + k] = byte((int(p[0]) + int(p[1]) + int(p[2]) + int(p[3]) + 2) / 4)
+					}
 				}
-				avg := sum / 4
-				out := dst.pixels[(y * w + x) * 4:]
-				for k in 0 ..< 3 {
-					out[k] = unorm8(linear_to_srgb(avg[k]) if srgb else avg[k])
-				}
-				out[3] = unorm8(avg[3])
 			}
 		}
 		tex.levels[i] = dst
@@ -222,12 +235,27 @@ srgb_to_linear :: proc(c: f32) -> f32 {
 	return c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
 }
 
-linear_to_srgb :: proc(c: f32) -> f32 {
-	return c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1 / 2.4) - 0.055
+srgb_tables_init :: proc(t: ^Srgb_Tables) {
+	for &v, i in t.to_linear {
+		v = srgb_to_linear(f32(i) / 255)
+	}
+	for i in 1 ..< 256 {
+		t.starts[i] = srgb_to_linear((f32(i) - 0.5) / 255)
+	}
+	t.starts[256] = math.INF_F32
+	value := 0
+	for &v, i in t.buckets {
+		for t.starts[value + 1] <= f32(i) / SRGB_BUCKETS {
+			value += 1
+		}
+		v = byte(value)
+	}
 }
 
-unorm8 :: proc(c: f32) -> byte {
-	return byte(math.round(clamp(c, 0, 1) * 255))
+// The nearest sRGB byte for a linear value of 0 to 1.
+srgb8_from_linear :: #force_inline proc(t: ^Srgb_Tables, c: f32) -> byte {
+	value := t.buckets[int(c * SRGB_BUCKETS)]
+	return value + 1 if c >= t.starts[int(value) + 1] else value
 }
 
 // Adjust only completed mips, so each box filter reads unscaled alpha.

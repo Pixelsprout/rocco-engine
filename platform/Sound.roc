@@ -1,3 +1,4 @@
+import ManifestEntry
 import Vocabulary
 
 ## Finds Sound ids in a Manifest, and builds the Play Commands that your game
@@ -29,9 +30,9 @@ Sound := [].{
 	play = |id| Play({ sound: id, gain: 1.0, pitch: 1.0, at: Here })
 }
 
-expect Sound.resolve([{ name: "mesh/pip", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }, { name: "sound/jump", id: 65541, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "sound/jump") == 65541
-expect Sound.resolve([{ name: "sound/jump", id: 0, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "sound/jump") == 0
-expect Sound.resolve([{ name: "sound/jump", id: 5, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "sound/jmup") == 0
-expect Sound.duration([{ name: "mesh/pip", id: 4, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }, { name: "sound/creak", id: 65541, duration: 1.5, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "sound/creak") == 1.5
-expect Sound.duration([{ name: "sound/creak", id: 65541, duration: 1.5, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }], "sound/crek") == 0.0
+expect Sound.resolve([{ ..ManifestEntry.empty, name: "mesh/pip", id: 4 }, { ..ManifestEntry.empty, name: "sound/jump", id: 65541 }], "sound/jump") == 65541
+expect Sound.resolve([{ ..ManifestEntry.empty, name: "sound/jump", id: 0 }], "sound/jump") == 0
+expect Sound.resolve([{ ..ManifestEntry.empty, name: "sound/jump", id: 5 }], "sound/jmup") == 0
+expect Sound.duration([{ ..ManifestEntry.empty, name: "mesh/pip", id: 4 }, { ..ManifestEntry.empty, name: "sound/creak", id: 65541, duration: 1.5 }], "sound/creak") == 1.5
+expect Sound.duration([{ ..ManifestEntry.empty, name: "sound/creak", id: 65541, duration: 1.5 }], "sound/crek") == 0.0
 expect Sound.play(3) == Play({ sound: 3, gain: 1.0, pitch: 1.0, at: Here })

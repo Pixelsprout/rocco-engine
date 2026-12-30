@@ -597,6 +597,23 @@ pack_line_size :: proc(p: ^Packs, line: Manifest_Line) -> (width, height: u32) {
 	return u32(image.width), u32(image.height)
 }
 
+// The box around a mesh in its own space, and for an LOD set the box of its
+// nearest mesh. Every other kind, and a name that did not load, has none.
+pack_line_bounds :: proc(p: ^Packs, line: Manifest_Line) -> Box {
+	#partial switch pack_kind(line.name) {
+	case .Mesh:
+		if mesh, ok := mesh_lookup(p.meshes, line.id); ok {
+			return mesh.box
+		}
+	case .Lod:
+		set := mesh_lookup(p.meshes, line.id) or_break
+		if mesh, _ := lod_pick(p.meshes, set.lod.tiers, 0); mesh != nil {
+			return mesh.box
+		}
+	}
+	return {}
+}
+
 // Unloads each asset no other loaded pack holds. An Unload of a loading
 // pack cancels its Load, so loaded never fires for it. An unknown pack gives
 // ok = false.

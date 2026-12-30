@@ -1,5 +1,6 @@
 import editor.Assets
 import editor.Editor
+import editor.Filter
 import pf.Prefab
 
 ## The ids of the tagged Panels. The Editor and its Mods share one set, so each
@@ -26,6 +27,10 @@ PanelId := [].{
 	redo : U64
 	redo = 9
 
+	## The items of the Prefab menu that change which nodes there are.
+	arrange : { place : U64, duplicate : U64, delete : U64, new_group : U64 }
+	arrange = { place: 23, duplicate: 24, delete: 25, new_group: 26 }
+
 	## The item that goes back to the launcher, and the answers to its question.
 	leave : { item : U64, save : U64, drop : U64, stay : U64 }
 	leave = { item: 14, save: 15, drop: 16, stay: 17 }
@@ -42,8 +47,15 @@ PanelId := [].{
 	frame : U64
 	frame = 31
 
+	origin : U64
+	origin = 78
+
 	theme : U64
 	theme = 32
+
+	## The switches of the View menu for the marks of each kind.
+	marks : { light : U64, speaker : U64, marker : U64 }
+	marks = { light: 33, speaker: 34, marker: 35 }
 
 	tree : U64
 	tree = 60
@@ -51,8 +63,15 @@ PanelId := [].{
 	tree_thumb : U64
 	tree_thumb = 61
 
+	## The space below the rows, where a drag puts a node at the top level.
+	tree_below : U64
+	tree_below = 27
+
 	tree_tab : U64
 	tree_tab = 62
+
+	tree_filter : Filter.Ids
+	tree_filter = { field: 73, clear: 74 }
 
 	split : U64
 	split = 63
@@ -63,7 +82,7 @@ PanelId := [].{
 
 	## The ids of the Assets Mod. No screen shows its assets beside a `card`.
 	assets : Assets.Ids
-	assets = { filter: 65, clear: 66, open: 67, grid: 68, thumb: 69, preview: 72, first: 1000 }
+	assets = { filter: 65, clear: 66, open: 67, place: 79, grid: 68, thumb: 69, preview: 72, first: 1000 }
 
 	## The card at the right edge of the Scene pane.
 	side_card : U64
@@ -71,6 +90,10 @@ PanelId := [].{
 
 	side_card_thumb : U64
 	side_card_thumb = 71
+
+	## The cards over the Scene, so the Scene gets no pointer through their edges.
+	over_scene : { modes : U64, capsule : U64, side : U64 }
+	over_scene = { modes: 75, capsule: 76, side: 77 }
 
 	## The launcher shows no project, so its cards need no Path.
 	launcher : { search : U64, clear : U64, open_form : U64, cards : U64, previous : U64, next : U64, open : U64, remove : U64, path : U64, submit : U64, back : U64, holder : U64, open_query : U64, clear_query : U64, new_form : U64, name : U64, parent : U64, copy : U64, released : U64, local : U64, choose : U64, choose_parent : U64, choose_copy : U64 }
@@ -82,11 +105,11 @@ PanelId := [].{
 
 	Axis : [X, Y, Z]
 
-	## What a Panel does for one Group. A `Step` button changes a value by a
+	## What a Panel does for one node. A `Step` button changes a value by a
 	## fixed amount.
 	Part : [Row, OpenSource, MenuOpenSource, Step([Move(Axis), Turn, Size], [Less, More]), Name, Field([Position, Rotation, Scale], Axis)]
 
-	## The id for one Group. It follows the Path, so a reordered row keeps its
+	## The id for one node. It follows the Path, so a reordered row keeps its
 	## hit target.
 	of : Editor.Path, Part -> U64
 	of = |path, part| {
@@ -131,6 +154,10 @@ expect {
 		PanelId.save,
 		PanelId.undo,
 		PanelId.redo,
+		PanelId.arrange.place,
+		PanelId.arrange.duplicate,
+		PanelId.arrange.delete,
+		PanelId.arrange.new_group,
 		PanelId.leave.item,
 		PanelId.leave.save,
 		PanelId.leave.drop,
@@ -144,15 +171,26 @@ expect {
 		PanelId.menus.project,
 		PanelId.axes,
 		PanelId.frame,
+		PanelId.origin,
+		PanelId.over_scene.modes,
+		PanelId.over_scene.capsule,
+		PanelId.over_scene.side,
 		PanelId.theme,
+		PanelId.marks.light,
+		PanelId.marks.speaker,
+		PanelId.marks.marker,
 		PanelId.tree,
 		PanelId.tree_thumb,
+		PanelId.tree_below,
 		PanelId.tree_tab,
+		PanelId.tree_filter.field,
+		PanelId.tree_filter.clear,
 		PanelId.split,
 		PanelId.scene_split,
 		PanelId.assets.filter,
 		PanelId.assets.clear,
 		PanelId.assets.open,
+		PanelId.assets.place,
 		PanelId.assets.grid,
 		PanelId.assets.thumb,
 		PanelId.assets.preview,

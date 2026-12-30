@@ -278,6 +278,12 @@ The Scene field that says if the mouse is `Free` or `Locked`: a state, not a
 Command.
 _Avoid_: mouse mode, cursor command, grab
 
+**Held close**:
+A close of the window that does not close it, because `Scene.holds_close` is
+true. The next step gets `Input.close_asked`, and the game answers with `Quit`
+or stays open. See ADR 0080.
+_Avoid_: close event, quit request, cancelled quit
+
 ## The Scene
 
 **Scene**:
@@ -482,7 +488,8 @@ ADR 0044.
 _Avoid_: path, file name, asset id, key
 
 **Manifest**:
-The name-to-id list the host hands `loaded` for one Pack.
+The name-to-id list the host hands `loaded` for one Pack, with the facts of each
+asset, such as the box of a mesh.
 _Avoid_: mesh table, catalogue, registry, asset list
 
 **Impostor**:
@@ -724,22 +731,29 @@ normal and depth that separate them. What it means is the game's decision.
 _Avoid_: collision (the game's response), hit, overlap event, trigger
 
 **Query**:
-A value in `Scene.queries` that asks the engine about the Colliders:
-`ContactsOf`, `Raycast` or `Overlap`. A Query asks; a Command tells.
+A value in `Scene.queries` that asks the engine about the Colliders
+(`ContactsOf`, `Raycast` or `Overlap`) or about the Draws (`DrawRay`). A Query
+asks; a Command tells.
 _Avoid_: request, question, Answer, Event, ECS query (Bevy's)
+
+**DrawRay**:
+The Query for the nearest Draw along a ray. It tests the triangles that the
+Scene shows, so the Draw needs no Collider. Its answer is a RayHit in
+`QueryResults.draw_rays`.
+_Avoid_: pick, mesh raycast, hit test
 
 **Owner**:
 The Draw id that a Query belongs to.
 _Avoid_: source, caller, query id
 
 **Slot**:
-A number that tells apart the Raycast or Overlap Queries of one Owner. Not the
+A number that tells apart the Raycast, Overlap or DrawRay Queries of one Owner. Not the
 Gamepad slot.
 _Avoid_: index, channel, query id
 
 **QueryResults**:
 What the host gives `step` each Fixed step: one flat list per kind of Query,
-such as `contacts` and `rays`, plus the UI hits.
+such as `contacts`, `rays` and `draw_rays`, plus the UI hits.
 _Avoid_: Answer, Answers, Result, Response, Event, RayHit list
 
 ## Same-step collision
@@ -937,8 +951,8 @@ or hide it.
 _Avoid_: override, patch, edit, variant
 
 **Save**:
-Writing the placement of Groups into the source file of a loaded Prefab. The
-Packs that hold the Prefab then load again. See ADR 0067.
+Writing the edits of a loaded Prefab's nodes into its source file. The Packs
+that hold the Prefab then load again. See ADRs 0067 and 0081.
 _Avoid_: export, commit, write back, bake
 
 **Import setting**:
@@ -982,7 +996,8 @@ One rectangle of the Shell's layout where a Mod can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
 **Assets Pane**:
-The Pane that lists the assets of the Project by kind and opens a Prefab.
+The Pane that lists the assets of the Project by kind. It opens a Prefab, and
+places a mesh or a Prefab in the open one.
 _Avoid_: browser, library, content drawer, file list
 
 **Tool**:
@@ -990,10 +1005,53 @@ A Roc package for one editing job, such as browsing files. Its core names
 no Rocco type, so a Mod or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
 
+**Selection**:
+The Paths of the nodes that the person picked in the Editor. The next edit acts
+on them. The person picks one at a time.
+_Avoid_: focus (the Panel with the keys), active node, target
+
+**Place**:
+To add a node that shows a mesh or a Prefab from the Assets Pane to the open Prefab.
+_Avoid_: spawn (a game does that), instantiate, drop, insert
+
+**Duplicate**:
+A copy of a node with all that is in it, right after the original. It has new
+ids and a new name.
+_Avoid_: clone, copy and paste
+
+**Branch**:
+A node with all the nodes under it, and its place in its parent. A delete takes
+one away, and an undo gives the same one back.
+_Avoid_: subtree, fragment, clipboard
+
+**Reparent**:
+To move a Branch into another Group or to the top level. It becomes the last one
+there and keeps its place in the Scene, so its Path and its local Pose change.
+_Avoid_: move (changes the position), attach, nest
+
+**Mark**:
+A small disc over the Scene pane at the place of a Light, a Speaker or a Marker,
+which draw nothing. A click on it selects as a click on a Draw does.
+_Avoid_: icon, billboard, gizmo, sprite, marker (the Prefab node)
+
 **Edit mode**:
-Which edits the Editor offers for the selected Group: `Select`, `Move`,
+Which edits the Editor offers for the selected node: `Select`, `Move`,
 `Rotate` or `Scale`. `Select` offers none.
 _Avoid_: tool (a Roc package), gizmo, edit tool
+
+**Handle**:
+A shape in the Scene pane that the person drags to move, turn or scale the
+selected node.
+_Avoid_: gizmo, manipulator, widget, pivot
+
+**Pivot**:
+The own place of a node, which its position gives. A Handle can sit there.
+_Avoid_: origin, anchor
+
+**Center**:
+The middle of the box around what a node draws. A Handle starts there, and a
+turn or a scale goes around it.
+_Avoid_: centroid, middle point
 
 **Gesture**:
 One drag or one held key, from the press until it goes up. One undo takes
@@ -1002,8 +1060,13 @@ _Avoid_: transaction, batch, undo group
 
 **Scene pane**:
 A Pane in which the Editor draws the game's Scene with its own camera,
-selection and gizmos.
+selection and Handles.
 _Avoid_: viewport, scene view, editor view
+
+**Free camera**:
+The Editor's own camera in a Scene pane. The person looks, flies, orbits, pans and
+zooms with it, and it never changes the Camera of the game.
+_Avoid_: debug camera (the host's own), fly cam, viewport camera
 
 **Game pane**:
 A Pane that shows the game's own frames.

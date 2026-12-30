@@ -152,6 +152,11 @@ Vocabulary := [].{
 	##   entry has 0. `Sound.duration` reads it.
 	## - `size`: the width and height of an Image in pixels. Every other entry
 	##   has 0 by 0. `Image.size` reads it.
+	## - `bounds`: the lowest and the highest corner of the box around a mesh, in
+	##   the mesh's own space. The box of a skinned mesh is larger than its bind
+	##   pose on each side, because a Clip can reach past that. An LOD set has the
+	##   box of its nearest mesh. Every other entry, and a mesh that did not load,
+	##   has 0 for both corners.
 	## - `clips`: the Clips of a skinned mesh, in file order. Every other entry
 	##   has an empty list. Each Clip has its `name` in the file, its Clip
 	##   `id`, and its `duration`, the time of its last key in seconds. Clip
@@ -177,7 +182,7 @@ Vocabulary := [].{
 
 	## Chunk entries include their square’s Scatter points alongside other content.
 	## Other entries have an empty scatters list.
-	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, bounds : { min : Vec3, max : Vec3 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## The squares of a World, as the World's Manifest entry gives them. A
 	## square holds the nodes whose origin lies in it. Square (0, 0) spans
@@ -280,9 +285,12 @@ Vocabulary := [].{
 	##   sent, in the order sent. `folder` is the path that the game sent.
 	## - `choices`: the answer to each `ChooseFolder` that ended since the
 	##   previous step.
+	## - `close_asked`: true if the person tried to close the window since the
+	##   previous step and `Scene.holds_close` kept it open. Return `Quit` to
+	##   close it. A web page never gets this.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), close_asked : Bool, held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
 	##
@@ -296,14 +304,56 @@ Vocabulary := [].{
 	## Why a `SavePrefab` did not save. The Prefab file did not change, and
 	## `loaded` does not follow. A `Str` says what went wrong.
 	##
-	## - `BadPrefab`: the file on disk cannot be read as a Prefab.
-	## - `NotFinite`: the Group with this id has a NaN or an infinite number.
+	## - `BadPrefab`: the file on disk cannot be read as a Prefab, or an added
+	##   node names an asset of the wrong kind.
+	## - `ContainsItself`: the added node `id` places `prefab`, which is the
+	##   saved Prefab or contains it, also through another Prefab.
+	## - `DuplicateId`: an added node has the id of a node that is there.
+	## - `IntoItself`: the Group `id` cannot move to `parent`, because that is
+	##   the Group or a node in it.
+	## - `NotGroup`: the node `id` cannot go under `parent`, which is no Group.
+	## - `NotFinite`: the node with this id has a NaN or an infinite number.
 	## - `NotLoaded`: no loaded Pack holds a Prefab of that name.
 	## - `NotSupported`: a web page cannot save, and the host does not save a
 	##   World.
-	## - `UnknownGroup`: the Prefab has no Group with this id.
+	## - `UnknownNode`: the Prefab has no node with this id.
+	## - `UnknownParent`: the node `id` cannot go under `parent`, because the
+	##   Prefab has no such node.
 	## - `WriteFailed`: the host could not write the file.
-	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownGroup(U64), WriteFailed(Str)]
+	SaveError : [BadPrefab(Str), ContainsItself({ id : U64, prefab : Str }), DuplicateId(U64), IntoItself({ id : U64, parent : U64 }), NotGroup({ id : U64, parent : U64 }), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownNode(U64), UnknownParent({ id : U64, parent : U64 }), WriteFailed(Str)]
+
+	## One edit of a Prefab file, for `SavePrefab`. Each `id` is a local id, the
+	## last id of a Path. A Pose is local to the parent.
+	##
+	## - `SetFields`: change a node of any kind. `Set` gives a field its value,
+	##   and `Keep` leaves what the file holds. A kind that uses no `scale` gets
+	##   none.
+	## - `AddNode`: add `node` with a new id. It has no children. To add a Group
+	##   with children, add the Group first and then each child under it.
+	## - `DeleteNode`: delete the node with this id and all its children. If the
+	##   file has no such node, nothing happens.
+	## - `MoveNode`: move a node with its children to another parent, or to
+	##   another place in the same parent. Its Pose keeps its numbers, so send a
+	##   `SetFields` too if the node must stay where it is in the Prefab.
+	PrefabEdit : [
+		AddNode({ node : NewNode, parent : PrefabParent, place : PrefabPlace }),
+		DeleteNode(U64),
+		MoveNode({ id : U64, parent : PrefabParent, place : PrefabPlace }),
+		SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }),
+	]
+
+	## A node to add to a Prefab file: a `PrefabNode` with its own `id` in the
+	## place of its Path. A Point Light sits at its node, so the file does not
+	## keep the light's own `pos`.
+	NewNode : { id : U64, name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
+
+	## Where a node goes: the top level of the Prefab, or under the Group with
+	## this id.
+	PrefabParent : [TopLevel, Under(U64)]
+
+	## The place of a node among the children of its parent. If the parent has
+	## no child with the id of `After`, the node becomes the last child.
+	PrefabPlace : [First, Last, After(U64)]
 
 	## Why a `SaveValue` or a `RemoveValue` failed. The Store keeps the old value.
 	##
@@ -479,8 +529,9 @@ Vocabulary := [].{
 	## separate them.
 	Contact : { a : U64, b : U64, normal : Vec3, depth : F32 }
 
-	## The nearest Collider that a `Raycast` hit, with the owner and slot of its
-	## Query.
+	## The nearest Collider that a `Raycast` hit, or the nearest Draw that a
+	## `DrawRay` hit, with the owner and slot of its Query. `id` is the draw id. A
+	## Draw of a placed Prefab has the id that `Prefab.node_id` gives.
 	RayHit : { owner : U64, slot : U32, id : U64, point : Vec3, normal : Vec3, distance : F32 }
 
 	## One Collider that an `Overlap` touched, with the owner and slot of its Query.
@@ -507,20 +558,28 @@ Vocabulary := [].{
 	## `ui.drawn` lists the id of each `SmallScene` whose picture shows what the
 	## previous Scene asked for. It is empty in a step that runs before the host
 	## has drawn that Scene.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), draw_rays : List(RayHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
 
-	## A value in `Scene.queries` that asks the engine about the Colliders. The
-	## host runs it against that Scene and gives the QueryResults to the next
+	## A value in `Scene.queries` that asks the engine about the Colliders or the
+	## Draws. The host runs it against that Scene and gives the QueryResults to the next
 	## `step`. Build one with the functions in `Query`.
 	##
 	## The host skips the owner's own Collider. Two Queries of one kind with the
 	## same owner and slot: the host keeps the first. An `Overlap` box carries
 	## its half extents and does not turn.
 	##
+	## `DrawRay` tests the triangles of the Draws, so it needs no Collider. It
+	## skips the Draw whose id is the owner and each Draw in `exclude`. It hits
+	## what the Scene shows: a skinned mesh in its pose, and no back face that the
+	## host does not draw. It ignores textures, so it hits the clear part of a
+	## leaf card. It passes through a Scatter and the far ground of a World. The
+	## host reads the triangles of a mesh again from its file for the first
+	## `DrawRay` that reaches it, and keeps them until the mesh unloads.
+	##
 	## `Listen` asks for the messages sent to a port since the last step. A game
 	## that wants a port's messages sends it every step. Build one with
 	## `Port.listen`.
-	Query : [ContactsOf(U64), Raycast({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Overlap({ owner : U64, slot : U32, shape : [Box(Vec3), Sphere(F32)], pos : Vec3, exclude : List(U64) }), Listen(Str)]
+	Query : [ContactsOf(U64), Raycast({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Overlap({ owner : U64, slot : U32, shape : [Box(Vec3), Sphere(F32)], pos : Vec3, exclude : List(U64) }), DrawRay({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Listen(Str)]
 
 	## One light in the Scene. Build one with the functions in `Light`.
 	##
@@ -688,7 +747,12 @@ Vocabulary := [].{
 	##   computes. `Scene.empty` has `Debug.off`, which draws nothing.
 	## - `small_scenes`: the Small Scenes that Panels of `ui` show. `[]` draws
 	##   none.
-	Scene : { small_scenes : List(SmallScene), debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+	## - `holds_close`: while it is true, the window stays open when the person
+	##   closes it, and the next `step` gets `Input.close_asked`. A web page asks
+	##   its own "Leave site?" question instead. `Quit` and `Restart` do not
+	##   wait. Set it only while the player can lose something. `Scene.empty` has
+	##   false, so the window closes at once.
+	Scene : { small_scenes : List(SmallScene), debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, holds_close : Bool, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
 
 	## A 3D picture inside a Panel, such as an item in an inventory. A Panel with
 	## `image: SmallScene(id)` shows it. The host draws it to a texture of the
@@ -916,13 +980,12 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
-	## - `SavePrefab`: write names and placements of Groups into the file of a loaded
-	##   Prefab, such as `prefab/village`. `id` is the Group's local id, the
-	##   last id of its Path. `Set` gives a field its value, local to the
-	##   parent, and `Keep` leaves what the file holds. The rest of the file
-	##   keeps its text. The next step gets the result in `Input.saves`. After
+	## - `SavePrefab`: write edits of nodes into the file of a loaded Prefab, such
+	##   as `prefab/village`, in list order. `PrefabEdit` says what each edit
+	##   does. If one edit fails, the host writes none of them. The rest of the
+	##   file keeps its text. The next step gets the result in `Input.saves`. After
 	##   a save the host reads the Prefab again and calls `loaded` again for
-	##   each Pack that holds it, also if `groups` is empty. The Prefab keeps
+	##   each Pack that holds it, also if `edits` is empty. The Prefab keeps
 	##   its id.
 	## - `Copy`: put text on the system clipboard, for copy and cut. The next
 	##   step gets the result in `Input.copies`. For a cut, delete the text
@@ -977,7 +1040,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, groups : List({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List(PrefabEdit) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

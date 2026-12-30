@@ -22,6 +22,7 @@ import pf.Input
 import pf.Key
 import pf.Launch
 import pf.Light
+import pf.ManifestEntry
 import pf.QueryResults
 import pf.Scene
 
@@ -172,7 +173,7 @@ expect init(Config.empty).commands == [Load({ pack: "props", assets: ["mesh/salv
 
 ## loaded keeps the salvage, panel and tube mesh ids from the Manifest.
 expect {
-	entry = |name, id| { name, id, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain }
+	entry = |name, id| { ..ManifestEntry.empty, name, id }
 	model = loaded(init(Config.empty).model, "props", [entry("mesh/salvage", 7), entry("mesh/panel", 8), entry("mesh/tube", 9)])
 	model.salvage == 7 and model.panel == 8 and model.tube == 9
 }

@@ -1,3 +1,4 @@
+import ManifestEntry
 import Vocabulary
 import Material
 
@@ -22,6 +23,6 @@ expect Scatter.find([], "chunk/ground/0_0") == []
 
 expect {
 	points = [{ scatter: "scatter/trees", meshes: [{ mesh: "lod/oak", points: [{ x: 1.0, y: 2.0, z: 3.0, yaw: 0.0, scale: 1.0 }] }] }]
-	entry = { name: "chunk/ground/0_0", id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], content: Plain, scatters: points }
+	entry = { ..ManifestEntry.empty, name: "chunk/ground/0_0", id: 1, scatters: points }
 	Scatter.find([entry], "chunk/ground/0_0") == points and Scatter.find([entry], "chunk/ground/1_0") == []
 }

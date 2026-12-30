@@ -40,11 +40,7 @@ platform/Key.roc: positional-arguments: *
 packages/camera/Camera.roc: positional-arguments: project
 packages/camera/Camera.roc: positional-arguments: unproject
 packages/camera/Camera.roc: unused-member: default_fov_y
-packages/camera/Camera.roc: unused-member: project
-packages/camera/Camera.roc: unused-member: project_with
-packages/camera/Camera.roc: unused-member: projector_for
 packages/camera/Camera.roc: unused-member: unproject_with
-packages/camera/Camera.roc: unused-member: world_up
 packages/controller/Controller.roc: positional-arguments: is_wedged
 packages/controller/Controller.roc: positional-arguments: step
 packages/controller/Controller.roc: unused-member: jumped
@@ -61,7 +57,6 @@ packages/ui/Ui.roc: positional-arguments: line_text
 platform/Collider.roc: positional-arguments: box
 platform/Collider.roc: positional-arguments: capsule
 platform/Collider.roc: positional-arguments: sphere
-platform/Collider.roc: unused-member: capsule
 platform/Image.roc: unused-member: size
 platform/Light.roc: positional-arguments: point
 platform/Query.roc: positional-arguments: overlap

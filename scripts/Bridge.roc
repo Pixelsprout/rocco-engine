@@ -32,6 +32,7 @@ Bridge := [].{
 		\\  tell <port> <message>
 		\\  tell <port> --file <path>
 		\\  screenshot <path>
+		\\  close                close the window as the person does
 		\\  quit
 		\\  free-port            print a free localhost port for ROCCO_BRIDGE
 		\\  relay [--port <port>]
@@ -89,6 +90,7 @@ Bridge := [].{
 			["tell", port, "--file", path] => Tell({ port, text: File(path) })
 			["tell", port, message] if !message.starts_with("--") => Tell({ port, text: Message(message) })
 			["screenshot", path] => Screenshot(path)
+			["close"] => Close
 			["quit"] => Quit
 			["free-port"] => FreePort
 			["relay"] => Relay
@@ -131,7 +133,7 @@ Bridge := [].{
 	}
 }
 
-Action : [Hello, Step(Driver.Step), Scene, Stats, Tell({ port : Str, text : [Message(Str), File(Str)] }), Screenshot(Str), Quit, FreePort, Relay]
+Action : [Hello, Step(Driver.Step), Scene, Stats, Tell({ port : Str, text : [Message(Str), File(Str)] }), Screenshot(Str), Close, Quit, FreePort, Relay]
 
 # --name=value is the same as --name value, as argparse reads it.
 split_equals : List(Str) -> List(Str)
@@ -327,6 +329,7 @@ ops! = |options| {
 		Step(step) => Step(step)
 		Scene => Scene
 		Stats => Stats
+		Close => Close
 		Quit => Quit
 		Tell({ port, text: Message(message) }) => Tell({ port, message })
 		Tell({ port, text: File(path) }) => {
@@ -420,6 +423,7 @@ requests = |args| {
 		Step(step) => Step(step)
 		Scene => Scene
 		Stats => Stats
+		Close => Close
 		Quit => Quit
 		Tell({ port, text: Message(message) }) => Tell({ port, message })
 		other => return Ok([Str.inspect(other)])
@@ -482,3 +486,6 @@ expect {
 }
 
 expect requests(["stats"]) == Ok(["{\"op\":\"stats\"}"])
+
+## `close` asks the window to close, as its button does.
+expect requests(["close"]) == Ok(["{\"op\":\"close\"}"])

@@ -1,104 +1,142 @@
 #!/usr/bin/env python3
-"""Check that write_prefabs keeps each authored Group placement."""
+"""Check when the converter writes the village Prefabs, and what it writes."""
+import contextlib
+import hashlib
+import io
 import json
 from pathlib import Path
-import shutil
 import tempfile
 import unittest
 
+import prefab_from_manifest
 import prepare
 import validate
 
-SAVED = '"properties": [{"name": "group", "i64": 10}], "pos": [-0.5, 0, 1e-05], "rot": [0, 0.13052619, 0, 0.9914449], "scale": [1.125, 1.125, 1.125], "group": {}'
-SOURCE_DIR = prepare.PREFAB_DIR
+# The sha256 of each file that the converter writes. They cover the ids too.
+GENERATED = {
+    'house_a.json': '75b84ee0fd37dd5efa36a86b189bb6aca298dab33d188617e8ca1195dad7a47a',
+    'house_b.json': '44e6cf93d8f1b4305117eb27554bc98bef76a6829a894692c8a83eba2a1583f3',
+    'house_c.json': '13165c4c92b32b81550ea5ee0d391837272f4d081917570af885bf3fbdfbdc99',
+    'house_d.json': 'e5e0e762d46426294587990aa5a96ec7dcdb30a36085961451a9fbd2ea826564',
+    'village.json': 'c49fbe54aa7d821ba23d0c2e06408a396dad818a591a645968fa99c0b7541b27',
+    'village_static.json': '439ff932098360a2ec8db817c845682b6dae7c9ddb5a57e83a96c0553b8af36d',
+}
 
 
 class WritePrefabs(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        self.addCleanup(setattr, prepare, 'PREFAB_DIR', prepare.PREFAB_DIR)
         prepare.PREFAB_DIR = Path(directory.name) / 'prefabs'
-        self.addCleanup(setattr, prepare, 'PREFAB_DIR', SOURCE_DIR)
-        shutil.copytree(SOURCE_DIR, prepare.PREFAB_DIR)
-        self.manifest = json.loads((prepare.OUT / 'source/manifest.json').read_text())
+        self.run_converter()
 
-    def write(self):
-        return prepare.write_prefabs(self.manifest['placements'], self.manifest['mesh_info'], self.manifest['colliders'])
+    def run_converter(self, *arguments):
+        with contextlib.redirect_stdout(io.StringIO()):
+            prefab_from_manifest.main(arguments)
 
     def files(self):
         return {path.name: path.read_text(encoding='utf-8') for path in prepare.PREFAB_DIR.glob('*.json')}
 
-    def test_an_edited_house_keeps_its_placement(self):
-        village = prepare.PREFAB_DIR / 'village.json'
-        group = '"properties": [{"name": "group", "i64": 10}], "group": {}'
-        text = village.read_text()
-        for field in ('pos', 'rot', 'scale'):
-            text = drop_field(text, 'HouseA', field)
-        self.assertEqual(text.count(group), 1)
-        village.write_text(text.replace(group, SAVED))
+    def test_a_run_keeps_the_added_deleted_and_moved_nodes_of_an_author(self):
+        edit_as_an_author()
         before = self.files()
-        digests = self.write()
-        self.assertEqual(self.files(), before)
-        self.assertEqual(digests, self.manifest['prefab_sha256'])
-        validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
-
-    def test_a_renamed_house_keeps_its_id_name_and_placement(self):
-        village = prepare.PREFAB_DIR / 'village.json'
-        text = village.read_text()
-        for field in ('pos', 'rot', 'scale'):
-            text = drop_field(text, 'HouseA', field)
-        group = '"name": "HouseA", "properties": [{"name": "group", "i64": 10}], "group": {}'
-        self.assertEqual(text.count(group), 1)
-        village.write_text(text.replace(group, '"name": "Inn", ' + SAVED))
-        before = self.files()
-        digests = self.write()
-        self.assertEqual(self.files(), before)
-        self.assertEqual(digests, self.manifest['prefab_sha256'])
-        validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
-
-    def test_a_house_keeps_any_name_that_the_editor_writes(self):
-        village = prepare.PREFAB_DIR / 'village.json'
-        text = village.read_text()
-        for name in (r'The \"Old\" Inn \\ Bar', 'Gasthaus Zur Mühle 宿', 'HouseB', 'prefab/village_static'):
-            with self.subTest(name):
-                village.write_text(text.replace('"name": "HouseA"', f'"name": "{name}"'), encoding='utf-8')
-                before = self.files()
-                self.assertEqual(self.write(), self.manifest['prefab_sha256'])
-                self.assertEqual(self.files(), before)
-                validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
-
-    def test_a_group_that_the_source_scene_does_not_have_stops_the_write(self):
-        village = prepare.PREFAB_DIR / 'village.json'
-        text = village.read_text()
-        last = '\n]}\n'
-        self.assertTrue(text.endswith(last))
-        for properties in ('', '"properties": [{"name": "group", "i64": 50}], ', '"properties": [{"name": "group", "i64": 10}], '):
-            added = ',\n  {"id": "00000000000000aa", "name": "Barn", ' + properties + '"group": {}, "children": []}'
-            village.write_text(text[:-len(last)] + added + last)
-            before = self.files()
-            with self.assertRaisesRegex(SystemExit, 'Barn'):
-                self.write()
-            self.assertEqual(self.files(), before)
-
-    def test_an_edited_draw_goes_back_to_its_source_placement(self):
-        before = self.files()
-        village = prepare.PREFAB_DIR / 'village.json'
-        village.write_text(before['village.json'].replace('"pos": [-11.5, 0.0, -5.0]', '"pos": [1, 2, 3]', 1))
-        self.assertNotEqual(self.files(), before)
-        with self.assertRaises(AssertionError):
-            validate.check_prefabs(self.manifest, prepare.PREFAB_DIR)
-        self.write()
+        self.run_converter()
         self.assertEqual(self.files(), before)
 
+    def test_a_run_writes_only_the_missing_files(self):
+        self.assertEqual(digests(self.files()), GENERATED)
+        edit_as_an_author()
+        before = self.files()
+        (prepare.PREFAB_DIR / 'house_b.json').unlink()
+        self.run_converter()
+        after = self.files()
+        self.assertEqual(digests({'house_b.json': after.pop('house_b.json')}), {'house_b.json': GENERATED['house_b.json']})
+        before.pop('house_b.json')
+        self.assertEqual(after, before)
 
-def drop_field(text, name, field):
-    lines = text.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if f'"name": "{name}"' in line:
-            start = line.find(f', "{field}": [')
-            if start >= 0:
-                lines[i] = line[:start] + line[line.index(']', start) + 1:]
-    return ''.join(lines)
+    def test_a_reset_writes_the_generated_files_with_their_ids(self):
+        edit_as_an_author()
+        barn = self.files()['barn.json']
+        self.run_converter('--reset-prefabs')
+        after = self.files()
+        self.assertEqual(after.pop('barn.json'), barn)
+        self.assertEqual(digests(after), GENERATED)
+
+    def test_the_help_says_that_a_reset_loses_the_edits(self):
+        for converter in (prefab_from_manifest, prepare):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), self.assertRaises(SystemExit):
+                converter.main(['--help'])
+            self.assertRegex(' '.join(output.getvalue().split()), r'--reset-prefabs .*loses every edit')
+
+    def test_the_validator_accepts_the_nodes_of_an_author(self):
+        edit_as_an_author()
+        validate.check_prefabs(prepare.PREFAB_DIR, manifest()['assets'])
+
+    def test_the_validator_refuses_a_mesh_that_is_not_prepared(self):
+        village = read_nodes('village.json')
+        village[-1]['children'].append({'id': '00000000000000aa', 'name': 'Boat', 'draw': {'mesh': 'mesh/Boat'}})
+        write_nodes('village.json', village)
+        with self.assertRaisesRegex(AssertionError, 'village.json: Boat draws mesh/Boat'):
+            validate.check_prefabs(prepare.PREFAB_DIR, manifest()['assets'])
+
+    def test_house_a_holds_its_lanterns_lamps_and_ivy(self):
+        house = nodes_by_name('house_a.json')
+        fittings = {name: [round(value, 3) for value in node['pos']] for name, node in house.items() if not name.startswith(('HouseA/', 'Collider'))}
+        self.assertEqual(fittings, {
+            'Lantern_Wall2': [-4.28, 2.35, 2.05],
+            'Lantern_Wall3': [-4.28, 2.35, -0.05],
+            'Prop_Vine62': [-4.28, 5.6, 2.9],
+            'Prop_Vine22': [-4.28, 2.9, -1.6],
+            'Lamp 1': [-3.28, 3.1, 2.05],
+            'Lamp 2': [-3.28, 3.1, -0.05],
+        })
+        for name in ('Lamp 1', 'Lamp 2'):
+            self.assertEqual(house[name]['light'], {'point': {'color': [2.2, 0.8648709, 0.2343863], 'range': 6.0}})
+        static = nodes_by_name('village_static.json')
+        self.assertFalse(fittings.keys() & static.keys())
+        beside = {'Props/Barrel2', 'Props/Barrel3', 'Props/Crate_Wooden2', 'Props/Crate_Wooden3', 'Lantern_Wall4', 'Lantern_Wall6'}
+        self.assertLessEqual(beside, static.keys())
+
+    def test_the_manifest_gives_each_placement_the_group_of_its_path(self):
+        wrong = [row['name'] for row in manifest()['placements'] if row['group'] != prepare.building_of(row['name'])]
+        self.assertEqual(wrong, [])
+
+
+def manifest():
+    return json.loads((prepare.OUT / 'source/manifest.json').read_text())
+
+
+def digests(files):
+    return {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
+
+
+def edit_as_an_author():
+    """Add a barrel and a Barn, delete a lamp, move a crate and HouseA, and add a file."""
+    static = read_nodes('village_static.json')
+    static.append({'id': '00000000000000aa', 'name': 'Barrel 9', 'pos': [1, 0, 2], 'draw': {'mesh': 'mesh/Barrel'}})
+    next(node for node in static if node['name'] == 'Props/Crate_Wooden2')['pos'] = [4, 0, 4]
+    write_nodes('village_static.json', static)
+    write_nodes('house_a.json', [node for node in read_nodes('house_a.json') if node['name'] != 'Lamp 1'])
+    village = read_nodes('village.json')
+    next(node for node in village if node['name'] == 'HouseA').update(name='Inn', pos=[-0.5, 0, 1e-05])
+    barn = [{'id': '00000000000000bb', 'name': 'prefab/barn', 'prefab': 'prefab/barn'}]
+    village.append({'id': '00000000000000cc', 'name': 'Barn', 'group': {}, 'children': barn})
+    write_nodes('village.json', village)
+    write_nodes('barn.json', [])
+
+
+def nodes_by_name(file):
+    return {node['name']: node for node in read_nodes(file)}
+
+
+def read_nodes(file):
+    return json.loads((prepare.PREFAB_DIR / file).read_text(encoding='utf-8'))['nodes']
+
+
+def write_nodes(file, nodes):
+    (prepare.PREFAB_DIR / file).write_text(json.dumps({'rocco_prefab': 1, 'nodes': nodes}), encoding='utf-8')
 
 
 if __name__ == '__main__':

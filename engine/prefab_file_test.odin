@@ -260,8 +260,8 @@ expect_prefab_file_error :: proc(t: ^testing.T, text: string, mention: string, l
 	testing.expect_value(t, len(asset.nodes), 0, loc = loc)
 }
 
-// The village Prefabs from examples/village/source/prefab_from_manifest.py.
-// They hold all 1,436 source placements and the six source boxes.
+// The author edits these files with the Editor, so the test counts the nodes in
+// the text and does not pin a number.
 @(test)
 test_prefab_file_reads_the_village :: proc(t: ^testing.T) {
 	files := [?]string{
@@ -272,27 +272,31 @@ test_prefab_file_reads_the_village :: proc(t: ^testing.T) {
 		#load("../examples/village/assets/prefabs/house_c.json", string),
 		#load("../examples/village/assets/prefabs/house_d.json", string),
 	}
-	draws, boxes, groups, placed, mesh_info := 0, 0, 0, 0, 0
-	for text in files {
+	for text, index in files {
 		asset, err := prefab_file_parse(text)
 		defer prefab_asset_destroy(asset)
 		if !testing.expect_value(t, err, "") { return }
+		draws, boxes, groups, placed, markers, lights := 0, 0, 0, 0, 0, 0
 		for node in asset.nodes {
 			switch kind in node.kind {
 			case Prefab_File_Draw: draws += 1
 			case Prefab_File_Collider: boxes += 1
 			case Prefab_File_Group: groups += 1
 			case Prefab_File_Instance: placed += 1
-			case Prefab_File_Marker: if len(node.tags) == 1 && node.tags[0] == "mesh_info" { mesh_info += 1 }
-			case Prefab_File_Scatter, Prefab_File_Light, Prefab_File_Speaker:
+			case Prefab_File_Marker: markers += 1
+			case Prefab_File_Light: lights += 1
+			case Prefab_File_Scatter, Prefab_File_Speaker:
 			}
 		}
+		testing.expectf(t, draws > 0, "village file %d has no Draw", index)
+		testing.expect_value(t, len(asset.nodes), strings.count(text, `"id":`))
+		testing.expect_value(t, draws, strings.count(text, `"draw":`))
+		testing.expect_value(t, boxes, strings.count(text, `"collider":`))
+		testing.expect_value(t, groups, strings.count(text, `"group":`))
+		testing.expect_value(t, placed, strings.count(text, `"prefab":`))
+		testing.expect_value(t, markers, strings.count(text, `"marker":`))
+		testing.expect_value(t, lights, strings.count(text, `"light":`))
 	}
-	testing.expect_value(t, draws, 1436)
-	testing.expect_value(t, boxes, 6)
-	testing.expect_value(t, groups, 4)
-	testing.expect_value(t, placed, 5)
-	testing.expect_value(t, mesh_info, 93)
 }
 
 @(test)

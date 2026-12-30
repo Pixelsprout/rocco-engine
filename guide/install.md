@@ -79,6 +79,7 @@ import pf.Launch
 import pf.Scene
 import pf.Key
 import pf.Light
+import pf.ManifestEntry
 import pf.QueryResults
 
 # A game with no entities and no positions in the Model.

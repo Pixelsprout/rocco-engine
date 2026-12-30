@@ -111,12 +111,13 @@ assets:
 
 - `Quit` stops the game. The host binds no key to `Quit`, so if you want a
   quit key, return `Quit` from `step` when that key is pressed.
-  [Input](input.md) shows an example.
+  [Input](input.md) shows an example. To ask the player before the window
+  closes, see [Hold a close](input.md#hold-a-close).
 - `Restart` stops the game and starts it again with new Args. See
   [Restart](saving.md#restart).
 - `Load` loads the assets of a Pack. See [Assets and Packs](assets.md).
 - `Unload` drops a Pack. See [Assets and Packs](assets.md).
-- `SavePrefab` writes Group names and placements into a Prefab file. See
+- `SavePrefab` changes, adds, deletes and moves nodes in a Prefab file. See
   [Save a Prefab](assets.md#save-a-prefab).
 - `Copy` puts text on the system clipboard. See
   [Copy and cut](input.md#copy-and-cut).

@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-10-16.
 Supersedes: ADR 0008 (A shared grid answers the Queries).
+[ADR 0083](0083-a-ray-can-ask-for-the-nearest-draw.md) adds a Query that tests
+the Draws.
 
 ## Context
 

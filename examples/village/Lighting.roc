@@ -75,10 +75,9 @@ Lighting := [].{
 	}
 }
 
+# House A's Prefab holds the Lights of its own two lanterns.
 lamp_positions : List(Vocabulary.Vec3)
 lamp_positions = [
-	{ x: -3.2800002, y: 3.1, z: 2.0499997 },
-	{ x: -3.2800002, y: 3.1, z: -0.050000116 },
 	{ x: -1.05, y: 3.1, z: -16.279999 },
 	{ x: 1.05, y: 3.1, z: -16.279999 },
 	{ x: 3.48, y: 3.1, z: 3.9499998 },

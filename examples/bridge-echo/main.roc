@@ -3,7 +3,8 @@ app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", 
 # A game for the Bridge check: it Listens on the port echo and Tells each
 # message back on the same port. A left click on the button Tells click.
 # A left click outside the UI casts a ray under the pointer, and the next
-# step Tells pick with the Collider it hit, or none, and Logs it.
+# step Tells pick with the Collider it hit, or none, and Logs it. It also Tells
+# mesh with the Draw under the pointer, or none.
 # It Tells typed text on typed and a paste on paste. Cmd+C or Ctrl+C copies the
 # HUD text, and the next step Tells copy with the result.
 # A message on start Tells the Args, the saved values, the start time and
@@ -60,15 +61,20 @@ aim = |input, results| if MouseButton.released(input, Left) and results.ui.over.
 
 picked : Model, Vocabulary.QueryResults -> List(Command)
 picked = |model, results| match model.aim {
-	Aim(_) =>
-		match QueryResults.ray(results, pick_owner) {
-			Ok(hit) => [Port.tell("pick", hit.id.to_str()), Log("picked ${hit.id.to_str()}")]
-			Err(Miss) => [Port.tell("pick", "none"), Log("picked none")]
-		}
+	Aim(_) => {
+		picked_id = hit_text(QueryResults.ray(results, pick_owner))
+		[Port.tell("pick", picked_id), Log("picked ${picked_id}"), Port.tell("mesh", hit_text(QueryResults.draw_ray(results, pick_owner)))]
+	}
 	Idle => []
 }
 
-# No Collider has this id, so the Raycast skips nothing.
+hit_text : Try(Vocabulary.RayHit, [Miss]) -> Str
+hit_text = |result| match result {
+	Ok(hit) => hit.id.to_str()
+	Err(Miss) => "none"
+}
+
+# No Collider and no Draw has this id, so the rays skip nothing.
 pick_owner : U64
 pick_owner = 100
 
@@ -191,12 +197,12 @@ view : Model -> Vocabulary.Scene
 view = |model| {
 	cube = { ..Draw.default, id: cube_id, mesh: Mesh.primitive(Cube), tint: { r: 0.9, g: 0.22, b: 0.03 } }
 	cube_collider = Collider.box(cube_id, cube.pos, cube.rot, { x: 0.5, y: 0.5, z: 0.5 })
-	pick_ray = match model.aim {
-		Aim(ray) => [Query.ray(pick_owner, ray.origin, ray.dir, 100.0)]
+	pick_rays = match model.aim {
+		Aim(ray) => [Query.ray(pick_owner, ray.origin, ray.dir, 100.0), Query.draw_ray({ owner: pick_owner, origin: ray.origin, dir: ray.dir, max_distance: 100.0 })]
 		Idle => []
 	}
 	hud = Panel(Ui.panel(LeftTop, { x: 16.0, y: 16.0 }), [Text({ ..Ui.label(hud_text(model)), wrap: None })])
-	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(cube), Collider(cube_collider)], queries: List.join([listens, pick_ray]), ui: [hud, button, log] }
+	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(cube), Collider(cube_collider)], queries: List.join([listens, pick_rays]), ui: [hud, button, log] }
 }
 
 expect reply({ heard: [], aim: Idle, start: "" }, QueryResults.empty) == { model: { heard: [], aim: Idle, start: "" }, commands: [] }
@@ -215,16 +221,16 @@ expect clicks(Input.empty, over_button) == []
 
 released_at = |x, y| { ..released, pointer: { ..released.pointer, x, y, inside: Bool.True } }
 
-# A click on the cube in the middle of the window sends a Raycast from the eye.
+# A click on the cube in the middle of the window sends both rays from the eye.
 expect {
 	aimed = step({ heard: [], aim: Idle, start: "" }, released_at(480.0, 270.0), QueryResults.empty, 0.0).model
 	match view(aimed).queries {
-		[Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Raycast(ray)] => ray.owner == pick_owner and ray.origin == camera.eye
+		[Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Raycast(ray), DrawRay(draw_ray)] => ray.owner == pick_owner and ray.origin == camera.eye and draw_ray.dir == ray.dir
 		_ => Bool.False
 	}
 }
 
-# A click over a Panel sends no Raycast.
+# A click over a Panel sends no ray.
 expect step({ heard: [], aim: Idle, start: "" }, released_at(884.0, 36.0), over_button, 0.0).model.aim == Idle
 
 aiming : Model
@@ -240,11 +246,11 @@ cube_hit = {
 	distance: 4.0,
 }
 
-# The step after a Raycast Tells pick with the id it hit, and Logs it.
-expect step(aiming, Input.empty, { ..QueryResults.empty, rays: [cube_hit] }, 0.0).commands == [Port.tell("pick", "1"), Log("picked 1")]
+## The step after the rays Tells pick and mesh with the ids they hit.
+expect step(aiming, Input.empty, { ..QueryResults.empty, rays: [cube_hit], draw_rays: [cube_hit] }, 0.0).commands == [Port.tell("pick", "1"), Log("picked 1"), Port.tell("mesh", "1")]
 
-# The step after a Raycast that hit nothing Tells pick none.
-expect step(aiming, Input.empty, QueryResults.empty, 0.0).commands == [Port.tell("pick", "none"), Log("picked none")]
+## The step after two rays that hit nothing Tells none.
+expect step(aiming, Input.empty, QueryResults.empty, 0.0).commands == [Port.tell("pick", "none"), Log("picked none"), Port.tell("mesh", "none")]
 
 idle : Model
 idle = { heard: ["last"], aim: Idle, start: "[]" }

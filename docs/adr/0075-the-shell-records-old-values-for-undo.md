@@ -3,6 +3,8 @@
 Status: accepted, 2026-12-30. For tvo3tuhb. Builds on
 [ADR 0066](0066-mods-preserve-unique-ownership-of-shared-application-state.md)
 and [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md).
+Extended for ahwfdp1z: `AddNodes` and `DeleteNode` have an undo too. Extended for
+qegeewff: so does `MoveNode`.
 
 ## Context
 
@@ -19,6 +21,15 @@ only setter, and asks that history does not keep whole Prefabs.
   was there, also when a reload changed the value meanwhile.
 - `SetName`, `SetPosition`, `SetRotation` and `SetScale` have an undo, because
   they change the Prefab. `Select` and `SetTheme` do not.
+- `AddNodes` and `DeleteNode` have an undo too. The history keeps the Path of an
+  added node, and the whole Branch of a deleted one: the node, all under it and
+  its place in the parent. So an undo gives the same ids back.
+- `MoveNode` has an undo. The history keeps the old parent, the place in it and
+  the old local Pose. An undo writes these numbers back and calculates nothing, so
+  the file gets its old text. The selection follows the node.
+- The parts of an edit have an order, because one can need another. An undo goes
+  through them from the last to the first.
+- An undo or a redo that gives nodes back selects them.
 - A Command that changes nothing makes no edit and keeps the redo. A gesture
   that ends at its first values makes none either.
 - The app tells the Shell if a step goes on with the gesture of the step before.
@@ -28,8 +39,9 @@ only setter, and asks that history does not keep whole Prefabs.
   and a recorded undo would have an undo of its own.
 - A save does not touch the history. The unsaved mark compares with the file, so
   it follows an undo without a rule of its own.
-- A reload drops the old values of a Group that is gone and gives its name to
-  the app, which shows it.
+- A reload drops the old values of a node that is gone and gives its name to
+  the app, which shows it. It tries each undo and each redo on the new file in
+  order, so a deleted Branch whose parent is gone has no undo either.
 - The parent of an open source is its whole Shell, so its history waits with it.
 
 ## Considered options
@@ -45,8 +57,9 @@ only setter, and asks that history does not keep whole Prefabs.
 ## Consequences
 
 - A new Command that changes the Prefab must add its old value to
-  `editor/History.roc`. A Command that adds or removes a Group also needs an
-  order in the list, because its old values are not independent.
+  `editor/History.roc`. `MoveNode` changes Paths, but the older edits keep the
+  old ones. Undo goes from the last edit to the first, so each edit finds the
+  Paths of its own time.
 - The history has no limit. It ends with the session.
 - With 100,000 Groups, a step with one selection and one move made 12 Roc allocations
   instead of 10 and took 6 microseconds instead of 5 (`--opt=speed`, Headless,

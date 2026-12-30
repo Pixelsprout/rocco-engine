@@ -138,6 +138,7 @@ Fake_Game :: struct {
 	pressed_len:      int,
 	mouse:            [2]f32,
 	window:           [2]f32,
+	close_asked:      bool,
 	gamepads:         [GAMEPAD_SLOTS]Fake_Gamepad,
 	gamepads_len:     int,
 	pointer:          Fake_Pointer,
@@ -145,6 +146,8 @@ Fake_Game :: struct {
 	contacts_len:     int,
 	rays:             [FAKE_RAYS_MAX]Ray_Hit,
 	rays_len:         int,
+	draw_rays:        [FAKE_RAYS_MAX]Ray_Hit,
+	draw_rays_len:    int,
 	overlaps:         [FAKE_OVERLAPS_MAX]Overlap_Hit,
 	overlaps_len:     int,
 	ports:            [FAKE_PORTS_MAX]Fake_Port,
@@ -179,6 +182,7 @@ Fake_Game :: struct {
 	lights:           []Light,
 	speakers:         []Speaker,
 	cursor:           Cursor,
+	holds_close:      bool,
 	environment:      Environment,
 	commands_out:     int,
 	next_commands:    []Command,
@@ -190,6 +194,7 @@ Fake_Game :: struct {
 	loaded_manifest:  []Manifest_Line,
 	loaded_durations: []f32,
 	loaded_sizes:     []Manifest_Size,
+	loaded_bounds:    []Manifest_Bounds,
 	loaded_contents:  []Manifest_Content_Tag,
 	// The nodes of each Prefab entry; nil for every other entry.
 	loaded_prefabs:   [][]Fake_Prefab_Node,
@@ -222,7 +227,8 @@ Fake_Game :: struct {
 Fake_Save :: struct {
 	prefab: string,
 	failed: Maybe(Prefab_Save_Failure_Tag),
-	group:  u64,
+	node:   u64,
+	parent: u64,
 	reason: string,
 }
 
@@ -328,6 +334,7 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	g_fake.pressed_len = copy(g_fake.pressed[:], input.pressed.elements[:input.pressed.length])
 	g_fake.mouse = {input.mouse.dx, input.mouse.dy}
 	g_fake.window = {input.window.width, input.window.height}
+	g_fake.close_asked = input.close_asked
 	g_fake.gamepads_len = int(input.gamepads.length)
 	for pad, i in input.gamepads.elements[:input.gamepads.length] {
 		fake := &g_fake.gamepads[i]
@@ -428,8 +435,15 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 		if save.result.tag == .Saved { continue }
 		fake.failed = failed.tag
 		#partial switch failed.tag {
-		case .UnknownGroup: fake.group = failed.payload.unknown_group
-		case .NotFinite: fake.group = failed.payload.not_finite
+		case .UnknownNode: fake.node = failed.payload.unknown_node
+		case .NotFinite: fake.node = failed.payload.not_finite
+		case .DuplicateId: fake.node = failed.payload.duplicate_id
+		case .UnknownParent: fake.node, fake.parent = failed.payload.unknown_parent.id, failed.payload.unknown_parent.parent
+		case .NotGroup: fake.node, fake.parent = failed.payload.not_group.id, failed.payload.not_group.parent
+		case .IntoItself: fake.node, fake.parent = failed.payload.into_itself.id, failed.payload.into_itself.parent
+		case .ContainsItself:
+			fake.node = failed.payload.contains_itself.id
+			fake.reason = strings.clone(roc_str_string(&failed.payload.contains_itself.prefab), context.temp_allocator)
 		case .BadPrefab: fake.reason = strings.clone(roc_str_string(&failed.payload.bad_prefab), context.temp_allocator)
 		case .NotSupported: fake.reason = strings.clone(roc_str_string(&failed.payload.not_supported), context.temp_allocator)
 		case .WriteFailed: fake.reason = strings.clone(roc_str_string(&failed.payload.write_failed), context.temp_allocator)
@@ -438,6 +452,7 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 	roc_decref(input)
 	g_fake.contacts_len = copy(g_fake.contacts[:], results.contacts.elements[:results.contacts.length])
 	g_fake.rays_len = copy(g_fake.rays[:], results.rays.elements[:results.rays.length])
+	g_fake.draw_rays_len = copy(g_fake.draw_rays[:], results.draw_rays.elements[:results.draw_rays.length])
 	g_fake.overlaps_len = copy(g_fake.overlaps[:], results.overlaps.elements[:results.overlaps.length])
 	g_fake.ports_len = min(int(results.ports.length), FAKE_PORTS_MAX)
 	for &row, i in results.ports.elements[:g_fake.ports_len] {
@@ -478,6 +493,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 	g_fake.loaded_manifest = make([]Manifest_Line, manifest.length, context.temp_allocator)
 	g_fake.loaded_durations = make([]f32, manifest.length, context.temp_allocator)
 	g_fake.loaded_sizes = make([]Manifest_Size, manifest.length, context.temp_allocator)
+	g_fake.loaded_bounds = make([]Manifest_Bounds, manifest.length, context.temp_allocator)
 	g_fake.loaded_contents = make([]Manifest_Content_Tag, manifest.length, context.temp_allocator)
 	g_fake.loaded_prefabs = make([][]Fake_Prefab_Node, manifest.length, context.temp_allocator)
 	g_fake.loaded_heightfields = make([]Fake_Heightfield, manifest.length, context.temp_allocator)
@@ -488,6 +504,7 @@ fake_loaded :: proc(model: rawptr, pack: Roc_Str, manifest: Roc_List(Manifest_En
 		g_fake.loaded_manifest[i] = {mesh, entry.id}
 		g_fake.loaded_durations[i] = entry.duration
 		g_fake.loaded_sizes[i] = entry.size
+		g_fake.loaded_bounds[i] = entry.bounds
 		g_fake.loaded_contents[i] = entry.content.tag
 		if entry.content.tag == .Prefab {
 			g_fake.loaded_prefabs[i] = fake_prefab_nodes(entry.content.payload.prefab)
@@ -606,6 +623,7 @@ fake_view :: proc(model: rawptr) -> Scene {
 		camera = g_fake.camera,
 		nodes = roc_list_from_slice(nodes[:]),
 		cursor = g_fake.cursor,
+		holds_close = g_fake.holds_close,
 		environment = g_fake.environment,
 		queries = roc_list_from_slice(g_fake.queries),
 		ui = roc_list_from_slice(ui[:]),
@@ -1237,6 +1255,23 @@ test_loaded_lists_the_clips_of_each_skinned_mesh_with_ids_unique_across_the_pack
 }
 
 @(test)
+test_loaded_gives_the_box_of_each_mesh_and_of_the_nearest_mesh_of_a_lod_set :: proc(t: ^testing.T) {
+	dir := draw_ray_assets_dir(t)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir)
+	defer fake_seam_shutdown(&s)
+
+	fake_step_with(&s, fake_load("room", "mesh/triangle", "primitive/plane", "lod/triangle", "mesh/nope", "image/nope"))
+	triangle := Manifest_Bounds{min = {0, 0, 0}, max = {1, 1, 0}}
+	want := []Manifest_Bounds{triangle, {min = {-0.5, 0, -0.5}, max = {0.5, 0, 0.5}}, triangle, {}, {}}
+	testing.expectf(t, len(g_fake.loaded_bounds) >= len(want) && slice.equal(g_fake.loaded_bounds[:len(want)], want), "the bounds are %v", g_fake.loaded_bounds)
+}
+
+@(test)
 test_loaded_gets_every_asked_for_name_and_a_missing_or_broken_one_has_id_0 :: proc(t: ^testing.T) {
 	dir := fake_assets_dir(t)
 	defer os.remove_all(dir)
@@ -1828,36 +1863,36 @@ test_manifest_content_carries_every_prefab_kind_and_property :: proc(t: ^testing
 	testing.expect(t, slice.equal(well.properties, []string{"open", "count", "depth", "label", "offset", "paint", "ground"}))
 	if testing.expect_value(t, len(well.values), 7) {
 		v := well.values
-		testing.expect_value(t, v[0].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Bool)
+		testing.expect_value(t, v[0].value.tag, Prefab_Property_Entry_Tag.Bool)
 		testing.expect_value(t, v[0].value.payload.bool, true)
-		testing.expect_value(t, v[1].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.I64)
+		testing.expect_value(t, v[1].value.tag, Prefab_Property_Entry_Tag.I64)
 		testing.expect_value(t, v[1].value.payload.i64, -9007199254740993)
-		testing.expect_value(t, v[2].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.F32)
+		testing.expect_value(t, v[2].value.tag, Prefab_Property_Entry_Tag.F32)
 		testing.expect_value(t, v[2].value.payload.f32, 2.5)
-		testing.expect_value(t, v[3].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Str)
+		testing.expect_value(t, v[3].value.tag, Prefab_Property_Entry_Tag.Str)
 		testing.expect_value(t, v[3].text, "a label longer than twenty-three bytes")
-		testing.expect_value(t, v[4].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Vec3)
+		testing.expect_value(t, v[4].value.tag, Prefab_Property_Entry_Tag.Vec3)
 		testing.expect_value(t, v[4].value.payload.vec3, Vec3{1, 2, 3})
-		testing.expect_value(t, v[5].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Rgba)
+		testing.expect_value(t, v[5].value.tag, Prefab_Property_Entry_Tag.Rgba)
 		testing.expect_value(t, v[5].value.payload.rgba, Rgba{r = 0.1, g = 0.2, b = 0.3, a = 0.4})
-		testing.expect_value(t, v[6].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Asset)
+		testing.expect_value(t, v[6].value.tag, Prefab_Property_Entry_Tag.Asset)
 		testing.expect_value(t, v[6].text, "heightfield/world")
 	}
 
 	sky := nodes[1].kind_value
 	testing.expect_value(t, sky.tag, Prefab_Kind_Tag.Light)
-	testing.expect_value(t, sky.payload.light.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Ambient)
+	testing.expect_value(t, sky.payload.light.tag, Prefab_Light_Tag.Ambient)
 	testing.expect_value(t, sky.payload.light.payload.ambient, Rgb{r = 0.2, g = 0.3, b = 0.4})
 
 	sun := nodes[2].kind_value.payload.light
-	testing.expect_value(t, sun.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Directional)
+	testing.expect_value(t, sun.tag, Prefab_Light_Tag.Directional)
 	testing.expect_value(t, sun.payload.directional.dir, Vec3{0, -1, 0})
 	testing.expect_value(t, sun.payload.directional.color, Rgb{r = 3, g = 2, b = 1})
 	testing.expect_value(t, sun.payload.directional.shadow, true)
 
 	lamp := nodes[3]
 	point := lamp.kind_value.payload.light
-	testing.expect_value(t, point.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Point)
+	testing.expect_value(t, point.tag, Prefab_Light_Tag.Point)
 	testing.expect_value(t, point.payload.point.color, Rgb{r = 2, g = 1, b = 0.5})
 	testing.expect_value(t, point.payload.point.range, 6)
 	testing.expect_value(t, point.payload.point.pos, Vec3{})

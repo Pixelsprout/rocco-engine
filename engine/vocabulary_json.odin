@@ -116,8 +116,8 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		json_key(b, "SavePrefab", first = true)
 		json_key(b, "prefab", first = true)
 		json_write_roc_str(b, &save.prefab)
-		json_key(b, "groups")
-		json_write_list(b, save.groups, json_write_save_group)
+		json_key(b, "edits")
+		json_write_list(b, save.edits, json_write_save_edit)
 		strings.write_string(b, "}}")
 	case .Log:
 		strings.write_string(b, `{"Log":`)
@@ -153,31 +153,197 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 	}
 }
 
-json_write_save_group :: proc(b: ^strings.Builder, group: ^Save_Prefab_Group) {
+json_write_save_edit :: proc(b: ^strings.Builder, edit: ^Save_Prefab_Edit) {
+	switch edit.tag {
+	case .SetFields:
+		json_key(b, "SetFields", first = true)
+		json_write_save_fields(b, &edit.payload.set_fields)
+	case .AddNode:
+		add := &edit.payload.add_node
+		json_key(b, "AddNode", first = true)
+		json_key(b, "node", first = true)
+		json_write_save_node(b, &add.node)
+		json_write_save_spot(b, add.parent, add.place)
+	case .DeleteNode:
+		json_key(b, "DeleteNode", first = true)
+		strings.write_u64(b, edit.payload.delete_node)
+	case .MoveNode:
+		move := edit.payload.move_node
+		json_key(b, "MoveNode", first = true)
+		json_key(b, "id", first = true)
+		strings.write_u64(b, move.id)
+		json_write_save_spot(b, move.parent, move.place)
+	}
+	strings.write_byte(b, '}')
+}
+
+// Ends the object that holds the node or its id.
+json_write_save_spot :: proc(b: ^strings.Builder, parent: Save_Prefab_Parent, place: Save_Prefab_Place) {
+	json_key(b, "parent")
+	switch parent.tag {
+	case .TopLevel:
+		json_write_tag(b, parent.tag)
+	case .Under:
+		json_key(b, "Under", first = true)
+		strings.write_u64(b, parent.payload.under)
+		strings.write_byte(b, '}')
+	}
+	json_key(b, "place")
+	switch place.tag {
+	case .First, .Last:
+		json_write_tag(b, place.tag)
+	case .After:
+		json_key(b, "After", first = true)
+		strings.write_u64(b, place.payload.after)
+		strings.write_byte(b, '}')
+	}
+	strings.write_byte(b, '}')
+}
+
+json_write_save_node :: proc(b: ^strings.Builder, node: ^Save_Prefab_Node) {
 	json_key(b, "id", first = true)
-	strings.write_u64(b, group.id)
+	strings.write_u64(b, node.id)
 	json_key(b, "name")
-	switch group.name.tag {
+	json_write_roc_str(b, &node.name)
+	json_key(b, "tags")
+	json_write_list(b, node.tags, json_write_roc_str)
+	json_key(b, "properties")
+	json_write_list(b, node.properties, json_write_prefab_property)
+	json_key(b, "pos")
+	json_write_vec3(b, node.pos)
+	json_key(b, "rot")
+	json_write_quat(b, node.rot)
+	json_key(b, "scale")
+	json_write_vec3(b, node.scale)
+	json_key(b, "kind")
+	json_write_prefab_kind(b, &node.kind)
+	strings.write_byte(b, '}')
+}
+
+json_write_prefab_property :: proc(b: ^strings.Builder, property: ^Prefab_Property_Entry) {
+	json_key(b, "name", first = true)
+	json_write_roc_str(b, &property.name)
+	json_key(b, "value")
+	value := &property.value
+	switch value.tag {
+	case .Bool:
+		json_key(b, "Bool", first = true)
+		strings.write_string(b, "true" if value.payload.bool else "false")
+	case .I64:
+		json_key(b, "I64", first = true)
+		strings.write_i64(b, value.payload.i64)
+	case .F32:
+		json_key(b, "F32", first = true)
+		json_write_f32(b, value.payload.f32)
+	case .Str:
+		json_key(b, "Str", first = true)
+		json_write_roc_str(b, &value.payload.str)
+	case .Vec3:
+		json_key(b, "Vec3", first = true)
+		json_write_vec3(b, value.payload.vec3)
+	case .Rgba:
+		json_key(b, "Rgba", first = true)
+		json_write_rgba(b, value.payload.rgba)
+	case .Asset:
+		json_key(b, "Asset", first = true)
+		json_write_roc_str(b, &value.payload.asset)
+	}
+	strings.write_string(b, "}}")
+}
+
+json_write_prefab_kind :: proc(b: ^strings.Builder, kind: ^Prefab_Kind) {
+	look :: proc(b: ^strings.Builder, tint, glow: Rgb, casts_shadow: bool) {
+		json_key(b, "tint")
+		json_write_rgb(b, tint)
+		json_key(b, "glow")
+		json_write_rgb(b, glow)
+		json_key(b, "casts_shadow")
+		strings.write_string(b, "true}" if casts_shadow else "false}")
+	}
+	switch kind.tag {
+	case .Group, .Marker:
+		json_write_tag(b, kind.tag)
+		return
+	case .Prefab:
+		json_key(b, "Prefab", first = true)
+		json_write_roc_str(b, &kind.payload.prefab)
+	case .Scatter:
+		k := &kind.payload.scatter
+		json_key(b, "Scatter", first = true)
+		json_key(b, "scatter", first = true)
+		json_write_roc_str(b, &k.scatter)
+		look(b, k.tint, k.glow, k.casts_shadow)
+	case .Draw:
+		k := &kind.payload.draw
+		json_key(b, "Draw", first = true)
+		json_key(b, "mesh", first = true)
+		json_write_roc_str(b, &k.mesh)
+		look(b, k.tint, k.glow, k.casts_shadow)
+	case .Light:
+		json_key(b, "Light", first = true)
+		json_write_light(b, &kind.payload.light)
+	case .Collider:
+		shape := &kind.payload.collider
+		json_key(b, "Collider", first = true)
+		switch shape.tag {
+		case .Box:
+			json_key(b, "Box", first = true)
+			json_write_vec3(b, shape.payload.box)
+		case .Sphere:
+			json_key(b, "Sphere", first = true)
+			json_write_f32(b, shape.payload.sphere)
+		case .Capsule:
+			json_key(b, "Capsule", first = true)
+			json_key(b, "radius", first = true)
+			json_write_f32(b, shape.payload.capsule.radius)
+			json_key(b, "half_height")
+			json_write_f32(b, shape.payload.capsule.half_height)
+			strings.write_byte(b, '}')
+		}
+		strings.write_byte(b, '}')
+	case .Speaker:
+		k := &kind.payload.speaker
+		json_key(b, "Speaker", first = true)
+		json_key(b, "sound", first = true)
+		json_write_roc_str(b, &k.sound)
+		json_key(b, "gain")
+		json_write_f32(b, k.gain)
+		json_key(b, "pitch")
+		json_write_f32(b, k.pitch)
+		json_key(b, "range")
+		json_write_f32(b, k.range)
+		json_key(b, "repeat")
+		json_write_tag(b, k.repeat)
+		strings.write_byte(b, '}')
+	}
+	strings.write_byte(b, '}')
+}
+
+json_write_save_fields :: proc(b: ^strings.Builder, fields: ^Save_Prefab_Fields) {
+	json_key(b, "id", first = true)
+	strings.write_u64(b, fields.id)
+	json_key(b, "name")
+	switch fields.name.tag {
 	case .Keep:
-		json_write_tag(b, group.name.tag)
+		json_write_tag(b, fields.name.tag)
 	case .Set:
 		json_key(b, "Set", first = true)
-		json_write_roc_str(b, &group.name.payload.set)
+		json_write_roc_str(b, &fields.name.payload.set)
 		strings.write_byte(b, '}')
 	}
 	json_key(b, "pos")
-	json_write_save_vec3(b, group.pos)
+	json_write_save_vec3(b, fields.pos)
 	json_key(b, "rot")
-	switch group.rot.tag {
+	switch fields.rot.tag {
 	case .Keep:
-		json_write_tag(b, group.rot.tag)
+		json_write_tag(b, fields.rot.tag)
 	case .Set:
 		json_key(b, "Set", first = true)
-		json_write_quat(b, group.rot.payload.set)
+		json_write_quat(b, fields.rot.payload.set)
 		strings.write_byte(b, '}')
 	}
 	json_key(b, "scale")
-	json_write_save_vec3(b, group.scale)
+	json_write_save_vec3(b, fields.scale)
 	strings.write_byte(b, '}')
 }
 
@@ -210,6 +376,8 @@ json_write_scene :: proc(b: ^strings.Builder, scene: ^Scene) {
 	json_write_list(b, scene.nodes, json_write_node)
 	json_key(b, "cursor")
 	json_write_tag(b, scene.cursor)
+	json_key(b, "holds_close")
+	strings.write_string(b, "true" if scene.holds_close else "false")
 	json_key(b, "environment")
 	json_write_environment(b, &scene.environment)
 	json_key(b, "shadow")
@@ -326,6 +494,8 @@ json_write_query_results :: proc(b: ^strings.Builder, results: ^Query_Results) {
 	json_write_list(b, results.rays, json_write_ray_hit)
 	json_key(b, "overlaps")
 	json_write_list(b, results.overlaps, json_write_overlap_hit)
+	json_key(b, "draw_rays")
+	json_write_list(b, results.draw_rays, json_write_ray_hit)
 	json_key(b, "ports")
 	json_write_list(b, results.ports, json_write_port_message)
 	json_key(b, "ui")
@@ -595,21 +765,11 @@ json_write_query :: proc(b: ^strings.Builder, query: ^Query) {
 		json_key(b, "Listen", first = true)
 		json_write_roc_str(b, &query.payload.listen)
 	case .Raycast:
-		ray := &query.payload.raycast
 		json_key(b, "Raycast", first = true)
-		json_key(b, "owner", first = true)
-		strings.write_u64(b, ray.owner)
-		json_key(b, "slot")
-		strings.write_u64(b, u64(ray.slot))
-		json_key(b, "origin")
-		json_write_vec3(b, ray.origin)
-		json_key(b, "dir")
-		json_write_vec3(b, ray.dir)
-		json_key(b, "max_distance")
-		json_write_f32(b, ray.max_distance)
-		json_key(b, "exclude")
-		json_write_ids(b, ray.exclude)
-		strings.write_byte(b, '}')
+		json_write_ray(b, &query.payload.raycast)
+	case .DrawRay:
+		json_key(b, "DrawRay", first = true)
+		json_write_ray(b, &query.payload.draw_ray)
 	case .Overlap:
 		overlap := &query.payload.overlap
 		json_key(b, "Overlap", first = true)
@@ -633,6 +793,22 @@ json_write_query :: proc(b: ^strings.Builder, query: ^Query) {
 		json_write_ids(b, overlap.exclude)
 		strings.write_byte(b, '}')
 	}
+	strings.write_byte(b, '}')
+}
+
+json_write_ray :: proc(b: ^strings.Builder, ray: ^Query_Raycast) {
+	json_key(b, "owner", first = true)
+	strings.write_u64(b, ray.owner)
+	json_key(b, "slot")
+	strings.write_u64(b, u64(ray.slot))
+	json_key(b, "origin")
+	json_write_vec3(b, ray.origin)
+	json_key(b, "dir")
+	json_write_vec3(b, ray.dir)
+	json_key(b, "max_distance")
+	json_write_f32(b, ray.max_distance)
+	json_key(b, "exclude")
+	json_write_ids(b, ray.exclude)
 	strings.write_byte(b, '}')
 }
 

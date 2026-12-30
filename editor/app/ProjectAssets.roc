@@ -1,5 +1,6 @@
 import editor.Editor
 import pf.Config
+import pf.ManifestEntry
 import pf.Prefab
 import pf.Vocabulary exposing [Manifest, PrefabNode]
 
@@ -85,12 +86,9 @@ node = |use| {
 
 entry : Str, [Plain, Nodes(List(PrefabNode))] -> _
 entry = |name, content| {
+	..ManifestEntry.empty,
 	name,
 	id: 7.U32,
-	clips: [],
-	scatters: [],
-	size: { w: 0, h: 0 },
-	duration: 0.0,
 	content: match content {
 		Plain => Plain
 		Nodes(nodes) => Prefab(nodes)

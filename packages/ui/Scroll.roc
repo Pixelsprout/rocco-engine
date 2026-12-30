@@ -94,6 +94,11 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 	is_long : Scroll -> Bool
 	is_long = |scroll| scroll.content > scroll.seen
 
+	## The height of the content that the next view draws. Give it before a `reveal`
+	## of a part that no view had yet. It changes nothing before the first size arrives.
+	with_content : Scroll, F32 -> Scroll
+	with_content = |scroll, content| if (scroll.seen == 0.0) scroll else { ..scroll, content }
+
 	## Scrolls just far enough to show the part of the content from `top` to
 	## `top + height`. A part that shows already moves nothing.
 	reveal : Scroll, { top : F32, height : F32 } -> Scroll
@@ -101,6 +106,11 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 		{ max, .. } = bar(scroll)
 		{ ..scroll, offset: scroll.offset.max(top + height - scroll.seen).min(top).max(0.0).min(max) }
 	}
+
+	## Scrolls down by `pixels`, or up for a number below 0, and stops at the ends
+	## of the content.
+	moved_by : Scroll, F32 -> Scroll
+	moved_by = |scroll, pixels| { ..scroll, offset: (scroll.offset + pixels).max(0.0).min(bar(scroll).max) }
 
 	## True while the view sticks to the bottom.
 	is_stuck : Scroll -> Bool

@@ -10,6 +10,7 @@ import pf.Environment
 import pf.Debug
 import pf.Shadow
 import pf.Launch
+import pf.ManifestEntry
 import pf.Material
 import pf.Pose
 import pf.Prefab
@@ -87,6 +88,7 @@ view = |m| {
 		OnePrefab => [sun, Prefab({ id: 1, prefab: m.grid, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: [] })]
 	},
 	cursor: Free,
+	holds_close: False,
 	environment: Environment.default,
 	shadow: Shadow.default,
 	debug: Debug.off,
@@ -162,7 +164,7 @@ cube_node = |{ path, x }| {
 # prefab/grid-1500 cut down to one block of two cubes, placed at x = 5.
 fake_manifest : Manifest
 fake_manifest = [
-	{ name: "prefab/grid-1500", id: 31, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Prefab([{ ..cube_node({ path: [1], x: 0.0 }), name: "block 0", pos: { x: 5.0, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.0 }, kind: Prefab("prefab/block") }]) },
-	{ name: "prefab/block", id: 32, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Prefab([cube_node({ path: [7], x: 0.2 }), cube_node({ path: [8], x: 0.6 })]) },
-	{ name: "primitive/cube", id: Mesh.primitive(Cube), duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain },
+	{ ..ManifestEntry.empty, name: "prefab/grid-1500", id: 31, content: Prefab([{ ..cube_node({ path: [1], x: 0.0 }), name: "block 0", pos: { x: 5.0, y: 0.0, z: 0.0 }, scale: { x: 1.0, y: 1.0, z: 1.0 }, kind: Prefab("prefab/block") }]) },
+	{ ..ManifestEntry.empty, name: "prefab/block", id: 32, content: Prefab([cube_node({ path: [7], x: 0.2 }), cube_node({ path: [8], x: 0.6 })]) },
+	{ ..ManifestEntry.empty, name: "primitive/cube", id: Mesh.primitive(Cube) },
 ]

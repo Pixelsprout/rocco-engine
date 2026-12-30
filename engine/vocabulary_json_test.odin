@@ -112,17 +112,58 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	groups := []Save_Prefab_Group{{id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}, {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}}
+	edits := []Save_Prefab_Edit {
+		{tag = .SetFields, payload = {set_fields = {id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}}},
+		{tag = .SetFields, payload = {set_fields = {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}}},
+	}
 	command := Command {
 		tag = .SavePrefab,
-		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), groups = roc_list_from_slice(groups)}},
+		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), edits = roc_list_from_slice(edits)}},
 	}
 	defer roc_decref(command)
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_command(&b, &command)
 
-	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","groups":[{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"},{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}]}}`)
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"SetFields":{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}},{"SetFields":{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}}]}}`)
+}
+
+@(test)
+test_json_writes_the_edits_of_a_save_that_add_delete_and_move :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	properties := []Prefab_Property_Entry {
+		{name = roc_str_from_slice("open"), value = {tag = .Bool, payload = {bool = true}}},
+		{name = roc_str_from_slice("mesh"), value = {tag = .Asset, payload = {asset = roc_str_from_slice("mesh/z")}}},
+	}
+	draw := Save_Prefab_Node {
+		id = 7,
+		name = roc_str_from_slice("Barrel"),
+		tags = roc_list_from_slice([]Roc_Str{roc_str_from_slice("wood")}),
+		properties = roc_list_from_slice(properties),
+		pos = {x = 1},
+		rot = {w = 1},
+		scale = {1, 1, 1},
+		kind = {tag = .Draw, payload = {draw = {mesh = roc_str_from_slice("mesh/z"), tint = {1, 1, 1}, casts_shadow = true}}},
+	}
+	sphere := Save_Prefab_Node{id = 8, kind = {tag = .Collider, payload = {collider = {tag = .Sphere, payload = {sphere = 2}}}}}
+	edits := []Save_Prefab_Edit {
+		{tag = .AddNode, payload = {add_node = {node = draw, parent = {tag = .Under, payload = {under = 5}}, place = {tag = .After, payload = {after = 6}}}}},
+		{tag = .AddNode, payload = {add_node = {node = sphere, parent = {tag = .TopLevel}, place = {tag = .First}}}},
+		{tag = .DeleteNode, payload = {delete_node = 9}},
+		{tag = .MoveNode, payload = {move_node = {id = 7, parent = {tag = .TopLevel}, place = {tag = .Last}}}},
+	}
+	command := Command {
+		tag = .SavePrefab,
+		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), edits = roc_list_from_slice(edits)}},
+	}
+	defer roc_decref(command)
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_command(&b, &command)
+
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"AddNode":{"node":{"id":7,"name":"Barrel","tags":["wood"],"properties":[{"name":"open","value":{"Bool":true}},{"name":"mesh","value":{"Asset":"mesh/z"}}],"pos":{"x":1,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":1},"scale":{"x":1,"y":1,"z":1},"kind":{"Draw":{"mesh":"mesh/z","tint":{"r":1,"g":1,"b":1},"glow":{"r":0,"g":0,"b":0},"casts_shadow":true}}},"parent":{"Under":5},"place":{"After":6}}},{"AddNode":{"node":{"id":8,"name":"","tags":[],"properties":[],"pos":{"x":0,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":0},"scale":{"x":0,"y":0,"z":0},"kind":{"Collider":{"Sphere":2}}},"parent":"TopLevel","place":"First"}},{"DeleteNode":9},{"MoveNode":{"id":7,"parent":"TopLevel","place":"Last"}}]}}`)
 }
 
 @(test)
@@ -182,6 +223,7 @@ test_json_write_query_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		test_ray(1, 2, {0, 0, 0}, {1, 0, 0}, 10, exclude = []u64{3, 4}),
 		test_overlap_box(1, 3, {0, 0, 0}, {1, 1, 1}),
 		test_overlap_sphere(1, 4, {0, 1, 0}, 2, exclude = []u64{5}),
+		{tag = .DrawRay, payload = {draw_ray = {owner = 1, slot = 5, dir = {y = 1}, max_distance = 9}}},
 	}
 	b := strings.builder_make(context.temp_allocator)
 
@@ -193,7 +235,8 @@ test_json_write_query_uses_the_vocabulary_tags :: proc(t: ^testing.T) {
 		`[{"ContactsOf":7},` +
 		`{"Raycast":{"owner":1,"slot":2,"origin":{"x":0,"y":0,"z":0},"dir":{"x":1,"y":0,"z":0},"max_distance":10,"exclude":[3,4]}},` +
 		`{"Overlap":{"owner":1,"slot":3,"shape":{"Box":{"x":1,"y":1,"z":1}},"pos":{"x":0,"y":0,"z":0},"exclude":[]}},` +
-		`{"Overlap":{"owner":1,"slot":4,"shape":{"Sphere":2},"pos":{"x":0,"y":1,"z":0},"exclude":[5]}}]`,
+		`{"Overlap":{"owner":1,"slot":4,"shape":{"Sphere":2},"pos":{"x":0,"y":1,"z":0},"exclude":[5]}},` +
+		`{"DrawRay":{"owner":1,"slot":5,"origin":{"x":0,"y":0,"z":0},"dir":{"x":0,"y":1,"z":0},"max_distance":9,"exclude":[]}}]`,
 	)
 }
 
@@ -280,6 +323,7 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		camera = {eye = {0, 2, 5}, up = {0, 1, 0}, fov_y = 1},
 		nodes  = json_test_list(nodes),
 		cursor = .Locked,
+		holds_close = true,
 		debug = {
 			lines = json_test_list([]Debug_Line{{from = {1, 2, 3}, to = {4, 5, 6}, color = {r = 2, g = 0.5, a = 1}, depth = .Tested}, {to = {0, 1, 0}, depth = .OnTop}}),
 			texts = json_test_list([]Debug_Text{{str = roc_str_from_slice(`door "A"`), pos = {0, 2, 0}, size = 14, color = {r = 1, a = 0.5}}}),
@@ -307,7 +351,7 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		`"start_colour":{"r":1,"g":1,"b":1,"a":0.5},"end_colour":{"r":0,"g":0,"b":0,"a":0},"image":0,"blend":"Add"}}]}},` +
 		`{"Collider":{"id":2,"pos":{"x":1,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":1},"shape":{"Sphere":0.5}}},` +
 		`{"Speaker":{"id":9,"sound":2,"gain":0.5,"pitch":1,"at":"Here","repeat":"Once"}}],` +
-		`"cursor":"Locked","environment":{"sky":2,"sky_blend":{"to":3,"amount":0.5},"clear":{"r":0.25,"g":0.5,"b":1},"tone_map":"Neutral","exposure":2,` +
+		`"cursor":"Locked","holds_close":true,"environment":{"sky":2,"sky_blend":{"to":3,"amount":0.5},"clear":{"r":0.25,"g":0.5,"b":1},"tone_map":"Neutral","exposure":2,` +
 		`"fog":{"color":{"r":0.5,"g":0,"b":0},"start":1,"end":8,"amount":0.75,"sky":0.25},"bloom":{"strength":0.5,"threshold":1,"knee":0.25}},` +
 		`"shadow":{"distance":0,"normal_bias":0,"depth_bias":0,"distribution":0,"blend":0,"filter":"Hard"},"ui":[],"queries":[],` +
 		`"debug":{"lines":[{"from":{"x":1,"y":2,"z":3},"to":{"x":4,"y":5,"z":6},"color":{"r":2,"g":0.5,"b":0,"a":1},"depth":"Tested"},` +
@@ -325,10 +369,12 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 	contacts := []Contact{{a = 1, b = 2, normal = {1, 0, 0}, depth = 0.5}}
 	rays := []Ray_Hit{{owner = 1, slot = 2, id = 3, point = {1, 2, 3}, normal = {0, 1, 0}, distance = 4}}
 	overlaps := []Overlap_Hit{{owner = 1, slot = 3, id = 2}}
+	draw_rays := []Ray_Hit{{owner = 1, slot = 4, id = 9, point = {0, 0, 1}, normal = {0, 0, 1}, distance = 2}}
 	results := Query_Results {
 		contacts = json_test_list(contacts),
 		rays     = json_test_list(rays),
 		overlaps = json_test_list(overlaps),
+		draw_rays = json_test_list(draw_rays),
 	}
 	b := strings.builder_make(context.temp_allocator)
 
@@ -339,7 +385,8 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 		&b,
 		`{"contacts":[{"a":1,"b":2,"normal":{"x":1,"y":0,"z":0},"depth":0.5}],` +
 		`"rays":[{"owner":1,"slot":2,"id":3,"point":{"x":1,"y":2,"z":3},"normal":{"x":0,"y":1,"z":0},"distance":4}],` +
-		`"overlaps":[{"owner":1,"slot":3,"id":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
+		`"overlaps":[{"owner":1,"slot":3,"id":2}],` +
+		`"draw_rays":[{"owner":1,"slot":4,"id":9,"point":{"x":0,"y":0,"z":1},"normal":{"x":0,"y":0,"z":1},"distance":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
 	)
 }
 

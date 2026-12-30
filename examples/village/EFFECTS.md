@@ -47,12 +47,14 @@ These behaviours follow the existing Emitter contract.
 
 ## Smoke and dust
 
-The smoke Emitter uses the `HouseA/Prop_Chimney2` node of `prefab/house_a`.
+The smoke rises from the `HouseA/Prop_Chimney2` node of `prefab/house_a`.
+Each placed `prefab/house_a` has a smoke Emitter of its own, so a second HouseA smokes too.
+HouseC's chimney gives no smoke.
 The source mesh root is below its mouth.
 The brick mouth corners lie at local Y 3.0.
 The stone rim reaches local Y 3.177875.
 The Emitter uses local `(0, 3.20, 0)` after the placement rotation and scale.
-Its world position is approximately `(-5.6, 8.6, 2.6)`.
+In the four-house village its world position is approximately `(-5.6, 8.6, 2.6)`.
 The source manifest records the inspected corners and cumulative transform.
 
 Smoke uses Alpha blending, five particles per second, and a seven-second lifetime.
@@ -130,7 +132,7 @@ Set each building Group's `selected` field from its existing selected Group ID.
 Keep the original Draw tint when constructing selected children.
 
 Set `Scene.post` to `Effects.post(settings, selected_group)`.
-Append `Effects.emitters(manifest, seed, settings)` to the root `Scene.nodes`.
+Append `Effects.emitters(manifest, seed, settings, chimneys)` to the root `Scene.nodes`.
 Add `Port.listen("effects")` to the existing queries.
 Keep UI in `Scene.ui`.
 The baseline integration includes an optional opaque controls panel for UI parity checks.

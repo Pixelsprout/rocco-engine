@@ -84,7 +84,7 @@ run! = |out, options| {
 	Village.require(placed.all(|draw| Village.int_at(draw, "mesh") ?? 0 != 0), "Every Draw must have a mesh")?
 	Village.require(!field.is_empty() and !field.any(casts_shadow), "Field Draws must not cast shadows")?
 	Village.require(source.all(casts_shadow), "Source Draws must cast shadows")?
-	Village.require(groups == [10, 20, 30, 40, 1, 2], "Groups ${Str.inspect(groups)}, not [10, 20, 30, 40, 1, 2]")?
+	Village.require(groups == Village.root_groups, "Groups ${Str.inspect(groups)}, not ${Str.inspect(Village.root_groups)}")?
 	Village.require(Village.prefabs(nodes).len() == 5, "The scene must place five Prefabs, which hold the six Colliders")?
 
 	Village.tell!(game, { port: "effects", message: "none" })?

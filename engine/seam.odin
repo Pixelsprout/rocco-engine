@@ -148,6 +148,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		mouse    = {dx = step_input.mouse.x, dy = step_input.mouse.y},
 		gamepads = seam_gamepads(step_input.gamepads),
 		window   = {width = step_input.window.x, height = step_input.window.y},
+		close_asked = step_input.close_asked,
 		pointer  = {
 			x = step_input.pointer.pos.x,
 			y = step_input.pointer.pos.y,
@@ -195,9 +196,10 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	answers := seam_query_search(s)
 	span = span_close(spans, .Queries, span)
 	s.results = {
-		contacts = roc_list_from_slice(answers.contacts),
-		rays     = roc_list_from_slice(answers.rays),
-		overlaps = roc_list_from_slice(answers.overlaps),
+		contacts  = roc_list_from_slice(answers.contacts),
+		rays      = roc_list_from_slice(answers.rays),
+		overlaps  = roc_list_from_slice(answers.overlaps),
+		draw_rays = roc_list_from_slice(answers.draw_rays),
 	}
 	span_close(spans, .Query_Results, span)
 
@@ -284,7 +286,9 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 		return {}
 	}
 	colliders := scene_colliders(seam_nodes(s), seam_meshes(s), context.temp_allocator)
-	return queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers := queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers.draw_rays = draw_rays_find(&s.search, s.packs, seam_nodes(s), s.curr.camera, queries)
+	return answers
 }
 
 // The host owns the commands list and frees it after running it, so every
@@ -531,53 +535,6 @@ seam_request :: proc(s: ^Seam, load: ^Load_Command) {
 	pack_request(s.packs, roc_str_string(&load.pack), assets)
 }
 
-@(private = "file")
-seam_save_vec3 :: proc(field: Save_Prefab_Vec3) -> Maybe([3]f32) {
-	return vec3_array(field.payload.set) if field.tag == .Set else nil
-}
-
-@(private = "file")
-seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
-	groups := save.groups.elements[:save.groups.length]
-	placements := make([]Prefab_Placement, len(groups), context.temp_allocator)
-	for g, i in groups {
-		p := Prefab_Placement{id = g.id, pos = seam_save_vec3(g.pos), scale = seam_save_vec3(g.scale)}
-		if g.name.tag == .Set {
-			p.name = roc_str_string(&groups[i].name.payload.set)
-		}
-		if g.rot.tag == .Set {
-			rot := g.rot.payload.set
-			p.rot = [4]f32{rot.x, rot.y, rot.z, rot.w}
-		}
-		placements[i] = p
-	}
-	name := roc_str_string(&save.prefab)
-	out := Prefab_Save{prefab = roc_str_from_slice(name), result = {tag = .Failed}}
-	failed := &out.result.payload.failed
-	switch err in prefab_save(s.packs, name, placements) {
-	case nil:
-		out.result.tag = .Saved
-	case Prefab_Save_Not_Loaded:
-		failed.tag = .NotLoaded
-	case Prefab_Save_Unknown_Group:
-		failed^ = {payload = {unknown_group = u64(err)}}
-		failed.tag = .UnknownGroup
-	case Prefab_Save_Not_Finite:
-		failed^ = {payload = {not_finite = u64(err)}}
-		failed.tag = .NotFinite
-	case Prefab_Save_Bad_Prefab:
-		failed^ = {payload = {bad_prefab = roc_str_from_slice(string(err))}}
-		failed.tag = .BadPrefab
-	case Prefab_Save_Not_Supported:
-		failed^ = {payload = {not_supported = roc_str_from_slice(string(err))}}
-		failed.tag = .NotSupported
-	case Prefab_Save_Write_Failed:
-		failed^ = {payload = {write_failed = roc_str_from_slice(string(err))}}
-		failed.tag = .WriteFailed
-	}
-	return out
-}
-
 // loaded consumes the box, the pack name and the manifest, as step does.
 @(private = "file")
 seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
@@ -585,7 +542,8 @@ seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
 	entries := make([]Manifest_Entry, len(lines), context.temp_allocator)
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)
-		entries[i] = {scatters = seam_chunk_scatters(s.packs, line), name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
+		box := pack_line_bounds(s.packs, line)
+		entries[i] = {scatters = seam_chunk_scatters(s.packs, line), name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, bounds = {min = seam_vec3(box.min), max = seam_vec3(box.max)}, content = {tag = .Plain}}
 		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
 			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
 			if world, is_world := pack_line_world(s.packs, line); is_world {
@@ -664,7 +622,7 @@ seam_heightfield_grid :: proc(field: ^Heightfield) -> Heightfield_Grid {
 }
 
 @(private = "file")
-seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_Arg2_Content_Prefab_Properties_Value) {
+seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Prefab_Property_Entry_Value) {
 	switch v in value {
 	case bool:
 		out = {tag = .Bool, payload = {bool = v}}
@@ -716,7 +674,7 @@ seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
 			out.payload.collider = {tag = .Capsule, payload = {capsule = {radius = c.radius, half_height = c.half_height}}}
 		}
 	case Prefab_File_Speaker:
-		repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
+		repeat: Prefab_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
 		out = {tag = .Speaker, payload = {speaker = {sound = roc_str_from_slice(k.sound), gain = k.gain, pitch = k.pitch, range = k.range, repeat = repeat}}}
 	case Prefab_File_Instance:
 		out = {tag = .Prefab, payload = {prefab = roc_str_from_slice(k.prefab)}}

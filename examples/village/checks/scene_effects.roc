@@ -404,15 +404,15 @@ check_effects! = |session, { report, movie }| {
 		],
 	)?
 	selected = scene!(bridge)?
-	group = nodes_of(selected).keep_oks(|node| node.get("Group")).find_first(|candidate| int_at(candidate, "id") == Ok(20))?
+	group = nodes_of(selected).keep_oks(|node| node.get("Group")).find_first(|candidate| int_at(candidate, "id") == Ok(Village.houses.b))?
 	children = group.get("children")?.items()?
-	ensure(group.get("selected") == Ok(JsonValue.Bool(Bool.True)) and children.len() > 1, "Group 20 must be selected with its children")?
+	ensure(group.get("selected") == Ok(JsonValue.Bool(Bool.True)) and children.len() > 1, "HouseB must be selected with its children")?
 	# The house Prefab is a child too, and a Prefab Node has no tint.
 	windows = children.keep_if(|child| child.get("Draw").is_ok())
 	ensure(!windows.is_empty() and windows.all(is_white_tint), "A selected Group keeps each window's white tint")?
 	send_all!(bridge, [Tell({ port: "view", message: "square" }), Step({})])?
 	outline_camera = scene!(bridge)?.get("camera")?
-	$report = put_all($report, [("selected_group", int(20)), ("selected_children", int(children.len()))])
+	$report = put_all($report, [("selected_group", JsonValue.Int(Village.houses.b)), ("selected_children", int(children.len()))])
 	$report = put_in($report, { group: "cameras", key: "outline", value: outline_camera })
 	$report = snap!(session, { report: $report, name: "visible" })?
 	send_all!(bridge, [Tell({ port: "effects", message: "through" }), Step({})])?
@@ -643,7 +643,7 @@ check_ready_scene = |nodes| {
 	ensure(field_count > 20000, "The scene must hold more than 20000 field Draws, not ${field_count.to_str()}")?
 	ensure(placed.all(|draw| (int_at(draw, "mesh") ?? 0) != 0), "Every Draw must have a mesh")?
 	groups = nodes.keep_oks(|node| node.get("Group")).map(|group| int_at(group, "id") ?? -1)
-	ensure(groups == [10, 20, 30, 40, 1, 2], "The root Groups must be 10, 20, 30, 40, 1, 2, not ${Str.inspect(groups)}")?
+	ensure(groups == Village.root_groups, "The root Groups must be ${Str.inspect(Village.root_groups)}, not ${Str.inspect(groups)}")?
 	prefabs = prefab_count(nodes)
 	ensure(prefabs == placed_prefabs, "The scene must place ${placed_prefabs.to_str()} Prefabs, not ${prefabs.to_str()}")?
 	emitters = Driver.scene_emitters(nodes)
@@ -1281,7 +1281,7 @@ expect {
 	emitter = |blend| JsonValue.Object([{ key: "Emitter", value: object([("image", JsonValue.Int(1)), ("blend", JsonValue.String(blend))]) }])
 	prefab = JsonValue.Object([{ key: "Prefab", value: object([]) }])
 	nodes = List.join([
-		[10, 20, 30, 40].map(|id| group(id, [prefab])),
+		Village.root_groups.take_first(4).map(|id| group(id, [prefab])),
 		[group(1, [])],
 		[group(2, List.join([sources.map(draw), field.map(draw)]))],
 		[prefab],

@@ -35,7 +35,8 @@ BridgeCheck := [].{
 		\\                        argument too many, and the Store keeps the good
 		\\                        one. The last makes a new project, which must
 		\\                        have the files of tools.roc project new, and
-		\\                        refuses a folder that has a file
+		\\                        refuses a folder that has a file. The closes of
+		\\                        the window ask only with an unsaved edit
 		\\  tutorial/03-moving    W moves Pip; the screenshot has the window size
 		\\  tutorial/08-sound     the Play of the blip, and the door's creak Speaker
 		\\  tutorial/09-gamepad   a pad's stick halfway up walks at half speed
@@ -176,7 +177,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 19
+protocol = 24
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -843,7 +844,8 @@ check_launcher! = |{ io, suffix, log_dir }, shot| {
 	wait_for_free_port!(io, port)?
 	check_relative_project!({ io, suffix, log_dir })?
 	check_project_starts!({ io, suffix, log_dir }, shot)?
-	check_new_project!({ io, suffix, log_dir }, shot)
+	check_new_project!({ io, suffix, log_dir }, shot)?
+	check_window_close!({ io, suffix, log_dir }, shot)
 }
 
 names_in! = |folder| Ok(Path.list!(path_of(folder))?.map(|path| path.filename().map_ok(Path.display) ?? ""))
@@ -935,6 +937,89 @@ check_project_starts! = |{ io, suffix, log_dir }, shot| {
 		args: ["${games}/yard", "prefab/tree", "prefab/yard"],
 		drive!: |_, texts| check!(shows(texts, "takes two arguments") and shows(texts, "Open project") and !shows(texts, "PREFABS"), "starts: a refused start opens the launcher: ${texts}"),
 	})
+}
+
+# Closes the window of the Editor in three runs: with nothing unsaved, and with an
+# unsaved name that it drops, cannot save and saves.
+check_window_close! = |{ io, suffix, log_dir }, shot| {
+	project = "${log_dir}/close-project"
+	prefabs = "${project}/assets/prefabs"
+	Path.create_all!(path_of(project))?
+	Path.copy_dir!(path_of("examples/prefabs/assets"), path_of("${project}/assets"))?
+	tap! = |bridge, key| send!(bridge, Step({ tap: [key] }))
+	texts! = |bridge| Ok(Str.join_with(ui_strings(widgets_ui!(bridge)?), " | "))
+	shows! = |bridge, { words, what }| {
+		texts = texts!(bridge)?
+		check!(shows(texts, words), "close: ${what}: ${texts}")
+	}
+	close! = |bridge, { is_held, what }| {
+		reply = send!(bridge, Close)?
+		check!(Checks.field(reply, ["held"])? == JsonValue.Bool(is_held), "close: ${what}: ${reply.to_compact_str()}")
+	}
+	# The name of the first Group of the yard is unsaved, and a close asks.
+	ask! = |bridge| {
+		for key in ["Tab", "Tab", "Tab", "Tab", "Down", "Tab"] {
+			_ = tap!(bridge, key)?
+		}
+		_ = send!(bridge, Step({ text: "Grove" }))?
+		_ = tap!(bridge, "Enter")?
+		shows!(bridge, { words: "Unsaved", what: "a new name of a Group is unsaved" })?
+		close!(bridge, { is_held: True, what: "an unsaved edit holds the close" })?
+		_ = send!(bridge, Step({}))?
+		shows!(bridge, { words: "The window closes. | Save and close | Drop the edits | Stay", what: "the Editor asks" })
+	}
+	quits! = |reply, what| {
+		commands = commands_of(reply)?
+		check!(commands.contains(JsonValue.String("Quit")), "close: ${what} quits: ${list_text(commands)}")
+	}
+	run! = |{ name, drive! }| Checks.run!(
+		io,
+		{
+			label: "the Editor closes its window with ${name}",
+			binary: "editor/app/editor${suffix}",
+			dir: "editor/app",
+			args: [project, "prefab/yard"],
+			env: [{ name: "ROCCO_STORE", value: "${log_dir}/close-store" }],
+			log: "${log_dir}/close.log",
+			drive!: |bridge| {
+				_ = send!(bridge, Hello({}))?
+				_ = send!(bridge, Step({ count: 5 }))?
+				drive!(bridge)
+			},
+		},
+	)
+	run!({ name: "nothing unsaved", drive!: |bridge| close!(bridge, { is_held: False, what: "with nothing unsaved the window closes at once" }) })?
+	run!({
+		name: "an edit that it drops",
+		drive!: |bridge| {
+			ask!(bridge)?
+			_ = send!(bridge, Screenshot(beside(shot, "-close-question")))?
+			close!(bridge, { is_held: True, what: "a second close is held too" })?
+			_ = send!(bridge, Step({}))?
+			shows!(bridge, { words: "Drop the edits", what: "a second close leaves the question open" })?
+			_ = tap!(bridge, "Tab")?
+			quits!(tap!(bridge, "Enter")?, "Drop the edits")
+		},
+	})?
+	kept = Path.read_utf8!(path_of("${prefabs}/yard.json"))?
+	check!(!kept.contains("\"Grove\""), "close: the dropped name is not in the file")?
+	run!({
+		name: "a save that fails and one that works",
+		drive!: |bridge| {
+			ask!(bridge)?
+			# The host cannot read the file, so the save fails.
+			Path.write_utf8!(path_of("${prefabs}/yard.json"), "{ not JSON")?
+			_ = tap!(bridge, "Enter")?
+			_ = send!(bridge, Step({}))?
+			shows!(bridge, { words: "Not saved.", what: "a failed save keeps the window and says why" })?
+			Path.write_utf8!(path_of("${prefabs}/yard.json"), kept)?
+			close!(bridge, { is_held: True, what: "the edit is still unsaved" })?
+			_ = send!(bridge, Step({}))?
+			_ = tap!(bridge, "Enter")?
+			quits!(send!(bridge, Step({}))?, "Save and close")
+		},
+	})?
+	check!(Path.read_utf8!(path_of("${prefabs}/yard.json"))?.contains("\"Grove\""), "close: the file has the saved name")
 }
 
 # Fills in the New project form. The folder of the check has the name of a real
@@ -1059,8 +1144,9 @@ wait_for_free_port! = |io, port| {
 	}
 }
 
-# bridge-echo casts its Raycast in the Scene of the click step, so the pick
-# Tell arrives one step later.
+# bridge-echo casts its rays in the Scene of the click step, so the pick Tell
+# arrives one step later. The cube is a Collider and a Draw with one id, so the
+# DrawRay gives the same answer.
 pick_at! = |bridge, point| {
 	_ = send!(bridge, hover(point))?
 	clicked = commands_of(send!(bridge, point_step(point, tap_left))?)?
@@ -1069,6 +1155,8 @@ pick_at! = |bridge, point| {
 	picks = tell_messages(commands, "pick")
 	check!(picks.len() == 1, "one pick Tell after the click: ${Str.inspect(picks)}")?
 	pick = picks.first() ?? ""
+	meshes = tell_messages(commands, "mesh")
+	check!(meshes == picks, "the DrawRay finds what the Raycast finds: ${Str.inspect(meshes)}")?
 	log = JsonValue.Object([member("Log", JsonValue.String("picked ${pick}"))])
 	check!(commands.any(|command| command.same_as(log)), "the step reply carries the pick Log: ${list_text(commands)}")?
 	Ok(pick)

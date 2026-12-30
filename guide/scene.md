@@ -68,6 +68,7 @@ host to do one thing once.
 | `environment` | the [Environment]: the sky id, the colour behind the 3D view, the tone map, the exposure, fog and bloom | this page and [Assets and Packs](assets.md) |
 | `queries` | the [Query]s for the next step | [Collisions and Queries](collisions.md) |
 | `cursor` | the [Cursor] | [Input](input.md) |
+| `holds_close` | if the window stays open when the player closes it | [Input](input.md#hold-a-close) |
 | `ui` | the root [Element]s of the UI tree over the 3D view | [The UI](ui.md) |
 | `debug` | the [Debug] lines, text and Collider wireframes | [this page](#debug-drawing) |
 | `small_scenes` | the 3D pictures that Panels of the UI show | [this page](#small-scenes) |
@@ -916,6 +917,7 @@ with a record update, and set only the fields that you need.
 | Config | [`Config.empty`][Config.empty] | the Config in a test |
 | Input | [`Input.empty`][Input.empty] | the Input in a test |
 | QueryResults | [`QueryResults.empty`][QueryResults.empty] | the QueryResults in a test |
+| An entry of a Manifest | [`ManifestEntry.empty`][ManifestEntry.empty] | the start of each entry of the Manifest that a test gives `loaded` |
 
 [Command]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Command
 [Scene]: https://pixelsprout.dev/projects/rocco/api/platform/Vocabulary/#Vocabulary.Scene
@@ -943,6 +945,7 @@ with a record update, and set only the fields that you need.
 [Config.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Config/#Config.empty
 [Input.empty]: https://pixelsprout.dev/projects/rocco/api/platform/Input/#Input.empty
 [QueryResults.empty]: https://pixelsprout.dev/projects/rocco/api/platform/QueryResults/#QueryResults.empty
+[ManifestEntry.empty]: https://pixelsprout.dev/projects/rocco/api/platform/ManifestEntry/#ManifestEntry.empty
 [Light.sun]: https://pixelsprout.dev/projects/rocco/api/platform/Light/#Light.sun
 [Prefab.node_id]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.node_id
 [Prefab.nodes]: https://pixelsprout.dev/projects/rocco/api/platform/Prefab/#Prefab.nodes

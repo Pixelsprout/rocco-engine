@@ -28,12 +28,13 @@ Query_Search :: struct {
 
 // The Queries' answers before the copy into Roc lists.
 Query_Answers :: struct {
-	contacts: []Contact,
-	rays:     []Ray_Hit,
-	overlaps: []Overlap_Hit,
+	contacts:  []Contact,
+	rays:      []Ray_Hit,
+	overlaps:  []Overlap_Hit,
+	draw_rays: []Ray_Hit,
 }
 
-// A Raycast and an Overlap may share an owner and a slot.
+// Queries of two kinds may share an owner and a slot.
 Owner_Slot :: struct {
 	kind:  Query_Tag,
 	owner: u64,
@@ -326,7 +327,6 @@ overlap_test :: proc(hits: ^[dynamic]Overlap_Hit, overlap: Query_Overlap, exclud
 }
 
 // false for a second Query with the same owner and slot. It logs each once.
-@(private = "file")
 query_slot_claim :: proc(search: ^Query_Search, asked: ^map[Owner_Slot]struct {}, key: Owner_Slot) -> bool {
 	if key in asked {
 		if key not_in search.logged_slots {
