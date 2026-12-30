@@ -1,16 +1,21 @@
+import Branch
 import Editor
+import Edits
 import linalg.Quat
 import linalg.Vec3
 
 ## The edits of the open Prefab that a person can take back and make again.
-## An edit costs one Path and one old value for each field that it changed.
+## An edit costs one Path and one old value for each field that it changed, and
+## the nodes of each Branch that it deleted.
 ## `open` is the edit of a gesture that can go on.
 History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 
-	## One field of one node and the value that goes back into it.
-	Old : { path : Editor.Path, value : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Scale(Vec3.Vec3)] }
+	## What one Command changed: a field and the value that goes back into it, a
+	## Branch that it added, or one that it deleted.
+	Old : [Field(OldField), Added(Editor.Path), Deleted(Editor.Branch)]
+	OldField : { path : Editor.Path, value : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Scale(Vec3.Vec3)] }
 
-	## What one undo takes back.
+	## What one undo takes back, in the order in which it changed.
 	Edit : List(Old)
 
 	none : History
@@ -24,13 +29,14 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 		_ => []
 	}
 
-	## Two writes to one field are one change, from the first old value.
+	## Two writes to one field are one change, from the first old value. That is
+	## also right around an add or a delete, because the first one goes back last.
 	merge : Edit, Edit -> Edit
 	merge = |edit, later| edit.concat(later.drop_if(|old| edit.any(|first| is_same_field(first, old))))
 
-	## The Commands that put the values of an edit back.
+	## The Commands that take an edit back, the last change first.
 	commands : Edit -> List(Editor.Command)
-	commands = |edit| edit.map(to_command)
+	commands = |edit| edit.rev().map(to_command)
 
 	## Adds to the open edit. Nothing is left to redo after it.
 	record : History, Edit -> History
@@ -40,7 +46,13 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 	## its old values, such as after a drag that came back.
 	close : History, Editor.Prefab -> History
 	close = |{ past, open, future }, prefab| {
-		changed = open.drop_if(|old| replaced_by(to_command(old), prefab).is_empty())
+		changed = if open.all(is_field) {
+			open.drop_if(|old| replaced_by(to_command(old), prefab).is_empty())
+		} else if commands(open).fold(prefab, Edits.apply) == prefab {
+			[]
+		} else {
+			open
+		}
 		{ past: if (changed.is_empty()) past else past.append(changed), open: [], future }
 	}
 
@@ -62,40 +74,107 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 		}
 	}
 
-	## Drops what the nodes that `prefab` does not have would get back.
-	reload : History, Editor.Prefab -> { history : History, gone : List(Editor.Path) }
-	reload = |{ past, open, future }, prefab| {
-		is_gone = |{ path, .. }| Editor.resolve(prefab, path).is_err()
-		keep = |edit| edit.drop_if(is_gone)
-		keep_all = |edits| edits.map(keep).drop_if(|edit| edit.is_empty())
+	## Keeps what has a place in `after`, a newer copy of `before`. `dropped` has
+	## the name of each node of the rest, once each. An add or a delete changes
+	## which edits before it have a place, so this goes through the edits in the
+	## order in which the undos and the redos would.
+	reload : History, { before : Editor.Prefab, after : Editor.Prefab } -> { history : History, dropped : List(Str) }
+	reload = |{ past, open, future }, { before, after }| {
+		undos = in_order(past.append(open).rev(), after)
+		redos = in_order(future.rev(), after)
+		all = List.join([past, [open], future]).join()
+		name_of = |path| match Editor.resolve(before, path) {
+			Ok({ node, .. }) => Ok(node.name)
+			Err(NotFound) => first_ok(
+				all,
+				|old| match old {
+					Deleted({ nodes, .. }) => nodes.find_first(|node| node.path == path).map_ok(|node| node.name)
+					_ => Err(NotFound)
+				},
+			)
+		}
+		kept = undos.kept.rev()
 		{
-			history: { past: keep_all(past), open: keep(open), future: keep_all(future) },
-			gone: paths_of(List.join([past.join(), open, future.join()]).keep_if(is_gone)),
+			history: {
+				past: kept.drop_last(1).drop_if(|edit| edit.is_empty()),
+				open: kept.last() ?? [],
+				future: redos.kept.rev().drop_if(|edit| edit.is_empty()),
+			},
+			dropped: paths_of(undos.gone.concat(redos.gone)).keep_oks(name_of),
 		}
 	}
 
-	## What the person did, such as "Move HouseA".
-	name : Edit, Editor.Prefab -> [Nothing, Edit(Str)]
-	name = |edit, prefab| {
-		act = |{ value, .. }| match value {
-			Name(_) => "Rename"
-			Position(_) => "Move"
-			Rotation(_) => "Rotate"
-			Scale(_) => "Scale"
+	## The same edits after the node `from` left its parent for the top level.
+	## `out` gives a node of the old parent the same place there.
+	to_top : History, { from : Editor.Node, out : Editor.Node -> Editor.Node } -> History
+	to_top = |{ past, open, future }, { from, out }| {
+		way = { from: from.path, to: from.path.take_last(1) }
+		moved = |old| match old {
+			Field({ path, value }) if path == from.path => Field({
+				path: way.to,
+				value: match value {
+					Name(_) => value
+					Position(pos) => Position(out({ ..from, pos }).pos)
+					Rotation(rot) => Rotation(out({ ..from, rot }).rot)
+					Scale(scale) => Scale(out({ ..from, scale }).scale)
+				},
+			})
+			Field({ path, value }) => Field({ path: Branch.renamed(path, way), value })
+			Added(path) => Added(Branch.renamed(path, way))
+			Deleted({ nodes, place }) => Deleted({
+				nodes: nodes.map(|node| if (node.path == from.path) { ..out(node), path: way.to } else { ..node, path: Branch.renamed(node.path, way) }),
+				place: match place {
+					After(path) => After(Branch.renamed(path, way))
+					_ => place
+				},
+			})
 		}
-		match edit {
+		all = |edits| edits.map(|edit| edit.map(moved))
+		{ past: all(past), open: open.map(moved), future: all(future) }
+	}
+
+	## The first node of each Branch that an edit added.
+	added : Edit -> List(Editor.Path)
+	added = |edit| edit.keep_oks(
+		|old| match old {
+			Added(path) => Ok(path)
+			_ => Err(NotAdded)
+		},
+	)
+
+	## What the person did, such as "Move HouseA". It is the same for the undo of
+	## an edit and for its redo.
+	name : Edit, { prefab : Editor.Prefab, way : [Undo, Redo] } -> [Nothing, Edit(Str)]
+	name = |edit, { prefab, way }| {
+		act = |old| match old {
+			Field({ value, .. }) => match value {
+				Name(_) => "Rename"
+				Position(_) => "Move"
+				Rotation(_) => "Rotate"
+				Scale(_) => "Scale"
+			}
+			Added(_) => if (way == Undo) "Add" else "Delete"
+			Deleted(_) => if (way == Undo) "Delete" else "Add"
+		}
+		branches = edit.drop_if(is_field).map(path_of)
+		own = edit.drop_if(|old| is_field(old) and branches.any(|path| path_of(old).starts_with(path)))
+		match own {
 			[] => Nothing
 			[first, ..] => {
 				# A turn or a scale around another point than the place of the node moves it too.
-				is_part = |old| act(old) == "Move" and edit.any(|other| other.path == old.path and ["Rotate", "Scale"].contains(act(other)))
-				acts = match edit.drop_if(is_part).map(act) {
+				is_part = |old| act(old) == "Move" and own.any(|other| path_of(other) == path_of(old) and ["Rotate", "Scale"].contains(act(other)))
+				acts = match own.drop_if(is_part).map(act) {
 					[one, .. as rest] if rest.all(|each| each == one) => one
 					_ => "Edit"
 				}
-				paths = paths_of(edit)
-				nodes = match Editor.resolve(prefab, first.path) {
-					Ok({ node, .. }) if paths.len() == 1 => node.name
-					_ => "${paths.len().to_str()} nodes"
+				paths = paths_of(own)
+				nodes = if paths.len() == 1 {
+					match first {
+						Deleted({ nodes: [node, ..], .. }) => node.name
+						_ => Editor.resolve(prefab, path_of(first)).map_ok(|{ node, .. }| node.name) ?? "1 node"
+					}
+				} else {
+					"${paths.len().to_str()} nodes"
 				}
 				Edit("${acts} ${nodes}")
 			}
@@ -103,38 +182,92 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 	}
 }
 
+# What is left of each edit when they go back one after the other from `prefab`,
+# and what had no place.
+in_order : List(History.Edit), Editor.Prefab -> { kept : List(History.Edit), gone : History.Edit }
+in_order = |edits, prefab| {
+	walked = edits.fold(
+		{ prefab, kept: [], gone: [] },
+		|walk, edit| {
+			done = edit.rev().fold(
+				{ prefab: walk.prefab, kept: [], gone: walk.gone },
+				|now, old| if has_place(old, now.prefab) {
+					{ ..now, prefab: Edits.apply(now.prefab, to_command(old)), kept: now.kept.append(old) }
+				} else {
+					{ ..now, gone: now.gone.append(old) }
+				},
+			)
+			{ prefab: done.prefab, kept: walk.kept.append(done.kept.rev()), gone: done.gone }
+		},
+	)
+	{ kept: walked.kept, gone: walked.gone }
+}
+
+has_place : History.Old, Editor.Prefab -> Bool
+has_place = |old, prefab| match old {
+	Deleted(branch) => Branch.add(prefab, branch).is_ok()
+	_ => Editor.resolve(prefab, path_of(old)).is_ok()
+}
+
+is_field : History.Old -> Bool
+is_field = |old| match old {
+	Field(_) => True
+	_ => False
+}
+
+first_ok : List(a), (a -> Try(b, e)) -> Try(b, [NotFound])
+first_ok = |items, read| items.keep_oks(read).first().map_err(|_| NotFound)
+
 # Each Path once, in the order of the edits.
 paths_of : History.Edit -> List(Editor.Path)
-paths_of = |edit| edit.fold([], |found, { path, .. }| if (found.contains(path)) found else found.append(path))
+paths_of = |edit| edit.fold([], |found, old| if (found.contains(path_of(old))) found else found.append(path_of(old)))
+
+path_of : History.Old -> Editor.Path
+path_of = |old| match old {
+	Field({ path, .. }) | Added(path) => path
+	Deleted({ nodes, .. }) => nodes.first().map_ok(|node| node.path) ?? []
+}
 
 is_same_field : History.Old, History.Old -> Bool
-is_same_field = |a, b| a.path == b.path and match (a.value, b.value) {
-	(Name(_), Name(_)) | (Position(_), Position(_)) | (Rotation(_), Rotation(_)) | (Scale(_), Scale(_)) => True
+is_same_field = |a, b| match (a, b) {
+	(Field(first), Field(second)) => first.path == second.path and match (first.value, second.value) {
+		(Name(_), Name(_)) | (Position(_), Position(_)) | (Rotation(_), Rotation(_)) | (Scale(_), Scale(_)) => True
+		_ => False
+	}
 	_ => False
 }
 
 to_command : History.Old -> Editor.Command
-to_command = |{ path, value }| match value {
-	Name(name) => SetName(path, name)
-	Position(pos) => SetPosition(path, pos)
-	Rotation(rot) => SetRotation(path, rot)
-	Scale(scale) => SetScale(path, scale)
+to_command = |old| match old {
+	Field({ path, value }) => match value {
+		Name(name) => SetName(path, name)
+		Position(pos) => SetPosition(path, pos)
+		Rotation(rot) => SetRotation(path, rot)
+		Scale(scale) => SetScale(path, scale)
+	}
+	Added(path) => DeleteNode(path)
+	Deleted(branch) => AddNodes(branch)
 }
 
-# The value now in the field that a Command sets. The other Commands change no
-# part of the Prefab, so they have no undo, and neither has the scale of a kind
-# without one.
+# The value now in the field that a Command sets, or the Branch that it adds or
+# deletes. The other Commands change no part of the Prefab, so they have no undo,
+# and neither has the scale of a kind without one.
 old_of : Editor.Command, Editor.Prefab -> Try(History.Old, [NoUndo, NotFound])
 old_of = |command, prefab| {
-	old = |path, read| Editor.resolve(prefab, path).map_ok(|{ node, .. }| { path, value: read(node) })
+	old = |path, read| Editor.resolve(prefab, path).map_ok(|{ node, .. }| Field({ path, value: read(node) }))
 	match command {
 		SetName(path, _) => old(path, |node| Name(node.name))
 		SetPosition(path, _) => old(path, |node| Position(node.pos))
 		SetRotation(path, _) => old(path, |node| Rotation(node.rot))
 		SetScale(path, _) => match Editor.resolve(prefab, path) {
-			Ok({ node, .. }) if Editor.has_scale(node.kind) => Ok({ path, value: Scale(node.scale) })
+			Ok({ node, .. }) if Editor.has_scale(node.kind) => Ok(Field({ path, value: Scale(node.scale) }))
 			_ => Err(NoUndo)
 		}
-		Select(_) | SetTheme(_) | OpenPrefab(_) => Err(NoUndo)
+		AddNodes(branch) => match branch.nodes {
+			[root, ..] if Branch.add(prefab, branch).is_ok() => Ok(Added(root.path))
+			_ => Err(NoUndo)
+		}
+		DeleteNode(path) => Branch.of(prefab, path).map_ok(|branch| Deleted(branch))
+		Select(_) | SetTheme(_) | OpenPrefab(_) | PlaceAsset(_) => Err(NoUndo)
 	}
 }

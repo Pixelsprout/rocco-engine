@@ -109,7 +109,12 @@ Editor := [].{
 		},
 	}
 
-	## Each of these but `OpenPrefab` sets one value of the Context.
+	## A node with all the nodes under it, depth-first, so the node itself is the
+	## first. `place` is its place among the nodes with the same parent, and the
+	## Path of the first node gives the parent.
+	Branch : { nodes : List(Node), place : [First, Last, After(Path)] }
+
+	## Each of these but the last two changes the Context.
 	##
 	## - `Select`: these nodes and no others. An empty list selects nothing. If
 	##   one of the Paths is gone, the selection stays as it is.
@@ -118,9 +123,14 @@ Editor := [].{
 	##   it changes nothing there.
 	## - `SetTheme`: the whole UI theme, so every Mod draws with it from the next
 	##   view on.
+	## - `AddNodes`: a Branch with new ids. It changes nothing if a node has the
+	##   Path of the first one already, or if the parent is no Group.
+	## - `DeleteNode`: the node with all that is in it.
 	## - `OpenPrefab`: changes nothing in the Shell. It asks the app to open
 	##   another Prefab of the Project, which takes a Load.
-	Command : [Select(Selection), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme), OpenPrefab(Str)]
+	## - `PlaceAsset`: changes nothing in the Shell. It asks the app to add a mesh
+	##   or a Prefab in the middle of the view, which can take a Load too.
+	Command : [Select(Selection), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme), AddNodes(Branch), DeleteNode(Path), OpenPrefab(Str), PlaceAsset(Str)]
 	Output(model, extra) : {
 		model : model,
 		commands : List(Command),
