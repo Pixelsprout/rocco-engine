@@ -47,23 +47,16 @@ Preview := [].{
 				_ => Err(NotFound)
 			},
 		)
-		new = unsaved.keep_oks(
+		ways = unsaved.map(
 			|change| match change {
-				New({ nodes: [root, ..], .. }) => Ok(root.path)
-				Moved({ path, .. }) if path_in(file, path.last() ?? 0) != Ok(path) => Ok(path)
-				_ => Err(NotFound)
+				New({ nodes: [root, ..], .. }) => { from: Err(NotFound), to: Ok(root.path) }
+				Gone(id) => { from: path_in(file, id), to: Err(NotFound) }
+				Moved({ path, .. }) => { from: path_in(file, path.last() ?? 0), to: Ok(path) }
+				_ => { from: Err(NotFound), to: Err(NotFound) }
 			},
-		)
-		gone = unsaved.keep_oks(
-			|change| match change {
-				Gone(id) => path_in(file, id)
-				Moved({ path, .. }) => match path_in(file, path.last() ?? 0) {
-					Ok(old) if old != path => Ok(old)
-					_ => Err(NotFound)
-				}
-				_ => Err(NotFound)
-			},
-		)
+		).drop_if(|{ from, to }| from == to)
+		new = ways.keep_oks(|{ to, .. }| to)
+		gone = ways.keep_oks(|{ from, .. }| from)
 		holds = |paths, path| paths.any(|each| path.starts_with(each))
 		is_missing = |node| match asset_of(node.kind) {
 			Ok(name) => !name.starts_with("primitive/") and !manifest.any(|entry| entry.name == name)

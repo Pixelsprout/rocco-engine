@@ -23,21 +23,21 @@ Arrange := [].{
 	place : Editor.Context, { asset : Str, at : Vec3.Vec3, ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
 	place = |{ prefab, .. }, { asset, at, ids }| {
 		kind = if (asset.starts_with("prefab/")) Prefab(asset) else Draw({ mesh: asset, tint: Draw.default.tint, glow: Draw.default.glow, casts_shadow: Draw.default.casts_shadow })
-		add_last(prefab, { name: short(asset), kind, at, ids })
+		add_last(prefab, { name: Arrange.short(asset), kind, at, ids })
 	}
 
 	## Says if `asset` can go into the Prefab `open`. The host refuses a save with
 	## a Prefab in itself.
 	check : Manifest, { open : Str, asset : Str } -> [Allowed, NotLoaded, Refused(Str)]
 	check = |manifest, { open, asset }| match manifest.find_first(|entry| entry.name == asset) {
-		_ if asset == open => Refused("${short(open)} cannot go into itself.")
+		_ if asset == open => Refused("${Arrange.short(open)} cannot go into itself.")
 		Err(NotFound) => NotLoaded
 		Ok({ id: 0, .. }) => Refused("${asset} did not load.")
-		Ok({ content: World(_), .. }) => Refused("${short(asset)} is a World.")
+		Ok({ content: World(_), .. }) => Refused("${Arrange.short(asset)} is a World.")
 		Ok(_) => match way_to(manifest, { open, asset, tried: [] }).way {
 			[] => Allowed
-			[first] => Refused("${short(first)} has ${short(open)} in it.")
-			[first, .. as rest] => Refused("${short(first)} has ${short(open)} in it, through ${Str.join_with(rest.map(short), " and ")}.")
+			[first] => Refused("${Arrange.short(first)} has ${Arrange.short(open)} in it.")
+			[first, .. as rest] => Refused("${Arrange.short(first)} has ${Arrange.short(open)} in it, through ${Str.join_with(rest.map(Arrange.short), " and ")}.")
 		}
 	}
 
@@ -120,6 +120,10 @@ Arrange := [].{
 		)
 		{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
 	}
+
+	## The name of an asset without its folder.
+	short : Str -> Str
+	short = |name| name.split_last("/").map_ok(|{ after, .. }| after) ?? name
 }
 
 # Adds a node to the top level and selects it. It gets a number if a node there has its name.
@@ -134,9 +138,6 @@ add_last = |prefab, { name: wanted, kind, at, ids }| {
 
 new_node : { path : Editor.Path, name : Str, kind : Editor.Kind, pos : Vec3.Vec3 } -> Editor.Node
 new_node = |{ path, name, kind, pos }| { path, name, kind, pos, tags: [], properties: [], rot: Quat.identity, scale: Vec3.one }
-
-short : Str -> Str
-short = |name| name.split_last("/").map_ok(|{ after, .. }| after) ?? name
 
 # The Prefabs from `asset` to `open`, without `open`. A Prefab that is in the way
 # already has no other way out. `tried` keeps the walk from going there again.

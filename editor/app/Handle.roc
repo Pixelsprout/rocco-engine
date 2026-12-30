@@ -65,7 +65,7 @@ Handle :: { over : [NoPart, Over(Part)], drag : [NoDrag, Drag(Dragging), Spent] 
 			(Drag(dragging), On({ node, .. })) if is_down(input) and node.path == dragging.start.path => if Key.pressed(input, Escape) {
 				{ handle: { over: NoPart, drag: Spent }, commands: edits(node, values_of(dragging.start)) }
 			} else {
-				is_snapped = [LeftControl, RightControl, LeftSuper, RightSuper].any(|key| Key.held(input, key))
+				is_snapped = FreeCamera.command_keys.any(|key| Key.held(input, key))
 				{
 					handle,
 					commands: match dragged(dragging, { lens, pointer, is_snapped }) {

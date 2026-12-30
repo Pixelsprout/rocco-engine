@@ -416,7 +416,7 @@ arrange_items = |context| {
 	selection = selection_name(context)
 	List.join([
 		match context.placeable {
-			Asset(name) => [{ id: place, title: "Place ${name.split_last("/").map_ok(|{ after, .. }| after) ?? name}", arranging: Place(name) }]
+			Asset(name) => [{ id: place, title: "Place ${Arrange.short(name)}", arranging: Place(name) }]
 			Nothing => []
 		},
 		if (target_of(context) == PrefabOpen) [{ id: new_group, title: "New Group", arranging: NewGroup }] else [],
