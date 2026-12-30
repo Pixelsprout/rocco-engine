@@ -27,6 +27,10 @@ PanelId := [].{
 	redo : U64
 	redo = 9
 
+	## The items of the Prefab menu that change which nodes there are.
+	arrange : { place : U64, duplicate : U64, delete : U64 }
+	arrange = { place: 23, duplicate: 24, delete: 25 }
+
 	## The item that goes back to the launcher, and the answers to its question.
 	leave : { item : U64, save : U64, drop : U64, stay : U64 }
 	leave = { item: 14, save: 15, drop: 16, stay: 17 }
@@ -74,7 +78,7 @@ PanelId := [].{
 
 	## The ids of the Assets Mod. No screen shows its assets beside a `card`.
 	assets : Assets.Ids
-	assets = { filter: 65, clear: 66, open: 67, grid: 68, thumb: 69, preview: 72, first: 1000 }
+	assets = { filter: 65, clear: 66, open: 67, place: 79, grid: 68, thumb: 69, preview: 72, first: 1000 }
 
 	## The card at the right edge of the Scene pane.
 	side_card : U64
@@ -146,6 +150,9 @@ expect {
 		PanelId.save,
 		PanelId.undo,
 		PanelId.redo,
+		PanelId.arrange.place,
+		PanelId.arrange.duplicate,
+		PanelId.arrange.delete,
 		PanelId.leave.item,
 		PanelId.leave.save,
 		PanelId.leave.drop,
@@ -177,6 +184,7 @@ expect {
 		PanelId.assets.filter,
 		PanelId.assets.clear,
 		PanelId.assets.open,
+		PanelId.assets.place,
 		PanelId.assets.grid,
 		PanelId.assets.thumb,
 		PanelId.assets.preview,

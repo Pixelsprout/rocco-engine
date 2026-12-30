@@ -1,11 +1,10 @@
 import Marks
-import Nodes
 import Placement
+import Preview
 import cam.Camera
 import editor.Editor
 import pf.Input
 import pf.MouseButton
-import pf.Prefab
 import pf.Query
 import pf.QueryResults
 import pf.Vocabulary exposing [Manifest]
@@ -61,18 +60,18 @@ Pick :: { press : [Up, Down(At)], spot : [NoSpot, Spot({ at : At, camera : Camer
 		Asked({ of: Mark(_), .. }) | Nothing => []
 	}
 
-	## What the click of the step before selects in the open Prefab, which is
-	## in the Scene with the id `placed`. It is the outermost node. Another
+	## What the click of the step before selects in the open Prefab. It is the
+	## outermost node. Another
 	## click at the same spot takes the node one level deeper. What is inside a
 	## nested Prefab is not a node of the open one, so the last level is that Prefab.
-	selects : Pick, { results : Vocabulary.QueryResults, manifest : Manifest, placed : U64, context : Editor.Context } -> [NoClick, Selects(Editor.Selection)]
-	selects = |{ asked, .. }, { results, manifest, placed, context: { prefab, selection, .. } }| match asked {
+	selects : Pick, { results : Vocabulary.QueryResults, manifest : Manifest, context : Editor.Context } -> [NoClick, Selects(Editor.Selection)]
+	selects = |{ asked, .. }, { results, manifest, context: { prefab, selection, .. } }| match asked {
 		Nothing => NoClick
 		Asked({ of, is_again }) => {
 			path = match of {
 				Mark(marked) => marked
 				Ray(_) => match QueryResults.draw_ray(results, owner) {
-					Ok({ id, .. }) => path_of(id, { manifest, placed, prefab })
+					Ok({ id, .. }) => Preview.path_of(manifest, { prefab, id }) ?? []
 					Err(Miss) => []
 				}
 			}
@@ -101,11 +100,6 @@ owner = 4
 
 is_near : At, At -> Bool
 is_near = |a, b| (a.x - b.x).abs() <= 4.0 and (a.y - b.y).abs() <= 4.0
-
-# The Path of a Draw through the nested Prefabs. The floor and the guides of the
-# Editor have none.
-path_of : U64, { manifest : Manifest, placed : U64, prefab : Editor.Prefab } -> Editor.Path
-path_of = |id, { manifest, placed, prefab }| Nodes.placed(manifest, prefab).find_first(|{ path, .. }| Prefab.node_id(placed, path) == id).map_ok(|{ path, .. }| path) ?? []
 
 # The nodes of the open Prefab from the outermost one down to `path`. A parent comes
 # before its children in the list.

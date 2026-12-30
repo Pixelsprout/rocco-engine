@@ -1,4 +1,5 @@
 import Nodes
+import Unsaved
 import editor.Editor
 import linalg.Quat
 import linalg.Vec3
@@ -20,54 +21,100 @@ Preview := [].{
 
 	Change : [Replace(Editor.Path, Node), Hide(Editor.Path)]
 
-	## The nodes that differ from the ones in the host, each with its Pose in the
-	## open Prefab. These are the edited ones and the Draws of the selection. The
-	## host still expands every other leaf.
-	changes : Manifest, Editor.Context -> List(Change)
-	changes = |manifest, { prefab, selection, .. }| {
-		edited = edited_paths(manifest, prefab)
-		if edited.is_empty() and selection.is_empty() {
-			return []
+	## How the open Prefab differs from the one that the host has.
+	##
+	## - `changes`: the edited nodes and the Draws of the selection, each with its
+	##   Pose in the open Prefab, and the deleted nodes. The host still expands
+	##   every other leaf.
+	## - `added`: what the new nodes show. The host's Prefab has no place for them,
+	##   so they are nodes of the Scene.
+	## - `missing`: the assets that the new nodes need and `manifest` does not have.
+	##   What needs them does not show yet.
+	Shown : { changes : List(Change), added : List(Node), missing : List(Str) }
+
+	of : Manifest, Editor.Context -> Shown
+	of = |manifest, { prefab, selection, .. }| {
+		file = Prefab.nodes(manifest, prefab.name)
+		unsaved = Unsaved.of({ file, open: prefab.nodes })
+		if unsaved.is_empty() and selection.is_empty() {
+			return { changes: [], added: [], missing: [] }
 		}
-		holds = |paths, path| paths.any(|each| path.starts_with(each))
-		Nodes.placed(manifest, prefab).keep_oks(
-			|placed| {
-				is_selected = holds(selection, placed.path)
-				is_edited = holds(edited, placed.path)
-				match placed.node.kind {
-					# Only a Group can join the selection that the outline reads.
-					Draw(_) if is_selected => leaf(manifest, placed).map_ok(|node| Replace(placed.path, outlined(node, placed.path)))
-					_ if is_edited => leaf(manifest, placed).map_ok(|node| Replace(placed.path, node))
-					_ => Err(NoLeaf)
-				}
+		path_in = |nodes, id| Unsaved.find(nodes, id).map_ok(|node| node.path)
+		edited = unsaved.keep_oks(
+			|change| match change {
+				Fields({ id, .. }) => path_in(prefab.nodes, id)
+				_ => Err(NotFound)
 			},
 		)
+		new = unsaved.keep_oks(
+			|change| match change {
+				New({ nodes: [root, ..], .. }) => Ok(root.path)
+				_ => Err(NotFound)
+			},
+		)
+		gone = unsaved.keep_oks(
+			|change| match change {
+				Gone(id) => path_in(file, id)
+				_ => Err(NotFound)
+			},
+		)
+		holds = |paths, path| paths.any(|each| path.starts_with(each))
+		is_missing = |node| match asset_of(node.kind) {
+			Ok(name) => !name.starts_with("primitive/") and !manifest.any(|entry| entry.name == name)
+			Err(NoAsset) => False
+		}
+		seen = Nodes.placed(manifest, prefab).keep_oks(
+			|placed| {
+				is_selected = holds(selection, placed.path)
+				is_new = holds(new, placed.path)
+				if is_new and is_missing(placed.node) {
+					return Err(NoLeaf)
+				}
+				node = match placed.node.kind {
+					# Only a Group can join the selection that the outline reads.
+					Draw(_) if is_selected => outlined(with_id(leaf(manifest, placed)?, placed.path))
+					_ if is_new => with_id(leaf(manifest, placed)?, placed.path)
+					_ if holds(edited, placed.path) => leaf(manifest, placed)?
+					_ => return Err(NoLeaf)
+				}
+				Ok({ path: placed.path, node, is_new })
+			},
+		)
+		{
+			changes: gone.map(|path| Hide(path)).concat(seen.drop_if(|each| each.is_new).map(|{ path, node, .. }| Replace(path, node))),
+			added: seen.keep_if(|each| each.is_new).map(|{ node, .. }| node),
+			missing: if (new.is_empty()) [] else prefab.nodes.keep_if(|node| holds(new, node.path) and is_missing(node)).keep_oks(|node| asset_of(node.kind)),
+		}
+	}
+
+	## The Path of the node with this id in the Scene, through the nested Prefabs.
+	## The host gives its own leaves the same id with bit 63, which a node that
+	## the Editor writes must not set.
+	path_of : Manifest, { prefab : Editor.Prefab, id : U64 } -> Try(Editor.Path, [NotFound])
+	path_of = |manifest, { prefab, id }| {
+		wanted = id.bitwise_and(own_bits)
+		Nodes.placed(manifest, prefab).find_first(|{ path, .. }| scene_id(path) == wanted).map_ok(|{ path, .. }| path)
 	}
 }
 
-# The file has the same order as the open Prefab, so the search is only for a
-# node out of place.
-edited_paths : Manifest, Editor.Prefab -> List(Editor.Path)
-edited_paths = |manifest, { name, nodes }| {
-	file = Prefab.nodes(manifest, name)
-	nodes.fold_with_index(
-		[],
-		|paths, node, index| {
-			there = match file.get(index) {
-				Ok(old) if old.path == node.path => Ok(old)
-				_ => file.find_first(|old| old.path == node.path)
-			}
-			match there {
-				Ok(old) if old != node => paths.append(node.path)
-				_ => paths
-			}
-		},
-	)
+asset_of : Editor.Kind -> Try(Str, [NoAsset])
+asset_of = |kind| match kind {
+	Draw({ mesh, .. }) => Ok(mesh)
+	Scatter({ scatter, .. }) => Ok(scatter)
+	Speaker({ sound, .. }) => Ok(sound)
+	Prefab(name) => Ok(name)
+	Group | Light(_) | Collider(_) | Marker => Err(NoAsset)
 }
 
+own_bits : U64
+own_bits = 0x7FFFFFFFFFFFFFFF
+
+scene_id : Editor.Path -> U64
+scene_id = |path| Prefab.node_id(Preview.placed_id, path).bitwise_and(own_bits)
+
 # What the host makes of a node. Keep in step with prefab_build_asset in
-# engine/prefab_expand.odin. The host gives each leaf with an id of 0 the id of
-# its place.
+# engine/prefab_expand.odin. The host gives the leaf of a Replace with an id of 0
+# the id of its place.
 leaf : Manifest, Prefab.Placed -> Try(Node, [NoLeaf])
 leaf = |manifest, { node, pos, rot, scale, .. }| match node.kind {
 	Draw({ mesh, tint, glow, casts_shadow }) => Ok(Draw({ ..Draw.default, mesh: Mesh.resolve(manifest, mesh), pos, rot, scale, tint, glow, casts_shadow }))
@@ -82,20 +129,18 @@ leaf = |manifest, { node, pos, rot, scale, .. }| match node.kind {
 	Group | Prefab(_) | Marker => Err(NoLeaf)
 }
 
-# The host gives an id to the root of a Replace only, so without one here a ray that
-# hits the Draw would not say which node it is.
-outlined : Node, Editor.Path -> Node
-outlined = |node, path| Group(
-	{
-		id: 0,
-		pos: Prefab.identity.pos,
-		rot: Prefab.identity.rot,
-		selected: True,
-	},
-	[
-		match node {
-			Draw(draw) => Draw({ ..draw, id: Prefab.node_id(Preview.placed_id, path) })
-			_ => node
-		},
-	],
-)
+# A ray that hits a Draw without an id would not say which node it is.
+with_id : Node, Editor.Path -> Node
+with_id = |node, path| {
+	id = scene_id(path)
+	match node {
+		Draw(draw) => Draw({ ..draw, id })
+		Scatter(scatter) => Scatter({ ..scatter, id })
+		Collider(collider) => Collider({ ..collider, id })
+		Speaker(speaker) => Speaker({ ..speaker, id })
+		_ => node
+	}
+}
+
+outlined : Node -> Node
+outlined = |node| Group({ id: 0, pos: Prefab.identity.pos, rot: Prefab.identity.rot, selected: True }, [node])
