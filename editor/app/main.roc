@@ -3496,8 +3496,8 @@ drag_row = |model, { path, over }| tap_with(hold_row(model, { path, over }), { i
 in_scene_of : Model -> List({ id : U64, pos : Vec3.Vec3 })
 in_scene_of = |model| Nodes.placed(model.manifest, root_prefab(model)).map(|{ path, pos, .. }| { id: path.last() ?? 0, pos })
 
-same_scene : Model, Model -> Bool
-same_scene = |a, b| {
+is_same_scene : Model, Model -> Bool
+is_same_scene = |a, b| {
 	others = in_scene_of(b)
 	in_scene_of(a).all(|{ id, pos }| others.any(|other| other.id == id and Vec3.length(Vec3.sub(other.pos, pos)) < 0.0005))
 }
@@ -3508,8 +3508,8 @@ expect {
 	out = drag_row(into, { path: [44, 21], over: over_below })
 	paths = |model| root_prefab(model).nodes.map(|node| node.path)
 	actual =
-		\\Into: ${Str.inspect((paths(into), selection_of(into), undo_name(into), same_scene(into, opened)))}
-		\\Out: ${Str.inspect((paths(out), selection_of(out), undo_name(out), same_scene(out, opened)))}
+		\\Into: ${Str.inspect((paths(into), selection_of(into), undo_name(into), is_same_scene(into, opened)))}
+		\\Out: ${Str.inspect((paths(out), selection_of(out), undo_name(out), is_same_scene(out, opened)))}
 		\\Scene: ${Str.inspect((hidden(into), new_draws(into).map(|{ look, .. }| look)))}
 	actual ==
 		\\Into: ([[44], [44, 21], [44, 55], [11], [11, 22]], [[44, 55]], Edit("Reparent Window"), True)

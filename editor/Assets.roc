@@ -274,7 +274,7 @@ sections_of = |query, assets| {
 	matched = if words.is_empty() {
 		placed
 	} else {
-		placed.keep_if(|{ asset, .. }| Filter.matches(words, asset.name))
+		placed.keep_if(|{ asset, .. }| Filter.is_match(words, asset.name))
 	}
 	is_missing = |{ asset, .. }| asset.state == Missing
 	present = matched.drop_if(is_missing)

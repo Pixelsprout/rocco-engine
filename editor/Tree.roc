@@ -52,7 +52,7 @@ matching = |nodes, words| if words.is_empty() {
 	# that row is under it.
 	nodes.fold_rev(
 		{ kept: [], below: [] },
-		|node, { kept, below }| if below.len() > node.path.len() and below.starts_with(node.path) or Filter.matches(words, "${node.name} ${Editor.kind_name(node.kind)}") {
+		|node, { kept, below }| if below.len() > node.path.len() and below.starts_with(node.path) or Filter.is_match(words, "${node.name} ${Editor.kind_name(node.kind)}") {
 			{ kept: kept.append(node), below: node.path }
 		} else {
 			{ kept, below }
