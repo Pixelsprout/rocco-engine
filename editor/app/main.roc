@@ -557,11 +557,12 @@ edit : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt 
 edit = |model, { input, results, dt, is_asked_to_save }| {
 	# Both command keys work on each system (ADR 0072). D makes a copy.
 	saving = model.save_shortcut.update({ input, keys: [Key.code(S), Key.code(D)], command: CmdOrCtrl })
-	is_saving = is_asked_to_save or saving.fired.contains(Key.code(S))
 	undoing = model.undo_shortcut.update({ input, keys: [Key.code(Z), Key.code(Y)], command: OfSystem(model.system) })
 	before = pane_context(model)
 	# A drag of the Handle has the camera, the undo keys and the keys of the Edit mode.
 	is_handled = model.handle.is_held(input)
+	# The file must not get a pose that Escape can still take back.
+	is_saving = is_asked_to_save or saving.fired.contains(Key.code(S)) and (!is_handled or MouseButton.released(input, Left))
 	# So does a drag of a row in the Tree.
 	is_busy = is_handled or model.widgets.tree.is_dragging()
 	fired = if (is_busy) [] else undoing.fired
@@ -3199,6 +3200,18 @@ expect {
 	pressed = send(held, with_keys(hold_at(at), [Down])).model
 	cancelled = send(pressed, with_keys(hold_at(at), [Escape])).model
 	(selected.widgets.focus.is_on(PanelId.tree), selection_of(pressed), position_a(cancelled), has_text(cancelled, "Unsaved")) == (True, [[11]], "4, 2, 1", False)
+}
+
+## A save does nothing during the drag, so the file never gets a pose on the way. The step that lets go saves the last one.
+expect {
+	selected = with_house_a(move_mode)?
+	held = drag_x(selected, { by: 2.0, keys: [LeftControl] }).get(2)?
+	at = seen_in(held, Vec3.add(house_a_middle, { x: 0.5, y: 0.0, z: 0.0 }))
+	during = send(held, with_keys(hold_at(at), [LeftControl, S]))
+	cancelled = send(during.model, with_keys(hold_at(at), [Escape])).model
+	end = seen_in(selected, Vec3.add(house_a_middle, { x: 2.0 + 60.0 * FreeCamera.pixel_at(view(selected).camera, { window: { width: 1440.0, height: 900.0 }, point: house_a_middle }), y: 0.0, z: 0.0 }))
+	released = send(held, with_keys(release_at(end), [LeftControl, S]))
+	(during.commands, has_text(cancelled, "Unsaved"), released.commands) == ([], False, saves_of([{ id: 11, pos: { x: 6.0, y: 2.0, z: 1.0 } }]))
 }
 
 ## Only Move, Rotate and Scale have a Handle, on a node of the open Prefab that they can change. Select, a node without a scale and a source keep a drag for nothing.
