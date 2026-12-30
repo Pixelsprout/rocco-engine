@@ -326,6 +326,8 @@ json_write_query_results :: proc(b: ^strings.Builder, results: ^Query_Results) {
 	json_write_list(b, results.rays, json_write_ray_hit)
 	json_key(b, "overlaps")
 	json_write_list(b, results.overlaps, json_write_overlap_hit)
+	json_key(b, "draw_rays")
+	json_write_list(b, results.draw_rays, json_write_ray_hit)
 	json_key(b, "ports")
 	json_write_list(b, results.ports, json_write_port_message)
 	json_key(b, "ui")
@@ -595,21 +597,11 @@ json_write_query :: proc(b: ^strings.Builder, query: ^Query) {
 		json_key(b, "Listen", first = true)
 		json_write_roc_str(b, &query.payload.listen)
 	case .Raycast:
-		ray := &query.payload.raycast
 		json_key(b, "Raycast", first = true)
-		json_key(b, "owner", first = true)
-		strings.write_u64(b, ray.owner)
-		json_key(b, "slot")
-		strings.write_u64(b, u64(ray.slot))
-		json_key(b, "origin")
-		json_write_vec3(b, ray.origin)
-		json_key(b, "dir")
-		json_write_vec3(b, ray.dir)
-		json_key(b, "max_distance")
-		json_write_f32(b, ray.max_distance)
-		json_key(b, "exclude")
-		json_write_ids(b, ray.exclude)
-		strings.write_byte(b, '}')
+		json_write_ray(b, &query.payload.raycast)
+	case .DrawRay:
+		json_key(b, "DrawRay", first = true)
+		json_write_ray(b, &query.payload.draw_ray)
 	case .Overlap:
 		overlap := &query.payload.overlap
 		json_key(b, "Overlap", first = true)
@@ -633,6 +625,22 @@ json_write_query :: proc(b: ^strings.Builder, query: ^Query) {
 		json_write_ids(b, overlap.exclude)
 		strings.write_byte(b, '}')
 	}
+	strings.write_byte(b, '}')
+}
+
+json_write_ray :: proc(b: ^strings.Builder, ray: ^Query_Raycast) {
+	json_key(b, "owner", first = true)
+	strings.write_u64(b, ray.owner)
+	json_key(b, "slot")
+	strings.write_u64(b, u64(ray.slot))
+	json_key(b, "origin")
+	json_write_vec3(b, ray.origin)
+	json_key(b, "dir")
+	json_write_vec3(b, ray.dir)
+	json_key(b, "max_distance")
+	json_write_f32(b, ray.max_distance)
+	json_key(b, "exclude")
+	json_write_ids(b, ray.exclude)
 	strings.write_byte(b, '}')
 }
 

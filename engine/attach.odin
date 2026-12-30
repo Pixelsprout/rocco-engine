@@ -177,11 +177,15 @@ scene_attach_joint :: proc(walk: ^Tree_Walk, config: ^Attach_Config) -> (world: 
 	if joints.meshes == nil {
 		return
 	}
-	d, draw_world := scene_draw(joints.nodes, config.draw, POSE_IDENTITY, false) or_return
-	m := mesh_lookup(joints.meshes, d.mesh) or_return
+	return scene_joint_pose(joints.meshes, joints.nodes, config)
+}
+
+scene_joint_pose :: proc(meshes: ^Mesh_Table, nodes: []Node, config: ^Attach_Config) -> (world: Pose, ok: bool) {
+	d, draw_world := scene_draw(nodes, config.draw, POSE_IDENTITY, false) or_return
+	m := mesh_lookup(meshes, d.mesh) or_return
 	transform := draw_transform(d, d, draw_world, 1)
 	miss: Attach_Miss
-	world, miss = attach_joint_pose(joints.meshes, m, transform.pose, draw_ground(d), draw_model_matrix(transform), roc_str_string(&config.joint))
+	world, miss = attach_joint_pose(meshes, m, transform.pose, draw_ground(d), draw_model_matrix(transform), roc_str_string(&config.joint))
 	return world, miss == .None
 }
 

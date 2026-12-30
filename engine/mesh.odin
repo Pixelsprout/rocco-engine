@@ -202,6 +202,9 @@ Mesh :: struct {
 	textures:         []Mesh_Texture,
 	ordinary_textures: []Mesh_Texture,
 	box:              Box,
+	// Empty until a DrawRay needs them. missing is set when a read failed.
+	triangles:         Mesh_Triangles,
+	triangles_missing: bool,
 	skin:             Skin,
 	first_clip:       u32,
 	generation:       u16,
@@ -226,6 +229,8 @@ Mesh_Table :: struct {
 	// Clip ids are never reused, so a stale Clip id names no Clip.
 	next_clip:    u32,
 	uploaded:     bool,
+	// Set by the first DrawRay. Each later Load then keeps its triangles.
+	keep_triangles: bool,
 	allocator:    mem.Allocator,
 	perm:         mem.Allocator,
 }
@@ -324,6 +329,7 @@ mesh_table_destroy :: proc(t: ^Mesh_Table) {
 	for &m in t.meshes[:len(Primitive)] {
 		delete(m.parts, t.allocator)
 		delete(m.surface_parts, t.allocator)
+		mesh_triangles_delete(m.triangles, t.allocator)
 	}
 	for &m in t.meshes[len(Primitive):t.count] {
 		if m.live {
@@ -400,6 +406,9 @@ mesh_table_add :: proc(t: ^Mesh_Table, name: string, data: Mesh_Data, buffers: M
 		indices     = buffers[.Indices],
 	}
 	t.meshes[slot].surface_parts = mesh_surface_parts(&t.meshes[slot], data, t.allocator)
+	if t.keep_triangles {
+		t.meshes[slot].triangles = mesh_triangles_make(data, t.allocator)
+	}
 	t.meshes[slot].data.skin = {}
 	t.meshes[slot].data.material_slots = nil
 	t.meshes[slot].data.vertex_colors = nil
@@ -555,6 +564,7 @@ mesh_loaded_delete :: proc(t: ^Mesh_Table, m: ^Mesh) {
 	delete(m.surface_parts, t.allocator)
 	delete(m.textures, t.allocator)
 	delete(m.ordinary_textures, t.allocator)
+	mesh_triangles_delete(m.triangles, t.allocator)
 	skin_delete(m.skin, t.allocator)
 }
 

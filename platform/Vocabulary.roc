@@ -479,8 +479,9 @@ Vocabulary := [].{
 	## separate them.
 	Contact : { a : U64, b : U64, normal : Vec3, depth : F32 }
 
-	## The nearest Collider that a `Raycast` hit, with the owner and slot of its
-	## Query.
+	## The nearest Collider that a `Raycast` hit, or the nearest Draw that a
+	## `DrawRay` hit, with the owner and slot of its Query. `id` is the draw id. A
+	## Draw of a placed Prefab has the id that `Prefab.node_id` gives.
 	RayHit : { owner : U64, slot : U32, id : U64, point : Vec3, normal : Vec3, distance : F32 }
 
 	## One Collider that an `Overlap` touched, with the owner and slot of its Query.
@@ -507,20 +508,28 @@ Vocabulary := [].{
 	## `ui.drawn` lists the id of each `SmallScene` whose picture shows what the
 	## previous Scene asked for. It is empty in a step that runs before the host
 	## has drawn that Scene.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), draw_rays : List(RayHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
 
-	## A value in `Scene.queries` that asks the engine about the Colliders. The
-	## host runs it against that Scene and gives the QueryResults to the next
+	## A value in `Scene.queries` that asks the engine about the Colliders or the
+	## Draws. The host runs it against that Scene and gives the QueryResults to the next
 	## `step`. Build one with the functions in `Query`.
 	##
 	## The host skips the owner's own Collider. Two Queries of one kind with the
 	## same owner and slot: the host keeps the first. An `Overlap` box carries
 	## its half extents and does not turn.
 	##
+	## `DrawRay` tests the triangles of the Draws, so it needs no Collider. It
+	## skips the Draw whose id is the owner and each Draw in `exclude`. It hits
+	## what the Scene shows: a skinned mesh in its pose, and no back face that the
+	## host does not draw. It ignores textures, so it hits the clear part of a
+	## leaf card. It passes through a Scatter and the far ground of a World. The
+	## host reads the triangles of a mesh again from its file for the first
+	## `DrawRay` that reaches it, and keeps them until the mesh unloads.
+	##
 	## `Listen` asks for the messages sent to a port since the last step. A game
 	## that wants a port's messages sends it every step. Build one with
 	## `Port.listen`.
-	Query : [ContactsOf(U64), Raycast({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Overlap({ owner : U64, slot : U32, shape : [Box(Vec3), Sphere(F32)], pos : Vec3, exclude : List(U64) }), Listen(Str)]
+	Query : [ContactsOf(U64), Raycast({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Overlap({ owner : U64, slot : U32, shape : [Box(Vec3), Sphere(F32)], pos : Vec3, exclude : List(U64) }), DrawRay({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Listen(Str)]
 
 	## One light in the Scene. Build one with the functions in `Light`.
 	##

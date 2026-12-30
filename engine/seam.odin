@@ -195,9 +195,10 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	answers := seam_query_search(s)
 	span = span_close(spans, .Queries, span)
 	s.results = {
-		contacts = roc_list_from_slice(answers.contacts),
-		rays     = roc_list_from_slice(answers.rays),
-		overlaps = roc_list_from_slice(answers.overlaps),
+		contacts  = roc_list_from_slice(answers.contacts),
+		rays      = roc_list_from_slice(answers.rays),
+		overlaps  = roc_list_from_slice(answers.overlaps),
+		draw_rays = roc_list_from_slice(answers.draw_rays),
 	}
 	span_close(spans, .Query_Results, span)
 
@@ -284,7 +285,9 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 		return {}
 	}
 	colliders := scene_colliders(seam_nodes(s), seam_meshes(s), context.temp_allocator)
-	return queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers := queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers.draw_rays = draw_rays_find(&s.search, s.packs, seam_nodes(s), s.curr.camera, queries)
+	return answers
 }
 
 // The host owns the commands list and frees it after running it, so every

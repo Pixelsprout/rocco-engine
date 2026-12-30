@@ -1657,23 +1657,26 @@ Roc_Step_Arg1_Window :: struct {
 
 Roc_Step_Arg2 :: struct {
 	contacts: Roc_List(Roc_Step_Arg2_Contacts),
+	draw_rays: Roc_List(Roc_Step_Arg2_DrawRays),
 	overlaps: Roc_List(Roc_Step_Arg2_Overlaps),
 	ports: Roc_List(Roc_Init_Commands_Tell),
-	rays: Roc_List(Roc_Step_Arg2_Rays),
+	rays: Roc_List(Roc_Step_Arg2_DrawRays),
 	ui: Roc_Step_Arg2_Ui,
 }
 
-#assert(size_of(Roc_Step_Arg2) == (176 when ROC_POINTER_64 else 92))
+#assert(size_of(Roc_Step_Arg2) == (200 when ROC_POINTER_64 else 104))
 #assert(align_of(Roc_Step_Arg2) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Step_Arg2, contacts) == 0)
 #assert(size_of(type_of(Roc_Step_Arg2{}.contacts)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg2, overlaps) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg2, draw_rays) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Step_Arg2{}.draw_rays)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg2, overlaps) == (48 when ROC_POINTER_64 else 24))
 #assert(size_of(type_of(Roc_Step_Arg2{}.overlaps)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg2, ports) == (48 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Step_Arg2, ports) == (72 when ROC_POINTER_64 else 36))
 #assert(size_of(type_of(Roc_Step_Arg2{}.ports)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg2, rays) == (72 when ROC_POINTER_64 else 36))
+#assert(offset_of(Roc_Step_Arg2, rays) == (96 when ROC_POINTER_64 else 48))
 #assert(size_of(type_of(Roc_Step_Arg2{}.rays)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Step_Arg2, ui) == (96 when ROC_POINTER_64 else 48))
+#assert(offset_of(Roc_Step_Arg2, ui) == (120 when ROC_POINTER_64 else 60))
 #assert(size_of(type_of(Roc_Step_Arg2{}.ui)) == (80 when ROC_POINTER_64 else 44))
 
 Roc_Step_Arg2_Contacts :: struct {
@@ -1695,6 +1698,32 @@ Roc_Step_Arg2_Contacts :: struct {
 #assert(size_of(type_of(Roc_Step_Arg2_Contacts{}.normal)) == 12)
 
 Roc_Step_Arg2_Contacts_Normal :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Arg2_DrawRays :: struct {
+	id: u64,
+	owner: u64,
+	distance: f32,
+	normal: Roc_Init_Commands_Play_At_At_Pos,
+	point: Roc_Init_Commands_Play_At_At_Pos,
+	slot: u32,
+}
+
+#assert(size_of(Roc_Step_Arg2_DrawRays) == 48)
+#assert(align_of(Roc_Step_Arg2_DrawRays) == 8)
+#assert(offset_of(Roc_Step_Arg2_DrawRays, id) == 0)
+#assert(size_of(type_of(Roc_Step_Arg2_DrawRays{}.id)) == 8)
+#assert(offset_of(Roc_Step_Arg2_DrawRays, owner) == 8)
+#assert(size_of(type_of(Roc_Step_Arg2_DrawRays{}.owner)) == 8)
+#assert(offset_of(Roc_Step_Arg2_DrawRays, distance) == 16)
+#assert(size_of(type_of(Roc_Step_Arg2_DrawRays{}.distance)) == 4)
+#assert(offset_of(Roc_Step_Arg2_DrawRays, normal) == 20)
+#assert(size_of(type_of(Roc_Step_Arg2_DrawRays{}.normal)) == 12)
+#assert(offset_of(Roc_Step_Arg2_DrawRays, point) == 32)
+#assert(size_of(type_of(Roc_Step_Arg2_DrawRays{}.point)) == 12)
+#assert(offset_of(Roc_Step_Arg2_DrawRays, slot) == 44)
+#assert(size_of(type_of(Roc_Step_Arg2_DrawRays{}.slot)) == 4)
+
+Roc_Step_Arg2_DrawRays_Normal :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Arg2_DrawRays_Point :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Arg2_Overlaps :: struct {
 	id: u64,
 	owner: u64,
@@ -1711,30 +1740,7 @@ Roc_Step_Arg2_Overlaps :: struct {
 #assert(size_of(type_of(Roc_Step_Arg2_Overlaps{}.slot)) == 4)
 
 Roc_Step_Arg2_Ports :: Roc_Init_Commands_Tell
-Roc_Step_Arg2_Rays :: struct {
-	id: u64,
-	owner: u64,
-	distance: f32,
-	normal: Roc_Init_Commands_Play_At_At_Pos,
-	point: Roc_Init_Commands_Play_At_At_Pos,
-	slot: u32,
-}
-
-#assert(size_of(Roc_Step_Arg2_Rays) == 48)
-#assert(align_of(Roc_Step_Arg2_Rays) == 8)
-#assert(offset_of(Roc_Step_Arg2_Rays, id) == 0)
-#assert(size_of(type_of(Roc_Step_Arg2_Rays{}.id)) == 8)
-#assert(offset_of(Roc_Step_Arg2_Rays, owner) == 8)
-#assert(size_of(type_of(Roc_Step_Arg2_Rays{}.owner)) == 8)
-#assert(offset_of(Roc_Step_Arg2_Rays, distance) == 16)
-#assert(size_of(type_of(Roc_Step_Arg2_Rays{}.distance)) == 4)
-#assert(offset_of(Roc_Step_Arg2_Rays, normal) == 20)
-#assert(size_of(type_of(Roc_Step_Arg2_Rays{}.normal)) == 12)
-#assert(offset_of(Roc_Step_Arg2_Rays, point) == 32)
-#assert(size_of(type_of(Roc_Step_Arg2_Rays{}.point)) == 12)
-#assert(offset_of(Roc_Step_Arg2_Rays, slot) == 44)
-#assert(size_of(type_of(Roc_Step_Arg2_Rays{}.slot)) == 4)
-
+Roc_Step_Arg2_Rays :: Roc_Step_Arg2_DrawRays
 Roc_Step_Arg2_Rays_Normal :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Arg2_Rays_Point :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Arg2_Ui :: struct {
@@ -2745,16 +2751,18 @@ Roc_View_Post_Location :: enum u8 {
 
 Roc_View_Queries_Tag :: enum u8 {
 	ContactsOf = 0,
-	Listen = 1,
-	Overlap = 2,
-	Raycast = 3,
+	DrawRay = 1,
+	Listen = 2,
+	Overlap = 3,
+	Raycast = 4,
 }
 
 Roc_View_Queries_Payload :: struct #raw_union {
 	contacts_of: u64,
+	draw_ray: Roc_View_Queries_DrawRay,
 	listen: Roc_Str,
 	overlap: Roc_View_Queries_Overlap,
-	raycast: Roc_View_Queries_Raycast,
+	raycast: Roc_View_Queries_DrawRay,
 }
 
 Roc_View_Queries :: struct {
@@ -2766,6 +2774,32 @@ Roc_View_Queries :: struct {
 #assert(align_of(Roc_View_Queries) == 8)
 #assert(offset_of(Roc_View_Queries, tag) == (64 when ROC_POINTER_64 else 56))
 
+Roc_View_Queries_DrawRay :: struct {
+	owner: u64,
+	exclude: Roc_List(u64),
+	dir: Roc_Init_Commands_Play_At_At_Pos,
+	max_distance: f32,
+	origin: Roc_Init_Commands_Play_At_At_Pos,
+	slot: u32,
+}
+
+#assert(size_of(Roc_View_Queries_DrawRay) == (64 when ROC_POINTER_64 else 56))
+#assert(align_of(Roc_View_Queries_DrawRay) == 8)
+#assert(offset_of(Roc_View_Queries_DrawRay, owner) == 0)
+#assert(size_of(type_of(Roc_View_Queries_DrawRay{}.owner)) == 8)
+#assert(offset_of(Roc_View_Queries_DrawRay, exclude) == 8)
+#assert(size_of(type_of(Roc_View_Queries_DrawRay{}.exclude)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_View_Queries_DrawRay, dir) == (32 when ROC_POINTER_64 else 20))
+#assert(size_of(type_of(Roc_View_Queries_DrawRay{}.dir)) == 12)
+#assert(offset_of(Roc_View_Queries_DrawRay, max_distance) == (44 when ROC_POINTER_64 else 32))
+#assert(size_of(type_of(Roc_View_Queries_DrawRay{}.max_distance)) == 4)
+#assert(offset_of(Roc_View_Queries_DrawRay, origin) == (48 when ROC_POINTER_64 else 36))
+#assert(size_of(type_of(Roc_View_Queries_DrawRay{}.origin)) == 12)
+#assert(offset_of(Roc_View_Queries_DrawRay, slot) == (60 when ROC_POINTER_64 else 48))
+#assert(size_of(type_of(Roc_View_Queries_DrawRay{}.slot)) == 4)
+
+Roc_View_Queries_DrawRay_Dir :: Roc_Init_Commands_Play_At_At_Pos
+Roc_View_Queries_DrawRay_Origin :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_Queries_Overlap :: struct {
 	owner: u64,
 	exclude: Roc_List(u64),
@@ -2808,30 +2842,7 @@ Roc_View_Queries_Overlap_Shape :: struct {
 #assert(offset_of(Roc_View_Queries_Overlap_Shape, tag) == 12)
 
 Roc_View_Queries_Overlap_Shape_Box :: Roc_Init_Commands_Play_At_At_Pos
-Roc_View_Queries_Raycast :: struct {
-	owner: u64,
-	exclude: Roc_List(u64),
-	dir: Roc_Init_Commands_Play_At_At_Pos,
-	max_distance: f32,
-	origin: Roc_Init_Commands_Play_At_At_Pos,
-	slot: u32,
-}
-
-#assert(size_of(Roc_View_Queries_Raycast) == (64 when ROC_POINTER_64 else 56))
-#assert(align_of(Roc_View_Queries_Raycast) == 8)
-#assert(offset_of(Roc_View_Queries_Raycast, owner) == 0)
-#assert(size_of(type_of(Roc_View_Queries_Raycast{}.owner)) == 8)
-#assert(offset_of(Roc_View_Queries_Raycast, exclude) == 8)
-#assert(size_of(type_of(Roc_View_Queries_Raycast{}.exclude)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_View_Queries_Raycast, dir) == (32 when ROC_POINTER_64 else 20))
-#assert(size_of(type_of(Roc_View_Queries_Raycast{}.dir)) == 12)
-#assert(offset_of(Roc_View_Queries_Raycast, max_distance) == (44 when ROC_POINTER_64 else 32))
-#assert(size_of(type_of(Roc_View_Queries_Raycast{}.max_distance)) == 4)
-#assert(offset_of(Roc_View_Queries_Raycast, origin) == (48 when ROC_POINTER_64 else 36))
-#assert(size_of(type_of(Roc_View_Queries_Raycast{}.origin)) == 12)
-#assert(offset_of(Roc_View_Queries_Raycast, slot) == (60 when ROC_POINTER_64 else 48))
-#assert(size_of(type_of(Roc_View_Queries_Raycast{}.slot)) == 4)
-
+Roc_View_Queries_Raycast :: Roc_View_Queries_DrawRay
 Roc_View_Queries_Raycast_Dir :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_Queries_Raycast_Origin :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_ShaderValues :: Roc_VocabularyNode_Draw_Material_Surface_Surface
@@ -3789,9 +3800,10 @@ roc_step_arg1_values_result_failed_decref :: proc(value: Roc_Step_Arg1_Values_Re
 
 roc_step_arg2_decref :: proc(value: Roc_Step_Arg2) {
 	roc_list_decref_roc_step_arg2_contacts(value.contacts)
+	roc_list_decref_roc_step_arg2_drawrays(value.draw_rays)
 	roc_list_decref_roc_step_arg2_overlaps(value.overlaps)
 	roc_list_decref_roc_init_commands_tell(value.ports)
-	roc_list_decref_roc_step_arg2_rays(value.rays)
+	roc_list_decref_roc_step_arg2_drawrays(value.rays)
 	roc_step_arg2_ui_decref(value.ui)
 }
 
@@ -3937,20 +3949,22 @@ roc_view_post_decref :: proc(value: Roc_View_Post) {
 
 roc_view_queries_decref :: proc(value: Roc_View_Queries) {
 	#partial switch value.tag {
+	case .DrawRay:
+		roc_view_queries_drawray_decref(value.payload.draw_ray)
 	case .Listen:
 		roc_str_decref(value.payload.listen)
 	case .Overlap:
 		roc_view_queries_overlap_decref(value.payload.overlap)
 	case .Raycast:
-		roc_view_queries_raycast_decref(value.payload.raycast)
+		roc_view_queries_drawray_decref(value.payload.raycast)
 	}
 }
 
-roc_view_queries_overlap_decref :: proc(value: Roc_View_Queries_Overlap) {
+roc_view_queries_drawray_decref :: proc(value: Roc_View_Queries_DrawRay) {
 	roc_list_decref_u64(value.exclude)
 }
 
-roc_view_queries_raycast_decref :: proc(value: Roc_View_Queries_Raycast) {
+roc_view_queries_overlap_decref :: proc(value: Roc_View_Queries_Overlap) {
 	roc_list_decref_u64(value.exclude)
 }
 
@@ -4171,6 +4185,14 @@ roc_list_from_slice_roc_step_arg2_contacts :: proc(elems: []Roc_Step_Arg2_Contac
 	return roc_list_from_slice_with(elems, false)
 }
 
+roc_list_decref_roc_step_arg2_drawrays :: proc(list: Roc_List(Roc_Step_Arg2_DrawRays)) {
+	roc_list_decref_flat(list)
+}
+
+roc_list_from_slice_roc_step_arg2_drawrays :: proc(elems: []Roc_Step_Arg2_DrawRays) -> Roc_List(Roc_Step_Arg2_DrawRays) {
+	return roc_list_from_slice_with(elems, false)
+}
+
 roc_list_decref_roc_step_arg2_overlaps :: proc(list: Roc_List(Roc_Step_Arg2_Overlaps)) {
 	roc_list_decref_flat(list)
 }
@@ -4185,14 +4207,6 @@ roc_list_decref_roc_init_commands_tell :: proc(list: Roc_List(Roc_Init_Commands_
 
 roc_list_from_slice_roc_init_commands_tell :: proc(elems: []Roc_Init_Commands_Tell) -> Roc_List(Roc_Init_Commands_Tell) {
 	return roc_list_from_slice_with(elems, true)
-}
-
-roc_list_decref_roc_step_arg2_rays :: proc(list: Roc_List(Roc_Step_Arg2_Rays)) {
-	roc_list_decref_flat(list)
-}
-
-roc_list_from_slice_roc_step_arg2_rays :: proc(elems: []Roc_Step_Arg2_Rays) -> Roc_List(Roc_Step_Arg2_Rays) {
-	return roc_list_from_slice_with(elems, false)
 }
 
 roc_list_decref_roc_step_arg2_ui_scroll :: proc(list: Roc_List(Roc_Step_Arg2_Ui_Scroll)) {
@@ -4401,8 +4415,8 @@ roc_decref :: proc {
 	roc_vocabularynode_scatter_decref,
 	roc_view_post_decref,
 	roc_view_queries_decref,
+	roc_view_queries_drawray_decref,
 	roc_view_queries_overlap_decref,
-	roc_view_queries_raycast_decref,
 	roc_view_smallscenes_decref,
 	roc_vocabularyelement_decref,
 	roc_vocabularyelement_text_decref,
@@ -4434,9 +4448,9 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_step_arg1_saves,
 	roc_list_decref_roc_step_arg1_values,
 	roc_list_decref_roc_step_arg2_contacts,
+	roc_list_decref_roc_step_arg2_drawrays,
 	roc_list_decref_roc_step_arg2_overlaps,
 	roc_list_decref_roc_init_commands_tell,
-	roc_list_decref_roc_step_arg2_rays,
 	roc_list_decref_roc_step_arg2_ui_scroll,
 	roc_list_decref_roc_view_debug_lines,
 	roc_list_decref_roc_view_debug_texts,
@@ -4481,9 +4495,9 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_step_arg1_saves,
 	roc_list_from_slice_roc_step_arg1_values,
 	roc_list_from_slice_roc_step_arg2_contacts,
+	roc_list_from_slice_roc_step_arg2_drawrays,
 	roc_list_from_slice_roc_step_arg2_overlaps,
 	roc_list_from_slice_roc_init_commands_tell,
-	roc_list_from_slice_roc_step_arg2_rays,
 	roc_list_from_slice_roc_step_arg2_ui_scroll,
 	roc_list_from_slice_roc_view_debug_lines,
 	roc_list_from_slice_roc_view_debug_texts,

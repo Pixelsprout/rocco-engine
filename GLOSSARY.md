@@ -724,22 +724,29 @@ normal and depth that separate them. What it means is the game's decision.
 _Avoid_: collision (the game's response), hit, overlap event, trigger
 
 **Query**:
-A value in `Scene.queries` that asks the engine about the Colliders:
-`ContactsOf`, `Raycast` or `Overlap`. A Query asks; a Command tells.
+A value in `Scene.queries` that asks the engine about the Colliders
+(`ContactsOf`, `Raycast` or `Overlap`) or about the Draws (`DrawRay`). A Query
+asks; a Command tells.
 _Avoid_: request, question, Answer, Event, ECS query (Bevy's)
+
+**DrawRay**:
+The Query for the nearest Draw along a ray. It tests the triangles that the
+Scene shows, so the Draw needs no Collider. Its answer is a RayHit in
+`QueryResults.draw_rays`.
+_Avoid_: pick, mesh raycast, hit test
 
 **Owner**:
 The Draw id that a Query belongs to.
 _Avoid_: source, caller, query id
 
 **Slot**:
-A number that tells apart the Raycast or Overlap Queries of one Owner. Not the
+A number that tells apart the Raycast, Overlap or DrawRay Queries of one Owner. Not the
 Gamepad slot.
 _Avoid_: index, channel, query id
 
 **QueryResults**:
 What the host gives `step` each Fixed step: one flat list per kind of Query,
-such as `contacts` and `rays`, plus the UI hits.
+such as `contacts`, `rays` and `draw_rays`, plus the UI hits.
 _Avoid_: Answer, Answers, Result, Response, Event, RayHit list
 
 ## Same-step collision
