@@ -28,8 +28,6 @@ Nodes := [].{
 		reach : F32,
 	}
 
-	Pose : { pos : Vec3.Vec3, rot : Quat.Quat, scale : Vec3.Vec3 }
-
 	## Every node with its edits, through each nested Prefab, in the space of the
 	## open Prefab.
 	placed : Manifest, Editor.Prefab -> List(Prefab.Placed)
@@ -90,7 +88,7 @@ Nodes := [].{
 	)
 
 	## The Pose of a node in the open Prefab's space, through its parents.
-	world : Editor.Prefab, Editor.Path -> Pose
+	world : Editor.Prefab, Editor.Path -> Editor.Pose
 	world = |prefab, path| {
 		var $pose = Prefab.identity
 		for depth in (1.U64).to(path.len()) {
@@ -106,7 +104,7 @@ Nodes := [].{
 
 	## The Pose of a node with the local Pose `inner` in a parent with the Pose
 	## `outer`. Keep in step with `compose` in platform/Prefab.roc.
-	within : Pose, Pose -> Pose
+	within : Editor.Pose, Editor.Pose -> Editor.Pose
 	within = |outer, inner| {
 		{ pos: out(outer, inner.pos), rot: Quat.mul(outer.rot, inner.rot), scale: Vec3.mul(inner.scale, lengths(stretched(outer.scale, inner.rot))) }
 	}
@@ -120,7 +118,7 @@ Nodes := [].{
 	## scale can say that. The host then draws it with a scale along its own axes,
 	## which is only near, and each later turn of the node changes its shape. A parent
 	## with a scale of 0 is `Flat` and has no place for the node.
-	under : Pose, { world : Pose, old : Pose } -> Try({ pose : Pose, shape : [Straight, Slants] }, [Flat])
+	under : Editor.Pose, { world : Editor.Pose, old : Editor.Pose } -> Try({ pose : Editor.Pose, shape : [Straight, Slants] }, [Flat])
 	under = |outer, { world: there, old }| {
 		if [outer.scale.x, outer.scale.y, outer.scale.z].any(|part| part.abs() < 0.000001) {
 			return Err(Flat)
@@ -142,15 +140,15 @@ Nodes := [].{
 	}
 
 	## The sphere around what a node draws, in the open Prefab's space.
-	sphere : Pose, Facts -> { center : Vec3.Vec3, reach : F32 }
+	sphere : Editor.Pose, Facts -> { center : Vec3.Vec3, reach : F32 }
 	sphere = |pose, { center, reach, .. }| { center: Nodes.out(pose, center), reach: reach * largest(pose.scale) }
 
 	## A point of the space around `pose` to the space of it.
-	into : Pose, Vec3.Vec3 -> Vec3.Vec3
+	into : Editor.Pose, Vec3.Vec3 -> Vec3.Vec3
 	into = |pose, point| divide(Quat.rotate(Vec3.sub(point, pose.pos), Quat.conjugate(pose.rot)), pose.scale)
 
 	## A point in the space of `pose` to the space around it.
-	out : Pose, Vec3.Vec3 -> Vec3.Vec3
+	out : Editor.Pose, Vec3.Vec3 -> Vec3.Vec3
 	out = |pose, point| Vec3.add(pose.pos, Quat.rotate(Vec3.mul(point, pose.scale), pose.rot))
 }
 
@@ -184,7 +182,7 @@ bounds_of = |manifest, mesh| match manifest.find_first(|entry| entry.name == mes
 
 # The box around a mesh or a Collider, from the place of `pose` and along its axes.
 # It has the sizes that the Scene shows.
-span_in : Nodes.Pose, { placed : Prefab.Placed, bounds : Span } -> Span
+span_in : Editor.Pose, { placed : Prefab.Placed, bounds : Span } -> Span
 span_in = |pose, { placed: { pos, rot, scale, .. }, bounds: { min, max } }| {
 	back = Quat.conjugate(pose.rot)
 	turn = Quat.mul(back, rot)

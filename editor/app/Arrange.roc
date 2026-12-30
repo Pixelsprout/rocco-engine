@@ -260,7 +260,7 @@ expect {
 
 # A yard at x 10. The first of its Groups is as wide as 2 units for each one, the
 # second is 3 wide and the third is flat. The crate stands outside with a jar in it.
-yard : { crate : Nodes.Pose, more : List(Editor.Node) } -> Editor.Prefab
+yard : { crate : Editor.Pose, more : List(Editor.Node) } -> Editor.Prefab
 yard = |{ crate, more }| {
 	group = |path, name, scale| { ..new_node({ path, name, kind: Group, pos: { x: 10.0, y: 0.0, z: 0.0 } }), scale }
 	{
@@ -287,7 +287,7 @@ draw = Draw({ mesh: "primitive/cube", tint: Draw.default.tint, glow: Draw.defaul
 quarter : F32
 quarter = 3.1415927 / 2.0
 
-straight : Nodes.Pose
+straight : Editor.Pose
 straight = { pos: { x: 10.0, y: 0.0, z: -4.0 }, rot: Quat.identity, scale: { x: 1.0, y: 2.0, z: 4.0 } }
 
 moved : Editor.Prefab, { path : Editor.Path, to : Editor.Path } -> Try(Editor.Prefab, [Stayed(Str)])
