@@ -1024,6 +1024,11 @@ A node with all the nodes under it, and its place in its parent. A delete takes
 one away, and an undo gives the same one back.
 _Avoid_: subtree, fragment, clipboard
 
+**Reparent**:
+To move a Branch into another Group or to the top level. It becomes the last one
+there and keeps its place in the Scene, so its Path and its local Pose change.
+_Avoid_: move (changes the position), attach, nest
+
 **Mark**:
 A small disc over the Scene pane at the place of a Light, a Speaker or a Marker,
 which draw nothing. A click on it selects as a click on a Draw does.

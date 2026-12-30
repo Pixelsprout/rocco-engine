@@ -407,6 +407,14 @@ rows once and keep them in your Model if they rarely change. If something else
 than the tree picks a row, such as a click in the Scene, call `reveal` to scroll to
 it.
 
+To let the person drag a row onto another one, call `drag` after `update` in each
+step. You give it `can_drop`, which says if a row can go onto another row or below
+all of them. During a drag, the row that would take the drop has a border, and the
+list has a place below its rows with your label. `Dropped` says which row goes where,
+and you change the rows. `Refused` comes for a place that `can_drop` does not allow, so
+you can say why. The first and the last row that show scroll the list. Escape ends the
+drag, and a drag picks no row.
+
 The list fills the Panel that you put it in. Put `scrollbar` beside it if you
 want one. The example's card holds a tree, icon tools, tabs and value fields:
 

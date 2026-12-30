@@ -1,8 +1,8 @@
 # 0081: The Editor saves a list of node edits, not a whole Prefab
 
 Status: accepted, 2026-12-30. Grilled for ahwfdp1z. The host does all four edits:
-`SetFields`, `AddNode`, `DeleteNode` and `MoveNode`. The Editor does not send
-`MoveNode` yet. Extends
+`SetFields`, `AddNode`, `DeleteNode` and `MoveNode`. The Editor sends each of
+them since qegeewff. Extends
 [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md),
 which deferred this choice.
 
@@ -42,10 +42,13 @@ the same file.
 - The save fails if an added node places a Prefab that contains the saved one.
   The host reads the files for this check, because a file can be newer than the
   Prefab that is loaded. A cycle that someone else made does not stop a save.
-
-- The Editor sends the fields first, then the new nodes with each parent before
-  its children, and the deletes last. So a new node can say that it comes after
-  one that the same save deletes.
+- The Editor sends the fields first, then the new and the moved nodes in the
+  order of the open Prefab, and the deletes last. So each parent comes before its
+  children, a node can leave a Group that the same save deletes, and a new node can
+  say that it comes after a deleted one.
+- The host does a save before it draws the step that asked for it. The Editor
+  compares with the saved Prefab from that step on. Else its Changes would name
+  nodes that the save took away.
 
 ## Considered options
 
@@ -58,6 +61,8 @@ the same file.
 
 ## Consequences
 
+- If a save fails, the Editor shows one step or more as if it had worked. A new node
+  is not there for that time, and the host can log one Change with an unknown Path.
 - A move to another parent changes the Path of a node, and so does a delete.
   A Change of the game that names the old Path does nothing. The host logs it
   once. The Editor cannot see the Changes of a game, so it gives no warning.

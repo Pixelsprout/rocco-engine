@@ -1,7 +1,7 @@
 # The Editor
 
-The Editor opens a Prefab of a project. It adds, copies, deletes, renames, moves and
-turns the nodes in it and saves them. After you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
+The Editor opens a Prefab of a project. It adds, copies, deletes, renames, groups,
+moves and turns the nodes in it and saves them. After you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
 this command from the repository root. The build compiles the outline shader
 with the pinned `sokol-shdc`, which it downloads the first time.
 
@@ -178,8 +178,34 @@ number that no node beside it has. The nodes inside keep their names, and everyt
 keeps its properties. A delete asks nothing, because Undo brings the nodes back.
 
 The **Prefab** menu has the same three, such as **Place Barrel**, **Duplicate HouseA**
-and **Delete HouseA**. In a text field the keys edit the text, and during a flight
+and **Delete HouseA**, and it has **New Group**. In a text field the keys edit the text, and during a flight
 they wait. In a source, which you can only look at, none of them do anything.
+
+## Put nodes in a Group
+
+**New Group** in the **Prefab** menu adds an empty Group as the last node of the top
+level and selects it. It is at the origin, so what you put in it keeps its numbers.
+
+Drag a row of the Tree onto a Group to put the node in it, with all that is in the
+node. The Group under the pointer gets a border. The node becomes the last one in
+that Group. To take it out again, drag it to **Top level**, the space below the rows
+that shows during a drag. The order of the other nodes stays.
+
+If the Group is not in view, hold the pointer over the first or the last row and the
+Tree scrolls. The wheel, Page Up, Page Down, Home and End scroll it too. The filter
+stays on during a drag. It must show both rows, so clear it first if it hides the
+Group. Press Escape or let go outside the Tree to leave the node where it was.
+
+The node keeps its place, its turn and its size in the Scene, so its numbers change if
+the Group has a place of its own. Sometimes no numbers can say that. A barrel with a
+turn of 30 degrees would slant in a Group that is stretched along x. The Editor then
+leaves it, and the menu bar says why: **Not moved. Barrel is turned and Shed is
+stretched, so Barrel would slant.** A quarter turn is fine, and so is a Group with the
+same scale on each axis. A Collider has no scale, so it goes only into a Group that
+keeps its size. A Group cannot go into itself or into a Group in it.
+
+Undo puts the node back at its old place in the Tree. If it is selected, it stays
+selected.
 
 ## The UI theme
 
@@ -393,7 +419,7 @@ undo keys work there too, as [Undo an edit](#undo-an-edit) says. No other
 shortcut of the Editor works during an edit.
 
 A save writes each name, position, rotation or scale you changed, and each node you
-added or deleted, into
+added, moved to another parent or deleted, into
 `examples/village/assets/prefabs/village.json`. That file owns the
 placement of its nodes. The house Prefabs stay as they are, and `git diff`
 shows one changed line for each node:
@@ -404,7 +430,8 @@ shows one changed line for each node:
 ```
 
 A new node is a new line, or one line for each node of a new Group. A deleted node
-takes its lines with it. The other lines stay as they are, except that a new last node
+takes its lines with it. A node that you moved to another parent takes its lines along,
+with a new indent. The other lines stay as they are, except that a new last node
 puts a comma after the one before it.
 
 The next start of the Editor opens the saved placement. The
@@ -429,7 +456,7 @@ still writes your other edits. The Tree then shows the file, and the menu bar
 says **The edit of HouseA had no node to go to.** until your next save. The
 Editor never writes that edit to another node.
 
-If someone removed the Group that you added a node to, the node goes to the top level
+If someone removed the Group that you added or moved a node to, the node goes to the top level
 and keeps its place in the Scene. The menu bar says **Window 2 is at the top level,
 because the file lost its Group.** until your next save.
 
@@ -550,6 +577,13 @@ crate. It takes each back with undo, before and after a save, and compares the f
 It also places a mesh that must load first, asks for a Prefab that has the open one in
 it, and saves a new node whose Group is gone from the file. Then the village plays the
 copy with one more house.
+
+To check New Group and the drags of the Tree, run
+`roc examples/village/checks/reparent.roc /tmp/reparent` after the same two builds. In
+a copy of `prefab/village_static`, it puts two barrels in a new Group, moves the Group,
+takes all of it back with undo, before and after a save, and compares the files. It also
+tries a drag that ends with Escape, one that ends in the Scene and one that the Editor
+refuses. Then the village plays the copy, and `play.png` shows both barrels in the lane.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the
