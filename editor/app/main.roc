@@ -590,6 +590,13 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Selects(selection) if selection != before.shell.preview.selection and !is_row_click => [Select(selection)]
 		_ => []
 	}
+	# The click in the Scene is older than the keys of this step, so they are for its node.
+	keyed_context = if picked.is_empty() {
+		context
+	} else {
+		chosen = entered.step_with({ input: { tree: [], properties: [] }, extra: picked, gesture: Same }).model
+		pane_context({ ..model, shell: chosen, facts: facts_of(model.manifest, chosen) })
+	}
 	area = Panes.scene_area(widgets, input.window)
 	# A key can start or end an edit, and it is for the field in both steps.
 	has_keys = Panes.has_keys(model.widgets) or Panes.has_keys(widgets)
@@ -609,7 +616,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		target: handle_on(model, context.shell.preview),
 		is_free: is_in_scene,
 	})
-	keyed_arranging = if (has_keys or is_busy) Nothing else Panes.arrange_key(context, { input, commanded: saving.fired })
+	keyed_arranging = if (has_keys or is_busy) Nothing else Panes.arrange_key(keyed_context, { input, commanded: saving.fired })
 	button_arranging = match opens.keep_oks(
 		|command| match command {
 			PlaceAsset(name) => Ok(name)
@@ -619,13 +626,14 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Ok(name) => Arrange(Place(name))
 		Err(_) => keyed_arranging
 	}
-	arranging = match Panes.arrange_click(context, events) {
-		Nothing => button_arranging
-		clicked => clicked
+	# A menu item is for the node that it names.
+	{ arranging, arranged_in } = match Panes.arrange_click(context, events) {
+		Nothing => { arranging: button_arranging, arranged_in: keyed_context.shell.preview }
+		clicked => { arranging: clicked, arranged_in: context.shell.preview }
 	}
 	arranged = match arranging {
-		Arrange(Delete) => { commands: Arrange.delete(context.shell.preview), ids: model.around.ids }
-		Arrange(Duplicate) => Arrange.duplicate(context.shell.preview, model.around.ids)
+		Arrange(Delete) => { commands: Arrange.delete(arranged_in), ids: model.around.ids }
+		Arrange(Duplicate) => Arrange.duplicate(arranged_in, model.around.ids)
 		Arrange(NewGroup) => Arrange.new_group(context.shell.preview, model.around.ids)
 		Arrange(Place(_)) | Nothing => { commands: [], ids: model.around.ids }
 	}
@@ -687,7 +695,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		marks: seen_marks(model),
 		is_free: is_in_scene and !handle.is_dragging(),
 	})
-	keyed = if (has_keys or is_busy) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
+	keyed = if (has_keys or is_busy) [] else Panes.key_actions(keyed_context, { input, is_in_scene: FreeCamera.is_in(area, input) })
 	# A scale can change the middle of what the node draws. The Handle keeps the one
 	# from the press during a drag, so the node does not slide under the pointer.
 	is_new_middle = !handle.is_dragging() and (is_edited or model.handle.is_dragging())
@@ -2847,6 +2855,21 @@ expect {
 		\\Close: (True, [[11]])
 		\\Row: [[44]]
 		\\Other Prefab: []
+}
+
+## A key in the step with the answer is for the node of the click, not for the one that was selected before it.
+expect {
+	asked = send(click(opened, "HouseA")?, tap_at(700.0, 400.0)).model
+	results = answer(asked, [Prefab.node_id(2, [44, 21, 33])])
+	keyed = |input| step(asked, { ..in_scene, held: input.held, pressed: input.pressed }, results, 0.01).model
+	deleted = keyed({ ..still, pressed: [Key.code(Delete)] })
+	copied = keyed(duplicate_keys)
+	(tree_labels(deleted), selection_of(deleted), tree_labels(copied), keyed({ ..still, pressed: [Key.code(F)] }).controls.framed) == (
+		["HouseA", "House", "Window"],
+		[],
+		["HouseB", "House", "HouseB 2", "House", "HouseA", "House", "Window"],
+		Framed([44]),
+	)
 }
 
 ## Only a left click selects: a camera drag, a long left drag, and a press on a card, in a menu, outside the Pane or in a source ask nothing.
