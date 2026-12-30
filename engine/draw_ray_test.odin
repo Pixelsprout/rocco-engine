@@ -61,9 +61,9 @@ draw_ray_ids :: proc(hits: []Ray_Hit) -> []u64 {
 // The answers to the queries, against a Scene of nodes, as step gets them.
 draw_ray_hits :: proc(s: ^Seam, nodes: []Node, queries: ..Query) -> []Ray_Hit {
 	// With no draws, view adds a Draw at the origin.
-	away := [1]Draw{{pos = {0, -1000, 0}}}
-	g_fake.draws = away[:]
-	g_fake.nodes = nodes
+	// A later step of the test draws them again, so they must outlive this call.
+	g_fake.draws = slice.clone([]Draw{{pos = {0, -1000, 0}}}, context.temp_allocator)
+	g_fake.nodes = slice.clone(nodes, context.temp_allocator)
 	g_fake.queries = queries
 	seam_step(s, {}, 1.0 / 60)
 	g_fake.queries = nil
