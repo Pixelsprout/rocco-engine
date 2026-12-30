@@ -1,4 +1,3 @@
-import Bar
 import Nodes
 import editor.Editor
 import linalg.Quat
@@ -13,8 +12,7 @@ import pf.Vocabulary exposing [Camera, DebugLine, Manifest, Node]
 import ui.Ui
 
 ## The Pane between the Tree, the Assets Pane and the right edge. The Scene
-## fills the whole window, so the camera aims past the other two, whose sizes
-## the person can change.
+## fills the whole window behind the Panes.
 ScenePane := [].{
 	Window : { width : F32, height : F32 }
 
@@ -22,30 +20,6 @@ ScenePane := [].{
 
 	margin : F32
 	margin = 20.0
-
-	## Move a camera made for a whole 16:9 window so that its target sits at
-	## the centre of the Scene pane and the same view fits inside it. `left` is
-	## the pane's left edge in the window, and `bottom` is its bottom edge.
-	frame : Camera, { window : Window, left : F32, bottom : F32 } -> Camera
-	frame = |camera, { window, left, bottom }| {
-		top = Bar.height + margin
-		width = F32.max(window.width - left - margin, 1.0)
-		height = F32.max(bottom - top, 1.0)
-		arm = Vec3.sub(camera.eye, camera.target)
-		grow = F32.max(window.height / height, window.height * 16.0 / 9.0 / width)
-		eye_arm = Vec3.scale(arm, grow)
-		forward = Vec3.normalize(Vec3.neg(arm))
-		right = Vec3.normalize(Vec3.cross(forward, camera.up))
-		up = Vec3.cross(right, forward)
-		# World units under one pixel at the target.
-		unit = 2.0 * Vec3.length(eye_arm) * (camera.fov_y / 2.0).tan() / F32.max(window.height, 1.0)
-		shift = Vec3.add(
-			Vec3.scale(right, (margin - left) / 2.0 * unit),
-			Vec3.scale(up, (top + bottom - window.height) / 2.0 * unit),
-		)
-		target = Vec3.add(camera.target, shift)
-		{ ..camera, target, eye: Vec3.add(target, eye_arm) }
-	}
 
 	## The Root from above. A Prefab that is smaller than the wide view gets a
 	## nearer camera on the middle of its Draws.
@@ -77,31 +51,15 @@ ScenePane := [].{
 	## A source can keep the coordinates of the Prefab that places it, so aim at
 	## its authored box and not at its origin.
 	source_view : List(Vocabulary.PrefabNode) -> Camera
-	source_view = |nodes| close_up(
-		nodes.find_first(
+	source_view = |nodes| {
+		center = nodes.find_first(
 			|node| match node.kind {
 				Collider(Box(_)) => True
 				_ => False
 			},
-		).map_ok(|node| node.pos) ?? Prefab.identity.pos,
-	)
-
-	## A camera beside a node, a little above its centre.
-	close_up : Vec3.Vec3 -> Camera
-	close_up = |center| {
+		).map_ok(|node| node.pos) ?? Prefab.identity.pos
 		target = { ..center, y: center.y + 1.0 }
-		{
-			..Scene.empty.camera,
-			target,
-			eye: Vec3.add(
-				target,
-				{
-					x: 10.0,
-					y: 6.0,
-					z: 13.0,
-				},
-			),
-		}
+		{ ..Scene.empty.camera, target, eye: Vec3.add(target, { x: 10.0, y: 6.0, z: 13.0 }) }
 	}
 
 	## Three lines from the node's pivot. `Local` lines turn with the node.
@@ -188,34 +146,3 @@ axis_length = 3.5
 
 ground_size : F32
 ground_size = 100.0
-
-# Where a world point lands, in pixels from the top left of the window.
-project : { camera : Camera, window : ScenePane.Window }, Vec3.Vec3 -> { x : F32, y : F32 }
-project = |{ camera, window }, point| {
-	forward = Vec3.normalize(Vec3.sub(camera.target, camera.eye))
-	right = Vec3.normalize(Vec3.cross(forward, camera.up))
-	up = Vec3.cross(right, forward)
-	ray = Vec3.sub(point, camera.eye)
-	focal = window.height / 2.0 / (camera.fov_y / 2.0).tan() / Vec3.dot(ray, forward)
-	{ x: window.width / 2.0 + Vec3.dot(ray, right) * focal, y: window.height / 2.0 - Vec3.dot(ray, up) * focal }
-}
-
-## The target lands at the centre of the Scene pane, and a point at the old left
-## edge of the window stays right of the Tree, for a narrow and a wide Tree and a
-## high and a low Assets Pane.
-expect {
-	camera = {
-		eye: { x: 0.0, y: 0.0, z: 10.0 },
-		target: Vec3.zero,
-		up: { x: 0.0, y: 1.0, z: 0.0 },
-		fov_y: 1.0,
-	}
-	window = { width: 1440.0, height: 900.0 }
-	fits = |{ left, bottom }, { x, y }| {
-		framed = ScenePane.frame(camera, { window, left, bottom })
-		center = project({ camera: framed, window }, Vec3.zero)
-		edge = project({ camera: framed, window }, { x: -9.7, y: 0.0, z: 0.0 })
-		(center.x - x).abs() < 0.1 and (center.y - y).abs() < 0.1 and edge.x > left
-	}
-	fits({ left: 304.0, bottom: 880.0 }, { x: 862.0, y: 472.0 }) and fits({ left: 704.0, bottom: 624.0 }, { x: 1062.0, y: 344.0 })
-}

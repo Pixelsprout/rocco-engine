@@ -299,14 +299,56 @@ Vocabulary := [].{
 	## Why a `SavePrefab` did not save. The Prefab file did not change, and
 	## `loaded` does not follow. A `Str` says what went wrong.
 	##
-	## - `BadPrefab`: the file on disk cannot be read as a Prefab.
+	## - `BadPrefab`: the file on disk cannot be read as a Prefab, or an added
+	##   node names an asset of the wrong kind.
+	## - `ContainsItself`: the added node `id` places `prefab`, which is the
+	##   saved Prefab or contains it, also through another Prefab.
+	## - `DuplicateId`: an added node has the id of a node that is there.
+	## - `IntoItself`: the Group `id` cannot move to `parent`, because that is
+	##   the Group or a node in it.
+	## - `NotGroup`: the node `id` cannot go under `parent`, which is no Group.
 	## - `NotFinite`: the node with this id has a NaN or an infinite number.
 	## - `NotLoaded`: no loaded Pack holds a Prefab of that name.
 	## - `NotSupported`: a web page cannot save, and the host does not save a
 	##   World.
 	## - `UnknownNode`: the Prefab has no node with this id.
+	## - `UnknownParent`: the node `id` cannot go under `parent`, because the
+	##   Prefab has no such node.
 	## - `WriteFailed`: the host could not write the file.
-	SaveError : [BadPrefab(Str), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownNode(U64), WriteFailed(Str)]
+	SaveError : [BadPrefab(Str), ContainsItself({ id : U64, prefab : Str }), DuplicateId(U64), IntoItself({ id : U64, parent : U64 }), NotGroup({ id : U64, parent : U64 }), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownNode(U64), UnknownParent({ id : U64, parent : U64 }), WriteFailed(Str)]
+
+	## One edit of a Prefab file, for `SavePrefab`. Each `id` is a local id, the
+	## last id of a Path. A Pose is local to the parent.
+	##
+	## - `SetFields`: change a node of any kind. `Set` gives a field its value,
+	##   and `Keep` leaves what the file holds. A kind that uses no `scale` gets
+	##   none.
+	## - `AddNode`: add `node` with a new id. It has no children. To add a Group
+	##   with children, add the Group first and then each child under it.
+	## - `DeleteNode`: delete the node with this id and all its children. If the
+	##   file has no such node, nothing happens.
+	## - `MoveNode`: move a node with its children to another parent, or to
+	##   another place in the same parent. Its Pose keeps its numbers, so send a
+	##   `SetFields` too if the node must stay where it is in the Prefab.
+	PrefabEdit : [
+		AddNode({ node : NewNode, parent : PrefabParent, place : PrefabPlace }),
+		DeleteNode(U64),
+		MoveNode({ id : U64, parent : PrefabParent, place : PrefabPlace }),
+		SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }),
+	]
+
+	## A node to add to a Prefab file: a `PrefabNode` with its own `id` in the
+	## place of its Path. A Point Light sits at its node, so the file does not
+	## keep the light's own `pos`.
+	NewNode : { id : U64, name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
+
+	## Where a node goes: the top level of the Prefab, or under the Group with
+	## this id.
+	PrefabParent : [TopLevel, Under(U64)]
+
+	## The place of a node among the children of its parent. If the parent has
+	## no child with the id of `After`, the node becomes the last child.
+	PrefabPlace : [First, Last, After(U64)]
 
 	## Why a `SaveValue` or a `RemoveValue` failed. The Store keeps the old value.
 	##
@@ -934,11 +976,9 @@ Vocabulary := [].{
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
 	## - `SavePrefab`: write edits of nodes into the file of a loaded Prefab, such
-	##   as `prefab/village`, in list order. `SetFields` changes a node of any
-	##   kind. `id` is its local id, the last id of its Path. `Set` gives a
-	##   field its value, local to the parent, and `Keep` leaves what the file
-	##   holds. A kind that uses no `scale` gets none. The rest of the file
-	##   keeps its text. The next step gets the result in `Input.saves`. After
+	##   as `prefab/village`, in list order. `PrefabEdit` says what each edit
+	##   does. If one edit fails, the host writes none of them. The rest of the
+	##   file keeps its text. The next step gets the result in `Input.saves`. After
 	##   a save the host reads the Prefab again and calls `loaded` again for
 	##   each Pack that holds it, also if `edits` is empty. The Prefab keeps
 	##   its id.
@@ -995,7 +1035,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List([SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] })]) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List(PrefabEdit) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

@@ -10,20 +10,23 @@ import struct
 import tempfile
 import zipfile
 
-from prepare import CHECKSUM, IDENTITY, decompose, field, generated_digest, mul
+from prepare import CHECKSUM, IDENTITY, decompose, field, mul
 ROOT = Path(__file__).resolve().parents[1]
 
-def check_prefabs(manifest, directory):
-    """Return the text of each Prefab file. A Group can have any placement."""
-    prefabs = {name: (directory / name).read_text(encoding='utf-8') for name in manifest['prefab_sha256']}
-    assert {name: generated_digest(text) for name, text in prefabs.items()} == manifest['prefab_sha256'], 'Stale generated Prefabs'
-    assert set(prefabs) == {p.name for p in directory.glob('*.json')}, 'Unlisted Prefab files'
-    return prefabs
+def check_prefabs(directory, meshes):
+    """Check that each Draw names a prepared mesh. The author owns everything else."""
+    def walk(file, nodes):
+        for node in nodes:
+            if 'draw' in node:
+                mesh = node['draw']['mesh']
+                assert mesh in {'mesh/' + name for name in meshes}, f"{file}: {node['name']} draws {mesh}, which is not a prepared mesh"
+            walk(file, node.get('children', []))
+    for path in sorted(directory.glob('*.json')):
+        walk(path.name, json.loads(path.read_text(encoding='utf-8'))['nodes'])
 
 
 def validate():
     manifest = json.loads((ROOT / 'source/manifest.json').read_text())
-    prefabs = check_prefabs(manifest, ROOT / 'assets/prefabs')
     assert hashlib.sha256((ROOT / 'Field.roc').read_bytes()).hexdigest() == manifest['field_sha256'], 'Stale generated field'
     assert len(manifest['placements']) == 1436
     assert len(manifest['field']['placements']) == 22000
@@ -34,16 +37,7 @@ def validate():
     names = set(manifest['assets'])
     assert names == {p.stem for p in (ROOT / 'assets/meshes').glob('*.glb')}, 'Unused or absent prepared assets'
     assert names == {p['asset'] for p in manifest['placements'] + manifest['field']['placements']}, 'Unused source assets'
-    draws = []
-    def walk(nodes):
-        for node in nodes:
-            if 'draw' in node:
-                draws.append(node['draw']['mesh'])
-            walk(node.get('children', []))
-    for data in prefabs.values():
-        walk(json.loads(data)['nodes'])
-    assert len(draws) == len(manifest['placements']), 'The Prefabs hold a different number of placements'
-    assert set(draws) == {'mesh/' + name for name in names}, 'Prefab mesh names differ from the prepared meshes'
+    check_prefabs(ROOT / 'assets/prefabs', names)
     assert len({p['id'] for p in manifest['placements']}) == len(manifest['placements'])
     for name, record in manifest['assets'].items():
         data = (ROOT / 'assets/meshes' / f'{name}.glb').read_bytes()
@@ -74,7 +68,7 @@ def validate():
             width, height = struct.unpack_from('>II', data, pos + 16)
             if manifest['texture_max_side']:
                 assert max(width, height) <= manifest['texture_max_side']
-    print(f"Validated {len(names)} GLBs and {len(manifest['placements'])} placements")
+    print(f"Validated {len(names)} GLBs and {len(manifest['placements'])} source placements")
 def validate_source(archive_path):
     assert hashlib.sha256(archive_path.read_bytes()).hexdigest() == CHECKSUM
     manifest = json.loads((ROOT / 'source/manifest.json').read_text())

@@ -227,6 +227,7 @@ Fake_Save :: struct {
 	prefab: string,
 	failed: Maybe(Prefab_Save_Failure_Tag),
 	node:   u64,
+	parent: u64,
 	reason: string,
 }
 
@@ -435,6 +436,13 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 		#partial switch failed.tag {
 		case .UnknownNode: fake.node = failed.payload.unknown_node
 		case .NotFinite: fake.node = failed.payload.not_finite
+		case .DuplicateId: fake.node = failed.payload.duplicate_id
+		case .UnknownParent: fake.node, fake.parent = failed.payload.unknown_parent.id, failed.payload.unknown_parent.parent
+		case .NotGroup: fake.node, fake.parent = failed.payload.not_group.id, failed.payload.not_group.parent
+		case .IntoItself: fake.node, fake.parent = failed.payload.into_itself.id, failed.payload.into_itself.parent
+		case .ContainsItself:
+			fake.node = failed.payload.contains_itself.id
+			fake.reason = strings.clone(roc_str_string(&failed.payload.contains_itself.prefab), context.temp_allocator)
 		case .BadPrefab: fake.reason = strings.clone(roc_str_string(&failed.payload.bad_prefab), context.temp_allocator)
 		case .NotSupported: fake.reason = strings.clone(roc_str_string(&failed.payload.not_supported), context.temp_allocator)
 		case .WriteFailed: fake.reason = strings.clone(roc_str_string(&failed.payload.write_failed), context.temp_allocator)
@@ -1835,36 +1843,36 @@ test_manifest_content_carries_every_prefab_kind_and_property :: proc(t: ^testing
 	testing.expect(t, slice.equal(well.properties, []string{"open", "count", "depth", "label", "offset", "paint", "ground"}))
 	if testing.expect_value(t, len(well.values), 7) {
 		v := well.values
-		testing.expect_value(t, v[0].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Bool)
+		testing.expect_value(t, v[0].value.tag, Prefab_Property_Entry_Tag.Bool)
 		testing.expect_value(t, v[0].value.payload.bool, true)
-		testing.expect_value(t, v[1].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.I64)
+		testing.expect_value(t, v[1].value.tag, Prefab_Property_Entry_Tag.I64)
 		testing.expect_value(t, v[1].value.payload.i64, -9007199254740993)
-		testing.expect_value(t, v[2].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.F32)
+		testing.expect_value(t, v[2].value.tag, Prefab_Property_Entry_Tag.F32)
 		testing.expect_value(t, v[2].value.payload.f32, 2.5)
-		testing.expect_value(t, v[3].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Str)
+		testing.expect_value(t, v[3].value.tag, Prefab_Property_Entry_Tag.Str)
 		testing.expect_value(t, v[3].text, "a label longer than twenty-three bytes")
-		testing.expect_value(t, v[4].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Vec3)
+		testing.expect_value(t, v[4].value.tag, Prefab_Property_Entry_Tag.Vec3)
 		testing.expect_value(t, v[4].value.payload.vec3, Vec3{1, 2, 3})
-		testing.expect_value(t, v[5].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Rgba)
+		testing.expect_value(t, v[5].value.tag, Prefab_Property_Entry_Tag.Rgba)
 		testing.expect_value(t, v[5].value.payload.rgba, Rgba{r = 0.1, g = 0.2, b = 0.3, a = 0.4})
-		testing.expect_value(t, v[6].value.tag, Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag.Asset)
+		testing.expect_value(t, v[6].value.tag, Prefab_Property_Entry_Tag.Asset)
 		testing.expect_value(t, v[6].text, "heightfield/world")
 	}
 
 	sky := nodes[1].kind_value
 	testing.expect_value(t, sky.tag, Prefab_Kind_Tag.Light)
-	testing.expect_value(t, sky.payload.light.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Ambient)
+	testing.expect_value(t, sky.payload.light.tag, Prefab_Light_Tag.Ambient)
 	testing.expect_value(t, sky.payload.light.payload.ambient, Rgb{r = 0.2, g = 0.3, b = 0.4})
 
 	sun := nodes[2].kind_value.payload.light
-	testing.expect_value(t, sun.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Directional)
+	testing.expect_value(t, sun.tag, Prefab_Light_Tag.Directional)
 	testing.expect_value(t, sun.payload.directional.dir, Vec3{0, -1, 0})
 	testing.expect_value(t, sun.payload.directional.color, Rgb{r = 3, g = 2, b = 1})
 	testing.expect_value(t, sun.payload.directional.shadow, true)
 
 	lamp := nodes[3]
 	point := lamp.kind_value.payload.light
-	testing.expect_value(t, point.tag, Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag.Point)
+	testing.expect_value(t, point.tag, Prefab_Light_Tag.Point)
 	testing.expect_value(t, point.payload.point.color, Rgb{r = 2, g = 1, b = 0.5})
 	testing.expect_value(t, point.payload.point.range, 6)
 	testing.expect_value(t, point.payload.point.pos, Vec3{})

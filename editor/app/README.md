@@ -56,6 +56,27 @@ matches.
 | Down, in the filter | Go to the Tree and select the next node |
 | Escape, in the filter | Clear the filter, then go back to the Tree |
 
+Hold the right mouse button in the Scene pane to look around, and add the keys to
+fly. The other drags and keys work with the pointer in the Scene pane too:
+
+| Control | What it does |
+| --- | --- |
+| Right drag | Look around |
+| W, A, S, D with the right button down | Fly forward, left, back and right |
+| Q, E with the right button down | Fly down and up |
+| Alt and a left drag | Orbit the point in the middle of the Scene pane |
+| Middle drag, or Shift, Alt and a left drag | Pan |
+| Scroll | Zoom toward the pointer |
+| F | Frame the selected node, or the whole Prefab with nothing selected |
+| Q, W, E, R with the right button up | Pick Select, Move, Rotate or Scale |
+
+A flight is slow near the thing that you framed and fast above the whole village.
+A drag goes on when the pointer leaves the Pane, and a card or an open menu keeps
+the pointer from the camera. Q, W, E and R pick the Edit mode wherever the pointer
+is. In a text field each key is text, and a press of the right button in the Scene
+pane ends the edit. A save, an undo and another selection leave the camera where it
+is.
+
 1. Type `HouseA` in the filter and click **HouseA** in the Tree. Under it are the
    nested house and the ten windows authored alongside it. The Scene outlines the
    Group and draws its x, y and z axis lines from its pivot. Properties shows its
@@ -78,9 +99,9 @@ matches.
    such text never applies. See [Type a rotation](#type-a-rotation).
 5. **Local** in the capsule makes the Move steps and the axis lines follow
    the node's rotation. Click it to change to **World**, which keeps them
-   on the axes of the open Prefab. **Frame Group** moves the camera to the
-   Group, and **Whole village** moves it back. The button has the kind of the
-   selected node, such as **Frame Light**.
+   on the axes of the open Prefab. **Frame Group** does the same as F. Until the
+   camera moves again, the button is **Whole village** and shows all of it. The
+   button has the kind of the selected node, such as **Frame Light**.
 6. Select another node to see HouseA without its outline. Its edits stay in
    the preview. A Light, a Collider, a Speaker or a Marker has no outline, and its
    axis lines show where it is. Tab moves the keys from the Tree to the card.
@@ -302,11 +323,9 @@ shows one changed line for each node:
 +  {"id": "9057650765bacd2f", "name": "HouseA", "properties": [{"name": "group", "i64": 10}], "pos": [0.5, 0, 0], "rot": [0, 0.13052621, 0, 0.9914449], "scale": [1.125, 1.125, 1.125], "group": {}, "children": [
 ```
 
-The next start of the Editor opens the saved placement. `write_prefabs` in
-the village's `source/prepare.py` keeps the placement of a Group, together with the
-ids, when it writes the Prefab files again. It does not keep an edit of another
-kind of node. To see the saved village in the game, build
-and run it again:
+The next start of the Editor opens the saved placement. The
+village's `source/prepare.py` writes a Prefab file only if it is missing, so it
+keeps your edits. To see the saved village in the game, build and run it again:
 
 ```sh
 roc scripts/build.roc game village
@@ -427,6 +446,11 @@ Start the Editor on a new copy, as for the save check.
 3. Redo twice and save. The copied `village.json` has `"pos": [1, 0, 0]` for
    HouseA. Undo once: the mark says **Unsaved**. Save again: the file has
    `"pos": [0.5, 0, 0]`.
+
+To check the camera of the Scene pane, run
+`roc examples/village/checks/scene_pane.roc /tmp/scene-pane` after you build the
+Editor. It flies, orbits, pans, zooms and frames HouseB, and writes a screenshot
+of each view.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

@@ -117,7 +117,7 @@ assets:
   [Restart](saving.md#restart).
 - `Load` loads the assets of a Pack. See [Assets and Packs](assets.md).
 - `Unload` drops a Pack. See [Assets and Packs](assets.md).
-- `SavePrefab` writes the names and placements of nodes into a Prefab file. See
+- `SavePrefab` changes, adds, deletes and moves nodes in a Prefab file. See
   [Save a Prefab](assets.md#save-a-prefab).
 - `Copy` puts text on the system clipboard. See
   [Copy and cut](input.md#copy-and-cut).

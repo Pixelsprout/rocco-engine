@@ -172,10 +172,15 @@ reason = |error, nodes| {
 	short = |text| text.split_first("assets/prefabs/").map_ok(|{ after, .. }| after) ?? text
 	match error {
 		BadPrefab(text) => short(text)
+		ContainsItself({ id, prefab }) => "${name_of(nodes, id)} cannot place ${prefab}, which contains this Prefab"
+		DuplicateId(id) => "The file has a node with the id of ${name_of(nodes, id)}"
+		IntoItself({ id, .. }) => "${name_of(nodes, id)} cannot go into itself"
+		NotGroup({ id, parent }) => "${name_of(nodes, id)} cannot go into ${name_of(nodes, parent)}, which is no Group"
 		NotFinite(id) => "${name_of(nodes, id)} has a number that is not finite"
 		NotLoaded => "The Prefab is not loaded"
 		NotSupported(text) => text
 		UnknownNode(id) => "The file has no node ${name_of(nodes, id)}"
+		UnknownParent({ id, parent }) => "The file has no Group ${name_of(nodes, parent)} for ${name_of(nodes, id)}"
 		WriteFailed(text) => short(text)
 	}
 }
@@ -229,15 +234,25 @@ expect {
 ## Each error names what to correct.
 expect [
 	BadPrefab("examples/prefabs/assets/prefabs/yard.json: bad JSON"),
+	ContainsItself({ id: 9, prefab: "prefab/street" }),
+	DuplicateId(9),
+	IntoItself({ id: 9, parent: 9 }),
+	NotGroup({ id: 4, parent: 9 }),
 	NotFinite(9),
 	NotSupported("prefab/village is a World"),
 	UnknownNode(9),
+	UnknownParent({ id: 9, parent: 4 }),
 	WriteFailed("disk full"),
 ].map(|error| reason(error, [house])) == [
 	"yard.json: bad JSON",
+	"HouseA cannot place prefab/street, which contains this Prefab",
+	"The file has a node with the id of HouseA",
+	"HouseA cannot go into itself",
+	"Node 4 cannot go into HouseA, which is no Group",
 	"HouseA has a number that is not finite",
 	"prefab/village is a World",
 	"The file has no node HouseA",
+	"The file has no Group Node 4 for HouseA",
 	"disk full",
 ]
 

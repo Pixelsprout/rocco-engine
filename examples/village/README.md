@@ -133,18 +133,19 @@ Read [the preparation instructions](source/README-FOLIAGE.md) before regeneratin
 The converter preserves original PNG payloads, decoded JPEG pixels, mesh units, material names, colours, and tangents.
 It keeps placement outside the mesh vertices.
 
-`assets/prefabs/village.json` owns the names and placements of HouseA to HouseD.
-Edit the `name`, `pos`, `rot` and `scale` of a house Group there, or save a placement from an editing tool.
-The converter keeps those four fields and the id. It writes everything else from the source scene.
-It finds each house by its `group` property, so do not change that number.
-The source scene keeps HouseA's two wall lanterns and its ivy outside the house.
-The converter puts them in `prefab/house_a`, with a Light for each lantern, so they move with HouseA.
-The game draws each HouseA Group that `village.json` holds, with its own walls, lamps, smoke and highlight.
-The barrels and crates beside HouseA stay in `prefab/village_static`.
-It stops and writes no Prefab if a file holds a Group that the source scene does not have.
-Run `python3 examples/village/source/validate.py` after an edit.
+The Prefab files in `assets/prefabs` belong to the author.
+Add, delete, move or rename any node there, in the Editor or by hand.
+The converter writes only a Prefab file that is missing, so it keeps every edit.
+[The preparation instructions](source/README-FOLIAGE.md#village-prefabs) say how to reset the Prefabs.
+The game takes each Group with a `group` property as a house, so keep that property. The number can repeat.
+Each HouseA Group has its own walls, lamps, smoke and highlight. Its smoke rises from the node `HouseA/Prop_Chimney2`, so keep that name.
+`prefab/house_a` holds HouseA's two wall lanterns, their Lights and its ivy, so they move with HouseA.
+The barrels and crates beside HouseA are in `prefab/village_static`.
+The `mesh_info` Markers in `village.json` come from the meshes. If you change a mesh, update its Marker by hand.
+Run `python3 examples/village/source/validate.py` after an edit. It checks that each Draw names a prepared mesh.
 Run `roc examples/village/checks/saved_edit.roc /tmp/saved-edit` to check that a saved edit moves HouseA, its lanterns, its ivy, its windows and its walls in the game.
 The [saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md) records a run on macOS.
+Run `roc examples/village/checks/scene_pane.roc /tmp/scene-pane` to check the camera of the Editor's Scene pane with the village open.
 Run `python3 examples/village/source/test_prefabs.py` after a change to the converter.
 
 ## Credits and terms
