@@ -149,7 +149,7 @@ follow = |camera, { input, area: pane, is_over }| {
 		Drag(last) if held.contains(last.button) => {
 			by = { x: x - last.x, y: y - last.y }
 			moved = match last.kind {
-				Look => look(camera, by, pane)
+				Look => look(camera, { by, area: pane })
 				Orbit => turn(camera, by)
 				Pan => {
 					{ right, up, unit, .. } = place(camera, pane)
@@ -187,8 +187,8 @@ turn = |camera, by| {
 }
 
 # Turns around the eye, so the pivot moves.
-look : FreeCamera, { x : F32, y : F32 }, FreeCamera.Area -> FreeCamera
-look = |camera, by, pane| {
+look : FreeCamera, { by : { x : F32, y : F32 }, area : FreeCamera.Area } -> FreeCamera
+look = |camera, { by, area: pane }| {
 	turned = turn(camera, by)
 	{ ..turned, pivot: Vec3.add(turned.pivot, Vec3.sub(place(camera, pane).eye, place(turned, pane).eye)) }
 }

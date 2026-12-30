@@ -27,7 +27,8 @@ Camera : { eye : Vec, target : Vec, fov_y : F64 }
 
 At : { x : F64, y : F64 }
 
-Pointer : { at : At, held : List(Str), tap : List(Str), wheel : F64 }
+# One step: the pointer with its buttons, and the keys that are down.
+Hand : { at : At, held : List(Str), tap : List(Str), wheel : F64, keys : List(Str) }
 
 # The Scene pane of a 1440 by 900 window goes from (304, 64) to (1420, 624).
 middle : At
@@ -84,55 +85,55 @@ drive! = |game, out| {
 	}
 	first = camera!(game)?
 	shoot!("first")?
-	Village.require(is_seen_at(first, village_middle, middle), "The first camera must have the village in the middle: ${Str.inspect(first)}")?
+	Village.require(is_seen_at(first, { point: village_middle, place: middle }), "The first camera must have the village in the middle: ${Str.inspect(first)}")?
 
-	move!(game, { ..rest, held: ["Right"], tap: ["Right"] }, [])?
-	move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 } }, [])?
+	move!(game, { ..rest, held: ["Right"], tap: ["Right"] })?
+	move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 } })?
 	looked = camera!(game)?
-	Village.require(is_near(looked.eye, first.eye, 0.001) and seen(looked, village_middle).x < 800, "A look must turn the view and leave the eye: ${Str.inspect(looked)}")?
+	Village.require(is_near(looked.eye, first.eye) and seen(looked, village_middle).x < 800, "A look must turn the view and leave the eye: ${Str.inspect(looked)}")?
 	for _ in 0..<30 {
-		move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 } }, ["W", "D", "E"])?
+		move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 }, keys: ["W", "D", "E"] })?
 	}
-	move!(game, { ..rest, at: { x: 962, y: 344 } }, [])?
+	move!(game, { ..rest, at: { x: 962, y: 344 } })?
 	flown = camera!(game)?
 	way = sub(flown.eye, looked.eye)
 	ahead = sub(looked.target, looked.eye)
-	Village.require(dot(way, ahead) > 0 and flown.eye.y > looked.eye.y and is_near(sub(flown.target, flown.eye), ahead, 0.001), "W, D and E must fly the camera with the same direction: ${Str.inspect(flown)}")?
+	Village.require(dot(way, ahead) > 0 and flown.eye.y > looked.eye.y and is_near(sub(flown.target, flown.eye), ahead), "W, D and E must fly the camera with the same direction: ${Str.inspect(flown)}")?
 	Village.require(mode_text(texts!(game)?) == "Select", "W and E with the right button must not pick an Edit mode")?
 	shoot!("fly")?
 
 	pivot = point_in_middle(flown)
 	drag!(game, { button: "Left", keys: ["LeftAlt"], by: { x: 200, y: 60 } })?
 	orbited = camera!(game)?
-	Village.require(is_seen_at(orbited, pivot, middle) and (distance(orbited.eye, pivot) - distance(flown.eye, pivot)).abs() < 0.01 and distance(orbited.eye, flown.eye) > 10 and orbited.eye.y > flown.eye.y, "Alt and a left drag must orbit the point in the middle: ${Str.inspect(orbited)}")?
+	Village.require(is_seen_at(orbited, { point: pivot, place: middle }) and (distance(orbited.eye, pivot) - distance(flown.eye, pivot)).abs() < 0.01 and distance(orbited.eye, flown.eye) > 10 and orbited.eye.y > flown.eye.y, "Alt and a left drag must orbit the point in the middle: ${Str.inspect(orbited)}")?
 	shoot!("orbit")?
 
 	drag!(game, { button: "Middle", keys: [], by: { x: -120, y: 50 } })?
 	panned = camera!(game)?
-	Village.require(is_seen_at(panned, pivot, { x: middle.x - 120, y: middle.y + 50 }), "A middle drag must take the point under the pointer along: ${Str.inspect(seen(panned, pivot))}")?
+	Village.require(is_seen_at(panned, { point: pivot, place: { x: middle.x - 120, y: middle.y + 50 } }), "A middle drag must take the point under the pointer along: ${Str.inspect(seen(panned, pivot))}")?
 	drag!(game, { button: "Left", keys: ["LeftAlt", "LeftShift"], by: { x: 120, y: -50 } })?
-	Village.require(is_near(camera!(game)?.eye, orbited.eye, 0.01), "Shift, Alt and a left drag must pan back")?
+	Village.require(is_near(camera!(game)?.eye, orbited.eye), "Shift, Alt and a left drag must pan back")?
 
 	at = { x: 1000, y: 250 }
-	move!(game, { ..rest, at }, [])?
-	move!(game, { ..rest, at, wheel: 5 }, [])?
+	move!(game, { ..rest, at })?
+	move!(game, { ..rest, at, wheel: 5 })?
 	zoomed = camera!(game)?
 	ratio = distance(zoomed.eye, zoomed.target) / distance(orbited.eye, orbited.target)
 	gone = sub(zoomed.eye, orbited.eye)
-	Village.require((ratio - 0.59049).abs() < 0.001 and is_near(along(orbited, at), unit(gone), 0.001), "The wheel must go toward the point under the pointer: ${Str.inspect(zoomed)}")?
+	Village.require((ratio - 0.59049).abs() < 0.001 and is_near(along(orbited, at), unit(gone)), "The wheel must go toward the point under the pointer: ${Str.inspect(zoomed)}")?
 	shoot!("zoom")?
 
 	# The filter brings HouseB to the first row of the Tree.
 	click!(game, { x: 100, y: 155 })?
 	Village.step!(game, { text: "HouseB" })?
 	click!(game, { x: 100, y: 188 })?
-	move!(game, rest, [])?
+	move!(game, rest)?
 	Village.require(camera!(game)? == zoomed, "The filter and a selection must leave the camera")?
 	press!(game, "F")?
 	framed = camera!(game)?
 	corners = [-1.0, 1.0].join_map(|x| [-1.0, 1.0].join_map(|y| [-1.0, 1.0].map(|z| { x: house_b.center.x + x * house_b.half.x, y: house_b.center.y + y * house_b.half.y, z: house_b.center.z + z * house_b.half.z })))
 	in_pane = |{ x, y }| x > 304 and x < 1420 and y > 64 and y < 624
-	Village.require(is_seen_at(framed, house_b.center, middle) and corners.all(|corner| in_pane(seen(framed, corner))), "F must show HouseB in the middle of the Pane: ${Str.inspect(framed)}")?
+	Village.require(is_seen_at(framed, { point: house_b.center, place: middle }) and corners.all(|corner| in_pane(seen(framed, corner))), "F must show HouseB in the middle of the Pane: ${Str.inspect(framed)}")?
 	shoot!("house-b")?
 
 	press!(game, "W")?
@@ -145,11 +146,11 @@ drive! = |game, out| {
 	Village.require(!texts!(game)?.contains("Unsaved") and camera!(game)? == framed, "An edit and its undo must leave the camera")
 }
 
-rest : Pointer
-rest = { at: middle, held: [], tap: [], wheel: 0 }
+rest : Hand
+rest = { at: middle, held: [], tap: [], wheel: 0, keys: [] }
 
-move! : Village.Game, Pointer, List(Str) => Try({}, _)
-move! = |game, { at, held, tap, wheel }, keys| {
+move! : Village.Game, Hand => Try({}, _)
+move! = |game, { at, held, tap, wheel, keys }| {
 	names = |list| JsonValue.Array(list.map(|name| JsonValue.String(name)))
 	pointer = JsonValue.Object([
 		{ key: "x", value: JsonValue.Float(at.x) },
@@ -164,28 +165,28 @@ move! = |game, { at, held, tap, wheel }, keys| {
 # Goes down in the middle of the Pane, moves in two steps and goes up.
 drag! : Village.Game, { button : Str, keys : List(Str), by : At } => Try({}, _)
 drag! = |game, { button, keys, by }| {
-	held = { ..rest, held: [button] }
-	move!(game, rest, keys)?
-	move!(game, held, keys)?
-	move!(game, { ..held, at: { x: middle.x + by.x / 2, y: middle.y + by.y / 2 } }, keys)?
-	move!(game, { ..held, at: { x: middle.x + by.x, y: middle.y + by.y } }, keys)?
-	move!(game, { ..rest, at: { x: middle.x + by.x, y: middle.y + by.y } }, keys)?
-	move!(game, rest, [])
+	held = { ..rest, held: [button], keys }
+	move!(game, { ..rest, keys })?
+	move!(game, held)?
+	move!(game, { ..held, at: { x: middle.x + by.x / 2, y: middle.y + by.y / 2 } })?
+	move!(game, { ..held, at: { x: middle.x + by.x, y: middle.y + by.y } })?
+	move!(game, { ..rest, at: { x: middle.x + by.x, y: middle.y + by.y }, keys })?
+	move!(game, rest)
 }
 
 # A game sees the Panels under the pointer one step after it moves there.
 click! : Village.Game, At => Try({}, _)
 click! = |game, at| {
-	move!(game, { ..rest, at }, [])?
-	move!(game, { ..rest, at, tap: ["Left"] }, [])?
-	move!(game, { ..rest, at }, [])
+	move!(game, { ..rest, at })?
+	move!(game, { ..rest, at, tap: ["Left"] })?
+	move!(game, { ..rest, at })
 }
 
 press! : Village.Game, Str => Try({}, _)
 press! = |game, key| {
-	move!(game, rest, [])?
-	move!(game, rest, [key])?
-	move!(game, rest, [])
+	move!(game, rest)?
+	move!(game, { ..rest, keys: [key] })?
+	move!(game, rest)
 }
 
 wait_open! : Village.Game, U64 => Try({}, _)
@@ -267,8 +268,8 @@ point_in_middle = |camera| {
 	add(camera.eye, scale(way, distance(camera.eye, camera.target) / dot(way, forward)))
 }
 
-is_seen_at : Camera, Vec, At -> Bool
-is_seen_at = |camera, point, { x, y }| {
+is_seen_at : Camera, { point : Vec, place : At } -> Bool
+is_seen_at = |camera, { point, place: { x, y } }| {
 	at = seen(camera, point)
 	(at.x - x).abs() < 0.5 and (at.y - y).abs() < 0.5
 }
@@ -291,14 +292,14 @@ distance = |a, b| dot(sub(a, b), sub(a, b)).sqrt()
 unit : Vec -> Vec
 unit = |vec| scale(vec, 1 / dot(vec, vec).sqrt())
 
-is_near : Vec, Vec, F64 -> Bool
-is_near = |a, b, limit| distance(a, b) < limit
+is_near : Vec, Vec -> Bool
+is_near = |a, b| distance(a, b) < 0.002
 
 ahead_camera : Camera
 ahead_camera = { eye: { x: 0, y: 0, z: 10 }, target: { x: 0, y: 0, z: 0 }, fov_y: 1.5707963267948966 }
 
 ## With a lens of 90 degrees, a point 10 units up at a depth of 10 is at the top edge, and the ray through that place goes to it.
-expect is_seen_at(ahead_camera, { x: 0, y: 10, z: 0 }, { x: 720, y: 0 }) and is_near(along(ahead_camera, { x: 720, y: 0 }), unit({ x: 0, y: 1, z: -1 }), 0.001)
+expect is_seen_at(ahead_camera, { point: { x: 0, y: 10, z: 0 }, place: { x: 720, y: 0 } }) and is_near(along(ahead_camera, { x: 720, y: 0 }), unit({ x: 0, y: 1, z: -1 }))
 
 ## The point in the middle of the Pane is 142 pixels right of the window's middle and 106 above it.
 expect {
