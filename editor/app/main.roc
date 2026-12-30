@@ -566,7 +566,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	is_busy = is_handled or model.widgets.tree.is_dragging()
 	fired = if (is_busy) [] else undoing.fired
 	asked = undo_of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
-	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_saving, dt })
+	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_handled, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
 	entered = if (typed.is_empty()) model.shell else model.shell.step({ tree: [], properties: typed }).model
@@ -3181,6 +3181,16 @@ expect {
 		\\Same: [("6, 2, 1", True, Move, Edit("Move HouseA")), ("6, 2, 1", True, Move, Edit("Move HouseA")), ("6, 2, 1", True, Move, Edit("Move HouseA"))]
 		\\Mode: Move
 		\\Next press: True
+}
+
+## The keys of the Tree wait during a drag too, so the arrows select no other node and Escape still puts the node back.
+expect {
+	selected = click(tap(opened, [move_mode]), "HouseA")?
+	held = drag_x(selected, { by: 2.0, keys: [] }).get(2)?
+	at = seen_in(held, Vec3.add(house_a_middle, { x: 0.5, y: 0.0, z: 0.0 }))
+	pressed = send(held, with_keys(hold_at(at), [Down])).model
+	cancelled = send(pressed, with_keys(hold_at(at), [Escape])).model
+	(selected.widgets.focus.is_on(PanelId.tree), selection_of(pressed), position_a(cancelled), has_text(cancelled, "Unsaved")) == (True, [[11]], "4, 2, 1", False)
 }
 
 ## Only Move, Rotate and Scale have a Handle, on a node of the open Prefab that they can change. Select, a node without a scale and a source keep a drag for nothing.

@@ -117,8 +117,8 @@ The number fields show what the file holds with both, and the step buttons in th
 always go around the pivot.
 
 A snapped move goes in steps of the grid from where the node was. **Snap 1** in the
-capsule puts the node on the grid itself. During a drag, the camera, the undo keys and
-the Edit mode keys wait. Escape leaves nothing to undo.
+capsule puts the node on the grid itself. During a drag, the camera, the Tree and all
+other keys wait. Escape leaves nothing to undo.
 
 1. Type `HouseA` in the filter and click **HouseA** in the Tree. Under it are the
    nested house and the ten windows authored alongside it. The Scene outlines the
