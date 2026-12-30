@@ -1,6 +1,6 @@
 # 0066: Mods preserve unique ownership of shared application state
 
-Status: proposed, 2026-12-28. Builds on [ADR 0065](0065-apps-and-mods-share-a-programming-model.md).
+Status: accepted, 2026-12-30. Builds on [ADR 0065](0065-apps-and-mods-share-a-programming-model.md).
 
 ## Context
 
