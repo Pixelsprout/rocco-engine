@@ -6,11 +6,21 @@ import pf.Stdout
 
 SokolShdc := [].{
 
-	## The sokol-shdc to run: ROCCO_SHDC when it is set, else sokol-shdc on PATH.
-	find! : () => [Compiler(Str), NoCompiler]
-	find! = || match Env.var_str!(OsStr.from_str("ROCCO_SHDC")) {
+	## The sokol-shdc to run: ROCCO_SHDC when it is set, else sokol-shdc on
+	## PATH, else the pinned one in the user's cache. The shader tool downloads
+	## that one the first time.
+	find! : { python : Str } => [Compiler(Str), NoCompiler]
+	find! = |{ python }| match Env.var_str!(OsStr.from_str("ROCCO_SHDC")) {
 		Ok(path) if !path.is_empty() => Compiler(path)
-		_unset => if (Cmd.check_available!("sokol-shdc")) Compiler("sokol-shdc") else NoCompiler
+		_unset =>
+			if Cmd.check_available!("sokol-shdc") {
+				Compiler("sokol-shdc")
+			} else {
+				match Cmd.new(OsStr.from_str(python)).args(["platform/shader-tools/build.py", "--install", "--print-compiler"]).capture!() {
+					Ok(path) => Compiler(path.trim())
+					Err(_) => NoCompiler
+				}
+			}
 	}
 
 	## Regenerates engine/shader_basic.odin with compact GL storage bindings,

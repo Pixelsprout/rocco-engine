@@ -481,8 +481,9 @@ usage =
 	\\                  index.html, index.js, index.wasm, index.data and a zip for
 	\\                  itch.io. It builds a debug web host first if there is none
 	\\  shaders         regenerate the engine/shader_*.odin files of engine/shaders/
-	\\                  with the sokol-shdc in ROCCO_SHDC, or else on PATH. Without one
-	\\                  it keeps the committed files
+	\\                  with the sokol-shdc in ROCCO_SHDC, or on PATH, or else the pinned
+	\\                  one, which it downloads once. Without one it keeps the
+	\\                  committed files
 	\\  font            regenerate engine/font_baked.odin from scripts/fonts/, if odin is on PATH,
 	\\                  then font-table
 	\\  font-table      regenerate packages/ui/Font.roc from engine/font_baked.odin
@@ -569,9 +570,9 @@ run_step! = |step, target| match step {
 	BenchTwin(name) => exec!(twin_run(target, name))
 	BenchRun(bench) => bench!(target, bench)
 	Shaders =>
-		match SokolShdc.find!() {
+		match SokolShdc.find!({ python: target.python }) {
 			Compiler(shdc) => SokolShdc.build!(shdc)
-			NoCompiler => Stdout.line!("== shaders: ROCCO_SHDC is not set and sokol-shdc is not on PATH, keeping the committed engine shaders")
+			NoCompiler => Stdout.line!("== shaders: found no sokol-shdc and could not download the pinned one, keeping the committed engine shaders")
 		}
 	Font =>
 		if Cmd.check_available!(font_run.program) {
@@ -617,7 +618,7 @@ link_game! = |target, dir, name| {
 	}
 	if Path.utf8("${dir}/shaders.json").is_file!() ?? Bool.False {
 		root = (Env.cwd!() ? |_| Failed("The working directory is unavailable.")).display()
-		exec!({ program: target.python, args: ["${root}/platform/shader-tools/build.py"], cwd: dir })?
+		exec!({ program: target.python, args: ["${root}/platform/shader-tools/build.py", "--install"], cwd: dir })?
 	}
 	exec_allowing!(game_run(target, dir, name), [2])
 }

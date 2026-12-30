@@ -19,7 +19,8 @@ Worktree := [].{
 		\\  --task   Stop, and remove the new worktree, when dex does not find
 		\\           task <id> in it.
 		\\  setup    Fill the submodules of this worktree, then build the sokol
-		\\           and miniaudio archives and the debug inputs.
+		\\           and miniaudio archives and the debug inputs. It also puts the
+		\\           pinned sokol-shdc in the user's cache, where builds find it.
 		\\
 		\\A new worktree starts with empty submodules and no built archives.
 		\\Run setup again after a rebase or pull that moves a submodule pin.
@@ -143,11 +144,10 @@ setup! = |root| {
 	call_in!(root, { program: "sh", args: ["scripts/macos/build-sokol.sh"] })?
 	call_in!(root, { program: "sh", args: ["scripts/macos/build-miniaudio.sh"] })?
 	call_in!(root, { program: "sh", args: ["scripts/toolchain.sh", "run", "roc", "scripts/build.roc", "inputs"] })?
+	# Only a build with shaders needs sokol-shdc, and it tries the download again.
+	call_optional!(root, { program: "python3", args: ["platform/shader-tools/build.py", "--install", "--print-compiler"] })?
 	# A mismatch does not stop setup. The check prints how to fix PATH.
-	match call_in!(root, { program: "sh", args: ["scripts/toolchain.sh", "check"] }) {
-		Ok({}) | Err(CommandFailed(_)) => {}
-		Err(other) => return Err(other)
-	}
+	call_optional!(root, { program: "sh", args: ["scripts/toolchain.sh", "check"] })?
 	Stdout.line!("== ready: ${root.display()}")?
 	Stdout.line!("Next: sh scripts/toolchain.sh run roc scripts/build.roc host")
 }
@@ -182,6 +182,13 @@ check_submodules! = |root| {
 		lines = List.join([["worktree: the submodules are not ready:"], problems, ["If a clone failed, run git submodule update --init outside the sandbox."]])
 		Err(Stopped(Str.join_with(lines, "\n")))
 	}
+}
+
+# The program prints its own error.
+call_optional! : Path, Command => Try({}, _)
+call_optional! = |dir, command| match call_in!(dir, command) {
+	Ok({}) | Err(CommandFailed(_)) => Ok({})
+	Err(other) => Err(other)
 }
 
 call_in! : Path, Command => Try({}, _)

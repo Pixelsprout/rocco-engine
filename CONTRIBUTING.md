@@ -42,7 +42,8 @@ build of the same tag can report another commit and compile differently.
 `~/tools`, and `sh scripts/toolchain.sh check` compares them with `PATH`.
 
 On macOS, `roc scripts/tools.roc worktree setup` fills the submodules and
-builds the sokol and miniaudio archives and the debug inputs. Run it again
+builds the sokol and miniaudio archives and the debug inputs. It also puts
+the pinned `sokol-shdc` in your cache, where the builds find it. Run it again
 after a pull that moves a submodule pin. `roc scripts/tools.roc worktree new
 <path> <branch>` fetches origin, adds a git worktree on a new branch from
 `origin/main` and sets it up. A third word names another base. `new` stops if
@@ -50,7 +51,8 @@ a local base is behind its upstream. With `--task <id>`, it stops if the base
 does not have that dex task.
 
 Enable the hooks once per clone with `git config core.hooksPath .githooks`.
-The pre-push hook checks every Odin package for each CI target, links a
+The pre-push hook checks every Odin package for each CI target, checks that
+tests make their folders with `test_temp_dir`, links a
 game on macOS, runs the package tests when a file under `packages/`
 changes and runs `roc scripts/tools.roc roc-lint` when a `.roc` file
 changes. It runs `roc scripts/tools.roc pre-push --hook`. Without the hook,
@@ -133,10 +135,11 @@ The submodules:
   `build/miniaudio/`. `engine/miniaudio.odin` binds the calls the host makes.
   See ADR 0011.
 
-You need `sokol-shdc` only to change the shader. The generated
-`engine/shader_basic.odin` is committed. The tested setup is a clone of
-`floooh/sokol-tools-bin` at `~/tools/sokol-tools-bin`, commit `11d0cf6`, with
-`~/tools/sokol-tools-bin/bin/osx_arm64` on `PATH`.
+You need `sokol-shdc` to change an engine shader and to build a game with a
+`shaders.json`, such as the village or the Editor. The build downloads the
+pinned one into `~/.cache/rocco/shader-tools/` the first time and checks its
+checksum. `ROCCO_SHDC` or a `sokol-shdc` on `PATH` replaces it. The generated
+`engine/shader_basic.odin` is committed.
 
 ## Build
 
@@ -150,7 +153,7 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 | `inputs` | Once, and after a sokol, Clay, miniaudio or SDK update. | Copies the debug sokol archives, Clay's `clay.a` and the debug miniaudio archive into `platform/targets/<target>/`. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
 | `game <name>` | When anything changes. | `roc build` in `examples/<name>/`. The binary takes the name of the last folder, so `game tutorial/01-window` writes `examples/tutorial/01-window/01-window.bin`. |
 | `editor` | When the Editor changes. | `roc build` in `editor/app/`, after it builds the outline shader with `sokol-shdc`. See [the Editor's README](editor/app/README.md). |
-| `shaders` | When a file in `engine/shaders/` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin`, `engine/shader_particles.odin` and `engine/shader_debug_lines.odin`. Then `scripts/SokolShdc.roc` moves the GL storage buffers of the clustered sources to bindings 0 to 2. It runs the `sokol-shdc` in `ROCCO_SHDC`, or else the one on `PATH`, and skips if there is neither. If a step fails, all files keep their old bytes. CI runs it on each OS and fails if a file changes. |
+| `shaders` | When a file in `engine/shaders/` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin`, `engine/shader_particles.odin` and `engine/shader_debug_lines.odin`. Then `scripts/SokolShdc.roc` moves the GL storage buffers of the clustered sources to bindings 0 to 2. It runs the `sokol-shdc` in `ROCCO_SHDC`, or the one on `PATH`, or else the pinned one, and skips if the download fails. If a step fails, all files keep their old bytes. CI runs it on each OS and fails if a file changes. |
 | `font` | When the bake tool or a font changes. | `odin run scripts/font_bake`, which writes `engine/font_baked.odin` from the three fonts in `scripts/fonts/`. Keeps the committed file if `odin` is not on `PATH` or the tool fails. On Linux, build Odin's stb libraries first with `"$(odin root)/vendor/stb/src/build_stb.sh"`. Then runs `font-table`. |
 | `font-table` | When `engine/font_baked.odin` changes. | Writes `packages/ui/Font.roc`, the advances and the kern pairs that `Ui.measure` reads, from `engine/font_baked.odin`. `all` runs it, so CI fails on a stale file. |
 | `keys` | After a `sokol-odin` update. | Writes `platform/Key.roc` and `engine/key_tags.odin` from the `Keycode` enum in `sokol-odin/sokol/app/app.odin`. `roc scripts/tools.roc host-check` fails if either file is stale. |
@@ -653,7 +656,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/FontTable.roc` | The font table generator. `build.roc` imports it to write `packages/ui/Font.roc`. |
 | `scripts/Regions.roc` | The region copy. `build.roc` imports it to copy each region into the `guide/` pages. |
 | `scripts/DocCheck.roc` | The missing-comment check. `build.roc` imports it to find each API item with no `##` comment. |
-| `scripts/RocLint.roc` | `roc scripts/tools.roc roc-lint` checks every `.roc` file for four Roc style rules that a check finds more reliably than a reviewer. Pre-push and CI's generated job run it. |
+| `scripts/RocLint.roc` | `roc scripts/tools.roc roc-lint` checks every `.roc` file for five rules that a check finds more reliably than a reviewer. Pre-push and CI's generated job run it. |
 | `scripts/roc-lint-allow.txt` | The roc-lint findings that the code keeps for now, one `<path>: <rule>: <subject>` per line. A line that matches no finding fails roc-lint. New code fixes its findings. |
 | `scripts/roc-lint-fixture/` | One finding for each roc-lint rule. CI checks that `roc-lint scripts/roc-lint-fixture` finds each. |
 | `guide/` | The docs for game authors. `guide/install.md` is the first page. `guide/tutorial/` holds the tutorial chapters and `guide/images/` their screenshots. See "Docs". |
@@ -666,7 +669,7 @@ does not call it again. After a change to `launch`, restart the game.
 | `scripts/WebData.roc` | Writes a Web page's `index.data.js`, lists the assets, picks the files that go into `index.data`, writes the asset file list and checks itch.io's 1,000 file limit, as `scripts/rocco_web.py` does. The Tour host uses it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `project` makes a new game from the Editor's Template or checks the Template. `roc-lint` checks the `.roc` files for four Roc style rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `project` makes a new game from the Editor's Template or checks the Template. `roc-lint` checks the `.roc` files for five rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/WebPixelCheck.roc` | `roc scripts/tools.roc web-pixel-check <native png> <web png> [--tolerance N] [--limit N]` counts the pixels with a colour channel that differs by more than the tolerance, and fails above the limit. The `web-pixels` CI job runs it on the native and web pong frames. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |

@@ -49,6 +49,26 @@ class OutputTests(unittest.TestCase):
                 main()
             self.assertEqual(output.read_bytes(), b"compiled")
 
+    def test_print_compiler_uses_the_cache_and_builds_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pins = json.loads((TOOLS / "contract-v1/compiler.json").read_text())
+            name = "sokol-shdc.exe" if sys.platform == "win32" else "sokol-shdc"
+            cached = Path(directory) / ".cache/rocco/shader-tools" / pins["commit"] / name
+            command = [sys.executable, str(TOOLS / "build.py"), "--print-compiler"]
+            environment = {key: value for key, value in os.environ.items() if key != "ROCCO_SHDC"}
+            environment |= {"HOME": directory, "USERPROFILE": directory, "PATH": directory}
+            missing = subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("pinned sokol-shdc is missing", missing.stderr)
+            cached.parent.mkdir(parents=True)
+            cached.write_bytes(b"another compiler")
+            wrong = subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)
+            self.assertIn("checksum differs", wrong.stderr)
+            if SHDC:
+                shutil.copy(SHDC, cached)
+                found = subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)
+                self.assertEqual(found.stdout.strip(), str(cached.resolve()))
+
     def test_prelude_identity_changes_with_shader_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             contract = Path(directory)

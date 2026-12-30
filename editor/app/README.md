@@ -2,12 +2,11 @@
 
 The Editor opens a Prefab of a project, renames and moves its Groups and saves them. After
 you build the native host (see [CONTRIBUTING.md](../../CONTRIBUTING.md)), run
-these commands from the repository root. The build compiles the outline
-shader, so it needs the pinned `sokol-shdc`. The first command fetches it.
+this command from the repository root. The build compiles the outline shader
+with the pinned `sokol-shdc`, which it downloads the first time.
 
 ```sh
-python3 platform/shader-tools/tests/contract/install.py
-ROCCO_SHDC="$PWD/build/shader-tools/sokol-shdc" roc scripts/build.roc editor
+roc scripts/build.roc editor
 ```
 
 Start the Editor with a project folder and the name of a Prefab in it. This
