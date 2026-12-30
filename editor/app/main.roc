@@ -407,14 +407,14 @@ camera_of = |model| FreeCamera.view(model.camera, Panes.scene_area(model.widgets
 # selection, so it has none.
 handle_on : Model, Editor.Context -> Handle.On
 handle_on = |{ preview, controls: { mode, axes, origin, .. }, facts, placement, .. }, context| {
-	tool = match mode {
+	edit_mode = match mode {
 		Select => return Nothing
 		Move => Move
 		Rotate => Rotate
 		Scale => Scale
 	}
 	match (preview, Editor.selected_node(context), facts) {
-		(Ready(_), Ok(node), Ok(found)) if found.path == node.path and (tool != Scale or Editor.has_scale(node.kind)) => On({ prefab: context.prefab, node, facts: found, tool, axes, origin, grid: placement.grid() })
+		(Ready(_), Ok(node), Ok(found)) if found.path == node.path and (edit_mode != Scale or Editor.has_scale(node.kind)) => On({ prefab: context.prefab, node, facts: found, mode: edit_mode, axes, origin, grid: placement.grid() })
 		_ => Nothing
 	}
 }

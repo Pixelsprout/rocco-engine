@@ -19,7 +19,8 @@ import ui.Ui
 ## started.
 Handle :: { over : [NoPart, Over(Part)], drag : [NoDrag, Drag(Dragging), Spent] }.{
 
-	Tool : [Move, Rotate, Scale]
+	## The Edit modes that have a Handle.
+	Mode : [Move, Rotate, Scale]
 
 	## Where a Handle sits, and what a turn and a scale go around: the middle of what
 	## the node draws, or its own place.
@@ -27,7 +28,7 @@ Handle :: { over : [NoPart, Over(Part)], drag : [NoDrag, Drag(Dragging), Spent] 
 
 	## What a Handle is on. `grid` is the step of a snapped move, in the space of the
 	## parent, as the guide of the Placement shows it.
-	Target : { prefab : Editor.Prefab, node : Editor.Node, facts : Nodes.Facts, tool : Tool, axes : ScenePane.Axes, origin : Origin, grid : F32 }
+	Target : { prefab : Editor.Prefab, node : Editor.Node, facts : Nodes.Facts, mode : Mode, axes : ScenePane.Axes, origin : Origin, grid : F32 }
 
 	On : [Nothing, On(Target)]
 
@@ -104,10 +105,10 @@ Handle :: { over : [NoPart, Over(Part)], drag : [NoDrag, Drag(Dragging), Spent] 
 					Drag({ start, .. }) if start.path == shown.node.path => ratio(shown.node.scale, start.scale)
 					_ => Vec3.one
 				}
-				parts(shown.tool, frame).join_map(
+				parts(shown.mode, frame).join_map(
 					|part| {
 						color = if (handle.over == Over(part)) theme.ui.text else color_of(part, theme)
-						lines_of(part, { frame, tool: shown.tool, stretch }).map(
+						lines_of(part, { frame, mode: shown.mode, stretch }).map(
 							|{ from, to, alpha }| { from, to, color: { ..ScenePane.in_scene(color), a: alpha }, depth: OnTop },
 						)
 					},
@@ -146,7 +147,7 @@ Grip : [
 
 # `start` is the node at the press, `outer` the Pose of its parent and `center` the
 # place of the Handle in the space of the node.
-Dragging : { part : Part, tool : Handle.Tool, grip : Grip, frame : Frame, start : Editor.Node, outer : Nodes.Pose, center : Vec3.Vec3, grid : F32 }
+Dragging : { part : Part, mode : Handle.Mode, grip : Grip, frame : Frame, start : Editor.Node, outer : Nodes.Pose, center : Vec3.Vec3, grid : F32 }
 
 # Pixels.
 arrow_length : F32
@@ -201,12 +202,12 @@ pi = 3.1415927
 is_down : Vocabulary.Input -> Bool
 is_down = |input| MouseButton.held(input, Left) or MouseButton.released(input, Left)
 
-parts : Handle.Tool, Frame -> List(Part)
-parts = |tool, frame| {
+parts : Handle.Mode, Frame -> List(Part)
+parts = |mode, frame| {
 	each = [X, Y, Z]
 	facing = |axis| Vec3.dot(dir_of(frame, axis), frame.to_eye).abs()
 	arrows = each.keep_if(|axis| facing(axis) < end_on).map(|axis| Along(axis))
-	match tool {
+	match mode {
 		Move => arrows.concat(each.keep_if(|axis| facing(axis) > side_on).map(|axis| Across(axis)))
 		Rotate => each.map(|axis| Around(axis))
 		Scale => arrows.append(Even)
@@ -246,7 +247,7 @@ color_of = |part, { axes, guide, .. }| match part {
 }
 
 frame_of : Handle.Target, Handle.Lens -> Try(Frame, [Behind])
-frame_of = |{ prefab, node, facts, axes, origin, tool, .. }, { camera, window }| {
+frame_of = |{ prefab, node, facts, axes, origin, mode, .. }, { camera, window }| {
 	pose = Nodes.world(prefab, node.path)
 	at = Nodes.out(pose, center_of(facts, origin))
 	_ = Camera.project(camera, window, at)?
@@ -254,7 +255,7 @@ frame_of = |{ prefab, node, facts, axes, origin, tool, .. }, { camera, window }|
 	Ok({
 		at,
 		# A scale along other axes than those of the node would be a shear.
-		rot: if (axes == Local or tool == Scale) pose.rot else Quat.identity,
+		rot: if (axes == Local or mode == Scale) pose.rot else Quat.identity,
 		size: arrow_length * pixel,
 		pixel,
 		to_eye: Vec3.normalize(Vec3.sub(camera.eye, at)),
@@ -275,7 +276,7 @@ part_at = |target, { lens: { camera, window } as lens, pointer }| {
 		(Ok(a), Ok(b)) => to_line(pointer, (a, b))
 		_ => near_enough + 1.0
 	}
-	nearest = parts(target.tool, frame).fold(
+	nearest = parts(target.mode, frame).fold(
 		{ part: Err(NoPart), far: near_enough },
 		|best, part| {
 			away = match part {
@@ -317,7 +318,7 @@ is_inside = |around, { x, y }| {
 
 grab : Handle.Target, { part : Part, lens : Handle.Lens, pointer : At } -> Try(Dragging, [NoGrip])
 grab = |target, { part, lens: { camera, window } as lens, pointer }| {
-	{ prefab, node, facts, tool, origin, grid, .. } = target
+	{ prefab, node, facts, mode, origin, grid, .. } = target
 	frame = frame_of(target, lens) ? |_| NoGrip
 	ray = Camera.unproject(camera, window, pointer) ? |_| NoGrip
 	grip = match part {
@@ -334,7 +335,7 @@ grab = |target, { part, lens: { camera, window } as lens, pointer }| {
 			}
 		}
 	}
-	Ok({ part, tool, grip, frame, start: node, outer: Nodes.world(prefab, node.path.drop_last(1)), center: center_of(facts, origin), grid })
+	Ok({ part, mode, grip, frame, start: node, outer: Nodes.world(prefab, node.path.drop_last(1)), center: center_of(facts, origin), grid })
 }
 
 nearest_on_ring : Frame, { axis : Axis, lens : Handle.Lens, pointer : At } -> Try(Vec3.Vec3, [NoGrip])
@@ -385,13 +386,13 @@ on_plane = |ray, { normal, .. } as plane| point_on_plane(ray, plane).map_ok(|fro
 # The values of the node with the pointer there. They stay as they are while the
 # pointer is past the horizon.
 dragged : Dragging, { lens : Handle.Lens, pointer : At, is_snapped : Bool } -> Try(Values, [NoGrip])
-dragged = |{ part, tool, grip, frame, start, .. } as dragging, { lens: { camera, window }, pointer, is_snapped }| {
+dragged = |{ part, mode, grip, frame, start, .. } as dragging, { lens: { camera, window }, pointer, is_snapped }| {
 	ray = Camera.unproject(camera, window, pointer) ? |_| NoGrip
 	step_of = |value, step| if (is_snapped) nearest_step(value, step) else value
 	match (part, grip) {
 		(Along(axis), Line({ at, dir, from })) => {
 			by = along_line(ray, { at, dir })? - from
-			if tool == Move {
+			if mode == Move {
 				Ok({ ..values_of(start), pos: Vec3.add(start.pos, shift(dragging, { dir, by, is_snapped })) })
 			} else {
 				Ok(scaled(dragging, on_axis(axis, factor(by / frame.size, is_snapped))))
@@ -535,21 +536,21 @@ block = |middle, { pixel, to_eye, .. }| {
 	List.from_iter((0.U64).to(8)).map(|index| solid(shifted(edge, Vec3.scale(right, (index.to_f32() / 4.0 - 1.0) * (box_half - 0.75) * pixel))))
 }
 
-lines_of : Part, { frame : Frame, tool : Handle.Tool, stretch : Vec3.Vec3 } -> List(Line)
-lines_of = |part, { frame, tool, stretch }| {
+lines_of : Part, { frame : Frame, mode : Handle.Mode, stretch : Vec3.Vec3 } -> List(Line)
+lines_of = |part, { frame, mode, stretch }| {
 	{ at, pixel, to_eye, .. } = frame
 	match part {
 		Even => block(at, frame)
 		Around(axis) => ring(frame, axis).join_map(|edge| thick(edge, frame))
 		Along(axis) => {
 			by = match axis {
-				_ if tool == Move => 1.0
+				_ if mode == Move => 1.0
 				X => stretch.x
 				Y => stretch.y
 				Z => stretch.z
 			}
 			{ from, to } = shaft(frame, { axis, stretch: by })
-			if tool == Scale {
+			if mode == Scale {
 				thick({ from, to }, frame).concat(block(to, frame))
 			} else {
 				dir = dir_of(frame, axis)
@@ -592,8 +593,8 @@ house = { path: [1], name: "House", tags: [], properties: [], kind: Group, pos: 
 facts : Nodes.Facts
 facts = { path: [1], source: NoSource, draws: 1, box: NoBox, center: { x: 2.0, y: 1.0, z: 3.0 }, reach: 4.0 }
 
-on : Handle.Tool -> Handle.Target
-on = |tool| { prefab: { name: "prefab/yard", nodes: [house] }, node: house, facts, tool, axes: Local, origin: Center, grid: 0.5 }
+on : Handle.Mode -> Handle.Target
+on = |mode| { prefab: { name: "prefab/yard", nodes: [house] }, node: house, facts, mode, axes: Local, origin: Center, grid: 0.5 }
 
 # The target after the edits of a step.
 after : Handle.Target, List(Editor.Command) -> Handle.Target
@@ -815,7 +816,7 @@ expect {
 	turned_shed = drag({ ..start_on(target), lens: lens_here }, { from: on_ring(0.3), to: on_ring(1.2), keys: [] }).target
 	way = Quat.rotate(unit_of(X), Nodes.world(target.prefab, [9, 1]).rot)
 	from = Vec3.add(at, Vec3.scale(way, 0.8 * unit))
-	wide = drag({ ..start_on({ ..target, tool: Scale }), lens: lens_here }, { from, to: Vec3.add(from, Vec3.scale(way, unit)), keys: [] }).target
+	wide = drag({ ..start_on({ ..target, mode: Scale }), lens: lens_here }, { from, to: Vec3.add(from, Vec3.scale(way, unit)), keys: [] }).target
 	is_near(middle_of(turned_shed), at) and turned_shed.node.rot != shed.rot and is_near(middle_of(wide), at) and is_near(wide.node.scale, { x: 2.0, y: 1.5, z: 1.0 })
 }
 
