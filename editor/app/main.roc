@@ -211,7 +211,7 @@ refreshed : Model -> Model
 refreshed = |model| {
 	{ manifest, shell, document, around, .. } = model
 	{ prefab, .. } = shell.context()
-	shown = Preview.of(manifest, shell.context())
+	shown = shown_of(model)
 	{
 		..model,
 		around: { ..around, packs: around.packs.need(shown.missing) },
@@ -223,7 +223,18 @@ refreshed = |model| {
 	}
 }
 
-# Takes new nodes out of a Group that the file lost. They keep their place in the
+# The host has the Root as the last save left it, and a source as it was loaded.
+shown_of : Model -> Preview.Shown
+shown_of = |{ manifest, shell, saves, document, .. }| {
+	context = shell.context()
+	file = match document {
+		Root => saves.in_host()
+		Source(_) => Prefab.nodes(manifest, context.prefab.name)
+	}
+	Preview.of(manifest, { file, context })
+}
+
+# Takes new and moved nodes out of a Group that the file lost. They keep their place in the
 # Prefab.
 to_top : Model, List(Editor.Path) -> Model
 to_top = |model, paths| {
@@ -322,7 +333,7 @@ open_prefab = |{ system, manifest, project, theme, around }, destination| {
 		save_shortcut: Shortcut.idle,
 		undo_shortcut: Shortcut.idle,
 		window: { width: 1440.0, height: 900.0 },
-		shown: Preview.of(manifest, shell.context()),
+		shown: Preview.of(manifest, { file: Prefab.nodes(manifest, prefab.name), context: shell.context() }),
 		facts: facts_of(manifest, shell),
 		sources: Nodes.sources(prefab),
 		camera: first_camera(manifest, { name: prefab.name, document }),
@@ -551,9 +562,11 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	before = pane_context(model)
 	# A drag of the Handle has the camera, the undo keys and the keys of the Edit mode.
 	is_handled = model.handle.is_held(input)
-	fired = if (is_handled) [] else undoing.fired
+	# So does a drag of a row in the Tree.
+	is_busy = is_handled or model.widgets.tree.is_dragging()
+	fired = if (is_busy) [] else undoing.fired
 	asked = undo_of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
-	{ widgets, events, tree, typed, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_saving, dt })
+	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
 	entered = if (typed.is_empty()) model.shell else model.shell.step({ tree: [], properties: typed }).model
@@ -581,7 +594,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	has_keys = Panes.has_keys(model.widgets) or Panes.has_keys(widgets)
 	# The press that closes a menu is not for the camera.
 	is_free = results.ui.over.is_empty() and !model.widgets.menu.is_open()
-	camera = model.camera.update({ input, area, is_free: is_free and !is_handled, is_typing: has_keys, dt })
+	camera = model.camera.update({ input, area, is_free: is_free and !is_busy, is_typing: has_keys or is_busy, dt })
 	# The first of these takes a left press in the Scene: a Panel, the camera, the
 	# Handle, the nodes. A source has no selection.
 	is_in_scene = is_free and FreeCamera.is_in(area, input) and !camera.is_dragging() and before.stage == Shows and match model.document {
@@ -595,7 +608,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		target: handle_on(model, context.shell.preview),
 		is_free: is_in_scene,
 	})
-	keyed_arranging = if (has_keys or is_handled) Nothing else Panes.arrange_key(context, { input, commanded: saving.fired })
+	keyed_arranging = if (has_keys or is_busy) Nothing else Panes.arrange_key(context, { input, commanded: saving.fired })
 	button_arranging = match opens.keep_oks(
 		|command| match command {
 			PlaceAsset(name) => Ok(name)
@@ -612,7 +625,16 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	arranged = match arranging {
 		Arrange(Delete) => { commands: Arrange.delete(context.shell.preview), ids: model.around.ids }
 		Arrange(Duplicate) => Arrange.duplicate(context.shell.preview, model.around.ids)
+		Arrange(NewGroup) => Arrange.new_group(context.shell.preview, model.around.ids)
 		Arrange(Place(_)) | Nothing => { commands: [], ids: model.around.ids }
+	}
+	{ moves, refusal } = match drop {
+		Drop(way_to) => match Arrange.move(context.shell.preview, way_to) {
+			Moves(commands) => { moves: commands, refusal: NoNotice }
+			Refused(why) => { moves: [], refusal: Notice("Not moved. ${why}") }
+			Stays => { moves: [], refusal: NoNotice }
+		}
+		NoDrop => { moves: [], refusal: NoNotice }
 	}
 	placing = match arranging {
 		Arrange(Place(name)) => Waiting({ name, at: Arrange.spot(camera_of(model), Panes.scene_area(model.widgets, model.window)) })
@@ -640,7 +662,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 			tree,
 			properties: Panes.edits(context, events),
 		},
-		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled, arranged.commands, placed.commands]),
+		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked, pulled, arranged.commands, moves, placed.commands]),
 		# The press that applies a typed value can start a drag, which is another edit.
 		gesture: if (is_handled) Same else if (typed.is_empty()) gesture_of(input) else New,
 	})
@@ -664,11 +686,11 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		marks: seen_marks(model),
 		is_free: is_in_scene and !handle.is_dragging(),
 	})
-	keyed = if (has_keys or is_handled) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
+	keyed = if (has_keys or is_busy) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
 	# A scale can change the middle of what the node draws. The Handle keeps the one
 	# from the press during a drag, so the node does not slide under the pointer.
 	is_new_middle = !handle.is_dragging() and (is_edited or model.handle.is_dragging())
-	shown = if (is_still) model.shown else Preview.of(model.manifest, shell.context())
+	shown = if (is_still) model.shown else shown_of({ ..model, shell, saves: received.saves })
 	needed = match arrival {
 		Waits(name) => shown.missing.append(name)
 		_ => shown.missing
@@ -702,7 +724,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		},
 		notice: match arrival {
 			Refuses(why) => Notice(why)
-			_ if is_press => NoNotice
+			_ if is_press or drop != NoDrop => refusal
 			_ => model.notice
 		},
 	}
@@ -730,13 +752,15 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		Go(to) => { wish: Go(to), returned: acted }
 	}
 	homed = to_top(returned, received.homeless)
+	# The host does a save before the view of this step.
+	in_step = |after| if (model.saves.is_waiting() or after.saves.is_waiting()) { ..after, shown: shown_of(after) } else after
 	if received.homeless.is_empty() and !Panes.is_save_click(context, events) and !is_saving {
-		return { model: homed, commands: received.commands.concat(copies), wish }
+		return { model: in_step(homed), commands: received.commands.concat(copies), wish }
 	}
 	{ saves, commands } = homed.saves.send(root_prefab(homed))
 	# The bar still names the nodes that this step moved.
 	named = if (received.homeless.is_empty()) saves else saves.moved_to_top(homed.saves.view(root_prefab(homed).nodes).at_top)
-	{ model: { ..homed, saves: named }, commands: List.join([received.commands, commands, copies]), wish }
+	{ model: in_step({ ..homed, saves: named }), commands: List.join([received.commands, commands, copies]), wish }
 }
 
 # Typed text is the last thing that the person did, so the undo keys drop it
@@ -1200,7 +1224,7 @@ expect {
 	actual =
 		\\Assets: ${launch(yard_config).assets}
 		\\Project: ${Str.inspect(has_text(open, "games/orchard"))}
-		\\Menu: ${Str.inspect(has_text(menu, "Save yard Undo Move HouseA Duplicate HouseA Delete HouseA Open prefab/house_a"))}
+		\\Menu: ${Str.inspect(has_text(menu, "Save yard Undo Move HouseA New Group Duplicate HouseA Delete HouseA Open prefab/house_a"))}
 		\\Village: ${Str.inspect(has_text(menu, "village"))}
 		\\Saves: ${Str.inspect(saves)}
 	actual ==
@@ -2072,13 +2096,13 @@ expect {
 	asked = open_asset(saved, "house_a")?
 	house = loaded(asked.model, "prefab 2", assets)
 	next = send(house, still)
-	menu = click_menu(house)
+	menu = click_menu(house)?
 
 	actual =
 		\\Asks: ${Str.inspect(has_text(asked.model, "Save village?"))}
 		\\Loads: ${Str.inspect(asked.commands)}
 		\\Undo before: ${Str.inspect(saved.shell.history().undo)}
-		\\Undo after: ${Str.inspect((house.shell.history().undo, menu.is_ok()))}
+		\\Undo after: ${Str.inspect((house.shell.history().undo, has_text(menu, "Undo")))}
 		\\Selection: ${Str.inspect(house.shell.view().preview.selection)}
 		\\Camera: ${Str.inspect(house.camera == FreeCamera.from_view(ScenePane.overview(assets, "prefab/house_a")))}
 		\\Kept: ${Str.inspect((house.controls.mode, scene_left(house), house.widgets.focus == Focus.on(PanelId.assets.grid)))}
@@ -3205,7 +3229,29 @@ host_file = |manifest, commands| {
 			new = { path: above.append(node.id), name: node.name, tags: node.tags, properties: node.properties, pos: node.pos, rot: node.rot, scale: node.scale, kind: node.kind }
 			List.join([nodes.take_first(index), [new], nodes.drop_first(index)])
 		}
-		_ => nodes
+		MoveNode({ id, parent, place }) => {
+			old = path_of(nodes, id)
+			branch = nodes.keep_if(|node| node.path.starts_with(old))
+			rest = nodes.drop_if(|node| node.path.starts_with(old))
+			above = match parent {
+				TopLevel => []
+				Under(group) => path_of(rest, group)
+			}
+			index = match place {
+				First => rest.find_first_index(|each| each.path == above).map_ok(|at| at + 1) ?? 0
+				After(before) => end_of(rest, path_of(rest, before))
+				Last => if (above == []) rest.len() else end_of(rest, above)
+			}
+			moved = branch.map(|node| { ..node, path: above.append(id).concat(node.path.drop_first(old.len())) })
+			List.join([rest.take_first(index), moved, rest.drop_first(index)])
+		}
+		SetFields({ id, name, pos, rot, scale, .. }) => {
+			set = |new, old| match new {
+				Set(value) => value
+				Keep => old
+			}
+			nodes.map(|node| if (node.path.last() == Ok(id)) { ..node, name: set(name, node.name), pos: set(pos, node.pos), rot: set(rot, node.rot), scale: set(scale, node.scale) } else node)
+		}
 	}
 	manifest.map(
 		|entry| match entry.content {
@@ -3373,6 +3419,223 @@ expect {
 
 times : Model, U64, (Model -> Model) -> Model
 times = |model, count, act| List.repeat({}, count).fold(model, |each, _| act(each))
+
+## New Group adds an empty Group as the last node of the top level and selects it, also with a node in a Group selected. A second one gets a number. One undo takes one away.
+expect {
+	new_group = |model| click(click_menu(model)?, "New Group")
+	one = new_group(click(opened, "Window")?)?
+	two = new_group(one)?
+	group = last_node(one)
+	saved = save_all(two)
+	(tree_labels(two).take_last(3), (group.kind, group.pos, group.scale, selection_of(one) == [group.path], one.controls.mode), root_prefab(send(two, undo_keys).model) == root_prefab(one), saved.edits.len(), root_prefab(saved.model) == root_prefab(two)) == (
+		["Window", "Group", "Group 2"],
+		(Group, Vec3.zero, Vec3.one, True, Select),
+		True,
+		2,
+		True,
+	)
+}
+
+# The left button in the Tree at `y`. A drag starts 5 pixels from the press.
+in_tree : { y : F32, left : [Press, Hold, Release], keys : List(Key) } -> Vocabulary.Input
+in_tree = |{ y, left, keys }| {
+	..still,
+	held: keys.map(Key.code),
+	pressed: keys.map(Key.code),
+	pointer: { ..still.pointer, x: 100.0, y, held: if (left == Release) [] else [0], pressed: if (left == Press) [0] else [], released: if (left == Release) [0] else [] },
+}
+
+over_row : Editor.Path -> List(U64)
+over_row = |path| [PanelId.of(path, Row), PanelId.tree]
+
+over_below : List(U64)
+over_below = [PanelId.tree_below, PanelId.tree]
+
+# Takes the row of `path` and holds it over `over`.
+hold_row : Model, { path : Editor.Path, over : List(U64) } -> Model
+hold_row = |model, { path, over }| {
+	pressed = tap_with(model, { input: in_tree({ y: 200.0, left: Press, keys: [] }), over: over_row(path) }).model
+	tap_with(pressed, { input: in_tree({ y: 240.0, left: Hold, keys: [] }), over }).model
+}
+
+drag_row : Model, { path : Editor.Path, over : List(U64) } -> Model
+drag_row = |model, { path, over }| tap_with(hold_row(model, { path, over }), { input: in_tree({ y: 240.0, left: Release, keys: [] }), over }).model
+
+in_scene_of : Model -> List({ id : U64, pos : Vec3.Vec3 })
+in_scene_of = |model| Nodes.placed(model.manifest, root_prefab(model)).map(|{ path, pos, .. }| { id: path.last() ?? 0, pos })
+
+same_scene : Model, Model -> Bool
+same_scene = |a, b| {
+	others = in_scene_of(b)
+	in_scene_of(a).all(|{ id, pos }| others.any(|other| other.id == id and Vec3.length(Vec3.sub(other.pos, pos)) < 0.0005))
+}
+
+## A row that the person drags onto a Group becomes its last child, and one below the rows becomes the last node of the top level. Each node stays where it is in the Scene, and the moved one is selected. The order of the others stays.
+expect {
+	into = drag_row(opened, { path: [11, 55], over: over_row([44]) })
+	out = drag_row(into, { path: [44, 21], over: over_below })
+	paths = |model| root_prefab(model).nodes.map(|node| node.path)
+	actual =
+		\\Into: ${Str.inspect((paths(into), selection_of(into), undo_name(into), same_scene(into, opened)))}
+		\\Out: ${Str.inspect((paths(out), selection_of(out), undo_name(out), same_scene(out, opened)))}
+		\\Scene: ${Str.inspect((hidden(into), new_draws(into).map(|{ look, .. }| look)))}
+	actual ==
+		\\Into: ([[44], [44, 21], [44, 55], [11], [11, 22]], [[44, 55]], Edit("Reparent Window"), True)
+		\\Out: ([[44], [44, 55], [11], [11, 22], [21]], [[21]], Edit("Reparent House"), True)
+		\\Scene: ([[11, 55]], [Outlined])
+}
+
+## An undo gives the old parent, the old place and the exact old numbers back, and a redo moves the node again. The selection follows it each time, before a save and after it. The file gets the same nodes back.
+expect {
+	into = drag_row(opened, { path: [11, 22], over: over_row([44]) })
+	moved = click(tap(into, [move_mode]), "+0.5")?
+	saved = save_all(moved)
+	undone = |model| times(model, 2, |each| send(each, undo_keys).model)
+	redone = |model| times(model, 2, |each| send(each, redo_keys).model)
+	before = undone(moved)
+	after = undone(saved.model)
+	back = save_all(after)
+	actual =
+		\\Moved: ${Str.inspect((selection_of(moved), undo_name(moved), has_text(saved.model, "Saved"), root_prefab(saved.model) == root_prefab(moved)))}
+		\\Before: ${Str.inspect((root_prefab(before) == root_prefab(opened), selection_of(before), hidden(before), has_text(before, "Unsaved")))}
+		\\Redo: ${Str.inspect((root_prefab(redone(before)) == root_prefab(moved), selection_of(redone(before))))}
+		\\After: ${Str.inspect((root_prefab(after) == root_prefab(opened), selection_of(after), has_text(after, "Unsaved")))}
+		\\File: ${Str.inspect((back.model.manifest == assets, has_text(back.model, "Unsaved")))}
+		\\Redo after: ${Str.inspect((root_prefab(redone(after)) == root_prefab(moved), has_text(redone(after), "Unsaved")))}
+	actual ==
+		\\Moved: ([[44, 22]], Edit("Move House"), True, True)
+		\\Before: (True, [[11, 22]], [], False)
+		\\Redo: (True, [[44, 22]])
+		\\After: (True, [[11, 22]], True)
+		\\File: (True, False)
+		\\Redo after: (True, False)
+}
+
+## The bar says why a node cannot go there, until the next press. Nothing changes. A Group does not go into its own child.
+expect {
+	nested = drag_row(opened, { path: [44], over: over_row([11]) })
+	tilted = click(tap(click(opened, "HouseB")?, [rotate_mode]), "+15 deg yaw")?
+	wide = type_in(tap(click(tilted, "HouseA")?, [scale_mode]), { axis: "x", row: 2, text: "3" })?
+	stretched = press_key(wide, Enter)
+	ways = [
+		(nested, { path: [11], over: over_row([11, 44]) }, "Not moved. HouseA cannot go into HouseB, which is in it."),
+		(opened, { path: [44], over: over_row([11, 55]) }, "Not moved. Window is not a Group."),
+		(stretched, { path: [44], over: over_row([11]) }, "Not moved. HouseB is turned and HouseA is stretched, so HouseB would slant."),
+	]
+	ways.map(
+		|(model, way, text)| {
+			refused = drag_row(model, way)
+			(root_prefab(refused) == root_prefab(model), undo_name(refused) == undo_name(model), has_text(refused, text), has_text(send(refused, still).model, text), has_text(tap(refused, []), text))
+		},
+	) == List.repeat((True, True, True, True, False), 3)
+}
+
+## A drag onto the row itself, onto the parent that it has, over the Scene or out of the window changes nothing and says nothing. Neither does one that ends with Escape. The rest of that press is no click.
+expect {
+	selected = click(opened, "HouseB")?
+	ends = [over_row([11, 22]), over_row([11]), [], [PanelId.save], [PanelId.tree_filter.field], [PanelId.tree]].map(|over| drag_row(selected, { path: [11, 22], over }))
+	held = hold_row(selected, { path: [11, 22], over: over_row([44]) })
+	escaped = tap_with(held, { input: in_tree({ y: 240.0, left: Hold, keys: [Escape] }), over: over_row([44]) }).model
+	released = tap_with(escaped, { input: in_tree({ y: 240.0, left: Release, keys: [] }), over: over_row([44]) }).model
+	lost = send(send(held, still).model, still).model
+	is_same = |model| root_prefab(model) == root_prefab(selected) and selection_of(model) == [[44]] and !has_text(model, "Not moved") and undo_name(model) == Nothing and !model.widgets.tree.is_dragging()
+	ends.append(released).append(lost).map(is_same) == List.repeat(True, 8)
+}
+
+## During a drag of a row no key and no other button changes the Prefab, the Edit mode, the camera or the filter. The next step after it takes keys again.
+expect {
+	edited = type_filter(click(tap(click(opened, "HouseA")?, [move_mode]), "+0.5")?, "house")
+	held = hold_row(edited, { path: [11, 22], over: over_row([44]) })
+	keys = [[Delete], [Backspace], [E], [F], [LeftControl, Z], [LeftControl, D], [Tab], [Down], [Enter], [W]]
+	busy = keys.map(|pressed| tap_with(held, { input: in_tree({ y: 240.0, left: Hold, keys: pressed }), over: over_row([44]) }).model)
+	is_same = |model| root_prefab(model) == root_prefab(edited) and model.controls.mode == Move and view(model).camera == view(edited).camera and tree_labels(model) == tree_labels(edited) and model.widgets.focus == held.widgets.focus and model.widgets.tree.is_dragging()
+	escaped = tap_with(held, { input: in_tree({ y: 240.0, left: Hold, keys: [Escape] }), over: over_row([44]) }).model
+	dropped = drag_row(edited, { path: [11, 22], over: over_row([44]) })
+	(busy.map(is_same), tree_labels(escaped) == tree_labels(edited), press_key(dropped, E).controls.mode) == (List.repeat(True, keys.len()), True, Rotate)
+}
+
+## The press on the row applies a typed number first. That edit and the move each have an undo.
+expect {
+	typed = type_in(with_house_a(move_mode)?, { axis: "x", row: 0, text: "7" })?
+	moved = drag_row(typed, { path: [11], over: over_row([44]) })
+	undone = send(moved, undo_keys).model
+	(undo_name(moved), undo_name(undone), position_a(undone)) == (Edit("Reparent HouseA"), Edit("Move HouseA"), "7, 2, 1")
+}
+
+## A drag works while a filter hides rows, and the filter stays. The node goes after the hidden ones.
+expect {
+	filtered = type_filter(opened, "window")
+	below = drag_row(filtered, { path: [11, 55], over: over_below })
+	houses = type_filter(opened, "house")
+	into = drag_row(houses, { path: [44, 21], over: over_row([11]) })
+	paths = |model| root_prefab(model).nodes.map(|node| node.path)
+	(tree_labels(filtered), tree_labels(below), paths(below), tree_labels(into), paths(into)) == (
+		["HouseA", "Window"],
+		["Window"],
+		[[44], [44, 21], [11], [11, 22], [55]],
+		["HouseB", "HouseA", "House", "House"],
+		[[44], [11], [11, 22], [11, 55], [11, 21]],
+	)
+}
+
+## A drag at the lower edge scrolls the Tree to rows that do not show. The drop goes onto the row that is there then.
+expect {
+	sizes = [{ id: PanelId.tree, view: { width: 248.0, height: 70.0 }, content: { width: 248.0, height: 214.0 } }]
+	at = |model, { left, over }| step(model, in_tree({ y: if (left == Press) 200.0 else 240.0, left, keys: [] }), { ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over, scroll: sizes } }, 0.1).model
+	pressed = at(opened, { left: Press, over: over_row([44, 21]) })
+	held = List.repeat({}, 12).fold(at(pressed, { left: Hold, over: over_row([44, 21]) }), |model, _| at(model, { left: Hold, over: over_row([44, 21]) }))
+	dropped = at(held, { left: Release, over: over_row([11]) })
+	(tree_offset(view(pressed).ui), tree_offset(view(held).ui).all(|offset| offset >= 36.0), selection_of(dropped)) == ([0.0], True, [[11, 21]])
+}
+
+## A drag shows its target: the Group under the pointer or the top level, and nothing for a place that does not take the node.
+expect {
+	held = |over| hold_row(opened, { path: [11, 55], over })
+	seen = [over_row([44]), over_below, over_row([11, 22]), over_row([11]), []].map(|over| held(over).widgets.tree.dragged())
+	(seen, has_text(held([]), "Top level"), has_text(opened, "Top level")) == (
+		[On(Row(PanelId.of([44], Row))), On(Below), NoTarget, NoTarget, NoTarget].map(|onto| Drag({ row: PanelId.of([11, 55], Row), onto })),
+		True,
+		False,
+	)
+}
+
+## A source has no rows to drag. A question ends a drag.
+expect {
+	source = open_source(opened)?
+	dragged = hold_row(source, { path: [33], over: over_below })
+	edited = click(tap(click(at_home, "HouseA")?, [move_mode]), "+0.5")?
+	asked = send(hold_row(edited, { path: [11, 22], over: over_row([44]) }), { ..in_tree({ y: 240.0, left: Hold, keys: [] }), close_asked: True }).model
+	after = tap_with(asked, { input: in_tree({ y: 240.0, left: Hold, keys: [] }), over: over_row([44]) }).model
+	(dragged.widgets.tree.is_dragging(), after.widgets.tree.is_dragging(), root_prefab(after) == root_prefab(edited)) == (False, False, True)
+}
+
+## An agent that takes the Group of a drag away, or the row, ends it with no change.
+expect {
+	held = hold_row(opened, { path: [11, 55], over: over_row([44]) })
+	without = |top| assets.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.drop_if(|node| node.path.first() == Ok(top))) }
+			_ => entry
+		},
+	)
+	[44, 11].map(
+		|top| {
+			there = loaded(held, "prefab 1", without(top))
+			after = tap_with(there, { input: in_tree({ y: 240.0, left: Release, keys: [] }), over: over_row([44]) }).model
+			root_prefab(after) == root_prefab(there) and undo_name(after) == Nothing
+		},
+	) == [True, True]
+}
+
+## The host has the new nodes in the view of the step that saves, before the result and the new file are there. That view already hides no deleted node and shows no copy twice. A failed save shows both again.
+expect {
+	copied = send(click(opened, "HouseA")?, duplicate_keys).model
+	gone = press_key(click(copied, "HouseB")?, Delete)
+	sent = send(gone, save_keys).model
+	saved = send(sent, answered(still, Saved)).model
+	failed = send(sent, answered(still, Failed(WriteFailed("disk full")))).model
+	[gone, sent, saved, failed].map(|model| (hidden(model), new_draws(model).len())) == [([[44]], 2), ([], 0), ([], 0), ([[44]], 2)]
+}
 
 # The village in a project with more assets than it uses.
 with_more : Model

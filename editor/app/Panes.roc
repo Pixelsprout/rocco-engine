@@ -1,3 +1,4 @@
+import Arrange
 import Bar
 import FreeCamera
 import Handle
@@ -89,7 +90,11 @@ Panes := [].{
 	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetOrigin(Handle.Origin), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
 
 	## What the person asks to do with the nodes of the open Prefab.
-	Arranging : [Place(Str), Duplicate, Delete]
+	Arranging : [Place(Str), Duplicate, Delete, NewGroup]
+
+	## A row of the Tree that the person let go on the Group `to`, or below the rows
+	## for the top level. `Arrange.move` says if the node can go there.
+	Drop : [NoDrop, Drop({ path : Editor.Path, to : Editor.Path })]
 
 	start : Controls
 	start = {
@@ -135,9 +140,11 @@ Panes := [].{
 	## Gives the clicks of the pointer and the keys, what the person did in the
 	## Tree, the name or the number that they typed and what the Assets Mod asks
 	## for. The context is the one that the last `view` drew. `is_saving` ends the
-	## edit of a field, so the save holds it.
-	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, asked : List(Editor.Command), commands : List(Command) }
-	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, assets }, input, results, is_saving, dt }| {
+	## edit of a field, so the save holds it. During a drag of a row, only the Tree
+	## has the keys.
+	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, drop : Drop, asked : List(Editor.Command), commands : List(Command) }
+	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, assets }, input: given, results, is_saving, dt }| {
+		input = if (tree.is_dragging()) { ..given, pressed: [], held: [], text: "" } else given
 		shown = menus(context)
 		theme = theme_of(context)
 		{ names, values } = match context.shell.properties {
@@ -175,9 +182,35 @@ Panes := [].{
 		splits = { split: split.update({ input, results, size: input.window.width }), scene_split: scene_split.update({ input, results, size: input.window.height - Bar.height }) }
 		before = { filter: tree_filter, query: context.shell.tree.query, focus: opened.focus }
 		searched = if (context.stage == Shows) search(before, { width: filter_width(splits, input.window), input, results, events, theme: theme.ui, dt }) else { filter: tree_filter, query: before.query, focus: before.focus, copies: [] }
-		moved = tree.update({ rows, selected, input, results, events, focus: searched.focus, dt })
+		moved = tree.update({ rows, selected, input: given, results, events, focus: searched.focus, dt })
+		node_of = |id| context.shell.tree.rows.find_first(|row| PanelId.of(row.path, Row) == id).map_ok(|row| row.path)
+		way_of = |{ row, onto }| {
+			to = match onto {
+				Row(id) => node_of(id)?
+				Below => []
+			}
+			Ok({ path: node_of(row)?, to })
+		}
+		pulled = moved.tree.drag({
+			rows,
+			input: given,
+			results,
+			below: { id: PanelId.tree_below, label: "Top level" },
+			can_drop: |drag| match way_of(drag) {
+				Ok(way) => match Arrange.move(context.shell.preview, way) {
+					Moves(_) => True
+					Stays | Refused(_) => False
+				}
+				Err(NotFound) => False
+			},
+			dt,
+		})
+		drop = match pulled.dropped {
+			Dropped(drag) | Refused(drag) => way_of(drag).map_ok(|way| Drop(way)) ?? NoDrop
+			NoDrop => NoDrop
+		}
 		picked = match moved.selection {
-			Selected(id) => context.shell.tree.rows.find_first(|row| PanelId.of(row.path, Row) == id).map_ok(|row| [Click(row.path)]) ?? []
+			Selected(id) => node_of(id).map_ok(|path| [Click(path)]) ?? []
 			Unchanged => []
 		}
 		browsed = assets.step({
@@ -202,10 +235,11 @@ Panes := [].{
 			_ => scrolled
 		}
 		{
-			widgets: { buttons: pointer.buttons, focus: browsed.focus, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree_filter: searched.filter, tree: moved.tree, split: splits.split, scene_split: splits.scene_split, assets: browsed.model },
+			widgets: { buttons: pointer.buttons, focus: browsed.focus, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree_filter: searched.filter, tree: pulled.tree, split: splits.split, scene_split: splits.scene_split, assets: browsed.model },
 			events,
 			tree: if (searched.query == before.query) picked else picked.append(Filter(searched.query)),
 			typed,
+			drop,
 			asked: browsed.commands,
 			commands: List.join([entered.copies, named.copies, searched.copies, browsed.copies]).map(|text| Copy(text)),
 		}
@@ -376,13 +410,14 @@ target_of = |{ stage, document, .. }| match document {
 
 arrange_items : Panes.Context -> List({ id : U64, title : Str, arranging : Panes.Arranging })
 arrange_items = |context| {
-	{ place, duplicate, delete } = PanelId.arrange
+	{ place, duplicate, delete, new_group } = PanelId.arrange
 	selection = selection_name(context)
 	List.join([
 		match context.placeable {
 			Asset(name) => [{ id: place, title: "Place ${name.split_last("/").map_ok(|{ after, .. }| after) ?? name}", arranging: Place(name) }]
 			Nothing => []
 		},
+		if (target_of(context) == PrefabOpen) [{ id: new_group, title: "New Group", arranging: NewGroup }] else [],
 		if (has_selection(context)) [{ id: duplicate, title: "Duplicate ${selection}", arranging: Duplicate }, { id: delete, title: "Delete ${selection}", arranging: Delete }] else [],
 	])
 }

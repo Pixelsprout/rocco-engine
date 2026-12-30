@@ -102,6 +102,11 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen :
 		{ ..scroll, offset: scroll.offset.max(top + height - scroll.seen).min(top).max(0.0).min(max) }
 	}
 
+	## Scrolls down by `pixels`, or up for a number below 0, and stops at the ends
+	## of the content.
+	moved_by : Scroll, F32 -> Scroll
+	moved_by = |scroll, pixels| { ..scroll, offset: (scroll.offset + pixels).max(0.0).min(bar(scroll).max) }
+
 	## True while the view sticks to the bottom.
 	is_stuck : Scroll -> Bool
 	is_stuck = |scroll| scroll.stick == Stuck

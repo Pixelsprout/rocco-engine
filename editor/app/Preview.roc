@@ -24,17 +24,18 @@ Preview := [].{
 	## How the open Prefab differs from the one that the host has.
 	##
 	## - `changes`: the edited nodes and the Draws of the selection, each with its
-	##   Pose in the open Prefab, and the deleted nodes. The host still expands
-	##   every other leaf.
-	## - `added`: what the new nodes show. The host's Prefab has no place for them,
-	##   so they are nodes of the Scene.
+	##   Pose in the open Prefab, and the nodes that were deleted or moved away. The
+	##   host still expands every other leaf.
+	## - `added`: what the new nodes show, and the moved ones at their new Paths. The
+	##   host's Prefab has no place for them, so they are nodes of the Scene.
 	## - `missing`: the assets that the new nodes need and `manifest` does not have.
 	##   What needs them does not show yet.
 	Shown : { changes : List(Change), added : List(Node), missing : List(Str) }
 
-	of : Manifest, Editor.Context -> Shown
-	of = |manifest, { prefab, selection, .. }| {
-		file = Prefab.nodes(manifest, prefab.name)
+	## `file` has the nodes that the host has now. After a save the host is a step or
+	## more ahead of `manifest`.
+	of : Manifest, { file : List(Editor.Node), context : Editor.Context } -> Shown
+	of = |manifest, { file, context: { prefab, selection, .. } }| {
 		unsaved = Unsaved.of({ file, open: prefab.nodes })
 		if unsaved.is_empty() and selection.is_empty() {
 			return { changes: [], added: [], missing: [] }
@@ -49,12 +50,17 @@ Preview := [].{
 		new = unsaved.keep_oks(
 			|change| match change {
 				New({ nodes: [root, ..], .. }) => Ok(root.path)
+				Moved({ path, .. }) if path_in(file, path.last() ?? 0) != Ok(path) => Ok(path)
 				_ => Err(NotFound)
 			},
 		)
 		gone = unsaved.keep_oks(
 			|change| match change {
 				Gone(id) => path_in(file, id)
+				Moved({ path, .. }) => match path_in(file, path.last() ?? 0) {
+					Ok(old) if old != path => Ok(old)
+					_ => Err(NotFound)
+				}
 				_ => Err(NotFound)
 			},
 		)

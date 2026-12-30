@@ -108,9 +108,37 @@ Nodes := [].{
 	## `outer`. Keep in step with `compose` in platform/Prefab.roc.
 	within : Pose, Pose -> Pose
 	within = |outer, inner| {
-		stretch = |axis| Vec3.length(Vec3.mul(outer.scale, Quat.rotate(axis, inner.rot)))
-		along = { x: stretch({ x: 1.0, y: 0.0, z: 0.0 }), y: stretch({ x: 0.0, y: 1.0, z: 0.0 }), z: stretch({ x: 0.0, y: 0.0, z: 1.0 }) }
-		{ pos: out(outer, inner.pos), rot: Quat.mul(outer.rot, inner.rot), scale: Vec3.mul(inner.scale, along) }
+		{ pos: out(outer, inner.pos), rot: Quat.mul(outer.rot, inner.rot), scale: Vec3.mul(inner.scale, lengths(stretched(outer.scale, inner.rot))) }
+	}
+
+	## The local Pose that puts a node at `world` in a parent with the Pose `outer`,
+	## so `within` gives `world` back. `old` is the local Pose of the node now. A
+	## number that is as good as the old one or as a round one becomes that one, so a
+	## move adds no noise to the file.
+	##
+	## A node `Slants` if the parent stretches it along other axes than its own. No
+	## scale can say that. The host then draws it with a scale along its own axes,
+	## which is only near, and each later turn of the node changes its shape. A parent
+	## with a scale of 0 is `Flat` and has no place for the node.
+	under : Pose, { world : Pose, old : Pose } -> Try({ pose : Pose, shape : [Straight, Slants] }, [Flat])
+	under = |outer, { world: there, old }| {
+		if [outer.scale.x, outer.scale.y, outer.scale.z].any(|part| part.abs() < 0.000001) {
+			return Err(Flat)
+		}
+		rot = Quat.mul(Quat.conjugate(outer.rot), there.rot)
+		sides = stretched(outer.scale, rot)
+		pos = Nodes.into(outer, there.pos)
+		scale = divide(there.scale, lengths(sides))
+		slant = |a, b| (Vec3.dot(a, b) / (Vec3.length(a) * Vec3.length(b))).abs()
+		tidy = |new, kept| each_axis((new, kept), tidied)
+		Ok({
+			pose: {
+				pos: tidy(pos, old.pos),
+				rot: { x: tidied(rot.x, old.rot.x), y: tidied(rot.y, old.rot.y), z: tidied(rot.z, old.rot.z), w: tidied(rot.w, old.rot.w) },
+				scale: tidy(scale, old.scale),
+			},
+			shape: if ([slant(sides.x, sides.y), slant(sides.y, sides.z), slant(sides.z, sides.x)].any(|part| part > 0.001)) Slants else Straight,
+		})
 	}
 
 	## The sphere around what a node draws, in the open Prefab's space.
@@ -124,6 +152,25 @@ Nodes := [].{
 	## A point in the space of `pose` to the space around it.
 	out : Pose, Vec3.Vec3 -> Vec3.Vec3
 	out = |pose, point| Vec3.add(pose.pos, Quat.rotate(Vec3.mul(point, pose.scale), pose.rot))
+}
+
+# The axes of a node with the turn `rot`, after a parent stretched them.
+stretched : Vec3.Vec3, Quat.Quat -> { x : Vec3.Vec3, y : Vec3.Vec3, z : Vec3.Vec3 }
+stretched = |scale, rot| {
+	side = |axis| Vec3.mul(scale, Quat.rotate(axis, rot))
+	{ x: side({ x: 1.0, y: 0.0, z: 0.0 }), y: side({ x: 0.0, y: 1.0, z: 0.0 }), z: side({ x: 0.0, y: 0.0, z: 1.0 }) }
+}
+
+lengths : { x : Vec3.Vec3, y : Vec3.Vec3, z : Vec3.Vec3 } -> Vec3.Vec3
+lengths = |{ x, y, z }| { x: Vec3.length(x), y: Vec3.length(y), z: Vec3.length(z) }
+
+# The old value or a value with four decimals, if one of them is within the rounding
+# of an F32.
+tidied : F32, F32 -> F32
+tidied = |value, old| {
+	round = (value * 10000.0 + 0.5).div_floor_by(1.0) / 10000.0
+	is_same = |other| (value - other).abs() <= 0.000001 * value.abs().max(1.0)
+	if (is_same(old)) old else if (is_same(round)) round else value
 }
 
 Span : { min : Vec3.Vec3, max : Vec3.Vec3 }

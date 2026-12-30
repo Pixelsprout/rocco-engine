@@ -28,8 +28,8 @@ PanelId := [].{
 	redo = 9
 
 	## The items of the Prefab menu that change which nodes there are.
-	arrange : { place : U64, duplicate : U64, delete : U64 }
-	arrange = { place: 23, duplicate: 24, delete: 25 }
+	arrange : { place : U64, duplicate : U64, delete : U64, new_group : U64 }
+	arrange = { place: 23, duplicate: 24, delete: 25, new_group: 26 }
 
 	## The item that goes back to the launcher, and the answers to its question.
 	leave : { item : U64, save : U64, drop : U64, stay : U64 }
@@ -62,6 +62,10 @@ PanelId := [].{
 
 	tree_thumb : U64
 	tree_thumb = 61
+
+	## The space below the rows, where a drag puts a node at the top level.
+	tree_below : U64
+	tree_below = 27
 
 	tree_tab : U64
 	tree_tab = 62
@@ -153,6 +157,7 @@ expect {
 		PanelId.arrange.place,
 		PanelId.arrange.duplicate,
 		PanelId.arrange.delete,
+		PanelId.arrange.new_group,
 		PanelId.leave.item,
 		PanelId.leave.save,
 		PanelId.leave.drop,
@@ -176,6 +181,7 @@ expect {
 		PanelId.marks.marker,
 		PanelId.tree,
 		PanelId.tree_thumb,
+		PanelId.tree_below,
 		PanelId.tree_tab,
 		PanelId.tree_filter.field,
 		PanelId.tree_filter.clear,

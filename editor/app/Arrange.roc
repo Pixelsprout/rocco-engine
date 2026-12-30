@@ -1,8 +1,10 @@
 import FreeCamera
 import LocalIds
+import Nodes
 import cam.Camera
 import editor.Branch
 import editor.Editor
+import editor.Edits
 import linalg.Quat
 import linalg.Vec3
 import pf.Draw
@@ -20,12 +22,8 @@ Arrange := [].{
 	## selects it. `at` is its place in the Prefab.
 	place : Editor.Context, { asset : Str, at : Vec3.Vec3, ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
 	place = |{ prefab, .. }, { asset, at, ids }| {
-		{ ids: next, id } = ids.fresh(prefab.nodes)
-		path = [id]
-		taken = beside(prefab, path)
-		name = if (taken.contains(short(asset))) free_name(short(asset), taken) else short(asset)
 		kind = if (asset.starts_with("prefab/")) Prefab(asset) else Draw({ mesh: asset, tint: Draw.default.tint, glow: Draw.default.glow, casts_shadow: Draw.default.casts_shadow })
-		{ commands: [AddNodes({ nodes: [new_node({ path, name, kind, pos: at })], place: Last }), Select([path])], ids: next }
+		add_last(prefab, { name: short(asset), kind, at, ids })
 	}
 
 	## Says if `asset` can go into the Prefab `open`. The host refuses a save with
@@ -59,6 +57,46 @@ Arrange := [].{
 		{ x: hundredth(on_ground.x), y: 0.0, z: hundredth(on_ground.z) }
 	}
 
+	## Adds an empty Group as the last node of the top level and selects it. It is at
+	## the origin, so what moves into it keeps its numbers.
+	new_group : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
+	new_group = |{ prefab, .. }, ids| add_last(prefab, { name: "Group", kind: Group, at: Vec3.zero, ids })
+
+	## Moves a node with all that is in it into the Group `to`, or to the top level
+	## for an empty Path, as the last one there. The node keeps its place in the
+	## Scene and becomes the selection. `Refused` says why it cannot, and `Stays` is a
+	## move that changes nothing.
+	move : Editor.Context, { path : Editor.Path, to : Editor.Path } -> [Stays, Moves(List(Editor.Command)), Refused(Str)]
+	move = |{ prefab, .. }, { path, to }| {
+		{ node, .. } = Editor.resolve(prefab, path) ?? return Stays
+		if to == path or to == path.drop_last(1) {
+			return Stays
+		}
+		group = if to.is_empty() {
+			"the top level"
+		} else {
+			match Editor.resolve(prefab, to) {
+				Ok({ node: { name, .. }, .. }) if to.starts_with(path) => return Refused("${node.name} cannot go into ${name}, which is in it.")
+				Ok({ node: { name, kind, .. }, .. }) => if (kind == Group) name else return Refused("${name} is not a Group.")
+				Err(NotFound) => return Stays
+			}
+		}
+		old = { pos: node.pos, rot: node.rot, scale: node.scale }
+		found = Nodes.under(Nodes.world(prefab, to), { world: Nodes.world(prefab, path), old }) ?? return Refused("${group} has a scale of 0.")
+		is_collider = match node.kind {
+			Collider(_) => True
+			_ => False
+		}
+		if is_collider and Vec3.length(Vec3.sub(found.pose.scale, node.scale)) > 0.001 {
+			Refused("${node.name} is a Collider, so it has no scale to keep its size.")
+		} else if found.shape == Slants and (is_collider or Editor.has_scale(node.kind)) {
+			Refused("${node.name} is turned and ${group} is stretched, so ${node.name} would slant.")
+		} else {
+			change = { path, to, place: Last, pose: found.pose }
+			Moves([MoveNode(change), Select([Branch.moved_path(change)])])
+		}
+	}
+
 	## Puts a copy of each selected node right after it and selects the copies. A
 	## copy has new ids and a name of its own, and the nodes in it keep theirs.
 	duplicate : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
@@ -82,6 +120,16 @@ Arrange := [].{
 		)
 		{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
 	}
+}
+
+# Adds a node to the top level and selects it. It gets a number if a node there has its name.
+add_last : Editor.Prefab, { name : Str, kind : Editor.Kind, at : Vec3.Vec3, ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
+add_last = |prefab, { name: wanted, kind, at, ids }| {
+	{ ids: next, id } = ids.fresh(prefab.nodes)
+	path = [id]
+	taken = beside(prefab, path)
+	name = if (taken.contains(wanted)) free_name(wanted, taken) else wanted
+	{ commands: [AddNodes({ nodes: [new_node({ path, name, kind, pos: at })], place: Last }), Select([path])], ids: next }
 }
 
 new_node : { path : Editor.Path, name : Str, kind : Editor.Kind, pos : Vec3.Vec3 } -> Editor.Node
@@ -206,4 +254,130 @@ expect {
 		at({ eye: { x: 0.0, y: 10.0, z: 10.0 }, target: { x: 0.0, y: 10.0, z: 2.0 } }),
 		at({ eye: { x: 0.0, y: 10.0, z: 10.0 }, target: { x: 0.0, y: 16.0, z: 2.0 } }),
 	] == [{ x: 1.0, y: 0.0, z: 0.0 }, { x: 0.0, y: 0.0, z: 2.0 }, { x: 0.0, y: 0.0, z: 2.0 }]
+}
+
+# A yard at x 10. The first of its Groups is as wide as 2 units for each one, the
+# second is 3 wide and the third is flat. The crate stands outside with a jar in it.
+yard : { crate : Nodes.Pose, more : List(Editor.Node) } -> Editor.Prefab
+yard = |{ crate, more }| {
+	group = |path, name, scale| { ..new_node({ path, name, kind: Group, pos: { x: 10.0, y: 0.0, z: 0.0 } }), scale }
+	{
+		name: "prefab/yard",
+		nodes: List.join([
+			[
+				{ ..group([1], "Even", Vec3.scale(Vec3.one, 2.0)), rot: Quat.from_yaw(quarter) },
+				{ ..new_node({ path: [1, 4], name: "Barrel", kind: draw, pos: { x: 1.0, y: 0.0, z: 0.0 } }), rot: Quat.from_yaw(0.5) },
+				group([2], "Wide", { x: 3.0, y: 1.0, z: 1.0 }),
+				group([2, 5], "Shelf", Vec3.one),
+				{ ..new_node({ path: [2, 5, 6], name: "Post", kind: draw, pos: { x: 2.0, y: 1.0, z: 0.0 } }), rot: Quat.from_yaw(0.5) },
+				group([3], "Flat", { x: 1.0, y: 0.0, z: 1.0 }),
+				{ ..new_node({ path: [7], name: "Crate", kind: Group, pos: crate.pos }), rot: crate.rot, scale: crate.scale },
+				{ ..new_node({ path: [7, 8], name: "Jar", kind: draw, pos: { x: 0.0, y: 1.0, z: 0.5 } }), rot: Quat.from_axis_angle({ x: 1.0, y: 0.0, z: 1.0 }, 0.3) },
+			],
+			more,
+		]),
+	}
+}
+
+draw : Editor.Kind
+draw = Draw({ mesh: "primitive/cube", tint: Draw.default.tint, glow: Draw.default.glow, casts_shadow: True })
+
+quarter : F32
+quarter = 3.1415927 / 2.0
+
+straight : Nodes.Pose
+straight = { pos: { x: 10.0, y: 0.0, z: -4.0 }, rot: Quat.identity, scale: { x: 1.0, y: 2.0, z: 4.0 } }
+
+moved : Editor.Prefab, { path : Editor.Path, to : Editor.Path } -> Try(Editor.Prefab, [Stayed(Str)])
+moved = |prefab, way| match Arrange.move({ prefab, selection: [], theme: Editor.dark }, way) {
+	Moves(commands) => Ok(commands.fold(prefab, Edits.apply))
+	Refused(why) => Err(Stayed(why))
+	Stays => Err(Stayed(""))
+}
+
+# Where the platform shows each node, by its own id. It does not use the maths of the Editor.
+shown : Editor.Prefab -> List({ id : U64, pos : Vec3.Vec3, turned : Vec3.Vec3, scale : Vec3.Vec3 })
+shown = |prefab| {
+	entry = { name: prefab.name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.zero }, clips: [], scatters: [], content: Plain }
+	Nodes.placed([entry], prefab).map(|{ path, pos, rot, scale, .. }| { id: path.last() ?? 0, pos, turned: Quat.rotate({ x: 1.0, y: 2.0, z: 3.0 }, rot), scale })
+}
+
+# Err names the nodes that are somewhere else.
+same_place : Editor.Prefab, { path : Editor.Path, to : Editor.Path } -> Try({}, [Stayed(Str), Elsewhere(List(U64))])
+same_place = |prefab, way| {
+	(before, after) = (shown(prefab), shown(moved(prefab, way)?))
+	is_near = |a, b| Vec3.length(Vec3.sub(a, b)) < 0.0005
+	others = before.drop_if(|old| after.any(|new| new.id == old.id and is_near(new.pos, old.pos) and is_near(new.turned, old.turned) and is_near(new.scale, old.scale)))
+	if (others.is_empty() and before.len() == after.len()) Ok({}) else Err(Elsewhere(others.map(|each| each.id)))
+}
+
+## A moved node gets the numbers of its place in the new parent, with no noise in the last digits. One that goes there and back has its old ones.
+expect {
+	before = yard({ crate: straight, more: [] })
+	into = moved(before, { path: [7], to: [1] })?
+	back = moved(into, { path: [1, 7], to: [] })?
+	crate = |prefab, path| Editor.resolve(prefab, path).map_ok(|{ node: { pos, scale, .. }, .. }| { pos, scale })
+	# The Group turns +x to -z and makes all twice as large.
+	(crate(into, [1, 7]), crate(back, [7])) == (Ok({ pos: { x: 2.0, y: 0.0, z: 0.0 }, scale: { x: 0.5, y: 1.0, z: 2.0 } }), Ok({ pos: straight.pos, scale: straight.scale }))
+}
+
+## Each node keeps its place in the Scene, and so does all that is in it: into and out of a turned Group, a scaled one and one in another Group. A quarter turn goes into an uneven Group too, and so does a turn around the axis that the two equal sides share.
+expect {
+	turned = |rot| { ..straight, rot }
+	tilted = Quat.from_axis_angle({ x: 1.0, y: 2.0, z: 0.5 }, 0.8)
+	ways = [
+		(straight, { path: [7], to: [1] }),
+		(turned(tilted), { path: [7], to: [1] }),
+		(straight, { path: [7], to: [2] }),
+		(straight, { path: [7], to: [2, 5] }),
+		(turned(Quat.from_yaw(quarter)), { path: [7], to: [2] }),
+		(turned(Quat.from_axis_angle({ x: 1.0, y: 0.0, z: 0.0 }, 0.7)), { path: [7], to: [2, 5] }),
+		(turned(tilted), { path: [1, 4], to: [] }),
+		({ ..turned(tilted), scale: Vec3.scale(Vec3.one, 0.5) }, { path: [1], to: [7] }),
+		# The host draws this post with no slant, and the top level can say what it draws.
+		(straight, { path: [2, 5, 6], to: [] }),
+		(straight, { path: [2, 5, 6], to: [1] }),
+		(straight, { path: [2, 5], to: [] }),
+	]
+	ways.map(|(crate, way)| same_place(yard({ crate, more: [] }), way)) == List.repeat(Ok({}), ways.len())
+}
+
+## A turned node does not go into an uneven Group, also not when the uneven one is further out. Nothing goes into a flat one. The reason names both.
+expect {
+	turned = { ..straight, rot: Quat.from_yaw(0.5) }
+	why = |crate, way| moved(yard({ crate, more: [] }), way).map_ok(|_| {})
+	[why(turned, { path: [7], to: [2] }), why(turned, { path: [7], to: [2, 5] }), why(straight, { path: [1, 4], to: [2] }), why(straight, { path: [7], to: [3] })] == [
+		Err(Stayed("Crate is turned and Wide is stretched, so Crate would slant.")),
+		Err(Stayed("Crate is turned and Shelf is stretched, so Crate would slant.")),
+		Err(Stayed("Barrel is turned and Wide is stretched, so Barrel would slant.")),
+		Err(Stayed("Flat has a scale of 0.")),
+	]
+}
+
+## A kind without a scale has only a place and a turn to keep, so a lamp goes anywhere. A Collider would change its size, so it stays.
+expect {
+	node = |kind| { ..new_node({ path: [9], name: "Part", kind, pos: straight.pos }), rot: Quat.from_yaw(0.5) }
+	lamp = Light(Point({ pos: Vec3.zero, color: Draw.default.tint, range: 4.0 }))
+	box = Collider(Box(Vec3.one))
+	why = |kind, to| moved(yard({ crate: straight, more: [node(kind)] }), { path: [9], to }).map_ok(|prefab| shown(prefab).find_first(|each| each.id == 9).map_ok(|{ pos, .. }| Vec3.length(Vec3.sub(pos, straight.pos)) < 0.0005))
+	[why(lamp, [2]), why(Marker, [2]), why(box, [7]), why(box, [1])] == [
+		Ok(Ok(True)),
+		Ok(Ok(True)),
+		Err(Stayed("Part is a Collider, so it has no scale to keep its size.")),
+		Err(Stayed("Part is a Collider, so it has no scale to keep its size.")),
+	]
+}
+
+## A Group does not go into itself or into a node in it, and nothing goes into a node that is no Group. A move to the parent that it has changes nothing, so the order stays.
+expect {
+	before = yard({ crate: straight, more: [] })
+	[([2], [2]), ([2], [2, 5]), ([7], [1, 4]), ([2, 5], [2]), ([7], []), ([7], [99]), ([99], [2])].map(|(path, to)| moved(before, { path, to }).map_ok(|_| {})) == [
+		Err(Stayed("")),
+		Err(Stayed("Wide cannot go into Shelf, which is in it.")),
+		Err(Stayed("Barrel is not a Group.")),
+		Err(Stayed("")),
+		Err(Stayed("")),
+		Err(Stayed("")),
+		Err(Stayed("")),
+	]
 }
