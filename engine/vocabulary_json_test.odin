@@ -280,6 +280,7 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		camera = {eye = {0, 2, 5}, up = {0, 1, 0}, fov_y = 1},
 		nodes  = json_test_list(nodes),
 		cursor = .Locked,
+		holds_close = true,
 		debug = {
 			lines = json_test_list([]Debug_Line{{from = {1, 2, 3}, to = {4, 5, 6}, color = {r = 2, g = 0.5, a = 1}, depth = .Tested}, {to = {0, 1, 0}, depth = .OnTop}}),
 			texts = json_test_list([]Debug_Text{{str = roc_str_from_slice(`door "A"`), pos = {0, 2, 0}, size = 14, color = {r = 1, a = 0.5}}}),
@@ -307,7 +308,7 @@ test_json_write_scene_writes_every_field_with_the_vocabulary_names :: proc(t: ^t
 		`"start_colour":{"r":1,"g":1,"b":1,"a":0.5},"end_colour":{"r":0,"g":0,"b":0,"a":0},"image":0,"blend":"Add"}}]}},` +
 		`{"Collider":{"id":2,"pos":{"x":1,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":1},"shape":{"Sphere":0.5}}},` +
 		`{"Speaker":{"id":9,"sound":2,"gain":0.5,"pitch":1,"at":"Here","repeat":"Once"}}],` +
-		`"cursor":"Locked","environment":{"sky":2,"sky_blend":{"to":3,"amount":0.5},"clear":{"r":0.25,"g":0.5,"b":1},"tone_map":"Neutral","exposure":2,` +
+		`"cursor":"Locked","holds_close":true,"environment":{"sky":2,"sky_blend":{"to":3,"amount":0.5},"clear":{"r":0.25,"g":0.5,"b":1},"tone_map":"Neutral","exposure":2,` +
 		`"fog":{"color":{"r":0.5,"g":0,"b":0},"start":1,"end":8,"amount":0.75,"sky":0.25},"bloom":{"strength":0.5,"threshold":1,"knee":0.25}},` +
 		`"shadow":{"distance":0,"normal_bias":0,"depth_bias":0,"distribution":0,"blend":0,"filter":"Hard"},"ui":[],"queries":[],` +
 		`"debug":{"lines":[{"from":{"x":1,"y":2,"z":3},"to":{"x":4,"y":5,"z":6},"color":{"r":2,"g":0.5,"b":0,"a":1},"depth":"Tested"},` +

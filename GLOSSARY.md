@@ -278,6 +278,12 @@ The Scene field that says if the mouse is `Free` or `Locked`: a state, not a
 Command.
 _Avoid_: mouse mode, cursor command, grab
 
+**Held close**:
+A close of the window that does not close it, because `Scene.holds_close` is
+true. The next step gets `Input.close_asked`, and the game answers with `Quit`
+or stays open. See ADR 0080.
+_Avoid_: close event, quit request, cancelled quit
+
 ## The Scene
 
 **Scene**:

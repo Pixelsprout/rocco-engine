@@ -25,13 +25,15 @@ Input_Buffers :: struct {
 }
 
 // The Input for one fixed step. The slices point into the Input_Buffers
-// passed to input_take. frame_run sets window and pointer, in logical pixels.
+// passed to input_take. frame_run sets close_asked, and window and pointer in
+// logical pixels.
 Step_Input :: struct {
 	held:     []u16,
 	pressed:  []u16,
 	mouse:    [2]f32,
 	gamepads: []Step_Gamepad,
 	window:   [2]f32,
+	close_asked: bool,
 	pointer:  Step_Pointer,
 	// In the Frame allocator.
 	text:     string,

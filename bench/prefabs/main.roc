@@ -87,6 +87,7 @@ view = |m| {
 		OnePrefab => [sun, Prefab({ id: 1, prefab: m.grid, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: [] })]
 	},
 	cursor: Free,
+	holds_close: False,
 	environment: Environment.default,
 	shadow: Shadow.default,
 	debug: Debug.off,

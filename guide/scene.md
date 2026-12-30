@@ -68,6 +68,7 @@ host to do one thing once.
 | `environment` | the [Environment]: the sky id, the colour behind the 3D view, the tone map, the exposure, fog and bloom | this page and [Assets and Packs](assets.md) |
 | `queries` | the [Query]s for the next step | [Collisions and Queries](collisions.md) |
 | `cursor` | the [Cursor] | [Input](input.md) |
+| `holds_close` | if the window stays open when the player closes it | [Input](input.md#hold-a-close) |
 | `ui` | the root [Element]s of the UI tree over the 3D view | [The UI](ui.md) |
 | `debug` | the [Debug] lines, text and Collider wireframes | [this page](#debug-drawing) |
 | `small_scenes` | the 3D pictures that Panels of the UI show | [this page](#small-scenes) |
