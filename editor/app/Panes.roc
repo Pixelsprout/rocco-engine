@@ -308,6 +308,18 @@ Panes := [].{
 	has_keys : Widgets -> Bool
 	has_keys = |{ menu, name, number, tree_filter, assets, .. }| menu.is_open() or name.is_editing() or number.is_editing() or tree_filter.is_editing() or assets.is_editing()
 
+	## True while the person types a name or a number that is not in the Prefab yet,
+	## or a text that is no number. A blank name changes nothing, so it is not one.
+	has_typed : Widgets, Context -> Bool
+	has_typed = |{ name, number, .. }, context| match context.shell.properties {
+		NotOne => False
+		Node({ node, .. } as shown) => {
+			theme = theme_of(context)
+			typed_name = name.current(PropertiesCard.name_field(node, theme.ui)).trim()
+			(typed_name != "" and typed_name != node.name) or number.has_new_text(PropertiesCard.axis_fields(shown, theme).map(|value| value.field))
+		}
+	}
+
 	## Save is apart from the actions, because it changes no control.
 	is_save_click : Context, List(Widget.Event) -> Bool
 	is_save_click = |context, events| context.saves.is_unsaved and events.contains(Clicked(PanelId.save))
