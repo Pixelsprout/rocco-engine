@@ -113,8 +113,8 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
 	edits := []Save_Prefab_Edit {
-		{set_fields = {id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}},
-		{set_fields = {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}},
+		{tag = .SetFields, payload = {set_fields = {id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}}},
+		{tag = .SetFields, payload = {set_fields = {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}}},
 	}
 	command := Command {
 		tag = .SavePrefab,
@@ -126,6 +126,44 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	json_write_command(&b, &command)
 
 	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"SetFields":{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}},{"SetFields":{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}}]}}`)
+}
+
+@(test)
+test_json_writes_the_edits_of_a_save_that_add_delete_and_move :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	properties := []Prefab_Property_Entry {
+		{name = roc_str_from_slice("open"), value = {tag = .Bool, payload = {bool = true}}},
+		{name = roc_str_from_slice("mesh"), value = {tag = .Asset, payload = {asset = roc_str_from_slice("mesh/z")}}},
+	}
+	draw := Save_Prefab_Node {
+		id = 7,
+		name = roc_str_from_slice("Barrel"),
+		tags = roc_list_from_slice([]Roc_Str{roc_str_from_slice("wood")}),
+		properties = roc_list_from_slice(properties),
+		pos = {x = 1},
+		rot = {w = 1},
+		scale = {1, 1, 1},
+		kind = {tag = .Draw, payload = {draw = {mesh = roc_str_from_slice("mesh/z"), tint = {1, 1, 1}, casts_shadow = true}}},
+	}
+	sphere := Save_Prefab_Node{id = 8, kind = {tag = .Collider, payload = {collider = {tag = .Sphere, payload = {sphere = 2}}}}}
+	edits := []Save_Prefab_Edit {
+		{tag = .AddNode, payload = {add_node = {node = draw, parent = {tag = .Under, payload = {under = 5}}, place = {tag = .After, payload = {after = 6}}}}},
+		{tag = .AddNode, payload = {add_node = {node = sphere, parent = {tag = .TopLevel}, place = {tag = .First}}}},
+		{tag = .DeleteNode, payload = {delete_node = 9}},
+		{tag = .MoveNode, payload = {move_node = {id = 7, parent = {tag = .TopLevel}, place = {tag = .Last}}}},
+	}
+	command := Command {
+		tag = .SavePrefab,
+		payload = {save_prefab = {prefab = roc_str_from_slice("prefab/yard"), edits = roc_list_from_slice(edits)}},
+	}
+	defer roc_decref(command)
+	b := strings.builder_make(context.temp_allocator)
+
+	json_write_command(&b, &command)
+
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"AddNode":{"node":{"id":7,"name":"Barrel","tags":["wood"],"properties":[{"name":"open","value":{"Bool":true}},{"name":"mesh","value":{"Asset":"mesh/z"}}],"pos":{"x":1,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":1},"scale":{"x":1,"y":1,"z":1},"kind":{"Draw":{"mesh":"mesh/z","tint":{"r":1,"g":1,"b":1},"glow":{"r":0,"g":0,"b":0},"casts_shadow":true}}},"parent":{"Under":5},"place":{"After":6}}},{"AddNode":{"node":{"id":8,"name":"","tags":[],"properties":[],"pos":{"x":0,"y":0,"z":0},"rot":{"x":0,"y":0,"z":0,"w":0},"scale":{"x":0,"y":0,"z":0},"kind":{"Collider":{"Sphere":2}}},"parent":"TopLevel","place":"First"}},{"DeleteNode":9},{"MoveNode":{"id":7,"parent":"TopLevel","place":"Last"}}]}}`)
 }
 
 @(test)

@@ -645,7 +645,7 @@ any order. An asset named by two loaded packs loads once and keeps one id.
 Each asset counts the packs that hold it and unloads when the count is zero.
 A pack keeps only its name, the names its `Load` asked for and its asset list.
 
-A `SavePrefab` changes the names and placements of nodes in a Prefab file. The host
+A `SavePrefab` changes, adds, deletes and moves nodes in a Prefab file. The host
 puts the new Prefab in the slot of the old one, so its id stays, and loads
 each pack that holds it again. See ADRs 0067 and 0081.
 
