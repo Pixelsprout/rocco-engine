@@ -1,7 +1,8 @@
 # 0081: The Editor saves a list of node edits, not a whole Prefab
 
-Status: accepted, 2026-12-30. Grilled for ahwfdp1z. The list and the edit that
-sets fields (`SetFields`) are built. Add, delete and move are not built yet. Extends
+Status: accepted, 2026-12-30. Grilled for ahwfdp1z. The host does all four edits:
+`SetFields`, `AddNode`, `DeleteNode` and `MoveNode`. The Editor sends only
+`SetFields` so far. Extends
 [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md),
 which deferred this choice.
 
@@ -30,6 +31,16 @@ the same file.
   that id. The Editor sends the node again for the top level, at the same place
   in the Prefab, and names it in the menu bar.
 - An undo of a delete gives back the same ids.
+- An added or moved node says its place in the parent: first, last or after
+  another child. If that child is gone, the node goes last and the save goes on,
+  because only the order is lost.
+- An added node arrives without children. The Editor adds a Group and then each
+  node in it, so each error names one node.
+- A move changes the indent of the moved lines and no other byte of the node. It
+  keeps the numbers of the Pose, and the Editor sends the new Pose with it.
+- The save fails if an added node places a Prefab that contains the saved one.
+  The host reads the files for this check, because a file can be newer than the
+  Prefab that is loaded. A cycle that someone else made does not stop a save.
 
 ## Considered options
 
