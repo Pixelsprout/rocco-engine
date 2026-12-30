@@ -47,7 +47,7 @@ village_middle = { x: 0, y: 1, z: -5 }
 
 # HouseB, whose place is the village's middle. `center` and `half` are the box
 # around the meshes of prefab/house_b, from the corners in their .glb files.
-house_b = { id: 7740971542203525385, group: 20, center: { x: 6.6, y: 3.358934, z: 5.000106 }, half: { x: 2.756538, y: 3.358934, z: 3.78614 } }
+house_b = { id: 7740971542203525385, center: { x: 6.6, y: 3.358934, z: 5.000106 }, half: { x: 2.756538, y: 3.358934, z: 3.78614 } }
 
 # A wall that the first camera sees, and the ids of HouseA and of the Prefab in it.
 house_a = { wall: { x: -6.16, y: 2, z: 5.2 }, id: "[0x9057650765bacd2f]", source: "[0x504f1c630b148974]" }
@@ -324,7 +324,7 @@ plays_as_shown! = |game, { out, shown }| {
 
 	source = JsonValue.parse(out.join("copy").join("assets").join("prefabs").join("house_b.json").read_utf8!()?)?
 	walls = (source.get("nodes")?).items()?.keep_if(|node| node.get("draw").is_ok())
-	children = (Village.group(scene, house_b.group)?.get("children")?).items()?
+	children = (Village.group(scene, Village.houses.b)?.get("children")?).items()?
 	house = Village.prefabs(children).first()?
 	pose = { ..pose_at(house.get("pose")?)?, scale: vec_at(house, "scale")? }
 	played = List.join([
