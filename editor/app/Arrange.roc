@@ -22,10 +22,6 @@ Arrange := [].{
 	## for the top level. `Arrange.move` says if the node can go there.
 	Drop : [NoDrop, Drop({ path : Editor.Path, to : Editor.Path })]
 
-	## Deletes the selected nodes with all that is in them.
-	delete : Editor.Context -> List(Editor.Command)
-	delete = |context| outermost(context.selection).map(|path| DeleteNode(path))
-
 	## Adds a node that shows `asset`, as the last one of the top level, and
 	## selects it. `at` is its place in the Prefab.
 	place : Editor.Context, { asset : Str, at : Vec3.Vec3, ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
@@ -65,11 +61,6 @@ Arrange := [].{
 		{ x: hundredth(on_ground.x), y: 0.0, z: hundredth(on_ground.z) }
 	}
 
-	## Adds an empty Group as the last node of the top level and selects it. It is at
-	## the origin, so what moves into it keeps its numbers.
-	new_group : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
-	new_group = |{ prefab, .. }, ids| add_last(prefab, { name: "Group", kind: Group, at: Vec3.zero, ids })
-
 	## Moves a node with all that is in it into the Group `to`, or to the top level
 	## for an empty Path, as the last one there. The node keeps its place in the
 	## Scene and becomes the selection. `Refused` says why it cannot, and `Stays` is a
@@ -105,37 +96,13 @@ Arrange := [].{
 		}
 	}
 
-	## Puts a copy of each selected node right after it and selects the copies. A
-	## copy has new ids and a name of its own, and the nodes in it keep theirs.
-	duplicate : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
-	duplicate = |{ prefab, selection, .. }, ids| {
-		made = outermost(selection).fold(
-			{ prefab, ids, commands: [], paths: [] },
-			|done, path| match Branch.of(prefab, path) {
-				Ok({ nodes: [root, .. as rest], .. }) => {
-					named = { ..root, name: free_name(root.name, beside(done.prefab, path)) }
-					copy = with_new_ids([named].concat(rest), { ids: done.ids, nodes: done.prefab.nodes })
-					branch = { nodes: copy.nodes, place: After(path) }
-					{
-						prefab: Branch.add(done.prefab, branch) ?? done.prefab,
-						ids: copy.ids,
-						commands: done.commands.append(AddNodes(branch)),
-						paths: done.paths.concat(copy.nodes.take_first(1).map(|node| node.path)),
-					}
-				}
-				_ => done
-			},
-		)
-		{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
-	}
-
 	## What `arranging` changes in the open Prefab, and the ids after it. A Place
 	## waits for its asset in `Placing`, so it changes nothing here.
 	run : Editor.Context, { arranging : [Nothing, Arrange(Arranging)], ids : LocalIds } -> { commands : List(Editor.Command), ids : LocalIds }
 	run = |context, { arranging, ids }| match arranging {
-		Arrange(Delete) => { commands: Arrange.delete(context), ids }
-		Arrange(Duplicate) => Arrange.duplicate(context, ids)
-		Arrange(NewGroup) => Arrange.new_group(context, ids)
+		Arrange(Delete) => { commands: delete(context), ids }
+		Arrange(Duplicate) => duplicate(context, ids)
+		Arrange(NewGroup) => new_group(context, ids)
 		Arrange(Place(_)) | Nothing => { commands: [], ids }
 	}
 
@@ -153,6 +120,39 @@ Arrange := [].{
 	## The name of an asset without its folder.
 	short : Str -> Str
 	short = |name| name.split_last("/").map_ok(|{ after, .. }| after) ?? name
+}
+
+# Deletes the selected nodes with all that is in them.
+delete : Editor.Context -> List(Editor.Command)
+delete = |context| outermost(context.selection).map(|path| DeleteNode(path))
+
+# Adds an empty Group as the last node of the top level and selects it. It is at
+# the origin, so what moves into it keeps its numbers.
+new_group : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
+new_group = |{ prefab, .. }, ids| add_last(prefab, { name: "Group", kind: Group, at: Vec3.zero, ids })
+
+# Puts a copy of each selected node right after it and selects the copies. A
+# copy has new ids and a name of its own, and the nodes in it keep theirs.
+duplicate : Editor.Context, LocalIds -> { commands : List(Editor.Command), ids : LocalIds }
+duplicate = |{ prefab, selection, .. }, ids| {
+	made = outermost(selection).fold(
+		{ prefab, ids, commands: [], paths: [] },
+		|done, path| match Branch.of(prefab, path) {
+			Ok({ nodes: [root, .. as rest], .. }) => {
+				named = { ..root, name: free_name(root.name, beside(done.prefab, path)) }
+				copy = with_new_ids([named].concat(rest), { ids: done.ids, nodes: done.prefab.nodes })
+				branch = { nodes: copy.nodes, place: After(path) }
+				{
+					prefab: Branch.add(done.prefab, branch) ?? done.prefab,
+					ids: copy.ids,
+					commands: done.commands.append(AddNodes(branch)),
+					paths: done.paths.concat(copy.nodes.take_first(1).map(|node| node.path)),
+				}
+			}
+			_ => done
+		},
+	)
+	{ commands: if (made.paths.is_empty()) [] else made.commands.append(Select(made.paths)), ids: made.ids }
 }
 
 # Adds a node to the top level and selects it. It gets a number if a node there has its name.
