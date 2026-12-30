@@ -1549,7 +1549,7 @@ expect {
 	sent = send(back, save_keys).commands
 	only_a = sent.join_map(
 		|command| match command {
-			SavePrefab({ edits, .. }) => edits.map(|SetFields({ id, .. })| id)
+			SavePrefab({ edits, .. }) => fields_of(edits).map(|{ id, .. }| id)
 			_ => []
 		},
 	)
@@ -1558,6 +1558,14 @@ expect {
 
 saves_of : List({ id : U64, pos : Vec3.Vec3 }) -> List(Command)
 saves_of = |moves| [SavePrefab({ prefab: village, edits: moves.map(|{ id, pos }| SetFields({ id, name: Keep, pos: Set(pos), rot: Keep, scale: Keep })) })]
+
+fields_of : List(Vocabulary.PrefabEdit) -> List(Saves.Edit)
+fields_of = |edits| edits.keep_oks(
+	|each| match each {
+		SetFields(fields) => Ok(fields)
+		_ => Err(Other)
+	},
+)
 
 # The file after someone removed HouseA from it.
 without_a : Manifest -> Manifest
@@ -1849,7 +1857,7 @@ file_after : List(Command) -> Manifest
 file_after = |commands| {
 	edits = commands.join_map(
 		|command| match command {
-			SavePrefab(saved) => saved.edits.map(|SetFields(fields)| fields)
+			SavePrefab(saved) => fields_of(saved.edits)
 			_ => []
 		},
 	)

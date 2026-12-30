@@ -435,13 +435,410 @@ Roc_Init_Commands_SavePrefab :: struct {
 #assert(offset_of(Roc_Init_Commands_SavePrefab, prefab) == (24 when ROC_POINTER_64 else 12))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab{}.prefab)) == (24 when ROC_POINTER_64 else 12))
 
-Roc_Init_Commands_SavePrefab_Edits :: struct {
+Roc_Init_Commands_SavePrefab_Edits_Tag :: enum u8 {
+	AddNode = 0,
+	DeleteNode = 1,
+	MoveNode = 2,
+	SetFields = 3,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_Payload :: struct #raw_union {
+	add_node: Roc_Init_Commands_SavePrefab_Edits_AddNode,
+	delete_node: u64,
+	move_node: Roc_Init_Commands_SavePrefab_Edits_MoveNode,
 	set_fields: Roc_Init_Commands_SavePrefab_Edits_SetFields,
 }
 
-#assert(size_of(Roc_Init_Commands_SavePrefab_Edits) == (96 when ROC_POINTER_64 else 80))
-#assert(align_of(Roc_Init_Commands_SavePrefab_Edits) == 8)
+Roc_Init_Commands_SavePrefab_Edits :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_Tag,
+}
 
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits) == (224 when ROC_POINTER_64 else 168))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits, tag) == (216 when ROC_POINTER_64 else 160))
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode :: struct {
+	node: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node,
+	parent: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent,
+	place: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode) == (216 when ROC_POINTER_64 else 160))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode, node) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode{}.node)) == (184 when ROC_POINTER_64 else 128))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode, parent) == (184 when ROC_POINTER_64 else 128))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode{}.parent)) == 16)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode, place) == (200 when ROC_POINTER_64 else 144))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode{}.place)) == 16)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node :: struct {
+	id: u64,
+	kind: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind,
+	name: Roc_Str,
+	properties: Roc_List(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties),
+	tags: Roc_List(Roc_Str),
+	pos: Roc_Init_Commands_Play_At_At_Pos,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
+	scale: Roc_Init_Commands_Play_At_At_Pos,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node) == (184 when ROC_POINTER_64 else 128))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, id) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.id)) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, kind) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.kind)) == (64 when ROC_POINTER_64 else 44))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, name) == (72 when ROC_POINTER_64 else 52))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.name)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, properties) == (96 when ROC_POINTER_64 else 64))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.properties)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, tags) == (120 when ROC_POINTER_64 else 76))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.tags)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, pos) == (144 when ROC_POINTER_64 else 88))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.pos)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, rot) == (156 when ROC_POINTER_64 else 100))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.rot)) == 16)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node, scale) == (172 when ROC_POINTER_64 else 116))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node{}.scale)) == 12)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Tag :: enum u8 {
+	Collider = 0,
+	Draw = 1,
+	Group = 2,
+	Light = 3,
+	Marker = 4,
+	Prefab = 5,
+	Scatter = 6,
+	Speaker = 7,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Payload :: struct #raw_union {
+	collider: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider,
+	draw: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw,
+	light: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light,
+	prefab: Roc_Str,
+	scatter: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter,
+	speaker: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind) == (64 when ROC_POINTER_64 else 44))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind, tag) == (56 when ROC_POINTER_64 else 40))
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Tag :: enum u8 {
+	Box = 0,
+	Capsule = 1,
+	Sphere = 2,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Payload :: struct #raw_union {
+	box: Roc_Init_Commands_Play_At_At_Pos,
+	capsule: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule,
+	sphere: f32,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider, tag) == 12)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Box :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule :: struct {
+	half_height: f32,
+	radius: f32,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule) == 8)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule, half_height) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule{}.half_height)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule, radius) == 4)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule{}.radius)) == 4)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw :: struct {
+	mesh: Roc_Str,
+	glow: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	tint: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	casts_shadow: bool,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw) == (56 when ROC_POINTER_64 else 40))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw, mesh) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw{}.mesh)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw, glow) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw{}.glow)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw, tint) == (36 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw{}.tint)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw, casts_shadow) == (48 when ROC_POINTER_64 else 36))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw{}.casts_shadow)) == 1)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow :: struct {
+	b: f32,
+	g: f32,
+	r: f32,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow) == 12)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow, b) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow{}.b)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow, g) == 4)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow{}.g)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow, r) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow{}.r)) == 4)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Tag :: enum u8 {
+	Ambient = 0,
+	Directional = 1,
+	Point = 2,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Payload :: struct #raw_union {
+	ambient: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	directional: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional,
+	point: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light) == 32)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light, tag) == 28)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Ambient :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional :: struct {
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	dir: Roc_Init_Commands_Play_At_At_Pos,
+	shadow: bool,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional) == 28)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional, color) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional{}.color)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional, dir) == 12)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional{}.dir)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional, shadow) == 24)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional{}.shadow)) == 1)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional_Dir :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point :: struct {
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	pos: Roc_Init_Commands_Play_At_At_Pos,
+	range: f32,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point) == 28)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point, color) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point{}.color)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point, pos) == 12)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point{}.pos)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point, range) == 24)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point{}.range)) == 4)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter :: struct {
+	scatter: Roc_Str,
+	glow: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	tint: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	casts_shadow: bool,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter) == (56 when ROC_POINTER_64 else 40))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter, scatter) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter{}.scatter)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter, glow) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter{}.glow)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter, tint) == (36 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter{}.tint)) == 12)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter, casts_shadow) == (48 when ROC_POINTER_64 else 36))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter{}.casts_shadow)) == 1)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker :: struct {
+	sound: Roc_Str,
+	gain: f32,
+	pitch: f32,
+	range: f32,
+	repeat: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker) == (40 when ROC_POINTER_64 else 28))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker, sound) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker{}.sound)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker, gain) == (24 when ROC_POINTER_64 else 12))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker{}.gain)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker, pitch) == (28 when ROC_POINTER_64 else 16))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker{}.pitch)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker, range) == (32 when ROC_POINTER_64 else 20))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker{}.range)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker, repeat) == (36 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker{}.repeat)) == 1)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat :: enum u8 {
+	Loop = 0,
+	Once = 1,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat) == 1)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat) == 1)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties :: struct {
+	value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value,
+	name: Roc_Str,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties) == (56 when ROC_POINTER_64 else 40))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties, value) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties{}.value)) == (32 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties, name) == (32 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties{}.name)) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Tag :: enum u8 {
+	Asset = 0,
+	Bool = 1,
+	F32 = 2,
+	I64 = 3,
+	Rgba = 4,
+	Str = 5,
+	Vec3 = 6,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Payload :: struct #raw_union {
+	asset: Roc_Str,
+	bool: bool,
+	f32: f32,
+	i64: i64,
+	rgba: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
+	str: Roc_Str,
+	vec3: Roc_Init_Commands_Play_At_At_Pos,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value) == (32 when ROC_POINTER_64 else 24))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value, tag) == (24 when ROC_POINTER_64 else 16))
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba :: struct {
+	a: f32,
+	b: f32,
+	g: f32,
+	r: f32,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba, a) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba{}.a)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba, b) == 4)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba{}.b)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba, g) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba{}.g)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba, r) == 12)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba{}.r)) == 4)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot :: struct {
+	w: f32,
+	x: f32,
+	y: f32,
+	z: f32,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot, w) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot{}.w)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot, x) == 4)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot{}.x)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot, y) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot{}.y)) == 4)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot, z) == 12)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot{}.z)) == 4)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Scale :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent_Tag :: enum u8 {
+	TopLevel = 0,
+	Under = 1,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent_Payload :: struct #raw_union {
+	under: u64,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent, tag) == 8)
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Place_Tag :: enum u8 {
+	After = 0,
+	First = 1,
+	Last = 2,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Place_Payload :: struct #raw_union {
+	after: u64,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_AddNode_Place :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Place) == 16)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Place) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_AddNode_Place, tag) == 8)
+
+Roc_Init_Commands_SavePrefab_Edits_MoveNode :: struct {
+	id: u64,
+	parent: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent,
+	place: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode) == 40)
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode, id) == 0)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode{}.id)) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode, parent) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode{}.parent)) == 16)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode, place) == 24)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_MoveNode{}.place)) == 16)
+
+Roc_Init_Commands_SavePrefab_Edits_MoveNode_Parent :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent
+Roc_Init_Commands_SavePrefab_Edits_MoveNode_Place :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place
 Roc_Init_Commands_SavePrefab_Edits_SetFields :: struct {
 	id: u64,
 	name: Roc_Init_Commands_SavePrefab_Edits_SetFields_Name,
@@ -506,7 +903,7 @@ Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Tag :: enum u8 {
 }
 
 Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Payload :: struct #raw_union {
-	set: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	set: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 }
 
 Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot :: struct {
@@ -518,24 +915,7 @@ Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot :: struct {
 #assert(align_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot) == 4)
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot, tag) == 16)
 
-Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set :: struct {
-	w: f32,
-	x: f32,
-	y: f32,
-	z: f32,
-}
-
-#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set) == 16)
-#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set, w) == 0)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set{}.w)) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set, x) == 4)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set{}.x)) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set, y) == 8)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set{}.y)) == 4)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set, z) == 12)
-#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set{}.z)) == 4)
-
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_Init_Commands_SavePrefab_Edits_SetFields_Scale :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos
 Roc_Init_Commands_SavePrefab_Edits_SetFields_Scale_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Init_Commands_SaveValue :: Roc_Init_Arg0_Saved
@@ -724,13 +1104,13 @@ Roc_Loaded_Arg2_Content_Heightfield :: struct {
 
 Roc_Loaded_Arg2_Content_Heightfield_Origin :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_Prefab :: struct {
-	kind: Roc_Loaded_Arg2_Content_Prefab_Kind,
+	kind: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind,
 	name: Roc_Str,
 	path: Roc_List(u64),
-	properties: Roc_List(Roc_Loaded_Arg2_Content_Prefab_Properties),
+	properties: Roc_List(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties),
 	tags: Roc_List(Roc_Str),
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 	scale: Roc_Init_Commands_Play_At_At_Pos,
 }
 
@@ -753,270 +1133,32 @@ Roc_Loaded_Arg2_Content_Prefab :: struct {
 #assert(offset_of(Roc_Loaded_Arg2_Content_Prefab, scale) == (188 when ROC_POINTER_64 else 120))
 #assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab{}.scale)) == 12)
 
-Roc_Loaded_Arg2_Content_Prefab_Kind_Tag :: enum u8 {
-	Collider = 0,
-	Draw = 1,
-	Group = 2,
-	Light = 3,
-	Marker = 4,
-	Prefab = 5,
-	Scatter = 6,
-	Speaker = 7,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Payload :: struct #raw_union {
-	collider: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider,
-	draw: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw,
-	light: Roc_Loaded_Arg2_Content_Prefab_Kind_Light,
-	prefab: Roc_Str,
-	scatter: Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter,
-	speaker: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Kind :: struct {
-	payload: Roc_Loaded_Arg2_Content_Prefab_Kind_Payload,
-	tag: Roc_Loaded_Arg2_Content_Prefab_Kind_Tag,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind) == (64 when ROC_POINTER_64 else 44))
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind, tag) == (56 when ROC_POINTER_64 else 40))
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Tag :: enum u8 {
-	Box = 0,
-	Capsule = 1,
-	Sphere = 2,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Payload :: struct #raw_union {
-	box: Roc_Init_Commands_Play_At_At_Pos,
-	capsule: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule,
-	sphere: f32,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Collider :: struct {
-	payload: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Payload,
-	tag: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Tag,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider) == 16)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider, tag) == 12)
-
+Roc_Loaded_Arg2_Content_Prefab_Kind :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind
+Roc_Loaded_Arg2_Content_Prefab_Kind_Collider :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider
 Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Box :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule :: struct {
-	half_height: f32,
-	radius: f32,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule) == 8)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule, half_height) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule{}.half_height)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule, radius) == 4)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule{}.radius)) == 4)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Draw :: struct {
-	mesh: Roc_Str,
-	glow: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	tint: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	casts_shadow: bool,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw) == (56 when ROC_POINTER_64 else 40))
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw, mesh) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw{}.mesh)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw, glow) == (24 when ROC_POINTER_64 else 12))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw{}.glow)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw, tint) == (36 when ROC_POINTER_64 else 24))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw{}.tint)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw, casts_shadow) == (48 when ROC_POINTER_64 else 36))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw{}.casts_shadow)) == 1)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow :: struct {
-	b: f32,
-	g: f32,
-	r: f32,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow) == 12)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow, b) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow{}.b)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow, g) == 4)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow{}.g)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow, r) == 8)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow{}.r)) == 4)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag :: enum u8 {
-	Ambient = 0,
-	Directional = 1,
-	Point = 2,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Payload :: struct #raw_union {
-	ambient: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	directional: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional,
-	point: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light :: struct {
-	payload: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Payload,
-	tag: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Tag,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light) == 32)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light, tag) == 28)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Ambient :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional :: struct {
-	color: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	dir: Roc_Init_Commands_Play_At_At_Pos,
-	shadow: bool,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional) == 28)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional, color) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional{}.color)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional, dir) == 12)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional{}.dir)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional, shadow) == 24)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional{}.shadow)) == 1)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule
+Roc_Loaded_Arg2_Content_Prefab_Kind_Draw :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw
+Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Light :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light
+Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Ambient :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional
+Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional_Dir :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point :: struct {
-	color: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	pos: Roc_Init_Commands_Play_At_At_Pos,
-	range: f32,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point) == 28)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point, color) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point{}.color)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point, pos) == 12)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point{}.pos)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point, range) == 24)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point{}.range)) == 4)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point
+Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter :: struct {
-	scatter: Roc_Str,
-	glow: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	tint: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
-	casts_shadow: bool,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter) == (56 when ROC_POINTER_64 else 40))
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter, scatter) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter{}.scatter)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter, glow) == (24 when ROC_POINTER_64 else 12))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter{}.glow)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter, tint) == (36 when ROC_POINTER_64 else 24))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter{}.tint)) == 12)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter, casts_shadow) == (48 when ROC_POINTER_64 else 36))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter{}.casts_shadow)) == 1)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker :: struct {
-	sound: Roc_Str,
-	gain: f32,
-	pitch: f32,
-	range: f32,
-	repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker) == (40 when ROC_POINTER_64 else 28))
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker) == (8 when ROC_POINTER_64 else 4))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker, sound) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker{}.sound)) == (24 when ROC_POINTER_64 else 12))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker, gain) == (24 when ROC_POINTER_64 else 12))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker{}.gain)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker, pitch) == (28 when ROC_POINTER_64 else 16))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker{}.pitch)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker, range) == (32 when ROC_POINTER_64 else 20))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker{}.range)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker, repeat) == (36 when ROC_POINTER_64 else 24))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker{}.repeat)) == 1)
-
-Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat :: enum u8 {
-	Loop = 0,
-	Once = 1,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat) == 1)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat) == 1)
-
-Roc_Loaded_Arg2_Content_Prefab_Properties :: struct {
-	value: Roc_Loaded_Arg2_Content_Prefab_Properties_Value,
-	name: Roc_Str,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Properties) == (56 when ROC_POINTER_64 else 40))
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Properties) == 8)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties, value) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Properties{}.value)) == (32 when ROC_POINTER_64 else 24))
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties, name) == (32 when ROC_POINTER_64 else 24))
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Properties{}.name)) == (24 when ROC_POINTER_64 else 12))
-
-Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag :: enum u8 {
-	Asset = 0,
-	Bool = 1,
-	F32 = 2,
-	I64 = 3,
-	Rgba = 4,
-	Str = 5,
-	Vec3 = 6,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Payload :: struct #raw_union {
-	asset: Roc_Str,
-	bool: bool,
-	f32: f32,
-	i64: i64,
-	rgba: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
-	str: Roc_Str,
-	vec3: Roc_Init_Commands_Play_At_At_Pos,
-}
-
-Roc_Loaded_Arg2_Content_Prefab_Properties_Value :: struct {
-	payload: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Payload,
-	tag: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Tag,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value) == (32 when ROC_POINTER_64 else 24))
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value) == 8)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value, tag) == (24 when ROC_POINTER_64 else 16))
-
-Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba :: struct {
-	a: f32,
-	b: f32,
-	g: f32,
-	r: f32,
-}
-
-#assert(size_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba) == 16)
-#assert(align_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba, a) == 0)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba{}.a)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba, b) == 4)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba{}.b)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba, g) == 8)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba{}.g)) == 4)
-#assert(offset_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba, r) == 12)
-#assert(size_of(type_of(Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba{}.r)) == 4)
-
+Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter
+Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker
+Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat
+Roc_Loaded_Arg2_Content_Prefab_Properties :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties
+Roc_Loaded_Arg2_Content_Prefab_Properties_Value :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value
+Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_Prefab_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_Loaded_Arg2_Content_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_Loaded_Arg2_Content_Prefab_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_World :: struct {
 	grid: Roc_Loaded_Arg2_Content_World_Grid,
@@ -1066,32 +1208,32 @@ Roc_Loaded_Arg2_Content_World_Grid_Squares_Tile :: enum u8 {
 #assert(align_of(Roc_Loaded_Arg2_Content_World_Grid_Squares_Tile) == 1)
 
 Roc_Loaded_Arg2_Content_World_Nodes :: Roc_Loaded_Arg2_Content_Prefab
-Roc_Loaded_Arg2_Content_World_Nodes_Kind :: Roc_Loaded_Arg2_Content_Prefab_Kind
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider
+Roc_Loaded_Arg2_Content_World_Nodes_Kind :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider
 Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider_Box :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider_Capsule :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Ambient :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Collider_Capsule :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Draw_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Ambient :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Directional_Dir :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_Loaded_Arg2_Content_World_Nodes_Kind_Light_Point_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Scatter :: Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Scatter_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Scatter_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Speaker :: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker
-Roc_Loaded_Arg2_Content_World_Nodes_Kind_Speaker_Repeat :: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat
-Roc_Loaded_Arg2_Content_World_Nodes_Properties :: Roc_Loaded_Arg2_Content_Prefab_Properties
-Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value
-Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Rgba :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Scatter :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Scatter_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Scatter_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Speaker :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker
+Roc_Loaded_Arg2_Content_World_Nodes_Kind_Speaker_Repeat :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat
+Roc_Loaded_Arg2_Content_World_Nodes_Properties :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties
+Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value
+Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Rgba :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_Loaded_Arg2_Content_World_Nodes_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Content_World_Nodes_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_Loaded_Arg2_Content_World_Nodes_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_Loaded_Arg2_Content_World_Nodes_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_Loaded_Arg2_Content_World_Nodes_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Loaded_Arg2_Clips :: struct {
 	name: Roc_Str,
@@ -1547,11 +1689,11 @@ Roc_Step_Arg1_Saves :: struct {
 	prefab: Roc_Str,
 }
 
-#assert(size_of(Roc_Step_Arg1_Saves) == (64 when ROC_POINTER_64 else 40))
+#assert(size_of(Roc_Step_Arg1_Saves) == (72 when ROC_POINTER_64 else 56))
 #assert(align_of(Roc_Step_Arg1_Saves) == 8)
 #assert(offset_of(Roc_Step_Arg1_Saves, result) == 0)
-#assert(size_of(type_of(Roc_Step_Arg1_Saves{}.result)) == (40 when ROC_POINTER_64 else 24))
-#assert(offset_of(Roc_Step_Arg1_Saves, prefab) == (40 when ROC_POINTER_64 else 24))
+#assert(size_of(type_of(Roc_Step_Arg1_Saves{}.result)) == (48 when ROC_POINTER_64 else 40))
+#assert(offset_of(Roc_Step_Arg1_Saves, prefab) == (48 when ROC_POINTER_64 else 40))
 #assert(size_of(type_of(Roc_Step_Arg1_Saves{}.prefab)) == (24 when ROC_POINTER_64 else 12))
 
 Roc_Step_Arg1_Saves_Result_Tag :: enum u8 {
@@ -1568,39 +1710,72 @@ Roc_Step_Arg1_Saves_Result :: struct {
 	tag: Roc_Step_Arg1_Saves_Result_Tag,
 }
 
-#assert(size_of(Roc_Step_Arg1_Saves_Result) == (40 when ROC_POINTER_64 else 24))
+#assert(size_of(Roc_Step_Arg1_Saves_Result) == (48 when ROC_POINTER_64 else 40))
 #assert(align_of(Roc_Step_Arg1_Saves_Result) == 8)
-#assert(offset_of(Roc_Step_Arg1_Saves_Result, tag) == (32 when ROC_POINTER_64 else 16))
+#assert(offset_of(Roc_Step_Arg1_Saves_Result, tag) == (40 when ROC_POINTER_64 else 32))
 
 Roc_Step_Arg1_Saves_Result_Failed_Tag :: enum u8 {
 	BadPrefab = 0,
-	NotFinite = 1,
-	NotLoaded = 2,
-	NotSupported = 3,
-	UnknownNode = 4,
-	WriteFailed = 5,
+	ContainsItself = 1,
+	DuplicateId = 2,
+	IntoItself = 3,
+	NotFinite = 4,
+	NotGroup = 5,
+	NotLoaded = 6,
+	NotSupported = 7,
+	UnknownNode = 8,
+	UnknownParent = 9,
+	WriteFailed = 10,
 }
 
 Roc_Step_Arg1_Saves_Result_Failed_Payload :: struct #raw_union {
 	bad_prefab: Roc_Str,
+	contains_itself: Roc_Step_Arg1_Saves_Result_Failed_ContainsItself,
+	duplicate_id: u64,
+	into_itself: Roc_Step_Arg1_Saves_Result_Failed_IntoItself,
 	not_finite: u64,
+	not_group: Roc_Step_Arg1_Saves_Result_Failed_IntoItself,
 	not_supported: Roc_Str,
 	unknown_node: u64,
+	unknown_parent: Roc_Step_Arg1_Saves_Result_Failed_IntoItself,
 	write_failed: Roc_Str,
 }
 
-Roc_Step_Arg1_Saves_Result_Failed :: struct #raw_union {
+Roc_Step_Arg1_Saves_Result_Failed :: struct {
 	payload: Roc_Step_Arg1_Saves_Result_Failed_Payload,
-	using _: struct {
-		_: [(24 when ROC_POINTER_64 else 12)]u8,
-		tag: Roc_Step_Arg1_Saves_Result_Failed_Tag,
-	},
+	tag: Roc_Step_Arg1_Saves_Result_Failed_Tag,
 }
 
-#assert(size_of(Roc_Step_Arg1_Saves_Result_Failed) == (32 when ROC_POINTER_64 else 16))
+#assert(size_of(Roc_Step_Arg1_Saves_Result_Failed) == (40 when ROC_POINTER_64 else 32))
 #assert(align_of(Roc_Step_Arg1_Saves_Result_Failed) == 8)
-#assert(offset_of(Roc_Step_Arg1_Saves_Result_Failed, tag) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Step_Arg1_Saves_Result_Failed, tag) == (32 when ROC_POINTER_64 else 24))
 
+Roc_Step_Arg1_Saves_Result_Failed_ContainsItself :: struct {
+	id: u64,
+	prefab: Roc_Str,
+}
+
+#assert(size_of(Roc_Step_Arg1_Saves_Result_Failed_ContainsItself) == (32 when ROC_POINTER_64 else 24))
+#assert(align_of(Roc_Step_Arg1_Saves_Result_Failed_ContainsItself) == 8)
+#assert(offset_of(Roc_Step_Arg1_Saves_Result_Failed_ContainsItself, id) == 0)
+#assert(size_of(type_of(Roc_Step_Arg1_Saves_Result_Failed_ContainsItself{}.id)) == 8)
+#assert(offset_of(Roc_Step_Arg1_Saves_Result_Failed_ContainsItself, prefab) == 8)
+#assert(size_of(type_of(Roc_Step_Arg1_Saves_Result_Failed_ContainsItself{}.prefab)) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Step_Arg1_Saves_Result_Failed_IntoItself :: struct {
+	id: u64,
+	parent: u64,
+}
+
+#assert(size_of(Roc_Step_Arg1_Saves_Result_Failed_IntoItself) == 16)
+#assert(align_of(Roc_Step_Arg1_Saves_Result_Failed_IntoItself) == 8)
+#assert(offset_of(Roc_Step_Arg1_Saves_Result_Failed_IntoItself, id) == 0)
+#assert(size_of(type_of(Roc_Step_Arg1_Saves_Result_Failed_IntoItself{}.id)) == 8)
+#assert(offset_of(Roc_Step_Arg1_Saves_Result_Failed_IntoItself, parent) == 8)
+#assert(size_of(type_of(Roc_Step_Arg1_Saves_Result_Failed_IntoItself{}.parent)) == 8)
+
+Roc_Step_Arg1_Saves_Result_Failed_NotGroup :: Roc_Step_Arg1_Saves_Result_Failed_IntoItself
+Roc_Step_Arg1_Saves_Result_Failed_UnknownParent :: Roc_Step_Arg1_Saves_Result_Failed_IntoItself
 Roc_Step_Arg1_Values :: struct {
 	key: Roc_Str,
 	result: Roc_Step_Arg1_Values_Result,
@@ -1802,12 +1977,46 @@ Roc_Step_Commands_Play_At_At :: Roc_Init_Commands_Play_At_At
 Roc_Step_Commands_Play_At_At_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab :: Roc_Init_Commands_SavePrefab
 Roc_Step_Commands_SavePrefab_Edits :: Roc_Init_Commands_SavePrefab_Edits
+Roc_Step_Commands_SavePrefab_Edits_AddNode :: Roc_Init_Commands_SavePrefab_Edits_AddNode
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Box :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Ambient :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional_Dir :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Properties :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Pos :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Node_Scale :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Parent :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent
+Roc_Step_Commands_SavePrefab_Edits_AddNode_Place :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place
+Roc_Step_Commands_SavePrefab_Edits_MoveNode :: Roc_Init_Commands_SavePrefab_Edits_MoveNode
+Roc_Step_Commands_SavePrefab_Edits_MoveNode_Parent :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent
+Roc_Step_Commands_SavePrefab_Edits_MoveNode_Place :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place
 Roc_Step_Commands_SavePrefab_Edits_SetFields :: Roc_Init_Commands_SavePrefab_Edits_SetFields
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Name :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Name
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Pos :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Pos_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot
-Roc_Step_Commands_SavePrefab_Edits_SetFields_Rot_Set :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Rot_Set :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Scale :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Scale_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SaveValue :: Roc_Init_Arg0_Saved
@@ -1870,7 +2079,7 @@ Roc_View_Debug :: struct {
 #assert(size_of(type_of(Roc_View_Debug{}.colliders)) == 1)
 
 Roc_View_Debug_Lines :: struct {
-	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	from: Roc_Init_Commands_Play_At_At_Pos,
 	to: Roc_Init_Commands_Play_At_At_Pos,
 	depth: Roc_View_Debug_Lines_Depth,
@@ -1887,7 +2096,7 @@ Roc_View_Debug_Lines :: struct {
 #assert(offset_of(Roc_View_Debug_Lines, depth) == 40)
 #assert(size_of(type_of(Roc_View_Debug_Lines{}.depth)) == 1)
 
-Roc_View_Debug_Lines_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_View_Debug_Lines_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_View_Debug_Lines_From :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_Debug_Lines_To :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_Debug_Lines_Depth :: enum u8 {
@@ -1900,7 +2109,7 @@ Roc_View_Debug_Lines_Depth :: enum u8 {
 
 Roc_View_Debug_Texts :: struct {
 	str: Roc_Str,
-	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
 	size: f32,
 }
@@ -1916,7 +2125,7 @@ Roc_View_Debug_Texts :: struct {
 #assert(offset_of(Roc_View_Debug_Texts, size) == (52 when ROC_POINTER_64 else 40))
 #assert(size_of(type_of(Roc_View_Debug_Texts{}.size)) == 4)
 
-Roc_View_Debug_Texts_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_View_Debug_Texts_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_View_Debug_Texts_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Attach :: struct {
 	_0: Roc_VocabularyNode_Attach_0,
@@ -1960,7 +2169,7 @@ Roc_VocabularyNode_Payload :: struct #raw_union {
 	draw: Roc_VocabularyNode_Draw,
 	emitter: Roc_VocabularyNode_Emitter,
 	group: Roc_VocabularyNode_Group,
-	light: Roc_Loaded_Arg2_Content_Prefab_Kind_Light,
+	light: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light,
 	prefab: Roc_VocabularyNode_Prefab,
 	scatter: Roc_VocabularyNode_Scatter,
 	speaker: Roc_VocabularyNode_Speaker,
@@ -1990,8 +2199,8 @@ Roc_VocabularyNode_Attach_0 :: struct {
 Roc_VocabularyNode_Collider :: struct {
 	id: u64,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
-	shape: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
+	shape: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider,
 }
 
 #assert(size_of(Roc_VocabularyNode_Collider) == 56)
@@ -2006,10 +2215,10 @@ Roc_VocabularyNode_Collider :: struct {
 #assert(size_of(type_of(Roc_VocabularyNode_Collider{}.shape)) == 16)
 
 Roc_VocabularyNode_Collider_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Collider_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Collider_Shape :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider
+Roc_VocabularyNode_Collider_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Collider_Shape :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider
 Roc_VocabularyNode_Collider_Shape_Box :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Collider_Shape_Capsule :: Roc_Loaded_Arg2_Content_Prefab_Kind_Collider_Capsule
+Roc_VocabularyNode_Collider_Shape_Capsule :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Collider_Capsule
 Roc_VocabularyNode_Draw :: struct {
 	id: u64,
 	ground: Roc_VocabularyNode_Draw_Ground,
@@ -2017,14 +2226,14 @@ Roc_VocabularyNode_Draw :: struct {
 	materials: Roc_List(Roc_VocabularyNode_Draw_Materials),
 	shader_values: Roc_List(Roc_VocabularyNode_Draw_Material_Surface_Surface),
 	slot_materials: Roc_List(Roc_VocabularyNode_Draw_SlotMaterials),
-	glow: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
+	glow: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
 	mesh: u32,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
 	pose: Roc_VocabularyNode_Draw_Pose,
-	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 	scale: Roc_Init_Commands_Play_At_At_Pos,
-	scale_rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
-	tint: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
+	scale_rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
+	tint: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
 	casts_shadow: bool,
 }
 
@@ -2099,7 +2308,7 @@ Roc_VocabularyNode_Draw_Material_Properties_Tag :: enum u8 {
 
 Roc_VocabularyNode_Draw_Material_Properties_Payload :: struct #raw_union {
 	alpha: Roc_VocabularyNode_Draw_Material_Properties_Alpha,
-	base_colour: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	base_colour: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	double_sided: bool,
 	emission: Roc_Init_Commands_Play_At_At_Pos,
 	metallic: f32,
@@ -2137,7 +2346,7 @@ Roc_VocabularyNode_Draw_Material_Properties_Alpha :: struct {
 #assert(align_of(Roc_VocabularyNode_Draw_Material_Properties_Alpha) == 4)
 #assert(offset_of(Roc_VocabularyNode_Draw_Material_Properties_Alpha, tag) == 4)
 
-Roc_VocabularyNode_Draw_Material_Properties_BaseColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Draw_Material_Properties_BaseColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_Material_Properties_Emission :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Draw_Material_Surface_Tag :: enum u8 {
 	Imported = 0,
@@ -2199,12 +2408,12 @@ Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Tag :: enum u8
 
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Payload :: struct #raw_union {
 	boolean: bool,
-	linear_colour: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	linear_colour: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	matrix4: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4,
 	scalar: f32,
 	vector2: Roc_Step_Arg1_Gamepads_LeftStick,
 	vector3: Roc_Init_Commands_Play_At_At_Pos,
-	vector4: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	vector4: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 }
 
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value :: struct {
@@ -2216,12 +2425,12 @@ Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value :: struct {
 #assert(align_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value) == 4)
 #assert(offset_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value, tag) == 64)
 
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4 :: struct {
-	c0: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
-	c1: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
-	c2: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
-	c3: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	c0: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
+	c1: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
+	c2: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
+	c3: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 }
 
 #assert(size_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4) == 64)
@@ -2235,13 +2444,13 @@ Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4 :: str
 #assert(offset_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4, c3) == 48)
 #assert(size_of(type_of(Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4{}.c3)) == 16)
 
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader :: struct {
 	asset: Roc_Str,
 	pack: Roc_Str,
@@ -2348,15 +2557,15 @@ Roc_VocabularyNode_Draw_Materials_Slot_Mesh :: Roc_VocabularyNode_Draw_Material_
 Roc_VocabularyNode_Draw_Materials_Values :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_VocabularyNode_Draw_Materials_Values_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_Materials_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_Materials_Values_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Draw_Materials_Values_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Draw_Materials_Values_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2366,15 +2575,15 @@ Roc_VocabularyNode_Draw_Materials_Values_Scope :: Roc_VocabularyNode_Draw_Materi
 Roc_VocabularyNode_Draw_ShaderValues :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_VocabularyNode_Draw_ShaderValues_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_ShaderValues_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Draw_ShaderValues_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Draw_ShaderValues_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2396,21 +2605,21 @@ Roc_VocabularyNode_Draw_SlotMaterials :: struct {
 Roc_VocabularyNode_Draw_SlotMaterials_Material :: Roc_VocabularyNode_Draw_Material
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Properties :: Roc_VocabularyNode_Draw_Material_Properties
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Properties_Alpha :: Roc_VocabularyNode_Draw_Material_Properties_Alpha
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Properties_BaseColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Properties_BaseColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Properties_Emission :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface :: Roc_VocabularyNode_Draw_Material_Surface
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Surface_Surface_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2422,7 +2631,7 @@ Roc_VocabularyNode_Draw_SlotMaterials_Material_Textures_Image :: Roc_VocabularyN
 Roc_VocabularyNode_Draw_SlotMaterials_Material_Textures_Semantic :: Roc_VocabularyNode_Draw_Material_Textures_Semantic
 Roc_VocabularyNode_Draw_SlotMaterials_Slot :: Roc_VocabularyNode_Draw_Materials_Slot
 Roc_VocabularyNode_Draw_SlotMaterials_Slot_Mesh :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
-Roc_VocabularyNode_Draw_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_VocabularyNode_Draw_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_VocabularyNode_Draw_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Draw_Pose :: struct {
 	clip: u32,
@@ -2445,16 +2654,16 @@ Roc_VocabularyNode_Draw_Pose :: struct {
 #assert(offset_of(Roc_VocabularyNode_Draw_Pose, time) == 16)
 #assert(size_of(type_of(Roc_VocabularyNode_Draw_Pose{}.time)) == 4)
 
-Roc_VocabularyNode_Draw_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Draw_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Draw_Scale :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Draw_ScaleRot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Draw_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_VocabularyNode_Draw_ScaleRot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Draw_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_VocabularyNode_Emitter :: struct {
 	id: u64,
 	seed: u64,
 	acceleration: Roc_Init_Commands_Play_At_At_Pos,
 	drag: f32,
-	end_colour: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	end_colour: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	end_size: f32,
 	image: u32,
 	lifetime: f32,
@@ -2462,7 +2671,7 @@ Roc_VocabularyNode_Emitter :: struct {
 	pos: Roc_Init_Commands_Play_At_At_Pos,
 	rate: f32,
 	spawn_radius: f32,
-	start_colour: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	start_colour: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	start_size: f32,
 	swirl: f32,
 	time_scale: f32,
@@ -2513,9 +2722,9 @@ Roc_VocabularyNode_Emitter :: struct {
 #assert(size_of(type_of(Roc_VocabularyNode_Emitter{}.blend)) == 1)
 
 Roc_VocabularyNode_Emitter_Acceleration :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Emitter_EndColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Emitter_EndColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Emitter_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Emitter_StartColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Emitter_StartColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Emitter_Velocity :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Emitter_VelocitySpread :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Emitter_Blend :: enum u8 {
@@ -2529,7 +2738,7 @@ Roc_VocabularyNode_Emitter_Blend :: enum u8 {
 Roc_VocabularyNode_Group_0 :: struct {
 	id: u64,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 	selected: bool,
 }
 
@@ -2545,21 +2754,21 @@ Roc_VocabularyNode_Group_0 :: struct {
 #assert(size_of(type_of(Roc_VocabularyNode_Group_0{}.selected)) == 1)
 
 Roc_VocabularyNode_Group_0_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Group_0_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Light :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light
-Roc_VocabularyNode_Light_Ambient :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
-Roc_VocabularyNode_Light_Directional :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Directional
-Roc_VocabularyNode_Light_Directional_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_VocabularyNode_Group_0_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Light :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light
+Roc_VocabularyNode_Light_Ambient :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_VocabularyNode_Light_Directional :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Directional
+Roc_VocabularyNode_Light_Directional_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_VocabularyNode_Light_Directional_Dir :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Light_Point :: Roc_Loaded_Arg2_Content_Prefab_Kind_Light_Point
-Roc_VocabularyNode_Light_Point_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_VocabularyNode_Light_Point :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Light_Point
+Roc_VocabularyNode_Light_Point_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_VocabularyNode_Light_Point_Pos :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Prefab :: struct {
 	id: u64,
 	changes: Roc_List(Roc_VocabularyNode_Prefab_Changes),
 	pos: Roc_Init_Commands_Play_At_At_Pos,
 	prefab: u32,
-	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 	scale: Roc_Init_Commands_Play_At_At_Pos,
 }
 
@@ -2610,17 +2819,17 @@ Roc_VocabularyNode_Prefab_Changes :: struct {
 #assert(offset_of(Roc_VocabularyNode_Prefab_Changes, tag) == (408 when ROC_POINTER_64 else 272))
 
 Roc_VocabularyNode_Prefab_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Prefab_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Prefab_Scale :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Scatter :: struct {
 	id: u64,
 	material: Roc_VocabularyNode_Draw_Material,
 	shader_values: Roc_List(Roc_VocabularyNode_Draw_Material_Surface_Surface),
-	glow: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
+	glow: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
 	pos: Roc_Init_Commands_Play_At_At_Pos,
-	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set,
+	rot: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot,
 	scatter: u32,
-	tint: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
+	tint: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
 	casts_shadow: bool,
 }
 
@@ -2648,21 +2857,21 @@ Roc_VocabularyNode_Scatter :: struct {
 Roc_VocabularyNode_Scatter_Material :: Roc_VocabularyNode_Draw_Material
 Roc_VocabularyNode_Scatter_Material_Properties :: Roc_VocabularyNode_Draw_Material_Properties
 Roc_VocabularyNode_Scatter_Material_Properties_Alpha :: Roc_VocabularyNode_Draw_Material_Properties_Alpha
-Roc_VocabularyNode_Scatter_Material_Properties_BaseColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Scatter_Material_Properties_BaseColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Scatter_Material_Properties_Emission :: Roc_Init_Commands_Play_At_At_Pos
 Roc_VocabularyNode_Scatter_Material_Surface :: Roc_VocabularyNode_Draw_Material_Surface
 Roc_VocabularyNode_Scatter_Material_Surface_Surface :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Scatter_Material_Surface_Surface_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Scatter_Material_Surface_Surface_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2675,32 +2884,32 @@ Roc_VocabularyNode_Scatter_Material_Textures_Semantic :: Roc_VocabularyNode_Draw
 Roc_VocabularyNode_Scatter_ShaderValues :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_VocabularyNode_Scatter_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_VocabularyNode_Scatter_ShaderValues_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Scatter_ShaderValues_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_VocabularyNode_Scatter_ShaderValues_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
 Roc_VocabularyNode_Scatter_ShaderValues_Textures_Texture_Cubemap :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Scatter_ShaderValues_Textures_Texture_Image2D :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_VocabularyNode_Scatter_ShaderValues_Scope :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Scope
-Roc_VocabularyNode_Scatter_Glow :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_VocabularyNode_Scatter_Glow :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_VocabularyNode_Scatter_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Scatter_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_VocabularyNode_Scatter_Tint :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_VocabularyNode_Scatter_Rot :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_VocabularyNode_Scatter_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_VocabularyNode_Speaker :: struct {
 	id: u64,
 	at: Roc_Init_Commands_Play_At,
 	gain: f32,
 	pitch: f32,
 	sound: u32,
-	repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat,
+	repeat: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat,
 }
 
 #assert(size_of(Roc_VocabularyNode_Speaker) == 48)
@@ -2721,7 +2930,7 @@ Roc_VocabularyNode_Speaker :: struct {
 Roc_VocabularyNode_Speaker_At :: Roc_Init_Commands_Play_At
 Roc_VocabularyNode_Speaker_At_At :: Roc_Init_Commands_Play_At_At
 Roc_VocabularyNode_Speaker_At_At_Pos :: Roc_Init_Commands_Play_At_At_Pos
-Roc_VocabularyNode_Speaker_Repeat :: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat
+Roc_VocabularyNode_Speaker_Repeat :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker_Repeat
 Roc_View_Post :: struct {
 	values: Roc_VocabularyNode_Draw_Material_Surface_Surface,
 	enabled: bool,
@@ -2740,15 +2949,15 @@ Roc_View_Post :: struct {
 Roc_View_Post_Values :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_View_Post_Values_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_View_Post_Values_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_View_Post_Values_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_View_Post_Values_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_View_Post_Values_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_View_Post_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_View_Post_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_View_Post_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_View_Post_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_View_Post_Values_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_View_Post_Values_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_View_Post_Values_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_View_Post_Values_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_View_Post_Values_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_View_Post_Values_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_View_Post_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_View_Post_Values_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_View_Post_Values_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_View_Post_Values_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_View_Post_Values_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2862,15 +3071,15 @@ Roc_View_Queries_Raycast_Origin :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_ShaderValues :: Roc_VocabularyNode_Draw_Material_Surface_Surface
 Roc_View_ShaderValues_Parameters :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters
 Roc_View_ShaderValues_Parameters_Value :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value
-Roc_View_ShaderValues_Parameters_Value_LinearColour :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_View_ShaderValues_Parameters_Value_LinearColour :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_View_ShaderValues_Parameters_Value_Matrix4 :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Parameters_Value_Matrix4
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
-Roc_View_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C0 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C1 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C2 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
+Roc_View_ShaderValues_Parameters_Value_Matrix4_C3 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_View_ShaderValues_Parameters_Value_Vector2 :: Roc_Step_Arg1_Gamepads_LeftStick
 Roc_View_ShaderValues_Parameters_Value_Vector3 :: Roc_Init_Commands_Play_At_At_Pos
-Roc_View_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot_Set
+Roc_View_ShaderValues_Parameters_Value_Vector4 :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Rot
 Roc_View_ShaderValues_Shader :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Shader
 Roc_View_ShaderValues_Textures :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures
 Roc_View_ShaderValues_Textures_Texture :: Roc_VocabularyNode_Draw_Material_Surface_Surface_Textures_Texture
@@ -2921,7 +3130,7 @@ Roc_View_SmallScenes_Camera_Target :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_SmallScenes_Camera_Up :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_SmallScenes_Environment :: struct {
 	bloom: Roc_View_SmallScenes_Environment_Bloom,
-	clear: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
+	clear: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
 	exposure: f32,
 	fog: Roc_View_SmallScenes_Environment_Fog,
 	sky: u32,
@@ -2961,10 +3170,10 @@ Roc_View_SmallScenes_Environment_Bloom :: struct {
 #assert(offset_of(Roc_View_SmallScenes_Environment_Bloom, threshold) == 8)
 #assert(size_of(type_of(Roc_View_SmallScenes_Environment_Bloom{}.threshold)) == 4)
 
-Roc_View_SmallScenes_Environment_Clear :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_View_SmallScenes_Environment_Clear :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_View_SmallScenes_Environment_Fog :: struct {
 	amount: f32,
-	color: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow,
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
 	end: f32,
 	sky: f32,
 	start: f32,
@@ -2983,7 +3192,7 @@ Roc_View_SmallScenes_Environment_Fog :: struct {
 #assert(offset_of(Roc_View_SmallScenes_Environment_Fog, start) == 24)
 #assert(size_of(type_of(Roc_View_SmallScenes_Environment_Fog{}.start)) == 4)
 
-Roc_View_SmallScenes_Environment_Fog_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_View_SmallScenes_Environment_Fog_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_View_SmallScenes_Environment_SkyBlend :: struct {
 	amount: f32,
 	to: u32,
@@ -3047,7 +3256,7 @@ Roc_VocabularyElement :: struct {
 Roc_VocabularyElement_Panel_0 :: struct {
 	id: u64,
 	image: Roc_VocabularyElement_Panel_0_Image,
-	background: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	background: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	border: Roc_VocabularyElement_Panel_0_Border,
 	floating: Roc_VocabularyElement_Panel_0_Floating,
 	gap: f32,
@@ -3124,7 +3333,7 @@ Roc_VocabularyElement_Panel_0_Image :: struct {
 Roc_VocabularyElement_Panel_0_Image_Show_0 :: struct {
 	id: u32,
 	region: Roc_VocabularyElement_Panel_0_Image_Show_0_Region,
-	tint: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	tint: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	filter: Roc_VocabularyElement_Panel_0_Image_Show_0_Filter,
 }
 
@@ -3175,7 +3384,7 @@ Roc_VocabularyElement_Panel_0_Image_Show_0_Region_Px :: struct {
 #assert(offset_of(Roc_VocabularyElement_Panel_0_Image_Show_0_Region_Px, y) == 12)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0_Image_Show_0_Region_Px{}.y)) == 4)
 
-Roc_VocabularyElement_Panel_0_Image_Show_0_Tint :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyElement_Panel_0_Image_Show_0_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyElement_Panel_0_Image_Show_0_Filter :: enum u8 {
 	Linear = 0,
 	Nearest = 1,
@@ -3192,9 +3401,9 @@ Roc_VocabularyElement_Panel_0_Image_Show_1 :: enum u8 {
 #assert(size_of(Roc_VocabularyElement_Panel_0_Image_Show_1) == 1)
 #assert(align_of(Roc_VocabularyElement_Panel_0_Image_Show_1) == 1)
 
-Roc_VocabularyElement_Panel_0_Background :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyElement_Panel_0_Background :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyElement_Panel_0_Border :: struct {
-	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	width: f32,
 }
 
@@ -3205,7 +3414,7 @@ Roc_VocabularyElement_Panel_0_Border :: struct {
 #assert(offset_of(Roc_VocabularyElement_Panel_0_Border, width) == 16)
 #assert(size_of(type_of(Roc_VocabularyElement_Panel_0_Border{}.width)) == 4)
 
-Roc_VocabularyElement_Panel_0_Border_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyElement_Panel_0_Border_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyElement_Panel_0_Floating_Tag :: enum u8 {
 	Float = 0,
 	NoFloat = 1,
@@ -3376,7 +3585,7 @@ Roc_VocabularyElement_Panel_0_Direction :: enum u8 {
 
 Roc_VocabularyElement_Text :: struct {
 	str: Roc_Str,
-	color: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba,
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba,
 	size: f32,
 	font: Roc_VocabularyElement_Text_Font,
 	wrap: Roc_VocabularyElement_Text_Wrap,
@@ -3395,7 +3604,7 @@ Roc_VocabularyElement_Text :: struct {
 #assert(offset_of(Roc_VocabularyElement_Text, wrap) == (45 when ROC_POINTER_64 else 33))
 #assert(size_of(type_of(Roc_VocabularyElement_Text{}.wrap)) == 1)
 
-Roc_VocabularyElement_Text_Color :: Roc_Loaded_Arg2_Content_Prefab_Properties_Value_Rgba
+Roc_VocabularyElement_Text_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
 Roc_VocabularyElement_Text_Font :: enum u8 {
 	AtkinsonHyperlegible = 0,
 	JetBrainsMono = 1,
@@ -3419,9 +3628,9 @@ Roc_View_Camera_Target :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_Camera_Up :: Roc_Init_Commands_Play_At_At_Pos
 Roc_View_Environment :: Roc_View_SmallScenes_Environment
 Roc_View_Environment_Bloom :: Roc_View_SmallScenes_Environment_Bloom
-Roc_View_Environment_Clear :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_View_Environment_Clear :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_View_Environment_Fog :: Roc_View_SmallScenes_Environment_Fog
-Roc_View_Environment_Fog_Color :: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw_Glow
+Roc_View_Environment_Fog_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_View_Environment_SkyBlend :: Roc_View_SmallScenes_Environment_SkyBlend
 Roc_View_Environment_ToneMap :: Roc_View_SmallScenes_Environment_ToneMap
 Roc_View_Shadow :: struct {
@@ -3540,7 +3749,62 @@ roc_init_commands_saveprefab_decref :: proc(value: Roc_Init_Commands_SavePrefab)
 }
 
 roc_init_commands_saveprefab_edits_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits) {
-	roc_init_commands_saveprefab_edits_setfields_decref(value.set_fields)
+	#partial switch value.tag {
+	case .AddNode:
+		roc_init_commands_saveprefab_edits_addnode_decref(value.payload.add_node)
+	case .SetFields:
+		roc_init_commands_saveprefab_edits_setfields_decref(value.payload.set_fields)
+	}
+}
+
+roc_init_commands_saveprefab_edits_addnode_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode) {
+	roc_init_commands_saveprefab_edits_addnode_node_decref(value.node)
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node) {
+	roc_init_commands_saveprefab_edits_addnode_node_kind_decref(value.kind)
+	roc_str_decref(value.name)
+	roc_list_decref_roc_init_commands_saveprefab_edits_addnode_node_properties(value.properties)
+	roc_list_decref_roc_str(value.tags)
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_kind_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind) {
+	#partial switch value.tag {
+	case .Draw:
+		roc_init_commands_saveprefab_edits_addnode_node_kind_draw_decref(value.payload.draw)
+	case .Prefab:
+		roc_str_decref(value.payload.prefab)
+	case .Scatter:
+		roc_init_commands_saveprefab_edits_addnode_node_kind_scatter_decref(value.payload.scatter)
+	case .Speaker:
+		roc_init_commands_saveprefab_edits_addnode_node_kind_speaker_decref(value.payload.speaker)
+	}
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_kind_draw_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw) {
+	roc_str_decref(value.mesh)
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_kind_scatter_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Scatter) {
+	roc_str_decref(value.scatter)
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_kind_speaker_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Speaker) {
+	roc_str_decref(value.sound)
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_properties_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties) {
+	roc_init_commands_saveprefab_edits_addnode_node_properties_value_decref(value.value)
+	roc_str_decref(value.name)
+}
+
+roc_init_commands_saveprefab_edits_addnode_node_properties_value_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value) {
+	#partial switch value.tag {
+	case .Asset:
+		roc_str_decref(value.payload.asset)
+	case .Str:
+		roc_str_decref(value.payload.str)
+	}
 }
 
 roc_init_commands_saveprefab_edits_setfields_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_SetFields) {
@@ -3592,50 +3856,11 @@ roc_loaded_arg2_content_heightfield_decref :: proc(value: Roc_Loaded_Arg2_Conten
 }
 
 roc_loaded_arg2_content_prefab_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab) {
-	roc_loaded_arg2_content_prefab_kind_decref(value.kind)
+	roc_init_commands_saveprefab_edits_addnode_node_kind_decref(value.kind)
 	roc_str_decref(value.name)
 	roc_list_decref_u64(value.path)
-	roc_list_decref_roc_loaded_arg2_content_prefab_properties(value.properties)
+	roc_list_decref_roc_init_commands_saveprefab_edits_addnode_node_properties(value.properties)
 	roc_list_decref_roc_str(value.tags)
-}
-
-roc_loaded_arg2_content_prefab_kind_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab_Kind) {
-	#partial switch value.tag {
-	case .Draw:
-		roc_loaded_arg2_content_prefab_kind_draw_decref(value.payload.draw)
-	case .Prefab:
-		roc_str_decref(value.payload.prefab)
-	case .Scatter:
-		roc_loaded_arg2_content_prefab_kind_scatter_decref(value.payload.scatter)
-	case .Speaker:
-		roc_loaded_arg2_content_prefab_kind_speaker_decref(value.payload.speaker)
-	}
-}
-
-roc_loaded_arg2_content_prefab_kind_draw_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab_Kind_Draw) {
-	roc_str_decref(value.mesh)
-}
-
-roc_loaded_arg2_content_prefab_kind_scatter_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab_Kind_Scatter) {
-	roc_str_decref(value.scatter)
-}
-
-roc_loaded_arg2_content_prefab_kind_speaker_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker) {
-	roc_str_decref(value.sound)
-}
-
-roc_loaded_arg2_content_prefab_properties_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab_Properties) {
-	roc_loaded_arg2_content_prefab_properties_value_decref(value.value)
-	roc_str_decref(value.name)
-}
-
-roc_loaded_arg2_content_prefab_properties_value_decref :: proc(value: Roc_Loaded_Arg2_Content_Prefab_Properties_Value) {
-	#partial switch value.tag {
-	case .Asset:
-		roc_str_decref(value.payload.asset)
-	case .Str:
-		roc_str_decref(value.payload.str)
-	}
 }
 
 roc_loaded_arg2_content_world_decref :: proc(value: Roc_Loaded_Arg2_Content_World) {
@@ -3790,11 +4015,17 @@ roc_step_arg1_saves_result_failed_decref :: proc(value: Roc_Step_Arg1_Saves_Resu
 	#partial switch value.tag {
 	case .BadPrefab:
 		roc_str_decref(value.payload.bad_prefab)
+	case .ContainsItself:
+		roc_step_arg1_saves_result_failed_containsitself_decref(value.payload.contains_itself)
 	case .NotSupported:
 		roc_str_decref(value.payload.not_supported)
 	case .WriteFailed:
 		roc_str_decref(value.payload.write_failed)
 	}
+}
+
+roc_step_arg1_saves_result_failed_containsitself_decref :: proc(value: Roc_Step_Arg1_Saves_Result_Failed_ContainsItself) {
+	roc_str_decref(value.prefab)
 }
 
 roc_step_arg1_values_decref :: proc(value: Roc_Step_Arg1_Values) {
@@ -4035,6 +4266,14 @@ roc_list_from_slice_roc_init_commands_saveprefab_edits :: proc(elems: []Roc_Init
 	return roc_list_from_slice_with(elems, true)
 }
 
+roc_list_decref_roc_init_commands_saveprefab_edits_addnode_node_properties :: proc(list: Roc_List(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties)) {
+	roc_list_decref_elements(list, roc_init_commands_saveprefab_edits_addnode_node_properties_decref)
+}
+
+roc_list_from_slice_roc_init_commands_saveprefab_edits_addnode_node_properties :: proc(elems: []Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties) -> Roc_List(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties) {
+	return roc_list_from_slice_with(elems, true)
+}
+
 roc_list_decref_roc_loaded_arg2 :: proc(list: Roc_List(Roc_Loaded_Arg2)) {
 	roc_list_decref_elements(list, roc_loaded_arg2_decref)
 }
@@ -4065,14 +4304,6 @@ roc_list_decref_u64 :: proc(list: Roc_List(u64)) {
 
 roc_list_from_slice_u64 :: proc(elems: []u64) -> Roc_List(u64) {
 	return roc_list_from_slice_with(elems, false)
-}
-
-roc_list_decref_roc_loaded_arg2_content_prefab_properties :: proc(list: Roc_List(Roc_Loaded_Arg2_Content_Prefab_Properties)) {
-	roc_list_decref_elements(list, roc_loaded_arg2_content_prefab_properties_decref)
-}
-
-roc_list_from_slice_roc_loaded_arg2_content_prefab_properties :: proc(elems: []Roc_Loaded_Arg2_Content_Prefab_Properties) -> Roc_List(Roc_Loaded_Arg2_Content_Prefab_Properties) {
-	return roc_list_from_slice_with(elems, true)
 }
 
 roc_list_decref_roc_loaded_arg2_content_world_grid_squares :: proc(list: Roc_List(Roc_Loaded_Arg2_Content_World_Grid_Squares)) {
@@ -4367,6 +4598,14 @@ roc_decref :: proc {
 	roc_init_commands_makeproject_engine_decref,
 	roc_init_commands_saveprefab_decref,
 	roc_init_commands_saveprefab_edits_decref,
+	roc_init_commands_saveprefab_edits_addnode_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_kind_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_kind_draw_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_kind_scatter_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_kind_speaker_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_properties_decref,
+	roc_init_commands_saveprefab_edits_addnode_node_properties_value_decref,
 	roc_init_commands_saveprefab_edits_setfields_decref,
 	roc_init_commands_saveprefab_edits_setfields_name_decref,
 	roc_init_commands_tell_decref,
@@ -4376,12 +4615,6 @@ roc_decref :: proc {
 	roc_loaded_arg2_content_decref,
 	roc_loaded_arg2_content_heightfield_decref,
 	roc_loaded_arg2_content_prefab_decref,
-	roc_loaded_arg2_content_prefab_kind_decref,
-	roc_loaded_arg2_content_prefab_kind_draw_decref,
-	roc_loaded_arg2_content_prefab_kind_scatter_decref,
-	roc_loaded_arg2_content_prefab_kind_speaker_decref,
-	roc_loaded_arg2_content_prefab_properties_decref,
-	roc_loaded_arg2_content_prefab_properties_value_decref,
 	roc_loaded_arg2_content_world_decref,
 	roc_loaded_arg2_content_world_grid_decref,
 	roc_loaded_arg2_clips_decref,
@@ -4406,6 +4639,7 @@ roc_decref :: proc {
 	roc_step_arg1_saves_decref,
 	roc_step_arg1_saves_result_decref,
 	roc_step_arg1_saves_result_failed_decref,
+	roc_step_arg1_saves_result_failed_containsitself_decref,
 	roc_step_arg1_values_decref,
 	roc_step_arg1_values_result_decref,
 	roc_step_arg1_values_result_failed_decref,
@@ -4446,11 +4680,11 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_init_arg0_saved,
 	roc_list_decref_roc_init_commands,
 	roc_list_decref_roc_init_commands_saveprefab_edits,
+	roc_list_decref_roc_init_commands_saveprefab_edits_addnode_node_properties,
 	roc_list_decref_roc_loaded_arg2,
 	roc_list_decref_u16,
 	roc_list_decref_roc_loaded_arg2_content_prefab,
 	roc_list_decref_u64,
-	roc_list_decref_roc_loaded_arg2_content_prefab_properties,
 	roc_list_decref_roc_loaded_arg2_content_world_grid_squares,
 	roc_list_decref_roc_loaded_arg2_clips,
 	roc_list_decref_roc_loaded_arg2_scatters,
@@ -4493,11 +4727,11 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_init_arg0_saved,
 	roc_list_from_slice_roc_init_commands,
 	roc_list_from_slice_roc_init_commands_saveprefab_edits,
+	roc_list_from_slice_roc_init_commands_saveprefab_edits_addnode_node_properties,
 	roc_list_from_slice_roc_loaded_arg2,
 	roc_list_from_slice_u16,
 	roc_list_from_slice_roc_loaded_arg2_content_prefab,
 	roc_list_from_slice_u64,
-	roc_list_from_slice_roc_loaded_arg2_content_prefab_properties,
 	roc_list_from_slice_roc_loaded_arg2_content_world_grid_squares,
 	roc_list_from_slice_roc_loaded_arg2_clips,
 	roc_list_from_slice_roc_loaded_arg2_scatters,

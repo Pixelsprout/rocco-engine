@@ -535,54 +535,6 @@ seam_request :: proc(s: ^Seam, load: ^Load_Command) {
 	pack_request(s.packs, roc_str_string(&load.pack), assets)
 }
 
-@(private = "file")
-seam_save_vec3 :: proc(field: Save_Prefab_Vec3) -> Maybe([3]f32) {
-	return vec3_array(field.payload.set) if field.tag == .Set else nil
-}
-
-@(private = "file")
-seam_save_prefab :: proc(s: ^Seam, save: ^Save_Prefab_Command) -> Prefab_Save {
-	edits := save.edits.elements[:save.edits.length]
-	placements := make([]Prefab_Placement, len(edits), context.temp_allocator)
-	for &edit, i in edits {
-		fields := &edit.set_fields
-		p := Prefab_Placement{id = fields.id, pos = seam_save_vec3(fields.pos), scale = seam_save_vec3(fields.scale)}
-		if fields.name.tag == .Set {
-			p.name = roc_str_string(&fields.name.payload.set)
-		}
-		if fields.rot.tag == .Set {
-			rot := fields.rot.payload.set
-			p.rot = [4]f32{rot.x, rot.y, rot.z, rot.w}
-		}
-		placements[i] = p
-	}
-	name := roc_str_string(&save.prefab)
-	out := Prefab_Save{prefab = roc_str_from_slice(name), result = {tag = .Failed}}
-	failed := &out.result.payload.failed
-	switch err in prefab_save(s.packs, name, placements) {
-	case nil:
-		out.result.tag = .Saved
-	case Prefab_Save_Not_Loaded:
-		failed.tag = .NotLoaded
-	case Prefab_Save_Unknown_Node:
-		failed^ = {payload = {unknown_node = u64(err)}}
-		failed.tag = .UnknownNode
-	case Prefab_Save_Not_Finite:
-		failed^ = {payload = {not_finite = u64(err)}}
-		failed.tag = .NotFinite
-	case Prefab_Save_Bad_Prefab:
-		failed^ = {payload = {bad_prefab = roc_str_from_slice(string(err))}}
-		failed.tag = .BadPrefab
-	case Prefab_Save_Not_Supported:
-		failed^ = {payload = {not_supported = roc_str_from_slice(string(err))}}
-		failed.tag = .NotSupported
-	case Prefab_Save_Write_Failed:
-		failed^ = {payload = {write_failed = roc_str_from_slice(string(err))}}
-		failed.tag = .WriteFailed
-	}
-	return out
-}
-
 // loaded consumes the box, the pack name and the manifest, as step does.
 @(private = "file")
 seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
@@ -669,7 +621,7 @@ seam_heightfield_grid :: proc(field: ^Heightfield) -> Heightfield_Grid {
 }
 
 @(private = "file")
-seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_Arg2_Content_Prefab_Properties_Value) {
+seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Prefab_Property_Entry_Value) {
 	switch v in value {
 	case bool:
 		out = {tag = .Bool, payload = {bool = v}}
@@ -721,7 +673,7 @@ seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
 			out.payload.collider = {tag = .Capsule, payload = {capsule = {radius = c.radius, half_height = c.half_height}}}
 		}
 	case Prefab_File_Speaker:
-		repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
+		repeat: Prefab_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
 		out = {tag = .Speaker, payload = {speaker = {sound = roc_str_from_slice(k.sound), gain = k.gain, pitch = k.pitch, range = k.range, repeat = repeat}}}
 	case Prefab_File_Instance:
 		out = {tag = .Prefab, payload = {prefab = roc_str_from_slice(k.prefab)}}
