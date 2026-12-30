@@ -8,6 +8,7 @@ import editor.Edits
 import linalg.Quat
 import linalg.Vec3
 import pf.Draw
+import pf.ManifestEntry
 import pf.Vocabulary exposing [Manifest]
 
 ## Changes which nodes the open Prefab has. Each one gives the Commands for the
@@ -215,13 +216,9 @@ expect [("HouseA", ["HouseA"]), ("HouseA 2", ["HouseA", "HouseA 2"]), ("Crate", 
 files : List({ name : Str, id : U32, places : List(Str) }) -> Manifest
 files = |entries| entries.map(
 	|{ name, id, places }| {
+		..ManifestEntry.empty,
 		name,
 		id,
-		duration: 0.0,
-		size: { w: 0, h: 0 },
-		bounds: { min: Vec3.zero, max: Vec3.zero },
-		clips: [],
-		scatters: [],
 		content: if (name.starts_with("prefab/")) Prefab(places.map_with_index(|place, index| new_node({ path: [index], name: "", kind: Prefab(place), pos: Vec3.zero }))) else Plain,
 	},
 )
@@ -301,7 +298,7 @@ moved = |prefab, way| match Arrange.move({ prefab, selection: [], theme: Editor.
 # Where the platform shows each node, by its own id. It does not use the maths of the Editor.
 shown : Editor.Prefab -> List({ id : U64, pos : Vec3.Vec3, turned : Vec3.Vec3, scale : Vec3.Vec3 })
 shown = |prefab| {
-	entry = { name: prefab.name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.zero }, clips: [], scatters: [], content: Plain }
+	entry = { ..ManifestEntry.empty, name: prefab.name, id: 1 }
 	Nodes.placed([entry], prefab).map(|{ path, pos, rot, scale, .. }| { id: path.last() ?? 0, pos, turned: Quat.rotate({ x: 1.0, y: 2.0, z: 3.0 }, rot), scale })
 }
 

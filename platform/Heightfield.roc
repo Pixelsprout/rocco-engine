@@ -1,3 +1,4 @@
+import ManifestEntry
 import Vocabulary exposing [Manifest]
 
 ## Reads the heightfields that a Pack loads.
@@ -53,7 +54,7 @@ two_by_two = { columns: 2, rows: 2, cell: 0.5, scale: 0.5, origin: { x: 3.0, y: 
 # A heightfield whose files did not load keeps its name with `Plain`.
 manifest : Manifest
 manifest = [
-	{ name: "prefab/yard", id: 1, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Prefab([]) },
-	{ name: "heightfield/hill", id: 2, duration: 0.0, size: { w: 2, h: 2 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Heightfield(two_by_two) },
-	{ name: "heightfield/broken", id: 0, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain },
+	{ ..ManifestEntry.empty, name: "prefab/yard", id: 1, content: Prefab([]) },
+	{ ..ManifestEntry.empty, name: "heightfield/hill", id: 2, size: { w: 2, h: 2 }, content: Heightfield(two_by_two) },
+	{ ..ManifestEntry.empty, name: "heightfield/broken", id: 0 },
 ]

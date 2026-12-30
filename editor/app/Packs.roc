@@ -1,3 +1,4 @@
+import pf.ManifestEntry
 import pf.Vocabulary exposing [Command, Manifest]
 
 ## The Pack of the open Prefab, and one for each time that a new node needs
@@ -123,7 +124,7 @@ expect {
 }
 
 entry : Str, U32 -> _
-entry = |name, id| { name, id, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain }
+entry = |name, id| { ..ManifestEntry.empty, name, id }
 
 ## An asset that the open Prefab does not have loads once, in a Pack of its own. The Manifest then has it, also after the open Prefab loads again. It goes with the open Prefab.
 expect {

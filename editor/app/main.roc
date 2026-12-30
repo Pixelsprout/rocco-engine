@@ -53,6 +53,7 @@ import pf.Image
 import pf.Input
 import pf.Key
 import pf.Launch
+import pf.ManifestEntry
 import pf.MouseButton
 import pf.Post
 import pf.Prefab
@@ -912,13 +913,9 @@ assets = {
 		pos: Prefab.identity.pos,
 	}
 	entry = {
+		..ManifestEntry.empty,
 		name: "prefab/house_a",
 		id: 23,
-		clips: [],
-		scatters: [],
-		size: { w: 0, h: 0 },
-		bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } },
-		duration: 0.0,
 		content: Prefab([
 			wall,
 			{
@@ -3680,7 +3677,7 @@ place_asset = |model, name| {
 }
 
 mesh_entry : Str, U32 -> _
-mesh_entry = |name, id| { name, id, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.one }, clips: [], scatters: [], content: Plain }
+mesh_entry = |name, id| { ..ManifestEntry.empty, name, id, bounds: { min: Vec3.zero, max: Vec3.one } }
 
 last_node : Model -> Editor.Node
 last_node = |model| root_prefab(model).nodes.last() ?? crash "last_node: the Prefab is empty"

@@ -95,12 +95,15 @@ expect Mesh.primitive(Sphere) == 2
 expect Mesh.primitive(Plane) == 3
 expect Mesh.primitive(Cylinder) == 4
 
+empty_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, bounds : { min : { x : F32, y : F32, z : F32 }, max : { x : F32, y : F32, z : F32 } }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List({ scatter : Str, meshes : List({ mesh : Str, points : List({ x : F32, y : F32, z : F32, yaw : F32, scale : F32 }) }) }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] }
+empty_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain }
+
 manifest : Mesh.Manifest
 manifest = [
-	{ name: "mesh/sprout", id: 4, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain },
-	{ name: "mesh/missing", id: 0, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain },
-	{ name: "mesh/pip", id: 5, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }], scatters: [], content: Plain },
-	{ name: "mesh/crab", id: 6, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }], scatters: [], content: Plain },
+	{ ..empty_entry, name: "mesh/sprout", id: 4 },
+	{ ..empty_entry, name: "mesh/missing", id: 0 },
+	{ ..empty_entry, name: "mesh/pip", id: 5, clips: [{ name: "Idle", id: 1, duration: 2.0 }, { name: "Walk", id: 2, duration: 1.0 }] },
+	{ ..empty_entry, name: "mesh/crab", id: 6, clips: [{ name: "Walk", id: 3, duration: 0.5 }, { name: "Still", id: 4, duration: 0.0 }] },
 ]
 
 expect Mesh.resolve(manifest, "mesh/sprout") == 4

@@ -19,6 +19,7 @@ import pf.Id
 import pf.Input
 import pf.Key
 import pf.Launch
+import pf.ManifestEntry
 import pf.Port
 import pf.Prefab
 import pf.Query
@@ -442,26 +443,26 @@ expect view(init(Config.empty).model).nodes.is_empty()
 expect !ready(init(Config.empty).model)
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|asset| { name: asset, id: 4, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain })
+	manifest = expected_assets.map(|asset| { ..ManifestEntry.empty, name: asset, id: 4 })
 	full = { ..start, loaded_packs: requests(start).map(|request| request.pack), manifest, prepared: read_village(manifest).prepared }
 	ready(full) and !view(full).nodes.is_empty() and view(full).ui.is_empty()
 }
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|asset| { name: asset, id: 0, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain })
+	manifest = expected_assets.map(|asset| { ..ManifestEntry.empty, name: asset, id: 0 })
 	failed = loaded(start, "village", manifest)
 	!ready(failed) and view(failed).nodes.is_empty() and !view(failed).ui.is_empty()
 }
 
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain })
+	manifest = expected_assets.map(|name| { ..ManifestEntry.empty, name, id: 4 })
 	partial = { ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village-vegetation"), manifest }
 	!ready(partial)
 }
 expect {
 	start = init(Config.empty).model
-	manifest = expected_assets.map(|name| { name: if (name == "shader/VillageGround") "extra" else name, id: 4, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain })
+	manifest = expected_assets.map(|name| { ..ManifestEntry.empty, name: if (name == "shader/VillageGround") "extra" else name, id: 4 })
 	!ready({ ..start, loaded_packs: requests(start).map(|request| request.pack), manifest })
 }
 
@@ -524,7 +525,7 @@ expect {
 	built = refresh_parts(ready_test_model)
 	changed_manifest = { ..built, manifest: built.manifest.map(|asset| { ..asset, id: 9 }) }
 	reloaded = loaded(changed_manifest, "repeat", [])
-	failed = loaded(built, "failed", [{ name: "failed", id: 0, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain }])
+	failed = loaded(built, "failed", [{ ..ManifestEntry.empty, name: "failed", id: 0 }])
 	view(reloaded) == reference_view(reloaded) and reloaded.prepared.source.all(|placement| placement.draw.mesh == 9) and !ready(failed) and failed.parts == Unbuilt and view(failed) == reference_view(failed)
 }
 
@@ -832,15 +833,15 @@ expect {
 ## A step before the village is ready sends nothing, so each Load goes once.
 expect {
 	config = { ..Config.empty, assets: ["mesh/Barrel", "mesh/Bench"] }
-	arrived = loaded(init(config).model, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 4 }])
+	arrived = loaded(init(config).model, "mesh/Barrel", [{ ..ManifestEntry.empty, name: "mesh/Barrel", id: 4 }])
 	[init(config).model, arrived].all(|model| step(model, Input.empty, QueryResults.empty, 1.0 / 120.0).commands.is_empty())
 }
 
 ## The loading screen counts each mesh as its Pack arrives.
 expect {
 	start = init({ ..Config.empty, assets: ["mesh/Barrel", "mesh/Bench"] }).model
-	barrel = loaded(start, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 4 }])
-	bench = loaded(barrel, "mesh/Bench", [{ ..plain_entry, name: "mesh/Bench", id: 5 }])
+	barrel = loaded(start, "mesh/Barrel", [{ ..ManifestEntry.empty, name: "mesh/Barrel", id: 4 }])
+	bench = loaded(barrel, "mesh/Bench", [{ ..ManifestEntry.empty, name: "mesh/Bench", id: 5 }])
 	total = (2 + expected_assets.len()).to_str()
 	[start, barrel, bench].map(loading_texts) == [["Loading village", "0 / ${total} assets"], ["Loading village", "1 / ${total} assets"], ["Loading village", "2 / ${total} assets"]]
 }
@@ -848,8 +849,8 @@ expect {
 ## A mesh that did not load shows the error, and later Packs keep it.
 expect {
 	start = init({ ..Config.empty, assets: ["mesh/Barrel", "mesh/Bench"] }).model
-	failed = loaded(start, "mesh/Barrel", [{ ..plain_entry, name: "mesh/Barrel", id: 0 }])
-	later = loaded(failed, "mesh/Bench", [{ ..plain_entry, name: "mesh/Bench", id: 5 }])
+	failed = loaded(start, "mesh/Barrel", [{ ..ManifestEntry.empty, name: "mesh/Barrel", id: 0 }])
+	later = loaded(failed, "mesh/Bench", [{ ..ManifestEntry.empty, name: "mesh/Bench", id: 5 }])
 	[failed, later].all(|model| loading_texts(model) == ["Village could not load", "Read the host log. Press Escape to exit."])
 }
 
@@ -876,11 +877,8 @@ waiting_for_village : Model
 waiting_for_village = {
 	start = init(Config.empty).model
 	others = expected_assets.keep_if(|name| !village_manifest.any(|entry| entry.name == name))
-	{ ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village"), manifest: others.map(|name| { ..plain_entry, name, id: 4 }) }
+	{ ..start, loaded_packs: requests(start).map(|request| request.pack).keep_if(|pack| pack != "village"), manifest: others.map(|name| { ..ManifestEntry.empty, name, id: 4 }) }
 }
-
-plain_entry : { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, bounds : { min : Vocabulary.Vec3, max : Vocabulary.Vec3 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(Vocabulary.PrefabNode)), World({ nodes : List(Vocabulary.PrefabNode), grid : Vocabulary.WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
-plain_entry = { name: "", id: 0, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } }, clips: [], scatters: [], content: Plain }
 
 unit : Vec3
 unit = { x: 1.0, y: 1.0, z: 1.0 }
@@ -919,7 +917,7 @@ village_manifest = village_manifest_with({ pos: V.zero, rot: Quat.identity, scal
 village_manifest_with : { pos : Vec3, rot : Vocabulary.Quat, scale : Vec3 } -> Vocabulary.Manifest
 village_manifest_with = |{ pos, rot, scale }| [
 	{
-		..plain_entry,
+		..ManifestEntry.empty,
 		name: "prefab/village",
 		id: 31,
 		content: Prefab([
@@ -934,7 +932,7 @@ village_manifest_with = |{ pos, rot, scale }| [
 		]),
 	},
 	{
-		..plain_entry,
+		..ManifestEntry.empty,
 		name: "prefab/village_static",
 		id: 32,
 		content: Prefab([
@@ -943,7 +941,7 @@ village_manifest_with = |{ pos, rot, scale }| [
 		]),
 	},
 	{
-		..plain_entry,
+		..ManifestEntry.empty,
 		name: "prefab/house_a",
 		id: 33,
 		content: Prefab([
@@ -952,11 +950,11 @@ village_manifest_with = |{ pos, rot, scale }| [
 			fake_node({ path: [23], name: "Lamp 1", kind: Light(Point({ pos: V.zero, color: unit_rgb, range: 6.0 })), pos: { x: -3.28, y: 3.1, z: 2.05 } }),
 		]),
 	},
-	{ ..plain_entry, name: "mesh/CommonTree_1", id: 41 },
-	{ ..plain_entry, name: "mesh/Grass_Common_Short", id: 42 },
-	{ ..plain_entry, name: "mesh/Window_Wide_Round1", id: 43 },
-	{ ..plain_entry, name: "mesh/RockPath_Square_Wide", id: 44 },
-	{ ..plain_entry, name: "mesh/Prop_Chimney", id: 45 },
+	{ ..ManifestEntry.empty, name: "mesh/CommonTree_1", id: 41 },
+	{ ..ManifestEntry.empty, name: "mesh/Grass_Common_Short", id: 42 },
+	{ ..ManifestEntry.empty, name: "mesh/Window_Wide_Round1", id: 43 },
+	{ ..ManifestEntry.empty, name: "mesh/RockPath_Square_Wide", id: 44 },
+	{ ..ManifestEntry.empty, name: "mesh/Prop_Chimney", id: 45 },
 ]
 
 # The village with a duplicate of House A 20 metres to the east. A duplicate has

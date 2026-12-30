@@ -1,6 +1,7 @@
 import editor.Editor
 import linalg.Quat
 import linalg.Vec3
+import pf.ManifestEntry
 import pf.Prefab
 import pf.Vocabulary exposing [Manifest]
 
@@ -247,7 +248,7 @@ group_node = { path: [1], name: "Yard", tags: [], properties: [], kind: Group, p
 
 # A plank that goes from x 0 to x 4 of its mesh.
 plank : Manifest
-plank = [{ name: "mesh/plank", id: 9, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: { x: 4.0, y: 1.0, z: 1.0 } }, clips: [], scatters: [], content: Plain }]
+plank = [{ ..ManifestEntry.empty, name: "mesh/plank", id: 9, bounds: { min: Vec3.zero, max: { x: 4.0, y: 1.0, z: 1.0 } } }]
 
 draw_of : Str -> Editor.Kind
 draw_of = |mesh| Draw({ mesh, tint: { r: 1.0, g: 1.0, b: 1.0 }, glow: { r: 0.0, g: 0.0, b: 0.0 }, casts_shadow: True })
@@ -292,7 +293,7 @@ expect {
 	step = { ..shed, path: [1, 2, 3], pos: { x: 1.0, y: -2.0, z: 3.0 } }
 	prefab = { name: "prefab/yard", nodes: [yard, shed, step] }
 	empty : Manifest
-	empty = [{ name: "prefab/yard", id: 1, duration: 0.0, size: { w: 0, h: 0 }, bounds: { min: Vec3.zero, max: Vec3.zero }, clips: [], scatters: [], content: Prefab([]) }]
+	empty = [{ ..ManifestEntry.empty, name: "prefab/yard", id: 1, content: Prefab([]) }]
 	Nodes.placed(empty, prefab).map(|{ path, .. }| path).len() == 3 and Nodes.placed(empty, prefab).all(
 		|{ path, pos, rot, scale, .. }| {
 			pose = Nodes.world(prefab, path)
