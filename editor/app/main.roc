@@ -16,11 +16,13 @@ import Host
 import Launcher
 import LauncherPane
 import Leaving
+import Marks
 import Nodes
 import Placement
 import PanelId
 import Packs
 import Panes
+import Pick
 import Pictures
 import Preview
 import ProjectAssets
@@ -30,6 +32,7 @@ import ScenePane
 import Session
 import Start
 import StoredTheme
+import cam.Camera
 import editor.Editor
 import editor.Shell
 import linalg.Vec3
@@ -69,6 +72,8 @@ Model : {
 	undo_shortcut : Shortcut,
 	window : ScenePane.Window,
 	camera : FreeCamera,
+	pick : Pick,
+	marks : List(Marks.Mark),
 	facts : Try(Nodes.Facts, [NotOne]),
 	sources : List(Nodes.Source),
 	document : Panes.Document,
@@ -193,6 +198,7 @@ reload = |model, manifest| {
 		changes: Preview.changes(manifest, shell.context()),
 		facts: facts_of(manifest, shell),
 		sources: Nodes.sources(shell.context().prefab),
+		marks: Marks.of(manifest, shell.context().prefab),
 	}
 }
 
@@ -276,6 +282,8 @@ open_prefab = |{ system, manifest, project, theme, around }, destination| {
 		facts: facts_of(manifest, shell),
 		sources: Nodes.sources(prefab),
 		camera: first_camera(manifest, { name: prefab.name, document }),
+		pick: Pick.none,
+		marks: Marks.of(manifest, prefab),
 		document,
 	}
 }
@@ -333,6 +341,17 @@ small_scenes = |model| {
 	model.around.pictures.scenes({ chosen, preview: PanelId.assets.preview, turn })
 }
 
+# The camera of the last view.
+camera_of : Model -> Camera.View
+camera_of = |model| FreeCamera.view(model.camera, Panes.scene_area(model.widgets, model.window))
+
+# A source has no selection, so it has no marks to click.
+seen_marks : Model -> List(Marks.Seen)
+seen_marks = |model| match model.document {
+	Root => Marks.seen(model.marks, { kinds: model.controls.marks, camera: camera_of(model), area: Panes.scene_area(model.widgets, model.window) })
+	Source(_) => []
+}
+
 # What lies behind a Prefab in its picture.
 backdrop : Editor.Theme -> Vocabulary.Rgb
 backdrop = |theme| ScenePane.rgb(ScenePane.in_scene(theme.scene))
@@ -347,6 +366,10 @@ apply = |model, action| {
 	match action {
 		PickMode(mode) => { ..model, controls: { ..controls, mode } }
 		SetAxes(axes) => { ..model, controls: { ..controls, axes } }
+		SwitchMarks(kind) => {
+			marks = if (controls.marks.contains(kind)) controls.marks.drop_if(|each| each == kind) else controls.marks.append(kind)
+			{ ..model, controls: { ..controls, marks } }
+		}
 		Frame(Whole) => {
 			whole = first_camera(model.manifest, { name: model.shell.context().prefab.name, document: model.document })
 			{ ..model, camera: model.camera.go_to(whole), controls: { ..controls, framed: NoNode } }
@@ -374,7 +397,8 @@ step = |model, input, results, dt| match model.preview {
 }
 
 # A step with a project. A question or a restart keeps the input from the Panes,
-# but not the results of the host.
+# but not the results of the host. A click before the question still gets the answer
+# to its ray.
 in_project : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32 } -> { model : Model, commands : List(Command) }
 in_project = |model, { input, results, dt }| {
 	{ around, .. } = model
@@ -386,7 +410,7 @@ in_project = |model, { input, results, dt }| {
 	{ leaving: question, choice } = around.leaving.update({ input, results })
 	{ packs, commands: pack_commands } = around.packs.step()
 	for_panes = if around.leaving.is_busy() {
-		{ input: { ..Input.empty, window: input.window, saves: input.saves }, results: QueryResults.empty }
+		{ input: { ..Input.empty, window: input.window, saves: input.saves }, results: { ..QueryResults.empty, draw_rays: results.draw_rays } }
 	} else {
 		{ input, results }
 	}
@@ -464,12 +488,23 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 			Source(_) => []
 		},
 	})
+	is_row_click = tree.any(
+		|each| match each {
+			Click(_) => True
+			Filter(_) => False
+		},
+	)
+	picked = match model.pick.selects({ results, manifest: model.manifest, placed: Preview.placed_id, context: before.shell.preview }) {
+		# A click on a row in this step is later than the click in the Scene.
+		Selects(selection) if selection != before.shell.preview.selection and !is_row_click => [Select(selection)]
+		_ => []
+	}
 	next = entered.step_with({
 		input: {
 			tree,
 			properties: Panes.edits(context, events),
 		},
-		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens]),
+		extra: List.join([placement.commands, Panes.theme_commands(context, events), opens, picked]),
 		# The press that applies a typed value can start a drag, which is another edit.
 		gesture: if (typed.is_empty()) gesture_of(input) else New,
 	})
@@ -492,6 +527,19 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	# The press that closes a menu is not for the camera.
 	is_free = results.ui.over.is_empty() and !model.widgets.menu.is_open()
 	camera = model.camera.update({ input, area, is_free, is_typing: has_keys, dt })
+	# The first of these takes a left press in the Scene: a Panel, the camera, the
+	# nodes. A source has no selection.
+	is_for_nodes = is_free and FreeCamera.is_in(area, input) and !camera.is_dragging() and before.stage == Shows and match model.document {
+		Root => True
+		Source(_) => False
+	}
+	pick = model.pick.update({
+		input,
+		camera: camera_of(model),
+		window: model.window,
+		marks: seen_marks(model),
+		is_free: is_for_nodes,
+	})
 	keyed = if (has_keys) [] else Panes.key_actions(context, { input, is_in_scene: FreeCamera.is_in(area, input) })
 	updated = {
 		..model,
@@ -503,11 +551,14 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		undo_shortcut: undoing.shortcut,
 		window: input.window,
 		camera,
+		pick,
+		marks: if (is_edited) Marks.of(model.manifest, shell.context().prefab) else model.marks,
 		controls: if (camera == model.camera) model.controls else { ..model.controls, framed: NoNode },
 		facts: if (way == Stay and shell.context().selection == before.shell.preview.selection) model.facts else facts_of(model.manifest, shell),
 		changes: if (is_still) model.changes else Preview.changes(model.manifest, shell.context()),
 	}
-	acted = Panes.actions(context, events).concat(keyed).fold(updated, apply)
+	revealed = if (picked.is_empty()) updated else { ..updated, widgets: Panes.reveal(widgets, pane_context(updated)) }
+	acted = Panes.actions(context, events).concat(keyed).fold(revealed, apply)
 	opened = next.commands.keep_oks(
 		|command| match command {
 			OpenPrefab(name) => Ok(name)
@@ -586,7 +637,7 @@ view = |model| {
 	theme = theme_of(model)
 	open = match model.preview {
 		Choosing(launcher) => return choose(launcher, { icons: model.icons })
-		Ready(id) => [Prefab({ id: 2, prefab: id, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: model.changes })]
+		Ready(id) => [Prefab({ id: Preview.placed_id, prefab: id, pos: Prefab.identity.pos, rot: Prefab.identity.rot, scale: Prefab.identity.scale, changes: model.changes })]
 		Loading | Missing | Closed(_) => []
 	}
 	context = pane_context(model)
@@ -602,13 +653,14 @@ view = |model| {
 		..Scene.empty,
 		holds_close: context.saves.is_unsaved,
 		small_scenes: small_scenes(model),
-		camera: FreeCamera.view(model.camera, Panes.scene_area(model.widgets, model.window)),
+		camera: camera_of(model),
 		environment: {
 			..Scene.empty.environment,
 			clear: backdrop(theme),
 			tone_map: Neutral,
 		},
 		post: if (context.shell.preview.selection.is_empty()) [] else [Post.after_tone_map(EditorOutline.draw(own_pack, { outline: display(theme.outline) }))],
+		queries: model.pick.queries(),
 		debug: { ..Debug.off, lines: guide.lines.concat(axis_lines) },
 		ui: Panes.view(
 			context,
@@ -616,6 +668,7 @@ view = |model| {
 				widgets: model.widgets,
 				icons: model.icons,
 				window: model.window,
+				marks: Marks.view(seen_marks(model), context.shell.preview),
 				over: model.around.leaving.view({ theme, prefab: root_prefab(model).name.drop_prefix("prefab/") }),
 			},
 		),
@@ -1219,7 +1272,7 @@ expect {
 	last = |menu| labels(floats(view(menu).ui).take_last(1), 0).map(|item| item.text)
 	{ prefab: last(click_menu(selected)?).first() == Ok("Open prefab/house_a"), view: last(click(selected, "View")?) } == {
 		prefab: True,
-		view: ["Grid 0.5", "Grid 1", "Grid 2", "Light theme"],
+		view: ["Grid 0.5", "Grid 1", "Grid 2", "Light marks", "Speaker marks", "Marker marks", "Light theme"],
 	}
 }
 
@@ -2523,4 +2576,275 @@ expect {
 		\\Enter: (True, ["HouseB", "House", "HouseA", "House"])
 		\\Down: (True, [[11, 22]])
 		\\Escape: (False, "", True)
+}
+
+wall_path : Editor.Path
+wall_path = [11, 22, 33]
+
+# The id that the host gives to a hit on the Draw at `path`. It fills in an id of
+# 0 only for the root of a Replace.
+id_in_scene : Model, Editor.Path -> U64
+id_in_scene = |model, path| {
+	changed = village_changes(view(model)).keep_oks(
+		|change| match change {
+			Replace(at, Group(_, [Draw(d)])) if at == path => Ok(d.id)
+			_ => Err(Other)
+		},
+	)
+	changed.first() ?? Prefab.node_id(2, path)
+}
+
+# What the host answers to the DrawRays of the last view.
+answer : Model, List(U64) -> Vocabulary.QueryResults
+answer = |model, ids| {
+	hits = view(model).queries.join_map(
+		|query| match query {
+			DrawRay({ owner, slot, .. }) => ids.map(|id| { owner, slot, id, point: Vec3.zero, normal: Vec3.zero, distance: 1.0 })
+			_ => []
+		},
+	)
+	{ ..QueryResults.empty, draw_rays: hits }
+}
+
+tap_at : F32, F32 -> Vocabulary.Input
+tap_at = |x, y| { ..in_scene, pointer: { ..in_scene.pointer, x, y, pressed: [0], released: [0] } }
+
+# A click in the Scene at `x`, and the step with the answer.
+click_scene : Model, { x : F32, hits : Editor.Selection } -> Model
+click_scene = |model, { x, hits }| {
+	asked = send(model, tap_at(x, 400.0)).model
+	step(asked, in_scene, answer(asked, hits.map(|path| id_in_scene(asked, path))), 0.01).model
+}
+
+selection_of : Model -> Editor.Selection
+selection_of = |model| model.shell.context().selection
+
+## A click on a wall selects its house. Each click at that spot goes one level deeper and stops at the placed Prefab. Another spot starts again at the outermost node, and a click on nothing selects nothing.
+expect {
+	at_wall = { x: 700.0, hits: [wall_path] }
+	first = click_scene(opened, at_wall)
+	second = click_scene(first, at_wall)
+	third = click_scene(second, at_wall)
+	beside = click_scene(third, { ..at_wall, x: 720.0 })
+	window = click_scene(click_scene(beside, { x: 740.0, hits: [[11, 55]] }), { x: 740.0, hits: [[11, 55]] })
+	nothing = click_scene(window, { x: 760.0, hits: [] })
+	[first, second, third, beside, window, nothing].map(selection_of) == [[[11]], [[11, 22]], [[11, 22]], [[11]], [[11, 55]], []]
+}
+
+## The answer comes one step after the click. It selects the node that was under the pointer also when the camera moves, the file loads again or the Editor asks about a close in between. A click on a row in that step wins, and another Prefab drops the answer.
+expect {
+	at = tap_at(700.0, 400.0)
+	asked = send(opened, at).model
+	wheel = { ..in_scene, pointer: { ..in_scene.pointer, wheel: { dx: 0.0, dy: 3.0 } } }
+	both = send(opened, { ..at, pointer: { ..at.pointer, wheel: wheel.pointer.wheel } }).model
+	rays = |model| view(model).queries.keep_oks(
+		|query| match query {
+			DrawRay({ origin, dir, .. }) => Ok({ origin, dir })
+			_ => Err(Other)
+		},
+	)
+	results = answer(asked, [Prefab.node_id(2, wall_path)])
+	after = |model, input| selection_of(step(model, input, results, 0.01).model)
+	row = labels(view(asked).ui, 0).find_first(|item| item.text == "HouseB")?
+	on_row = { ..results, ui: { ..results.ui, over: [row.id] } }
+	edited = click(tap(click(opened, "HouseB")?, [move_mode]), "+0.5")?
+	closing = send(edited, { ..at, close_asked: True }).model
+	in_house = answer(asked, [Prefab.node_id(2, [33])])
+	actual =
+		\\Ray: ${Str.inspect((rays(both) == rays(asked), rays(asked).map(|ray| ray.origin) == [view(opened).camera.eye]))}
+		\\One step: ${Str.inspect(view(send(asked, still).model).queries)}
+		\\Camera moves: ${Str.inspect(after(asked, wheel))}
+		\\Loads again: ${Str.inspect(after(loaded(asked, "prefab 1", assets), in_scene))}
+		\\Close: ${Str.inspect((has_text(closing, "Save village?"), after(closing, in_scene)))}
+		\\Row: ${Str.inspect(selection_of(step(asked, press, on_row, 0.01).model))}
+		\\Other Prefab: ${Str.inspect(selection_of(step(loaded(open_root(asked, "prefab/house_a").model, "prefab 2", assets), in_scene, in_house, 0.01).model))}
+	actual ==
+		\\Ray: (True, True)
+		\\One step: []
+		\\Camera moves: [[11]]
+		\\Loads again: [[11]]
+		\\Close: (True, [[11]])
+		\\Row: [[44]]
+		\\Other Prefab: []
+}
+
+## Only a left click selects: a camera drag, a long left drag, and a press on a card, in a menu, outside the Pane or in a source ask nothing.
+expect {
+	left = |x, { held, pressed, released }| { ..in_scene, pointer: { ..in_scene.pointer, x, held, pressed, released } }
+	down = |x| left(x, { held: [0], pressed: [0], released: [] })
+	up = |x| left(x, { held: [], pressed: [], released: [0] })
+	asks = |model, inputs| inputs.map_with_index(|_, index| view(inputs.take_first(index + 1).fold(model, |before, input| send(before, input).model)).queries.len())
+	alt = |input| { ..input, held: [Key.code(LeftAlt)] }
+	right = |input| { ..input, pointer: { ..input.pointer, held: [1], pressed: [1] } }
+	over = |id| view(tap_with(opened, { input: tap_at(700.0, 400.0), over: [id] }).model).queries.len()
+	source = click(click(opened, "HouseA")?, "Open source Prefab")?
+	actual =
+		\\Click: ${Str.inspect(asks(opened, [down(700.0), left(702.0, { held: [0], pressed: [], released: [] }), up(702.0), in_scene]))}
+		\\Long drag: ${Str.inspect(asks(opened, [down(700.0), left(760.0, { held: [0], pressed: [], released: [] }), up(760.0)]))}
+		\\Lost release: ${Str.inspect(asks(opened, [down(700.0), in_scene, up(700.0)]))}
+		\\Orbit: ${Str.inspect(asks(opened, [alt(down(700.0)), up(700.0), in_scene]))}
+		\\Look during a press: ${Str.inspect(asks(opened, [down(700.0), right(down(700.0)), up(700.0)]))}
+		\\Card: ${over(PanelId.over_scene.modes).to_str()}
+		\\Outside the Pane: ${Str.inspect(asks(opened, [tap_at(100.0, 400.0)]))}
+		\\Menu: ${Str.inspect(asks(click(opened, "View")?, [down(700.0), up(700.0)]))}
+		\\Source: ${Str.inspect(asks(source, [tap_at(700.0, 400.0)]))}
+		\\No Prefab: ${Str.inspect(asks(init({ ..config, args: ["examples/village"] }).model, [tap_at(700.0, 400.0)]))}
+	actual ==
+		\\Click: [0, 0, 1, 0]
+		\\Long drag: [0, 0, 0]
+		\\Lost release: [0, 0, 0]
+		\\Orbit: [0, 0, 0]
+		\\Look during a press: [0, 0, 0]
+		\\Card: 0
+		\\Outside the Pane: [0]
+		\\Menu: [0, 0]
+		\\Source: [0]
+		\\No Prefab: [0]
+}
+
+# How far the Tree is scrolled.
+tree_offset : List(Vocabulary.Element) -> List(F32)
+tree_offset = |elements| elements.join_map(
+	|el| match el {
+		Panel({ id, overflow: Scroll({ y, .. }), .. }, _) if id == PanelId.tree => [-y]
+		Panel(_, children) => tree_offset(children)
+		Text(_) => []
+	},
+)
+
+## The Tree scrolls to the row of a click in the Scene, and only then. HouseA has the third of five rows, and two rows show.
+expect {
+	sizes = { scroll: [{ id: PanelId.tree, view: { width: 248.0, height: 70.0 }, content: { width: 248.0, height: 178.0 } }] }
+	sized = |results| { ..results, ui: { ..results.ui, scroll: sizes.scroll } }
+	asked = step(opened, tap_at(700.0, 400.0), sized(QueryResults.empty), 0.01).model
+	picked = step(asked, in_scene, sized(answer(asked, [Prefab.node_id(2, wall_path)])), 0.01).model
+	wheel = { ..still, pointer: { ..still.pointer, wheel: { dx: 0.0, dy: 5.0 } } }
+	over_tree = sized({ ..QueryResults.empty, ui: { ..QueryResults.empty.ui, over: [PanelId.tree] } })
+	away = step(picked, wheel, over_tree, 0.01).model
+	[asked, picked, away, step(away, still, sized(QueryResults.empty), 0.01).model].map(|model| tree_offset(view(model).ui)) == [[0.0], [36.0], [0.0], [0.0]]
+}
+
+# A Light and a Speaker in the village, a Light in HouseB and in its nested house,
+# and a Marker.
+with_marks : Manifest
+with_marks = {
+	white = { r: 1.0, g: 1.0, b: 1.0 }
+	node = |path, name, pos, kind| { ..wall, path, name, pos, kind }
+	light = Light(Point({ pos: Vec3.zero, color: white, range: 6.0 }))
+	assets.map(
+		|entry| match entry.content {
+			Prefab([house_b, house, ..]) if entry.name == village => {
+				..entry,
+				content: Prefab([
+					house_b,
+					house,
+					node([44, 94], "Porch", { x: -10.0, y: 0.0, z: -6.0 }, light),
+					node([91], "Lamp", { x: 0.0, y: 1.0, z: 0.0 }, light),
+					node([92], "Creak", { x: 2.0, y: 1.0, z: -8.0 }, Speaker({ sound: "sound/creak", gain: 1.0, pitch: 1.0, range: 8.0, repeat: Loop })),
+					node([93], "Spawn", { x: -2.0, y: 1.0, z: 4.0 }, Marker),
+					node([95], "Far", { x: 900.0, y: 1.0, z: 0.0 }, light),
+				]),
+			}
+			Prefab(nodes) => { ..entry, content: Prefab(nodes.append(node([97], "Hearth", { x: 4.0, y: 0.0, z: 0.0 }, light))) }
+			_ => entry
+		},
+	)
+}
+
+with_marks_open : Model
+with_marks_open = loaded(init(config).model, "prefab 1", with_marks)
+
+# The marks over the Scene from left to right, each with its letter and place.
+marks_in : Model -> List({ letter : Str, x : F32, y : F32 })
+marks_in = |model| floats(view(model).ui).keep_oks(
+	|el| match el {
+		Panel({ id: 0, floating: Float({ to: Window, attach: CenterCenter, on: LeftTop, offset: { x, y } }), .. }, [Text({ str, .. })]) => Ok({ letter: str, x, y })
+		_ => Err(Other)
+	},
+).sort_with(|a, b| if (a.x < b.x) Before else After)
+
+# A click on a mark by its place in `marks_in`, with `hits` behind it.
+click_mark : Model, { index : U64, hits : Editor.Selection } -> Try(Model, [NotFound])
+click_mark = |model, { index, hits }| {
+	{ x, y, .. } = marks_in(model).get(index) ? |_| NotFound
+	asked = send(model, tap_at(x + 5.0, y - 5.0)).model
+	Ok(step(asked, in_scene, answer(asked, hits.map(|path| id_in_scene(asked, path))), 0.01).model)
+}
+
+## A Light and a Speaker have a mark at their place in the Scene, over what is in front of them. A click on it selects as a click on a Draw does, so a Light in a Group comes after its Group. The mark goes along with an edit.
+expect {
+	seen = |model, point| Camera.project(view(model).camera, { width: 1440.0, height: 900.0 }, point) ?? { x: 0.0, y: 0.0 }
+	is_at = |mark, { x, y }| (mark.x - x).abs() < 0.5 and (mark.y - y).abs() < 0.5
+	marks = marks_in(with_marks_open)
+	porch = marks.first()?
+	lamp = click_mark(with_marks_open, { index: 1, hits: [[44]] })?
+	moved = click(tap(lamp, [move_mode]), "+0.5")?
+	in_group = |index| {
+		first = click_mark(with_marks_open, { index, hits: [] })?
+		second = click_mark(first, { index, hits: [] })?
+		Ok([first, second, click_mark(second, { index, hits: [] })?].map(selection_of))
+	}
+	actual =
+		\\Letters: ${Str.inspect(marks.map(|mark| mark.letter))}
+		\\Lamp: ${Str.inspect(marks.any(|mark| is_at(mark, seen(with_marks_open, { x: 0.0, y: 1.0, z: 0.0 }))))}
+		\\In HouseB: ${Str.inspect(is_at(porch, seen(with_marks_open, { x: -6.0, y: 2.0, z: -5.0 })))}
+		\\Click: ${Str.inspect([selection_of(lamp), selection_of(click_mark(lamp, { index: 2, hits: [[91]] })?)])}
+		\\Group first: ${Str.inspect([in_group(0)?, in_group(3)?])}
+		\\Moved: ${Str.inspect(marks_in(moved).any(|mark| is_at(mark, seen(moved, { x: 0.5, y: 1.0, z: 0.0 }))))}
+	actual ==
+		\\Letters: ["L", "L", "S", "L"]
+		\\Lamp: True
+		\\In HouseB: True
+		\\Click: [[[91]], [[92]]]
+		\\Group first: [[[[44]], [[44, 94]], [[44, 94]]], [[[44]], [[44, 22]], [[44, 22]]]]
+		\\Moved: True
+}
+
+## The View menu has a switch for the marks of each kind. The marks of Markers start off. A mark that does not show takes no click, and the switches stay when another Prefab opens. A source has no marks.
+expect {
+	switch = |model, label| click(click(model, "View")?, label)
+	letters = |model| marks_in(model).map(|mark| mark.letter)
+	markers = switch(with_marks_open, "Marker marks")?
+	no_lights = switch(markers, "Light marks")?
+	none = switch(switch(no_lights, "Marker marks")?, "Speaker marks")?
+	lamp = marks_in(with_marks_open).get(1)?
+	hidden = send(send(no_lights, tap_at(lamp.x, lamp.y)).model, in_scene).model
+	source = click(click(with_marks_open, "HouseB")?, "Open source Prefab")?
+	reopened = loaded(open_root(no_lights, village).model, "prefab 2", with_marks)
+	menu = click(source, "View")?
+	actual =
+		\\Switches: ${Str.inspect([with_marks_open, markers, no_lights, none].map(letters))}
+		\\Hidden: ${Str.inspect(selection_of(hidden))}
+		\\Next Prefab: ${Str.inspect(letters(reopened))}
+		\\Source: ${Str.inspect((letters(source), has_text(menu, "Light marks"), has_text(menu, "Light theme")))}
+	actual ==
+		\\Switches: [["L", "L", "S", "L"], ["L", "M", "L", "S", "L"], ["M", "S"], []]
+		\\Hidden: []
+		\\Next Prefab: ["M", "S"]
+		\\Source: ([], False, True)
+}
+
+## The ball of the snap guide appears on the node that the first click selected. A ray goes through it, but not through the floor.
+expect {
+	selected = click_scene(opened, { x: 700.0, hits: [wall_path] })
+	scene = view(send(selected, tap_at(700.0, 400.0)).model)
+	ids = scene.nodes.keep_oks(
+		|node| match node {
+			Draw({ id, .. }) => Ok(id)
+			_ => Err(Other)
+		},
+	)
+	excluded = scene.queries.join_map(
+		|query| match query {
+			DrawRay({ exclude, .. }) => exclude
+			_ => []
+		},
+	)
+	floor = view(opened).nodes.keep_oks(
+		|node| match node {
+			Draw({ id, .. }) => Ok(id)
+			_ => Err(Other)
+		},
+	)
+	excluded == ids.drop_if(|id| floor.contains(id)) and !excluded.is_empty()
 }

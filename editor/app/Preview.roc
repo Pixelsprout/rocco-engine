@@ -13,6 +13,11 @@ import pf.Vocabulary exposing [Manifest, Node]
 # Keep the translation from authored nodes to host Changes here so
 # navigation and input routing never have to handle individual leaves.
 Preview := [].{
+
+	## The id of the open Prefab in the Scene.
+	placed_id : U64
+	placed_id = 2
+
 	Change : [Replace(Editor.Path, Node), Hide(Editor.Path)]
 
 	## The nodes that differ from the ones in the host, each with its Pose in the
@@ -31,7 +36,7 @@ Preview := [].{
 				is_edited = holds(edited, placed.path)
 				match placed.node.kind {
 					# Only a Group can join the selection that the outline reads.
-					Draw(_) if is_selected => leaf(manifest, placed).map_ok(|draw| Replace(placed.path, outlined(draw)))
+					Draw(_) if is_selected => leaf(manifest, placed).map_ok(|node| Replace(placed.path, outlined(node, placed.path)))
 					_ if is_edited => leaf(manifest, placed).map_ok(|node| Replace(placed.path, node))
 					_ => Err(NoLeaf)
 				}
@@ -77,13 +82,20 @@ leaf = |manifest, { node, pos, rot, scale, .. }| match node.kind {
 	Group | Prefab(_) | Marker => Err(NoLeaf)
 }
 
-outlined : Node -> Node
-outlined = |draw| Group(
+# The host gives an id to the root of a Replace only, so without one here a ray that
+# hits the Draw would not say which node it is.
+outlined : Node, Editor.Path -> Node
+outlined = |node, path| Group(
 	{
 		id: 0,
 		pos: Prefab.identity.pos,
 		rot: Prefab.identity.rot,
 		selected: True,
 	},
-	[draw],
+	[
+		match node {
+			Draw(draw) => Draw({ ..draw, id: Prefab.node_id(Preview.placed_id, path) })
+			_ => node
+		},
+	],
 )

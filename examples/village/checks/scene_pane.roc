@@ -13,9 +13,11 @@ import village.Village
 usage =
 	\\usage: roc examples/village/checks/scene_pane.roc <out>
 	\\
-	\\Checks the camera of the Editor's Scene pane with the village open: it
-	\\flies, orbits, pans, zooms and frames HouseB with the pointer and the keys
-	\\that the Editor's README gives. Then an edit and its undo leave it there.
+	\\Checks the Editor's Scene pane with the village open. Clicks select HouseA,
+	\\then its Prefab, then nothing. The camera flies, orbits, pans, zooms and
+	\\frames HouseB with the pointer and the keys that the Editor's README gives.
+	\\Then an edit and its undo leave it there. Last, a click on the mark of a
+	\\Light selects it in house_a.
 	\\
 	\\Run it from the repository root on macOS or Linux, after
 	\\`roc scripts/build.roc editor`. It writes a screenshot of each view to
@@ -41,6 +43,16 @@ village_middle = { x: 0, y: 1, z: -5 }
 # The Collider of HouseB, from prefab/house_b.
 house_b = { center: { x: 6.6, y: 1.5, z: 5 }, half: { x: 2, y: 1.5, z: 3 } }
 
+# A wall that the first camera sees, and the ids of HouseA and of the Prefab in it.
+house_a = { wall: { x: -6.16, y: 2, z: 5.2 }, id: "[0x9057650765bacd2f]", source: "[0x504f1c630b148974]" }
+
+# From prefab/house_a.
+lamp = { pos: { x: -3.28, y: 3.1, z: 2.05 }, id: "[0xbfd11c8ad1ddecbd]" }
+
+# Above the trees, in the first view.
+sky : At
+sky = { x: 1000, y: 80 }
+
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| Village.finish!(check!(args.map(OsStr.display)))
 
@@ -50,20 +62,29 @@ check! = |args| {
 		[folder] if !folder.starts_with("-") => Village.out_dir!(folder)?
 		_ => return Err(Usage(usage))
 	}
-	log = out.join("editor.log")
+	run!(out, { prefab: "village", drive!: |game| drive!(game, out) })?
+	run!(out, { prefab: "house_a", drive!: |game| pick_light!(game, out) })?
+	Stdout.line!("scene pane: clicks select HouseA, its Prefab, nothing and a Light. The camera flies, orbits, pans, zooms and frames HouseB")?
+	Ok({})
+}
+
+# Opens a Prefab of the village in the Editor for one part of the check.
+run! : Path, { prefab : Str, drive! : Village.Game => Try({}, _) } => Try({}, _)
+run! = |out, { prefab, drive!: part! }| {
+	log = out.join("${prefab}.log")
 	# The Editor runs in its own folder.
 	project = Path.absolute!(Path.utf8("examples/village"))?
 	launch : Village.Launch
 	launch = {
 		program: Editor,
-		arguments: [project.display(), "prefab/village"],
+		arguments: [project.display(), "prefab/${prefab}"],
 		log,
 		exit_after_frames: 20_000,
 		env: [{ name: "ROCCO_STORE", value: out.join("store").display() }],
 		run_prefix: Village.env_words!("RUN_PREFIX"),
 	}
 	game = Village.launch!(launch)?
-	match drive!(game, out) {
+	match part!(game) {
 		Ok({}) => Village.quit!(game)?
 		Err(problem) => {
 			game.child.kill!() ?? {}
@@ -71,14 +92,12 @@ check! = |args| {
 		}
 	}
 	problems = Village.log_problems(log.read_utf8!()?)
-	Village.require(problems.is_empty(), "editor.log has problems: ${Str.join_with(problems.take_first(5), "; ")}")?
-	Stdout.line!("scene pane: the camera flies, orbits, pans, zooms and frames HouseB")?
-	Ok({})
+	Village.require(problems.is_empty(), "${prefab}.log has problems: ${Str.join_with(problems.take_first(5), "; ")}")
 }
 
 drive! : Village.Game, Path => Try({}, _)
 drive! = |game, out| {
-	wait_open!(game, 200)?
+	wait_open!(game, { prefab: "village", left: 200 })?
 	shoot! = |name| {
 		_ = Village.screenshot!(game, out.join("${name}.png"))?
 		Ok({})
@@ -86,6 +105,11 @@ drive! = |game, out| {
 	first = camera!(game)?
 	shoot!("first")?
 	Village.require(is_seen_at(first, { point: village_middle, place: middle }), "The first camera must have the village in the middle: ${Str.inspect(first)}")?
+
+	pick_house!(game, first)?
+	shoot!("pick")?
+	click!(game, sky)?
+	Village.require(selected(texts!(game)?) == [], "A click on empty space must select nothing")?
 
 	move!(game, { ..rest, held: ["Right"], tap: ["Right"] })?
 	move!(game, { ..rest, held: ["Right"], at: { x: 962, y: 344 } })?
@@ -123,6 +147,8 @@ drive! = |game, out| {
 	Village.require((ratio - 0.59049).abs() < 0.001 and is_near(along(orbited, at), unit(gone)), "The wheel must go toward the point under the pointer: ${Str.inspect(zoomed)}")?
 	shoot!("zoom")?
 
+	Village.require(selected(texts!(game)?) == [], "A drag of the camera must select nothing")?
+
 	# The filter brings HouseB to the first row of the Tree.
 	click!(game, { x: 100, y: 155 })?
 	Village.step!(game, { text: "HouseB" })?
@@ -145,6 +171,36 @@ drive! = |game, out| {
 	Village.step!(game, {})?
 	Village.require(!texts!(game)?.contains("Unsaved") and camera!(game)? == framed, "An edit and its undo must leave the camera")
 }
+
+# HouseA is one click deep and its Prefab two. The first row of the Tree is far
+# from both, so they show there only after the Tree scrolls.
+pick_house! : Village.Game, Camera => Try({}, _)
+pick_house! = |game, camera| {
+	wall = seen(camera, house_a.wall)
+	is_named = |texts, name| texts.keep_if(|text| text == name).len() == 2
+	Village.require(!texts!(game)?.contains("HouseA"), "The row of HouseA must be out of view before the click")?
+	click!(game, wall)?
+	outer = texts!(game)?
+	Village.require(selected(outer) == [house_a.id] and is_named(outer, "HouseA"), "A click on the wall must select HouseA and show its row: ${Str.inspect(selected(outer))}")?
+	for _ in 0..<2 {
+		click!(game, wall)?
+		Village.require(selected(texts!(game)?) == [house_a.source], "Another click there must select the Prefab in HouseA and stop: ${Str.inspect(selected(texts!(game)?))}")?
+	}
+	Ok({})
+}
+
+pick_light! : Village.Game, Path => Try({}, _)
+pick_light! = |game, out| {
+	wait_open!(game, { prefab: "house_a", left: 200 })?
+	click!(game, seen(camera!(game)?, lamp.pos))?
+	texts = texts!(game)?
+	_ = Village.screenshot!(game, out.join("light.png"))?
+	Village.require(selected(texts) == [lamp.id] and texts.contains("Lamp 1"), "A click on the mark of a Light must select it: ${Str.inspect(selected(texts))}")
+}
+
+# The ids in the Properties card, which has one for the selected node.
+selected : List(Str) -> List(Str)
+selected = |texts| texts.keep_if(|text| text.starts_with("[0x"))
 
 rest : Hand
 rest = { at: middle, held: [], tap: [], wheel: 0, keys: [] }
@@ -189,16 +245,16 @@ press! = |game, key| {
 	move!(game, rest)
 }
 
-wait_open! : Village.Game, U64 => Try({}, _)
-wait_open! = |game, left| {
+wait_open! : Village.Game, { prefab : Str, left : U64 } => Try({}, _)
+wait_open! = |game, { prefab, left }| {
 	texts = texts!(game)?
-	if texts.contains("PREFAB/VILLAGE") {
+	if texts.contains("PREFAB/${prefab.with_ascii_uppercased()}") {
 		Village.step!(game, { count: 2 })
 	} else if left == 0 {
-		Err(CheckFailed("The Editor did not open the village: ${Str.join_with(texts.take_first(20), " | ")}"))
+		Err(CheckFailed("The Editor did not open ${prefab}: ${Str.join_with(texts.take_first(20), " | ")}"))
 	} else {
 		Village.step!(game, { count: 2 })?
-		wait_open!(game, left - 1)
+		wait_open!(game, { prefab, left: left - 1 })
 	}
 }
 

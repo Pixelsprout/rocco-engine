@@ -40,7 +40,6 @@ platform/Key.roc: positional-arguments: *
 packages/camera/Camera.roc: positional-arguments: project
 packages/camera/Camera.roc: positional-arguments: unproject
 packages/camera/Camera.roc: unused-member: default_fov_y
-packages/camera/Camera.roc: unused-member: project_with
 packages/camera/Camera.roc: unused-member: unproject_with
 packages/controller/Controller.roc: positional-arguments: is_wedged
 packages/controller/Controller.roc: positional-arguments: step

@@ -1,5 +1,6 @@
 import Bar
 import FreeCamera
+import Marks
 import Nodes
 import PanelId
 import Placement
@@ -46,7 +47,8 @@ Panes := [].{
 
 	## What the person has picked in the app's own controls. `framed` is the node
 	## that the camera shows since the last framing, until the camera moves.
-	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, framed : [NoNode, Framed(Editor.Path)] }
+	## `marks` are the kinds of nodes that have a mark in the Scene.
+	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, marks : List(Marks.Kind), framed : [NoNode, Framed(Editor.Path)] }
 
 	## The state of the widgets. `focus` moves along the menu titles, the filter
 	## of the Tree, the Tree and the fields of the Properties card, `name` first,
@@ -80,12 +82,14 @@ Panes := [].{
 	## The names of the edits that Undo and Redo would change.
 	History : { undo : [Nothing, Edit(Str)], redo : [Nothing, Edit(Str)] }
 
-	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), Frame(Framing), OpenSource(Str), ReturnToRoot]
+	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
 
 	start : Controls
 	start = {
 		mode: Select,
 		axes: Local,
+		# A Prefab can keep its data in many Markers at one place.
+		marks: [Light, Speaker],
 		framed: NoNode,
 	}
 
@@ -199,6 +203,16 @@ Panes := [].{
 		}
 	}
 
+	## Scrolls the Tree to the selected row, after a click in the Scene.
+	reveal : Widgets, Context -> Widgets
+	reveal = |widgets, context| {
+		{ rows, selected } = tree_rows(context)
+		match selected {
+			Selected(id) => { ..widgets, tree: widgets.tree.reveal({ rows, id }) }
+			NoSelection => widgets
+		}
+	}
+
 	## The actions of the app's own controls. Tree, Properties and Placement
 	## read their clicks from the same events.
 	actions : Context, List(Widget.Event) -> List(Action)
@@ -253,9 +267,10 @@ Panes := [].{
 		Node({ node, .. }) => PropertiesCard.edits(node, { mode: context.controls.mode, axes: context.controls.axes, events })
 	}
 
-	## `over` floats over the bar, such as a question.
-	view : Context, { widgets : Widgets, icons : U32, window : ScenePane.Window, over : List(Ui.Node) } -> List(Element)
-	view = |context, { widgets, icons, window, over }| {
+	## `marks` float over the Scene and under each card. `over` floats over the bar,
+	## such as a question.
+	view : Context, { widgets : Widgets, icons : U32, window : ScenePane.Window, marks : List(Ui.Node), over : List(Ui.Node) } -> List(Element)
+	view = |context, { widgets, icons, window, marks, over }| {
 		ui = theme_of(context).ui
 		scenes = widgets.scene_split.view({
 			first: scene_pane(context, { widgets, icons, window }),
@@ -272,23 +287,27 @@ Panes := [].{
 				width: Ui.grow,
 				height: Ui.grow,
 			},
-			[
-				Panel({ ..Ui.default_panel, height: Fixed(Bar.height) }, []),
-				Panel(
-					{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow },
-					[
-						widgets.split.view({
-							first: tree_pane(context, { widgets, window }),
-							second: scenes,
-							size: window.width,
-							buttons: widgets.buttons,
-							theme: ui,
-						}),
-					],
-				),
-				# The last floating Panel is on top, so an open menu covers the Panes.
-				menu_bar(context, { widgets, icons, width: window.width }),
-			].concat(over),
+			List.join([
+				marks,
+				[
+					Panel({ ..Ui.default_panel, height: Fixed(Bar.height) }, []),
+					Panel(
+						{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow },
+						[
+							widgets.split.view({
+								first: tree_pane(context, { widgets, window }),
+								second: scenes,
+								size: window.width,
+								buttons: widgets.buttons,
+								theme: ui,
+							}),
+						],
+					),
+					# The last floating Panel is on top, so an open menu covers the Panes.
+					menu_bar(context, { widgets, icons, width: window.width }),
+				],
+				over,
+			]),
 		)
 		[root.build({ panel: |config, children| Panel(config, children), text: |text| Text(text) })]
 	}
@@ -369,12 +388,20 @@ modes = [
 	{ id: PanelId.modes.scale, mode: Scale, key: R, icon: 120 },
 ]
 
+mark_switches : List({ id : U64, kind : Marks.Kind, label : Str })
+mark_switches = [
+	{ id: PanelId.marks.light, kind: Light, label: "Light marks" },
+	{ id: PanelId.marks.speaker, kind: Speaker, label: "Speaker marks" },
+	{ id: PanelId.marks.marker, kind: Marker, label: "Marker marks" },
+]
+
 bindings : Panes.Context -> List({ id : U64, action : Panes.Action })
 bindings = |context| {
 	other = if (context.controls.axes == Local) World else Local
 	List.join([
 		modes.map(|{ id, mode, .. }| { id, action: PickMode(mode) }),
 		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.frame, action: Frame(next_framing(context)) }],
+		mark_switches.map(|{ id, kind, .. }| { id, action: SwitchMarks(kind) }),
 		match context.document {
 			Source(_) => [{ id: PanelId.source_back, action: ReturnToRoot }, { id: PanelId.menu_back, action: ReturnToRoot }]
 			Root => List.join([
@@ -450,7 +477,10 @@ menus = |context| {
 				match context.document {
 					Source(_) => []
 					Root if context.stage != Shows => []
-					Root => context.placement.grids.map(|{ id, title, state }| { id, label: title, mark: if (state == Highlighted) Marked else NoMark })
+					Root => List.join([
+						context.placement.grids.map(|{ id, title, state }| { id, label: title, mark: if (state == Highlighted) Marked else NoMark }),
+						mark_switches.map(|{ id, kind, label }| { id, label, mark: if (context.controls.marks.contains(kind)) Marked else NoMark }),
+					])
 				},
 				[Bar.theme_item(theme_of(context))],
 			]),
