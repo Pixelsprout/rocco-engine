@@ -18,6 +18,7 @@ PrePush := [].{
 		\\
 		\\  - No CI workflow names spikes/.
 		\\  - No changed file under docs/evidence/ is over 1 MiB.
+		\\  - No Odin test but test_temp_dir calls os.make_directory_temp.
 		\\  - When an .odin file changed, odin check passes on each Odin package
 		\\    for each CI target.
 		\\  - On macOS, when the engine, the platform or an archive input changed,
@@ -97,6 +98,7 @@ check! = |options| {
 	changed = changed_files!(options.changes)?
 	check_spikes!()?
 	check_evidence!(changed)?
+	check_test_folders!()?
 	os = match System.target!().os() {
 		MacOS(_) => MacOS
 		Linux(_) | Windows(_) => Other
@@ -222,6 +224,37 @@ check_evidence! = |changed| {
 	} else {
 		Err(Refused(["these evidence files are over 1 MiB: ${Str.join_with($too_big, " ")}", "upload them as a release asset and link them. See docs/evidence/README.md."]))
 	}
+}
+
+test_folder_helper = "engine/mesh_load_test.odin"
+
+# Every Odin test starts with the same random seed, so two tests that run at
+# once can get one name. Windows then refuses the second folder.
+check_test_folders! : () => Try({}, _)
+check_test_folders! = || {
+	var $found = []
+	for file in lines_of(read_git!(["ls-files", "*_test.odin"])?) {
+		path = Path.utf8(file)
+		if path.is_file!() ?? False {
+			$found = List.join([$found, shared_folder_lines({ file, text: path.read_utf8!()? })])
+		}
+	}
+	if $found.is_empty() {
+		Ok({})
+	} else {
+		for line in $found {
+			Stderr.line!(line)?
+		}
+		Err(Refused(["a test calls os.make_directory_temp. Use test_temp_dir from ${test_folder_helper}, which gives each test its own folder."]))
+	}
+}
+
+# The helper's file has the one call that is right.
+shared_folder_lines : { file : Str, text : Str } -> List(Str)
+shared_folder_lines = |{ file, text }| {
+	calls = Text.lines(text).map_with_index(|line, index| { line, number: index + 1 }).keep_if(|{ line, .. }| line.contains("make_directory_temp("))
+	extra = if (file == test_folder_helper) calls.drop_first(1) else calls
+	extra.map(|{ line, number }| "${file}:${number.to_str()}:${line}")
 }
 
 checks_for : { changed : List(Str), os : [MacOS, Other] } -> List(Check)
@@ -361,6 +394,13 @@ expect {
 		\\  run: roc examples/pong/main.roc
 		\\  # spikes/ never run here
 	spike_lines({ file: ".github/workflows/ci.yml", text }) == [".github/workflows/ci.yml:2:  run: roc spikes/canopy/main.roc", ".github/workflows/ci.yml:4:  # spikes/ never run here"]
+}
+
+## A test may not make its own temporary folder. The helper has one call.
+expect {
+	call = "	dir, err := os.make_directory_temp(\"\", pattern, context.temp_allocator)"
+	lines = |file, text| shared_folder_lines({ file, text })
+	(lines("engine/a_test.odin", "x\n${call}"), lines(test_folder_helper, call), lines(test_folder_helper, "${call}\n${call}").len()) == (["engine/a_test.odin:2:${call}"], [], 1)
 }
 
 ## Each check runs only when a file it covers changed.

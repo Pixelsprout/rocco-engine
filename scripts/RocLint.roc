@@ -9,10 +9,12 @@ RocLint := [].{
 	usage =
 		\\usage: roc scripts/tools.roc roc-lint [<folder>]
 		\\
-		\\Checks the .roc files that git lists for four rules that a reviewer
+		\\Checks the .roc files that git lists for five rules that a reviewer
 		\\would otherwise find by eye. It prints each finding as
 		\\<path>:<line>: <rule>: <text>.
 		\\
+		\\  path-text-split       a split of path.display(), because Windows writes a
+		\\                        path with backslashes. Use filename or parent
 		\\  positional-arguments  a top-level annotation with 3 or more positional
 		\\                        arguments (roc-style.md, Name what travels together)
 		\\  static-str-call       a call such as Str.trim(line) on a value
@@ -60,7 +62,7 @@ RocLint := [].{
 
 Source : { path : Str, text : Str }
 
-Rule : [PositionalArguments, StaticStrCall, TicketInComment, UnusedMember, StaleAllow]
+Rule : [PathTextSplit, PositionalArguments, StaticStrCall, TicketInComment, UnusedMember, StaleAllow]
 
 # subject is what an allow line names: a function, a Str call such as
 # "Str.trim", a reference or a member.
@@ -91,6 +93,7 @@ finding_line = |{ path, line, rule, text, .. }| "${path}:${line.to_str()}: ${rul
 
 rule_name : Rule -> Str
 rule_name = |rule| match rule {
+	PathTextSplit => "path-text-split"
 	PositionalArguments => "positional-arguments"
 	StaticStrCall => "static-str-call"
 	TicketInComment => "ticket-in-comment"
@@ -129,6 +132,7 @@ lint = |sources| {
 	files.join_map(
 		|file|
 			List.join([
+				path_text_splits(file),
 				positional_arguments(file),
 				static_str_calls(file),
 				ticket_references(file),
@@ -250,6 +254,18 @@ split_comment = |bytes| {
 	}
 	{ code: $code, comment: NoComment }
 }
+
+path_text_splits : ScannedFile -> List(Finding)
+path_text_splits = |file|
+	file
+		.lines
+		.keep_if(|line| line.code.contains(".display().split_"))
+		.map(
+			|line| {
+				text = "The text of a path has backslashes on Windows. Use Path.filename or Path.parent."
+				{ path: file.path, line: line.number, rule: PathTextSplit, subject: "display", text }
+			},
+		)
 
 positional_arguments : ScannedFile -> List(Finding)
 positional_arguments = |file| {
@@ -722,6 +738,15 @@ expect {
 		{ path: "tool/main.roc", text: tool },
 	]
 	lint(sources) == []
+}
+
+## A split of a path's text is a finding. A split of other text and a path's file name are not.
+expect {
+	text =
+		\\a = path.display().split_on("/").last()
+		\\b = path.filename().map_ok(Path.display)
+		\\c = name.split_on("/")
+	lint([{ path: "A.roc", text }]).map(|finding| "${finding.line.to_str()}: ${rule_name(finding.rule)}") == ["1: path-text-split"]
 }
 
 ## A member that only a same-named module in another folder names is a finding.
