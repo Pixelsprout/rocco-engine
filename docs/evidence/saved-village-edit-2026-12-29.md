@@ -36,8 +36,10 @@ Both use the saved placement.
 
 ### What does not move
 
-The two wall lanterns with their lights, the ivy, the barrels and the crates beside HouseA belong to `prefab/village_static`, not to the HouseA Group.
-They stay in place, so a lantern can float in front of a moved wall or sink into it.
+The barrels and the crates beside HouseA belong to `prefab/village_static`, not to the HouseA Group. They stay in place.
+
+In this run the two wall lanterns with their lights and the ivy stayed too.
+They are now in `prefab/house_a` and move with the house. `saved_edit.roc` checks it.
 
 ## Machine and commit
 
