@@ -1008,6 +1008,11 @@ The Paths of the nodes that the person picked in the Editor. The next edit acts
 on them. The person picks one at a time.
 _Avoid_: focus (the Panel with the keys), active node, target
 
+**Mark**:
+A small disc over the Scene pane at the place of a Light, a Speaker or a Marker,
+which draw nothing. A click on it selects as a click on a Draw does.
+_Avoid_: icon, billboard, gizmo, sprite, marker (the Prefab node)
+
 **Edit mode**:
 Which edits the Editor offers for the selected node: `Select`, `Move`,
 `Rotate` or `Scale`. `Select` offers none.

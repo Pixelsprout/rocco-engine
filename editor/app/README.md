@@ -56,11 +56,27 @@ matches.
 | Down, in the filter | Go to the Tree and select the next node |
 | Escape, in the filter | Clear the filter, then go back to the Tree |
 
+You can also click a node in the Scene pane. The first click selects the outermost
+node, so a wall of HouseA selects **HouseA**. Another click at the same spot goes one
+level deeper, to the nested house, and stops there. To select what is inside it, open
+that Prefab. A click on empty space selects nothing. The Tree scrolls to the selected
+row, but a filter that hides the row keeps it hidden. A Scatter takes no click in the
+Scene, so select it in the Tree. A click moves less than 4 pixels, and a drag selects
+nothing.
+
+A Light, a Speaker and a Marker draw nothing, so each has a mark: a small disc with
+the letter **L**, **S** or **M**. A mark shows through walls, and it takes the click
+before the Draws under it. Selecting by a mark follows the same levels, so the mark of
+a lamp in HouseA selects HouseA first. The **View** menu has a switch for each kind:
+**Light marks**, **Speaker marks** and **Marker marks**. Marker marks start off,
+because the village keeps its data in 93 Markers at one point.
+
 Hold the right mouse button in the Scene pane to look around, and add the keys to
 fly. The other drags and keys work with the pointer in the Scene pane too:
 
 | Control | What it does |
 | --- | --- |
+| Click | Select a node, then go one level deeper |
 | Right drag | Look around |
 | W, A, S, D with the right button down | Fly forward, left, back and right |
 | Q, E with the right button down | Fly down and up |
@@ -104,7 +120,7 @@ is.
    button has the kind of the selected node, such as **Frame Light**.
 6. Select another node to see HouseA without its outline. Its edits stay in
    the preview. A Light, a Collider, a Speaker or a Marker has no outline, and its
-   axis lines show where it is. Tab moves the keys from the Tree to the card.
+   axis lines show where it is. The mark of a selected node has the accent colour. Tab moves the keys from the Tree to the card.
 7. Select HouseA and click **Open source Prefab** to inspect the original
    `prefab/house_a` by itself. The **Prefab** menu opens each Prefab that the
    village uses with no selection. The windows belong to the village.
@@ -447,10 +463,10 @@ Start the Editor on a new copy, as for the save check.
    HouseA. Undo once: the mark says **Unsaved**. Save again: the file has
    `"pos": [0.5, 0, 0]`.
 
-To check the camera of the Scene pane, run
+To check the clicks and the camera of the Scene pane, run
 `roc examples/village/checks/scene_pane.roc /tmp/scene-pane` after you build the
-Editor. It flies, orbits, pans, zooms and frames HouseB, and writes a screenshot
-of each view.
+Editor. It selects HouseA, the Prefab in it, nothing and a Light by its mark. Then it
+flies, orbits, pans, zooms and frames HouseB. It writes a screenshot of each view.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

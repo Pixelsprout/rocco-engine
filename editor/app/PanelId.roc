@@ -46,6 +46,10 @@ PanelId := [].{
 	theme : U64
 	theme = 32
 
+	## The switches of the View menu for the marks of each kind.
+	marks : { light : U64, speaker : U64, marker : U64 }
+	marks = { light: 33, speaker: 34, marker: 35 }
+
 	tree : U64
 	tree = 60
 
@@ -156,6 +160,9 @@ expect {
 		PanelId.over_scene.capsule,
 		PanelId.over_scene.side,
 		PanelId.theme,
+		PanelId.marks.light,
+		PanelId.marks.speaker,
+		PanelId.marks.marker,
 		PanelId.tree,
 		PanelId.tree_thumb,
 		PanelId.tree_tab,

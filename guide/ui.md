@@ -403,7 +403,9 @@ label, a depth, the colour of a mark and a detail, and you keep the selected
 id. `update` says which row the person picked, with a click or with Up and
 Down. A row with the id 0 takes no click. The tree draws only the rows that
 show, so a tree of thousands of rows is as fast to draw as a short one. Build the
-rows once and keep them in your Model if they rarely change.
+rows once and keep them in your Model if they rarely change. If something else
+than the tree picks a row, such as a click in the Scene, call `reveal` to scroll to
+it.
 
 The list fills the Panel that you put it in. Put `scrollbar` beside it if you
 want one. The example's card holds a tree, icon tools, tabs and value fields:

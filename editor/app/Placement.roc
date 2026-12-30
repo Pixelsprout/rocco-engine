@@ -8,6 +8,11 @@ import pf.Vocabulary exposing [DebugLine, Node]
 import ui.Widget
 
 Placement :: { spacing : F32 }.{
+
+	## The id of the ball that shows where Snap puts the node.
+	ball : U64
+	ball = 3
+
 	init : {} -> Editor.Output(Placement, {})
 	init = |_| { model: { spacing: 1.0 }, commands: [] }
 
@@ -73,7 +78,7 @@ target = |pos, spacing| {
 marker : Editor.Theme, Vec3.Vec3 -> Node
 marker = |theme, pos| Draw({
 	..ScenePane.flat(theme.ui.accent),
-	id: 3,
+	id: Placement.ball,
 	pos,
 	mesh: Mesh.primitive(Sphere),
 	scale: Vec3.scale(Vec3.one, 0.42),

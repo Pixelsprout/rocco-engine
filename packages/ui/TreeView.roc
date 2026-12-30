@@ -57,11 +57,20 @@ TreeView :: { id : U64, scroll : Scroll, repeat : KeyRepeat }.{
 		match picked {
 			Ok(index) => {
 				id = rows.get(index).map_ok(|row| row.id) ?? crash "TreeView.update: the picked row is in the rows"
-				shown = scroll.reveal({ top: index.to_f32() * pitch, height: row_height })
+				shown = at_row(scroll, index)
 				{ ..still, tree: { ..tree, scroll: shown, repeat }, selection: if (picked == start) clicked else Selected(id) }
 			}
 			Err(NotFound) => still
 		}
+	}
+
+	## Scrolls just far enough to show the row `id`, for a row that something else
+	## than the tree picked. A row that shows already, or that is not in `rows`,
+	## moves nothing.
+	reveal : TreeView, { rows : List(Row), id : U64 } -> TreeView
+	reveal = |tree, { rows, id }| match rows.find_first_index(|row| row.id == id) {
+		Ok(index) => { ..tree, scroll: at_row(tree.scroll, index) }
+		Err(NotFound) => tree
 	}
 
 	## The list fills its parent on both axes, so put it in a Panel with a size.
@@ -119,6 +128,9 @@ gap = 2.0
 
 pitch : F32
 pitch = 36.0
+
+at_row : Scroll, U64 -> Scroll
+at_row = |scroll, index| scroll.reveal({ top: index.to_f32() * pitch, height: row_height })
 
 is_pickable : TreeView.Row -> Bool
 is_pickable = |row| row.id != 0
@@ -319,4 +331,12 @@ expect {
 	# A row 248 wide with an indent of 46, a square of 8, two gaps of 10 and a pad of 10.
 	room = 164.0 - width(code, { str: "Draw", size: Small })
 	drawn(start, rows).labels == [label] and cut.ends_with("...") and width(text, { str: cut, size: Body }) <= room and width(text, { str: cut, size: Body }) > room - 20.0
+}
+
+## reveal scrolls the least that shows a row. It moves nothing for a row that shows, or that the list does not have.
+expect {
+	at_top = send(start, { rows: long, input: Seam.input, events: [] })
+	labels = |state, id| drawn({ ..state, tree: state.tree.reveal({ rows: long, id }) }, long).labels
+	far = labels(at_top, 100)
+	(far.first(), far.contains("Row 100")) == (Ok("Row 90"), True) and [5, 9999].map(|id| labels(at_top, id)) == [labels(at_top, 1), labels(at_top, 1)]
 }
