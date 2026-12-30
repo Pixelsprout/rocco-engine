@@ -58,6 +58,14 @@ Hands := [].{
 		Village.step!(game, {})
 	}
 
+	## Fails if the Editor sent the host a Change for a node that the file does not have.
+	## After a save that failed, one such line is right.
+	knows_each_path! : Path => Try({}, _)
+	knows_each_path! = |log| {
+		wrong = log.read_utf8!()?.split_on("\n").keep_if(|line| line.contains("a Change names a Path"))
+		Village.require(wrong.is_empty(), "${log.display()} must have no such line: ${Str.join_with(wrong.take_first(3), "; ")}")
+	}
+
 	## Waits until the menu bar says "Saved".
 	wait_saved! : Village.Game, U64 => Try({}, _)
 	wait_saved! = |game, left| {
@@ -127,6 +135,82 @@ Hands := [].{
 	## Each text on the screen, in order.
 	texts! : Village.Game => Try(List(Str), _)
 	texts! = |game| Ok(strings(Village.scene!(game)?.get("ui")?))
+
+	tree_filter : At
+	tree_filter = { x: 100, y: 155 }
+
+	## A row of the Tree, from the top.
+	row : F64 -> At
+	row = |index| { x: 100, y: 188 + index * 36 }
+
+	## The first +0.5 of the Properties card with the Move mode.
+	plus_x : At
+	plus_x = { x: 1183, y: 228 }
+
+	## Selects the first node with this name in the Tree.
+	find_node! : Village.Game, Str => Try({}, _)
+	find_node! = |game, name| {
+		type_in!(game, { field: tree_filter, text: name })?
+		click!(game, row(0))?
+		move!(game, rest)
+	}
+
+	## Puts a text in a field in place of the old one.
+	type_in! : Village.Game, { field : At, text : Str } => Try({}, _)
+	type_in! = |game, { field, text: typed }| {
+		click!(game, field)?
+		with_command!(game, "A")?
+		Village.step!(game, { text: typed })?
+		Village.step!(game, {})
+	}
+
+	## Saves and waits for the file.
+	save! : Village.Game => Try({}, _)
+	save! = |game| {
+		Village.step!(game, { held: ["LeftSuper"], tap: ["S"] })?
+		wait_saved!(game, 200)
+	}
+
+	## One of the two is the shortcut of this system.
+	with_command! : Village.Game, Str => Try({}, _)
+	with_command! = |game, key| {
+		Village.step!(game, { held: ["LeftControl"], tap: [key] })?
+		Village.step!(game, { held: ["LeftSuper"], tap: [key] })
+	}
+
+	## Fails if this text does not show now.
+	shows! : Village.Game, Str => Try({}, _)
+	shows! = |game, text| Village.require(texts!(game)?.contains(text), "The Editor must show \"${text}\"")
+
+	## Fails if an edit is left.
+	is_as_in_file! : Village.Game, Str => Try({}, _)
+	is_as_in_file! = |game, what| Village.require(!texts!(game)?.contains("Unsaved"), "The Editor must have no edit after ${what}")
+
+	## Waits until this text shows.
+	wait_text! : Village.Game, { text : Str, left : U64 } => Try({}, _)
+	wait_text! = |game, { text, left }| if texts!(game)?.contains(text) {
+		Ok({})
+	} else if left == 0 {
+		shows!(game, text)
+	} else {
+		Village.step!(game, {})?
+		wait_text!(game, { text, left: left - 1 })
+	}
+
+	## The ids of the top level of a Prefab file.
+	ids_of : Str -> Try(List(JsonValue), _)
+	ids_of = |text| Ok((JsonValue.parse(text)?.get("nodes")?).items()?.keep_oks(|node| node.get("id")))
+
+	## The lines between the first and the last lines that two files share.
+	changed : { before : Str, after : Str } -> { gone : List(Str), new : List(Str) }
+	changed = |{ before, after }| {
+		(old, new) = (before.split_on("\n"), after.split_on("\n"))
+		same = |a, b| a.map2(b, |x, y| x == y).find_first_index(|is_same| !is_same) ?? a.len().min(b.len())
+		head = same(old, new)
+		(old_rest, new_rest) = (old.drop_first(head), new.drop_first(head))
+		tail = same(old_rest.rev(), new_rest.rev())
+		{ gone: old_rest.drop_last(tail), new: new_rest.drop_last(tail) }
+	}
 }
 
 strings : JsonValue -> List(Str)
@@ -136,3 +220,6 @@ strings = |value| match value {
 	JsonValue.Object(members) => members.join_map(|member| strings(member.value))
 	_ => []
 }
+
+expect Hands.changed({ before: "a\nb\nc", after: "a\nx\ny\nc" }) == { gone: ["b"], new: ["x", "y"] }
+expect Hands.changed({ before: "a\nc", after: "a\nb\nc" }) == { gone: [], new: ["b"] }
