@@ -385,7 +385,13 @@ in_project = |model, { input, results, dt }| {
 	writes = session_commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
 	is_unsaved = edited.model.saves.view(root_prefab(edited.model).nodes).is_unsaved
 	has_failed = !Host.value_failures(input).is_empty() or !Host.restart_failures(input).is_empty() or (model.saves.is_waiting() and is_failed(edited.model.saves))
-	wish = if (around.leaving.is_busy()) NoWish else edited.wish
+	wish = if around.leaving.is_busy() {
+		NoWish
+	} else if input.close_asked {
+		Go(Desktop)
+	} else {
+		edited.wish
+	}
 	asked = match wish {
 		NoWish => question
 		Go(to) => Leaving.ask(if (is_unsaved) Unsaved else NothingUnsaved, to)
@@ -409,6 +415,7 @@ in_project = |model, { input, results, dt }| {
 	next = match way {
 		Stays => { model: stayed, commands: [] }
 		GoesTo(Launcher) => { model: stayed, commands: [Restart([])] }
+		GoesTo(Desktop) => { model: stayed, commands: [Quit] }
 		GoesTo(Prefab(name)) => open_root(stayed, name)
 	}
 	{ model: next.model, commands: List.join([pack_commands, edited.commands, writes, picture_commands, next.commands]) }
@@ -576,6 +583,7 @@ view = |model| {
 	}
 	{
 		..Scene.empty,
+		holds_close: context.saves.is_unsaved,
 		small_scenes: small_scenes(model),
 		camera: ScenePane.frame(base, { window: model.window, left, bottom }),
 		environment: {
@@ -1678,6 +1686,40 @@ expect {
 		\\Fails: ([], True, True)
 }
 
+# The person tries to close the window while the Scene holds it.
+close : Model -> { model : Model, commands : List(Command) }
+close = |model| send(model, { ..still, close_asked: True })
+
+## Only an unsaved edit holds the window. A close then asks, and a second one changes nothing. Save closes after the write, and a failed save stays and says why.
+expect {
+	edited = click(tap(click(at_home, "HouseA")?, [move_mode]), "+0.5")?
+	asked = close(edited)
+	answer = |id| tap_with(asked.model, { input: press, over: [id] })
+	saving = answer(PanelId.leave.save)
+	saved = send(saving.model, answered(still, Saved))
+	failed = send(saving.model, answered(still, Failed(WriteFailed("disk full"))))
+	stayed = answer(PanelId.leave.stay)
+	holds = |model| view(model).holds_close
+	actual =
+		\\Holds: ${Str.inspect([init({ ..config, args: [] }).model, at_home, edited, click(edited, "Open source Prefab")?, asked.model, saving.model, failed.model, saved.model].map(holds))}
+		\\Asks: ${Str.inspect((asked.commands, has_text(asked.model, "Save village?"), has_text(asked.model, "The window closes."), has_text(asked.model, "Save and close")))}
+		\\Twice: ${Str.inspect((close(asked.model).commands, view(close(asked.model).model) == view(asked.model)))}
+		\\Drops: ${Str.inspect(answer(PanelId.leave.drop).commands)}
+		\\Saves: ${Str.inspect((saving.commands == saves_of([{ id: 11, pos: moved_a }]), saved.commands))}
+		\\Fails: ${Str.inspect((failed.commands, has_text(failed.model, "Not saved. disk full"), has_text(failed.model, "Unsaved")))}
+		\\Stays: ${Str.inspect((stayed.commands, has_text(stayed.model, "Save village?"), has_text(stayed.model, "Unsaved")))}
+		\\Nothing unsaved: ${Str.inspect(close(at_home).commands)}
+	actual ==
+		\\Holds: [False, False, True, True, True, True, True, False]
+		\\Asks: ([], True, True, True)
+		\\Twice: ([], True)
+		\\Drops: [Quit]
+		\\Saves: (True, [Quit])
+		\\Fails: ([], True, True)
+		\\Stays: ([], False, True)
+		\\Nothing unsaved: [Quit]
+}
+
 # Two clicks on a cell of the Assets Pane.
 open_asset : Model, Str -> Try({ model : Model, commands : List(Command) }, [NotFound])
 open_asset = |model, name| {
@@ -2233,7 +2275,7 @@ of_each_kind = {
 each_kind_open : Model
 each_kind_open = loaded(init(config).model, "prefab 1", of_each_kind)
 
-## A node of each kind moves from the card, shows at its new place, and saves its position alone. An undo takes the move back. HouseA is at x 4 and each node at x 1 in it.
+## A node of each kind moves from the card, shows at its new place, and saves its position alone. The edit holds the window, and an undo takes it back. HouseA is at x 4 and each node at x 1 in it.
 expect {
 	place = |change| match change {
 		Replace(_, Group(_, [Draw({ pos, .. })])) => pos.x
@@ -2256,10 +2298,11 @@ expect {
 				places: village_changes(view(moved)).map(place),
 				is_saved: sent == saves_of([{ id, pos: { x: 1.5, y: 0.0, z: 0.0 } }]),
 				is_undone: view(send(moved, undo_keys).model) == view(selected),
+				holds_close: view(moved).holds_close,
 			})
 		},
 	)
-	row = |name, { has_scale, places }| Ok({ name, card: True, has_scale, places, is_saved: True, is_undone: True })
+	row = |name, { has_scale, places }| Ok({ name, card: True, has_scale, places, is_saved: True, is_undone: True, holds_close: True })
 	rows == [
 		row("Barrel", { has_scale: True, places: [5.5] }),
 		row("Lamp", { has_scale: False, places: [5.5] }),

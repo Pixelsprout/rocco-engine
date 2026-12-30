@@ -37,6 +37,10 @@ State :: struct {
 	mode:              Run_Mode,
 	// Set by Quit. It ends a Headless run. A windowed run asks sokol to quit.
 	quit:              bool,
+	// A close that the game holds. The next step takes it.
+	close_asked:       bool,
+	// A close that the game did not hold. A later Scene cannot stop it.
+	closing:           bool,
 	spans:             Span_Sink,
 	capture:           Capture_Sink,
 	bridge:            Bridge,
@@ -82,6 +86,7 @@ app_run :: proc(calls: Game_Calls) -> (err: mem.Allocator_Error) {
 		return
 	}
 
+	when ODIN_OS == .Darwin { platform_watch_app_quit() }
 	sapp.run(app_desc(g_state.launch, g_state.mode, g_state.mem.perm_allocator))
 	// Windows and Linux come back here once sokol has destroyed the window.
 	when ODIN_OS != .Freestanding {
@@ -237,6 +242,8 @@ frame_cb :: proc "c" () {
 			put_clipboard = clipboard_put,
 		},
 	)
+	// Only a browser reads this. It must know before the close whether to ask.
+	sapp.html5_ask_leave_site(g_state.seam.curr.holds_close)
 }
 
 // On the web, sokol calls this when the run quits and then stops the frame
@@ -310,6 +317,10 @@ event_cb :: proc "c" (event: ^sapp.Event) {
 		if !g_state.bridge.on || bridge_devices_on(&g_state.bridge) {
 			clipboard_read(&g_state.input)
 		}
+		return
+	}
+	if event.type == .QUIT_REQUESTED {
+		if host_close(&g_state) { sapp.cancel_quit() }
 		return
 	}
 	input_on_event(&g_state.input, event)

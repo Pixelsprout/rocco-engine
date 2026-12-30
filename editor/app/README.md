@@ -135,6 +135,12 @@ A project opens with its last Prefab, or with only the Assets Pane filled if it
 has none yet. **Back to the launcher** in the **Project** menu closes the project. If
 the Prefab has unsaved edits, the Editor first asks if it should save them.
 
+The Editor asks the same when you close its window or choose Quit in the Dock of
+macOS. **Save and close** closes only after the save worked. If the save fails, the
+window stays open and the menu bar says why. A name or a number that you still type
+is not an edit yet, so it does not hold the window. With nothing unsaved, the window
+closes at once.
+
 **Open project** has a form with **Choose folder...**, which opens the folder
 dialog of the system. The project that you choose there opens at once. If the
 folder is not a project, the form says so. If you cancel the dialog, the form

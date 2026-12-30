@@ -1,6 +1,6 @@
 # 0080: A Scene field lets a game hold a window close
 
-Status: accepted, 2026-12-30. Grilled for t002181a. Not built yet.
+Status: accepted, 2026-12-30. Built for t002181a.
 
 ## Context
 
@@ -21,6 +21,11 @@ the window. A game cannot see a close, and the host closes at once.
 - On the web, the host turns on the browser's own "Leave site?" question. The
   game gets no report.
 - `Quit`, `Restart` and the Bridge's `quit` never wait for the game.
+- The field is `Scene.holds_close` and the report is `Input.close_asked`.
+- The Bridge has a `close` op that does what the person does, also in a Headless
+  run. Its reply says if the game holds the close.
+- In a Bridge run with devices off, a close by the person ends the run. No step
+  gets the real devices, so the game could not answer.
 
 ## Considered options
 

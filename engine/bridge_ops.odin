@@ -25,8 +25,9 @@ import "core:strings"
 // 17: commands gained MakeProject.
 // 18: the scene reply gained small_scenes, the image SmallScene and drawn.
 // 19: step takes choice, and commands gained ChooseFolder.
-// 20: SavePrefab has edits, and each one names a node of any kind.
-BRIDGE_PROTOCOL :: 20
+// 20: the close op, and the scene reply gained holds_close.
+// 21: SavePrefab has edits, and each one names a node of any kind.
+BRIDGE_PROTOCOL :: 21
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -43,6 +44,7 @@ BRIDGE_OPS := [?]Bridge_Op_Entry {
 	{"screenshot", bridge_op_screenshot},
 	{"tell", bridge_op_tell},
 	{"inject", bridge_op_inject},
+	{"close", bridge_op_close},
 	{"ask", bridge_op_not_yet},
 	{"listen", bridge_op_not_yet},
 }
@@ -338,6 +340,23 @@ bridge_op_inject :: proc(s: ^State, request: json.Object, reply: ^strings.Builde
 	}
 	bridge_reply_field(reply, "events", len(events))
 	return .Read, ""
+}
+
+// Closes the window as the person does, also in a Headless run. held is false
+// when the game does not hold the close, and the run then ends as after quit.
+bridge_op_close :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	when ODIN_OS == .Freestanding {
+		return .Read, "a web page has no window to close"
+	} else {
+		held := host_can_hold_close(s)
+		bridge_reply_field(reply, "held", held)
+		if held {
+			s.close_asked = true
+			return .Read, ""
+		}
+		s.bridge.quit = true
+		return .Stop, ""
+	}
 }
 
 bridge_op_not_yet :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {

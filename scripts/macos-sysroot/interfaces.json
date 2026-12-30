@@ -1038,6 +1038,23 @@
           ]
         },
         {
+          "name": "_class_addMethod",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/documentation/objectivec/class_addmethod(_:_:_:_:)",
+              "data_url": "https://developer.apple.com/tutorials/data/documentation/objectivec/class_addmethod(_:_:_:_:).json",
+              "external_id": "c:@F@class_addMethod",
+              "title": "class_addMethod(_:_:_:_:)",
+              "documented_modules": [
+                "Objective-C Runtime"
+              ],
+              "evidence_kind": "exact_C_identifier",
+              "retrieved_at": "2026-12-30T02:14:14+00:00",
+              "response_sha256": "783aa26d07cd340dbd870b4ca82a028fd4ac622b02d1ac320743df4888027fe8"
+            }
+          ]
+        },
+        {
           "name": "_objc_alloc",
           "sources": [
             {

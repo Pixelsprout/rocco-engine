@@ -40,7 +40,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":20,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":21,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -146,7 +146,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":20,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":21,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -162,7 +162,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":20,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":21,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -377,7 +377,7 @@ host sends it on one line, and it is split into lines here:
    {"Light":{"Directional":{"dir":{"x":-0.4,"y":-0.8,"z":-0.45},"color":{"r":4,"g":4,"b":4},"shadow":false}}},
    {"Draw":{"id":0,"mesh":1,"pos":{"x":0,"y":-0.1,"z":0},"scale":{"x":6,"y":0.2,"z":6},"rot":{"x":0,"y":0,"z":0,"w":1},"scale_rot":{"x":0,"y":0,"z":0,"w":1},"tint":{"r":0.12,"g":0.25,"b":0.1},"glow":{"r":0,"g":0,"b":0},"casts_shadow":true,"pose":{"clip":0,"time":0,"fade_clip":0,"fade_time":0,"fade":0},"ground":{"feet":[]}}},
    {"Draw":{"id":1,"mesh":5,"pos":{"x":0,"y":0,"z":-0.62499994},"scale":{"x":1,"y":1,"z":1},"rot":{"x":0,"y":1,"z":0,"w":-4.3711392e-08},"scale_rot":{"x":0,"y":0,"z":0,"w":1},"tint":{"r":1,"g":1,"b":1},"glow":{"r":0,"g":0,"b":0},"casts_shadow":true,"pose":{"clip":0,"time":0,"fade_clip":0,"fade_time":0,"fade":0},"ground":{"feet":[]}}}],
-  "cursor":"Free",
+  "cursor":"Free","holds_close":false,
   "environment":{"sky":0,"sky_blend":{"to":0,"amount":0},"clear":{"r":0,"g":0,"b":0},"tone_map":"Aces","exposure":1,
    "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
   "shadow":{"distance":0,"normal_bias":0.05,"depth_bias":0,"distribution":0.5,"blend":0.1,"filter":"Pcf3"},
@@ -592,6 +592,23 @@ The host sends the reply, then exits with code 0. It does not answer the
 requests that come after `quit`. A [web run](#web-runs) ends the page's
 run instead, and the tab stays open.
 
+## close
+
+`close` closes the window as a person does with its close button. Use it to
+test a game that [holds a close](input.md#hold-a-close). It works with
+`devices` off and in a Headless run too:
+
+```
+{"op":"close"}
+{"ok":true,"held":true}
+```
+
+With `held` true, the Scene that shows has `holds_close`, so the run goes on
+and the next `step` gets `Input.close_asked`. With `held` false, the window
+closes at once, and the run ends as it does after `quit`.
+
+A web page has no window to close, so there the op gives an error.
+
 ## inject
 
 `inject` is a test op. It feeds events to the real devices, as the window
@@ -728,6 +745,10 @@ request, step by step:
   game reaches the system clipboard, because the person can press its keys.
   With `devices` off, the host does not read or write the system clipboard.
 
+- **The close button**: a close by the person reaches the game if the Scene
+  [holds it](input.md#hold-a-close). With `devices` off, the close button and
+  Quit in the Dock always end the run.
+
 While the run pauses, the real devices keep what happens. The next step
 takes the real taps and clicks, and the whole mouse movement of the pause.
 When the window loses focus, the real keys, pad buttons and mouse buttons
@@ -761,7 +782,8 @@ The real devices reach the game during those 600 steps.
    waits for the next Driver. If the Driver leaves while a `step` runs, the
    host runs the rest of the steps, and nobody gets the reply.
 6. The run ends on `quit`, on a `Quit` from the game or when you close the
-   window. The game exits with code 0.
+   window. A [`close`](#close) that the game does not hold ends it too. The
+   game exits with code 0.
 
 The host talks to one Driver at a time. A second Driver can connect, but
 the host answers it only after the first one has gone.
@@ -877,6 +899,7 @@ Two things differ from a native run:
 | `scene` | none | `steps`, `scene`, `results` |
 | `screenshot` | `path` | `path`, `physical`, `logical` |
 | `tell` | `port`, `msg` | `queued` |
+| `close` | none | `held` |
 | `inject` | `events` | `events` |
 | `quit` | none | none |
 
@@ -884,7 +907,7 @@ Two things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 20. |
+| `protocol` | The version of the requests and replies. Today it is 21. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -910,7 +933,7 @@ Two things differ from a native run:
 | `commands` | The Commands the game returned in the steps, in order, such as `{"Tell":{...}}` and `{"Log":"text"}`. |
 | `loaded` | The pack names whose `loaded` fired in the steps, in order. |
 | `alloc` | `step`, `allocs`, `deallocs`, `reallocs`, `live`, `step_us` and `view_us` of the last step. |
-| `scene` | The Scene of the last step: `camera`, `nodes`, `cursor`, `environment`, `ui` and `queries`. `nodes` mirrors the tree with local Poses. `environment` holds `sky`, `clear`, `tone_map`, `exposure`, `fog` and `bloom`. |
+| `scene` | The Scene of the last step: `camera`, `nodes`, `cursor`, `holds_close`, `environment`, `ui` and `queries`. `nodes` mirrors the tree with local Poses. `environment` holds `sky`, `clear`, `tone_map`, `exposure`, `fog` and `bloom`. |
 | `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over`, `corner` and `scroll`. |
 | `path` | The PNG file. The host writes it, from the game's folder. |
 | `physical` | `[width, height]` of the PNG, in pixels. |
@@ -918,6 +941,7 @@ Two things differ from a native run:
 | `port` | The name of a port, a string that is not empty. |
 | `msg` | The message, any string. The empty string is a message too. |
 | `queued` | The count of messages that wait on the port, this one included. |
+| `held` (close) | In the reply of `close`: `true` if the game holds the close, and `false` if the run ends. |
 | `events` | In `inject`: a list of event objects. In the reply: the count of events fed. |
 | `type` | In an event: `key_down`, `key_up`, `mouse_move`, `mouse_down` or `mouse_up`. |
 | `key` | In a key event: a Key name. |
@@ -944,6 +968,7 @@ Two things differ from a native run:
 |---|---|
 | `unknown op "<name>"` | The `op` is not one of the ops. |
 | `not yet` | The op is `ask` or `listen`. |
+| `a web page has no window to close` | The op is `close` in a web run. |
 | `the request is not JSON: <reason>` | The line is not JSON. |
 | `the request is not a JSON object` | The line is JSON, but not an object. |
 | `the request has no "op" string` | The object has no `op`, or it is not a string. |

@@ -129,6 +129,7 @@ view = |m| {
 		camera: Cam.look_at({ x: 0.0, y: 28.0, z: 22.0 }, { x: 0.0, y: 0.0, z: 0.0 }),
 		nodes: List.fold(m.orbs, drawn, |nodes, o| nodes.append(Light(Light.point(o.pos, orb_color, orb_range)))),
 		cursor: Free,
+		holds_close: False,
 		environment: Environment.default,
 		shadow: Shadow.default,
 		debug: Debug.off,
