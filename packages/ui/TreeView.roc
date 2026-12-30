@@ -190,7 +190,9 @@ TreeView :: { id : U64, scroll : Scroll, repeat : KeyRepeat, pull : Pull }.{
 		active = Button.themed(theme, Active)
 		drawn = rows.sublist({ start: first, len }).map(
 			|row| {
-				is_selected = is_pickable(row) and selected == Selected(row.id)
+				is_target = target == On(Row(row.id))
+				# The border has the accent, so it would not show on the selected row.
+				is_selected = is_pickable(row) and selected == Selected(row.id) and !is_target
 				row_view(
 					row,
 					{
@@ -198,7 +200,7 @@ TreeView :: { id : U64, scroll : Scroll, repeat : KeyRepeat, pull : Pull }.{
 						width,
 						theme: if (is_selected) active else flat,
 						state: if (is_selected) Active else Idle,
-						pull: if (target == On(Row(row.id))) Target else if (pulled == Ok(row.id)) Pulled else NoPull,
+						pull: if (is_target) Target else if (pulled == Ok(row.id)) Pulled else NoPull,
 					},
 				)
 			},
@@ -314,8 +316,7 @@ row_view = |{ id, label, depth, mark, detail }, { buttons, width, theme, state, 
 	Panel(
 		{
 			..config,
-			# On a selected row the accent would not show.
-			border: if (pull == Target) { width: 2.0, color: if (state == Active) theme.on_accent else theme.accent } else config.border,
+			border: if (pull == Target) { width: 2.0, color: theme.accent } else config.border,
 			height: Fixed(row_height),
 			gap: 10.0,
 			pad: { left: indent, right: 10.0, top: 0.0, bottom: 0.0 },
@@ -602,7 +603,7 @@ expect {
 	borders = |state| match state.tree.view({ rows: far.take_first(4), selected: Selected(1002), buttons: Button.idle, theme: Ui.dark }) {
 		Panel(_, children) => children.keep_oks(
 			|child| match child {
-				Panel({ id, border, .. }, _) if border.width > 0.0 => Ok(id)
+				Panel({ id, border, background, .. }, _) if border.width > 0.0 and border.color == Ui.dark.accent and background != Ui.dark.accent => Ok(id)
 				_ => Err(NoBorder)
 			},
 		)
