@@ -356,7 +356,7 @@ ignores. Only `sh bench/reference-run.sh` writes the committed results in
 
 ### Screenshots
 
-`roc scripts/tools.roc screenshot <game> <out.png> [steps]` runs a built game with the
+`roc scripts/tools.roc screenshot <game> <out.png> [steps] [-- <arg>...]` runs a built game with the
 Bridge (see `guide/bridge.md`), runs `steps` fixed steps with no Input
 (default: one second of steps at the game's step rate), saves the frame to
 `out.png` and quits the game. It prints the `screenshot` reply, which has
@@ -365,7 +365,8 @@ window's pixels and no title bar, so a `high_dpi` window on a Retina display
 gives a PNG twice the window's size in points. The host reads the frame
 back itself, so other windows can cover the game and no Screen Recording
 permission is needed. `ROCCO_*` variables pass through, so
-`ROCCO_DEBUG_CAMERA=1` and `ROCCO_SEED` work. Build the game first with
+`ROCCO_DEBUG_CAMERA=1` and `ROCCO_SEED` work. The words after `--` reach the
+game in `Config.args`, on a page too. Build the game first with
 `roc scripts/build.roc game <game>`.
 
 The tool works on macOS, Linux and Windows. It picks a free port for
@@ -767,7 +768,7 @@ lldb ./pong-debug.bin
 | `scripts/macos/build-basisu.sh`, `scripts/linux/build-basisu.sh`, `scripts/windows/build_basisu.cmd` | Build the bc7 archive for each OS into `build/basisu/`. Every host mode takes the same optimised archive. |
 | `scripts/BasisuCheck.roc` | `roc scripts/tools.roc basisu-check` compares the files in `basis_universal/` with the upstream commit that its `README.md` names. Pre-push runs it when one changes. |
 | `scripts/Project.roc` | `roc scripts/tools.roc project new <folder> [--name <name>] [--engine <path>]` makes a new game from `editor/app/assets/template`. `project check` makes one with the release and one with this engine, then checks, tests, builds and runs each one. CI runs it on macOS, Linux and Windows. |
-| `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. |
+| `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps] [-- <arg>...]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. |
 | `scripts/WebPage.roc` | Runs a web page in Chrome with the Bridge for `screenshot --web` and `bridge-check --web`. It starts `bridge relay` and `serve` as child processes. |
 | `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/io/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. The package `scripts/io/` gives `lib.Driver` the socket and the clock, for tools.roc and the check apps. |
 | `scripts/lib/Driver.roc` | The Bridge Driver library for Roc tools and check apps: one call per op, the PNG readers `png_size` and `png_rgba`, and the pixel counts `changed_pixels` and `png_changed_pixels`. |

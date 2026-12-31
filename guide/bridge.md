@@ -108,10 +108,11 @@ stick of a pad and quits with Start.
 
 ### Screenshots of any example
 
-`roc scripts/tools.roc screenshot <game> <out.png> [steps]` saves one frame of an
+`roc scripts/tools.roc screenshot <game> <out.png> [steps] [-- <arg>...]` saves one frame of an
 example in `examples/`, such as `tutorial/04-lights`. It starts the built
 game with the Bridge on a free port, runs the steps with no Input, saves the
-screenshot and quits. With no step count, it runs one second of steps. It
+screenshot and quits. With no step count, it runs one second of steps. The
+words after `--` reach the game in `Config.args`. It
 prints the `screenshot` reply. With `--web` first, it saves the frame from
 the game's web page instead, as [Web runs](#web-runs) explains.
 
@@ -831,7 +832,8 @@ is connected waits until one connects.
 A page cannot write a file, so `screenshot` works a little differently
 inside. The page reads the frame back from the GPU, which takes until
 after the frame, and sends the PNG to the Relay. The Relay writes the file
-at `path`, and the Driver gets the same reply as in a native run. Send an
+at `path`, and the Driver gets the same reply as in a native run. The page
+draws nothing until the PNG has left, so a slow frame can't hold it back. Send an
 absolute path, as the `bridge` tool does, because the Relay writes it from its
 own folder.
 

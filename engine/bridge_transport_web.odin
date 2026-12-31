@@ -60,6 +60,7 @@ foreign env {
 	rocco_web_socket_supported :: proc() -> bool ---
 	rocco_web_socket_open :: proc(port: i32, user: rawptr, on_event: Bridge_Socket_Callback) -> i32 ---
 	rocco_web_socket_send :: proc(socket: i32, text: cstring) -> bool ---
+	rocco_web_socket_unsent :: proc(socket: i32) -> bool ---
 	rocco_web_socket_close :: proc(socket: i32) ---
 }
 
@@ -125,6 +126,11 @@ bridge_transport_send_held :: proc(t: ^Bridge_Transport, reply: string) {
 	strings.builder_reset(&t.reply)
 	strings.write_string(&t.reply, reply)
 	bridge_transport_send(t)
+}
+
+// True while the browser still holds a part of a reply that it has not sent.
+bridge_transport_leaving :: proc(t: ^Bridge_Transport) -> bool {
+	return t.connected && rocco_web_socket_unsent(t.socket)
 }
 
 @(private = "file")
