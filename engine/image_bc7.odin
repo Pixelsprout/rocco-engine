@@ -1,4 +1,3 @@
-#+build !freestanding
 package engine
 
 import sg "../sokol-odin/sokol/gfx"
@@ -12,6 +11,9 @@ when ODIN_OS == .Darwin {
 	foreign import bc7 "../build/basisu/bc7_linux_x64.a"
 } else when ODIN_OS == .Windows {
 	foreign import bc7 "../build/basisu/bc7_windows_x64.lib"
+} else {
+	// scripts/web/build-host.sh compiles it into the web host.
+	foreign import bc7 "env.o"
 }
 
 @(private = "file")

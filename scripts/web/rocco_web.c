@@ -189,6 +189,87 @@ EM_JS(void, rocco_web_paste_guard_close, (void), {
 	window.removeEventListener("paste", Module.rocco_paste_guard, true);
 });
 
+// How many Web Workers the page can run beside its main thread. rocco.js sets
+// rocco_worker when it has the compiled module that each worker needs.
+EM_JS(int, rocco_web_workers, (void), {
+	return Module.rocco_worker ? Math.max((navigator.hardwareConcurrency || 2) - 1, 1) : 0;
+});
+
+// A worker that still saves a texture in the browser's storage ends after that.
+// The page takes no more results from it.
+EM_JS(void, rocco_web_workers_stop, (void), {
+	clearTimeout(Module.rocco_workers_idle);
+	(Module.rocco_workers || []).forEach(function (worker) {
+		if (!worker) { return; }
+		if (worker.jobs === 0) {
+			worker.terminate();
+			return;
+		}
+		worker.onerror = function () { worker.terminate(); };
+		worker.onmessage = function (event) {
+			worker.jobs -= event.data.saved ? 1 : 0;
+			if (worker.jobs === 0) { worker.terminate(); }
+		};
+	});
+	Module.rocco_workers = [];
+});
+
+// A worker starts with its first job. All of them stop 1 second after the last
+// texture is saved, because the memory of a wasm instance never gets smaller.
+EM_JS(void, rocco_web_worker_send, (int index, const uint8_t *choices, int choices_size, const uint8_t *png, int png_size, const uint8_t *copy_name, int copy_name_size, int copy_size), {
+	var workers = Module.rocco_workers = Module.rocco_workers || [];
+	clearTimeout(Module.rocco_workers_idle);
+	if (!workers[index]) {
+		var worker = null;
+		var failed = function (event) {
+			if (workers !== Module.rocco_workers) { return; }
+			console.warn("rocco: the page cannot run Web Workers, so it loads textures on its main thread: " + (event.message || "the browser refused them"));
+			Module.rocco_worker = null;
+			_rocco_web_workers_failed();
+		};
+		try {
+			worker = Module.rocco_worker();
+		} catch (error) {
+			// The host is still in the call that sends the job.
+			setTimeout(failed, 0, error);
+			return;
+		}
+		worker.onerror = failed;
+		worker.onmessage = function (event) {
+			var result = event.data;
+			if (result.warning) {
+				if (!Module.rocco_copies_warned) { console.warn(result.warning); }
+				Module.rocco_copies_warned = true;
+				return;
+			}
+			if (result.saved) {
+				worker.jobs -= 1;
+				if (workers.every(function (each) { return !each || each.jobs === 0; })) {
+					Module.rocco_workers_idle = setTimeout(rocco_web_workers_stop, 1000);
+				}
+				return;
+			}
+			if (result.width > 0) {
+				var pixels = _rocco_web_worker_memory(index, result.pixels.length);
+				HEAPU8.set(result.pixels, pixels);
+				// This frees the buffer now. The browser can collect hundreds of MB late.
+				if (result.pixels.buffer.transfer) { result.pixels.buffer.transfer(0); }
+			}
+			_rocco_web_worker_done(index, result.width, result.height, result.format, result.copied ? 1 : 0, result.milliseconds);
+		};
+		worker.jobs = 0;
+		workers[index] = worker;
+	}
+	workers[index].jobs += 1;
+	var bytes = HEAPU8.slice(png, png + png_size);
+	workers[index].postMessage({
+		choices: HEAPU8.slice(choices, choices + choices_size),
+		png: bytes,
+		copy: new TextDecoder().decode(HEAPU8.slice(copy_name, copy_name + copy_name_size)),
+		copy_size: copy_size,
+	}, [bytes.buffer]);
+});
+
 static void rocco_fetch_loaded(const char *file) {
 	rocco_web_fetch_done(file, 1);
 }

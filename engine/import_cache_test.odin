@@ -36,12 +36,12 @@ import_test_assets :: proc(t: ^testing.T, glb: []byte) -> string {
 }
 
 // The end of a start waits until its copies are in the folder.
-import_test_start :: proc(t: ^testing.T, assets, cache: string, workers := 0, version: u32 = IMPORT_VERSION, limit: i64 = IMPORT_CACHE_LIMIT) -> (start: Import_Start) {
+import_test_start :: proc(t: ^testing.T, assets, cache: string, workers := 0, version: u32 = IMPORT_VERSION, limit: i64 = IMPORT_CACHE_LIMIT, page := false) -> (start: Import_Start) {
 	f: Upload_Fixture
 	upload_fixture_init(&f, assets, workers = workers)
 	defer upload_fixture_destroy(&f)
 	f.meshes.texture_cache.gpu_bc7 = true
-	import_cache_init(&f.packs.uploads.imports, {dir = cache}, context.allocator)
+	import_cache_init(&f.packs.uploads.imports, {dir = cache, page = page}, context.allocator)
 	f.packs.uploads.imports.version, f.packs.uploads.imports.limit = version, limit
 
 	pack_request(&f.packs, "room", {"mesh/a"})
@@ -222,6 +222,18 @@ test_a_start_that_only_reads_copies_checks_the_limit :: proc(t: ^testing.T) {
 	import_test_start(t, assets, cache)
 	testing.expect_value(t, len(import_test_files(cache)), 1)
 	testing.expect_value(t, import_test_start(t, assets, cache, limit = 0).counts, Import_Counts{read = 1})
+	testing.expect_value(t, len(import_test_files(cache)), 0)
+}
+
+// The Web Workers of a page save the copies, so the host must not.
+@(test)
+test_a_page_counts_its_textures_and_writes_no_file :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	assets := import_test_assets(t, import_test_glb(import_test_png()))
+	defer os.remove_all(assets)
+	cache := test_temp_dir(t, "rocco-imports")
+	defer os.remove_all(cache)
+	testing.expect_value(t, import_test_start(t, assets, cache, limit = 0, page = true).counts, Import_Counts{made = 1})
 	testing.expect_value(t, len(import_test_files(cache)), 0)
 }
 

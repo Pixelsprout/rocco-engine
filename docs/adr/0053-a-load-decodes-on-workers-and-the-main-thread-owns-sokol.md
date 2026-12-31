@@ -3,7 +3,8 @@
 Status: accepted, 2026-12-14. Grilled for the world streaming map
 (l7u02k7p). Builds on: ADR 0003, ADR 0050, ADR 0052.
 Amended by: ADR 0085 (the host imports glb textures), for the rule that a worker
-only reads files, and for the copies that the host finishes at exit.
+only reads files, and for the copies that the host finishes at exit. ADR 0086 (a page imports textures
+in Web Workers), for the web, which had no workers.
 
 ## Context
 

@@ -129,7 +129,7 @@ link_host! : { shim : Path.Path, out : Path.Path, env : EnvVars } => Try({}, _)
 link_host! = |{ shim, out, env }| {
 	glue = TourWorker.work.join("tour_glue.o")
 	Cmd.new("emcc").args(["-c", "-O2", OsStr.from_str(glue_path), "-o", glue.to_os_str()]).envs(env).call!()?
-	objects = ["main", "rocco_web", "engine", "sokol_log", "sokol_gfx", "sokol_app", "sokol_glue", "miniaudio", "stb_image"]
+	objects = ["main", "rocco_web", "engine", "sokol_log", "sokol_gfx", "sokol_app", "sokol_glue", "miniaudio", "stb_image", "bc7"]
 		.map(|name| web_host_objects.join("${name}.o").display())
 		.append("clay/bindings/odin/clay-odin/wasm/clay.o")
 	flags = ["--use-port=emdawnwebgpu", "-lwebsocket.js", "-sDEFAULT_TO_CXX", "-sALLOW_MEMORY_GROWTH=1", "-sSTACK_SIZE=8MB", "-sFORCE_FILESYSTEM=1"]
