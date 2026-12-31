@@ -2,6 +2,7 @@ import cam.Camera as Cam
 import farming.Farming
 import mesh.Mesh as Mesh
 import pf.Draw
+import pf.Emitter
 import pf.Environment
 import pf.Light
 import pf.Scene
@@ -28,6 +29,7 @@ Scenery := [].{
 				[Draw(part({ mesh: Plane, pos: { x: 0.0, y: 0.0, z: 0.0 }, scale: { x: 60.0, y: 1.0, z: 60.0 }, tint: { r: 0.12, g: 0.24, b: 0.07 } }))],
 				lights(hour),
 				village.plots.join_map(plot_nodes),
+				if (village.weather.is_raining()) [Emitter(rain)] else [],
 			]),
 			environment: { ..Environment.default, clear: sky(hour) },
 		}
@@ -40,6 +42,22 @@ sun_height = |hour| sun_angle(hour).sin()
 
 sun_angle : F32 -> F32
 sun_angle = |hour| (hour - 6.0) / 12.0 * 3.1415927
+
+rain : Vocabulary.Emitter
+rain = {
+	..Emitter.default,
+	id: 1,
+	pos: { x: 0.0, y: 5.0, z: 0.0 },
+	rate: 900.0,
+	lifetime: 0.7,
+	start_size: 0.07,
+	end_size: 0.07,
+	start_colour: { r: 0.6, g: 0.75, b: 1.0, a: 0.9 },
+	end_colour: { r: 0.6, g: 0.75, b: 1.0, a: 0.6 },
+	velocity: { x: 0.0, y: -7.0, z: 0.0 },
+	velocity_spread: { x: 0.1, y: 1.0, z: 0.1 },
+	spawn_radius: 5.0,
+}
 
 sky : F32 -> Rgb
 sky = |hour| {

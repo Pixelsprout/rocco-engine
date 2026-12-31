@@ -1,4 +1,4 @@
-app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", clock: "clock/main.roc", farming: "farming/main.roc", inventory: "inventory/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc" }
+app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", clock: "clock/main.roc", farming: "farming/main.roc", inventory: "inventory/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc", weather: "weather/main.roc" }
 
 # A farm with nine plots. Pick a seed in the bar, then click a plot to plant it.
 # A click on a ripe crop harvests it.

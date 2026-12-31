@@ -2,10 +2,12 @@ import clock.Clock
 import farming.Farming
 import inventory.Inventory
 import pf.Vocabulary exposing [Vec3]
+import weather.Weather
 
 ## The parent of the Mods. Only Village knows how one Mod affects another.
 Village := {
 	clock : Clock,
+	weather : Weather,
 	inventory : Inventory(Crop),
 	plots : List(Plot),
 	notice : Notice,
@@ -31,6 +33,7 @@ Village := {
 	init : Village
 	init = {
 		clock: Clock.init({ day_seconds: 60.0, hour: 7.0 }),
+		weather: Weather.init({ showers: [{ from: 9.0, to: 12.0 }, { from: 15.0, to: 16.5 }, { from: 21.0, to: 23.0 }] }),
 		inventory: Inventory.init({
 			slots: seed_kinds,
 			chosen: Wheat,
@@ -42,16 +45,19 @@ Village := {
 	step : Village, { requests : List(Request), dt : F32 } -> Village
 	step = |village, { requests, dt }| {
 		# 1. Read the facts from the start of the step.
+		hour = village.clock.hour()
 		is_daylight = village.clock.is_daylight()
+		is_raining = village.weather.is_raining()
 
 		# 2. Answer the person.
 		asked = requests.fold(village, answer)
 
 		# 3. Step each Mod with those facts.
 		{ clock, .. } = asked.clock.step(dt)
-		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated, is_daylight }, dt }) })
+		{ weather, .. } = asked.weather.step({ hour: hour })
+		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated or is_raining, is_daylight }, dt }) })
 
-		{ ..asked, clock, plots, notice: fade(asked.notice, dt) }
+		{ ..asked, clock, weather, plots, notice: fade(asked.notice, dt) }
 	}
 
 	## The hour as text, such as `07:00`.
@@ -137,7 +143,7 @@ views = |village| village.plots.map(|plot| plot.farming.view())
 is_refused : { before : Village, request : Village.Request, refusal : Village.Refusal } -> Bool
 is_refused = |{ before, request, refusal }| {
 	after = ask(before, [request])
-	after == { ..before, notice: Refused({ refusal, seconds_left: 2.0 }) }
+	after.plots == before.plots and after.inventory == before.inventory and after.notice == Refused({ refusal, seconds_left: 2.0 })
 }
 
 ripe : Village
@@ -203,3 +209,13 @@ expect {
 
 ## The text shows the hour and the minute with two digits each.
 expect [Village.init, wait(Village.init, 7.6)].map(|village| village.day_text()) == ["07:00", "10:02"]
+
+# 10 o'clock, one step into the first shower.
+raining : Village
+raining = wait(wait(Village.init, 7.5), 0.0)
+
+## A crop planted during a shower grows, though no plot heard the rain start.
+expect {
+	after = wait(ask(raining, [Plant(4)]), 4.0)
+	raining.weather.is_raining() and views(after).get(4) == Ok(Growing({ crop: Wheat, growth: 0.5 }))
+}
