@@ -5,6 +5,7 @@ Status: accepted, 2026-12-31. Grilled in 5woo1r56. Amends
 reads source files, and [ADR 0053](0053-a-load-decodes-on-workers-and-the-main-thread-owns-sokol.md), which says that a
 worker only reads files. A Load worker also marks a copy as used, and one more worker writes
 and deletes copies.
+Amended by: [ADR 0086](0086-a-page-imports-textures-in-web-workers.md), for the web.
 
 ## Context
 
@@ -80,6 +81,5 @@ fills the cache there.
 - The key of the texture cache in memory must know the filter, because one PNG can have a
   nearest and a linear texture.
 - A game writes files outside its own folder on the player's computer.
-- The web keeps RGBA8. A page has no cache folder, it decodes on the main thread, and many
-  phones have ETC2 or ASTC and not BC7. It has its own ticket.
+- The web kept RGBA8 until ADR 0086.
 - A Bake is still for shipped output only.

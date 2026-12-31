@@ -125,6 +125,23 @@ macOS and ChromeOS. Recent Safari and Firefox releases have it too, but
 rocco is checked in Chrome only. A browser without WebGPU gets a short
 message in place of the game.
 
+## Textures and memory
+
+The page converts the textures of your meshes to BC7, as a desktop game does,
+so they take about a quarter of the GPU memory. You ship your PNGs as they are.
+The page does this in Web Workers, so the game keeps drawing while it loads. On
+a device without BC7, such as many phones, the textures stay uncompressed.
+
+The browser keeps the converted textures for the next visit, in the storage of
+your site. A second visit skips the PNGs and loads faster. All the rocco games
+on one site share this storage. Above 500 MB, the page deletes the textures that
+no game has used for the longest time. The browser or the player can clear the
+storage at any time, and the next visit fills it again.
+
+A page still works if the browser refuses workers or storage. It writes one
+warning to the console, and loads more slowly. If your server sends a content
+security policy, allow `worker-src blob:`.
+
 ## Sound
 
 Browsers start a page's audio only after the player clicks, taps or
