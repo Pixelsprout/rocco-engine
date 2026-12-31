@@ -168,7 +168,7 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 	}
 	stats.peak_bytes = u.peak_bytes
 	stats.job_time = u.job_time
-	stats.fetching = pack_fetch_waiting(p) || u.bake_deferred
+	stats.fetching = pack_fetch_waiting(p) || pack_worker_waiting(p) || u.bake_deferred
 	return done[:], stats
 }
 
@@ -357,27 +357,47 @@ pack_load_wait_delete :: proc(p: ^Packs, load: ^Pending_Load) {
 @(private = "file")
 pack_job_queue :: proc(p: ^Packs, job: ^Load_Job) {
 	append(&p.uploads.jobs, job)
-	if load_pool_workers(&p.uploads.pool) > 0 {
+	if load_pool_accepts(&p.uploads.pool, job) {
 		load_pool_send(&p.uploads.pool, job)
 	}
 }
 
+// True for a job that a pass must leave to a Web Worker. A native pass can wait
+// for its workers instead, so there it is always false.
+@(private = "file")
+pack_job_is_out :: proc(p: ^Packs, job: ^Load_Job) -> bool {
+	return !LOAD_POOL_BLOCKS && load_pool_accepts(&p.uploads.pool, job) && !job.done
+}
+
+@(private = "file")
+pack_worker_waiting :: proc(p: ^Packs) -> bool {
+	for job in p.uploads.jobs {
+		if pack_job_is_out(p, job) { return true }
+	}
+	return false
+}
+
 // Takes the oldest job's result. With workers, it waits for the result when
 // block is true. With 0 workers, it runs the oldest job whose files are all
-// in the page, inline. A job is never split. A read whose fetch failed does
+// in the page, inline. A page also does that beside its Web Workers. A job is never split. A read whose fetch failed does
 // not run: it fails.
 @(private = "file")
 pack_run_job :: proc(p: ^Packs, block: bool) -> bool {
-	if load_pool_workers(&p.uploads.pool) > 0 {
+	if LOAD_POOL_BLOCKS && load_pool_workers(&p.uploads.pool) > 0 {
 		return pack_take_job(p, block)
 	}
 	u := &p.uploads
+	pack_take_results(p, wait = false)
 	i := pack_job_next(p, block)
 	if i < 0 {
 		return false
 	}
 	job := u.jobs[i]
 	ordered_remove(&u.jobs, i)
+	if job.done {
+		pack_job_done(p, job)
+		return true
+	}
 	reason: string
 	if a, read := job.owner.(^Asset_Load); read {
 		_, reason = pack_fetch_state(a)
@@ -423,11 +443,17 @@ pack_take_results :: proc(p: ^Packs, wait: bool) {
 	}
 }
 
-// The index of the next job to run, or -1. A blocking pass keeps the order
-// of a native run, so a job waits behind a fetch there.
+// The index of the next job to run or settle, or -1. A blocking pass keeps the
+// order of a native run, so a job waits there behind a fetch or a Web Worker.
 @(private = "file")
 pack_job_next :: proc(p: ^Packs, block: bool) -> int {
 	for job, i in p.uploads.jobs {
+		if pack_job_is_out(p, job) {
+			if block {
+				return -1
+			}
+			continue
+		}
 		if a, read := job.owner.(^Asset_Load); read {
 			if state, _ := pack_fetch_state(a); state == .Fetching {
 				if block {

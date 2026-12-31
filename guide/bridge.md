@@ -1067,4 +1067,6 @@ The `stats` reply contains no timings, including on the web.
 `imports` counts the mesh textures since the game started. `read` counts the
 ones that came from the [Import cache](assets.md#the-import-cache), and `made`
 counts the ones that the host converted. To count one Load, read `stats` before
-and after it. A Bridge run uses the cache only when you set `ROCCO_IMPORT_CACHE`.
+and after it. A native Bridge run uses the cache only when you set
+`ROCCO_IMPORT_CACHE`. A page always uses the
+[storage of the browser](web.md#textures-and-memory).
