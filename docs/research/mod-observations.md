@@ -2,8 +2,9 @@
 
 Date: 2026-12-31.
 
-Status: open. Tested in a standalone Roc package and a
-[prototype](#what-the-prototype-showed). ADRs 0065 and 0066 remain in force.
+Status: open. Tested in a standalone Roc package, a
+[prototype](#what-the-prototype-showed) and a
+[game with five Mods](#what-the-five-mod-game-showed). ADRs 0065 and 0066 remain in force.
 
 ## Finding
 
@@ -188,6 +189,92 @@ Farming, Inventory and Bell. Planting is its main case. Inventory spends a
 seed only if Farming accepts the plot, and Farming plants only if there is a
 seed. The result decides whether ADR 0065 should allow Contexts that the
 consumer defines. Generated wiring waits for that decision.
+
+## What the five-Mod game showed
+
+The game is in `spikes/five-mods/`. Village connects Clock, Weather, Farming,
+Inventory and Bell. It was tested on 1 January 2027 with Roc 0.1.0 on an M-series
+Mac. The owner has not yet judged whether Village's `step` reads well, so ADR
+0065 stays as it is.
+
+| Pass criterion | Result |
+| --- | --- |
+| No Mod package depends on another Mod package | Met. Only Inventory has a dependency, on `packages/ui`. |
+| The commit that adds Bell changes no other Mod | Met. Clock already published `Dawn` and Weather `RainStarted`. |
+| The owner can read `step` and explain its order | Open. |
+| Removing Weather changes only Village, in a few clear edits | Met if Village means the whole parent app. No Mod changed. `Village.roc` needed 12 small edits, and the drawing and the app header one each. |
+| A Fixed step where nothing is planted copies no list | Met with `--opt=speed`. With `--opt=dev`, `List.map` copies the plots once. |
+
+**Bell found its events ready because the producers published them early.**
+Until Bell arrived, nothing used `Dawn` or `RainStarted`. If a producer
+publishes only what someone already needs, a new listener has to change the
+producer too.
+
+**Removing Weather was mechanical.** The other four Mods did not change. In
+`Village.roc`, 12 places lost a line or a name: the import, two fields of the
+Model, two starting values, three reads, the call to `step`, `is_watered`, the
+pending events and the returned record. The rain in `Scenery.roc` and the
+package name in the header of `main.roc` went too, along with the tests of rain.
+Played with irrigation alone, the irrigated wheat was ripe for the same harvest,
+the crop in the dry plot did not grow, and the bell struck only at dawn.
+
+<details>
+<summary>The edit to Village.roc without its tests</summary>
+
+```diff
+-import weather.Weather
+-	weather : Weather,
+-	pending : { clock : List(Clock.Event), weather : List(Weather.Event) },
++	pending : { clock : List(Clock.Event) },
+-		weather: Weather.init({ showers: [{ from: 9.0, to: 12.0 }, { from: 15.0, to: 16.5 }, { from: 21.0, to: 23.0 }] }),
+-		pending: { clock: [], weather: [] },
++		pending: { clock: [] },
+-		hour = village.clock.hour()
+-		is_raining = village.weather.is_raining()
+-			village.pending.weather.map(|RainStarted| Strike(1)),
+-		{ weather, published: weather_events } = asked.weather.step({ hour: hour })
+-		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated or is_raining, is_daylight }, dt }) })
++		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated, is_daylight }, dt }) })
+-		pending = { clock: clock_events, weather: weather_events }
++		pending = { clock: clock_events }
+-			village: { ..asked, clock, weather, bell, plots, notice: fade(asked.notice, dt), pending },
++			village: { ..asked, clock, bell, plots, notice: fade(asked.notice, dt), pending },
+```
+
+</details>
+
+**A `Try` settles a request that two Mods can refuse.** `plant` asks Farming,
+then Inventory, and builds the new Village last. A `?` that leaves early keeps
+both old Models, so there is nothing to refund.
+
+In play, a click on a growing crop asks for a harvest and gets `NotRipe`. Only
+two plantings of one plot in the same step reach `Occupied`.
+
+**A step of zero seconds still changes Weather.** Weather reads the hour
+from the start of the step, so it can start to rain in a step that only answers
+a refused request. A test of a refusal has to compare the plots and the
+Inventory, not the whole Village.
+
+**A Context with one field needs its name written out.** Roc reads `{ hour }`
+as a block that returns `hour`, so Village writes `{ hour: hour }`. The compiler
+reports the mistake.
+
+### Allocations
+
+Each count is per Fixed step, from 230 steps of a Headless run with no input. For
+every row but the first, a temporary copy of the game had an empty `view`.
+
+| Build | `--opt=dev` | `--opt=speed` |
+| --- | ---: | ---: |
+| The whole game, with its `view` | 58 | 45 |
+| `step` alone | 4 | 3 |
+| `step` without the `List.map` over the plots | 3 | 3 |
+| `step` without the `List.join` of the bell's strikes | 3 | 2 |
+| No step of Village | 2 | 2 |
+
+The `List.join` makes a new short list of two empty lists. It copies nothing. A
+game that did nothing but one `List.map` over the plots made the same extra
+allocation with `--opt=dev`, so Village holds no second reference to the list.
 
 ## Reproduce the experiment
 
