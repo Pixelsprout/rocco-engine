@@ -56,6 +56,8 @@ section that nothing runs, and replaces atexit, which ucrtbase.dll lacks. */
 static int __cdecl rocco_bc7_no_exit(void(__cdecl *)(void)) { return 0; }
 #pragma section(".bc7$x", read)
 #pragma init_seg(".bc7$x", rocco_bc7_no_exit)
+/* Their destructors name this, and the host links no C++ runtime. */
+void __cdecl operator delete(void *memory, size_t) noexcept { free(memory); }
 #endif
 
 namespace {
