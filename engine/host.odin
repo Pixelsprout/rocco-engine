@@ -11,6 +11,7 @@ Host_Options :: struct {
 	seed:              u64,
 	args:              []string,
 	store:             Store_Place,
+	imports:           Import_Place,
 	started:           Start_Time,
 	folder:            string,
 	spans_csv:         string,
@@ -37,6 +38,7 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	}
 	packs_init(&s.packs, options.assets_dir, context.allocator)
 	load_pool_start(&s.packs.uploads.pool, options.load_workers, context.allocator)
+	import_cache_init(&s.packs.uploads.imports, options.imports, context.allocator)
 	when ODIN_OS == .Freestanding {
 		s.packs.uploads.fetcher = fetcher
 	}

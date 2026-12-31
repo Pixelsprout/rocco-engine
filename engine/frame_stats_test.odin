@@ -12,6 +12,7 @@ test_bridge_stats_reports_last_frame_counts_without_timings :: proc(t: ^testing.
 	s.frame_count = 9
 	s.frame_render.stats.counts[.Draws_Visible] = 3
 	s.frame_render.stats.counts[.Draws_Culled_Frustum] = 2
+	s.packs.uploads.imports.counts = {read = 5, made = 4}
 	reply, next := driver_answer(t, &s, `{"op":"stats"}`)
 	testing.expect_value(t, next, Bridge_Next.Read)
 	ok, _ := reply["ok"].(json.Boolean)
@@ -25,6 +26,11 @@ test_bridge_stats_reports_last_frame_counts_without_timings :: proc(t: ^testing.
 	testing.expect_value(t, culled, 2)
 	testing.expect_value(t, len(stats), len(FRAME_COUNT_NAMES))
 	testing.expect(t, !("timings" in reply))
+	imports, _ := reply["imports"].(json.Object)
+	read, _ := imports["read"].(json.Integer)
+	made, _ := imports["made"].(json.Integer)
+	testing.expect_value(t, read, 5)
+	testing.expect_value(t, made, 4)
 }
 
 @(test)

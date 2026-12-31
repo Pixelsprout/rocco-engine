@@ -115,6 +115,7 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		seed = seed_from_env(),
 		args = args_from_env(),
 		store = store_place_from_env(mode),
+		imports = import_place_from_env(mode, exit_after_frames),
 		started = start_time_from_env(mode),
 		folder = start_folder_from_env(mode),
 		spans_csv = spans_csv_from_env(exit_after_frames),

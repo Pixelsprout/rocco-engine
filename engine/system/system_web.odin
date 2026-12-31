@@ -214,6 +214,27 @@ replace_file :: proc(path: string, data: []byte) -> Error {
 	return Web_Error.Unsupported
 }
 
+// A page has no cache folder.
+write_cache_file :: proc(path: string, parts: [][]byte) -> Error {
+	return Web_Error.Unsupported
+}
+
+make_folders :: proc(path: string) -> Error {
+	return Web_Error.Unsupported
+}
+
+mark_file_used :: proc(path: string, first: []byte) -> Error {
+	return Web_Error.Unsupported
+}
+
+delete_file :: proc(path: string) -> Error {
+	return Web_Error.Unsupported
+}
+
+list_cache_files :: proc(path: string, allocator: runtime.Allocator) -> ([]Cache_File, Error) {
+	return nil, Web_Error.Unsupported
+}
+
 read_all_directory_by_path :: proc(path: string, allocator: runtime.Allocator) -> ([]File_Info, Error) {
 	if listed_files != nil {
 		return listed_dir(listed_files, path, allocator)

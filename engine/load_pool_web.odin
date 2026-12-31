@@ -27,4 +27,6 @@ load_pool_take :: proc(pool: ^Load_Pool, wait: bool) -> ^Load_Job {
 	return nil
 }
 
+load_pool_finish :: proc(pool: ^Load_Pool) {}
+
 load_pool_stop :: proc(pool: ^Load_Pool, allocator: mem.Allocator) {}

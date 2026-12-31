@@ -30,7 +30,8 @@ import "core:strings"
 // 22: SavePrefab has edits, and each one names a node of any kind.
 // 23: SavePrefab gained AddNode, DeleteNode and MoveNode.
 // 24: no request or reply changed. The Manifest that loaded gets gained bounds.
-BRIDGE_PROTOCOL :: 24
+// 25: the stats reply gained imports.
+BRIDGE_PROTOCOL :: 25
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -727,5 +728,7 @@ bridge_op_stats :: proc(s: ^State, request: json.Object, reply: ^strings.Builder
 	bridge_reply_field(reply, "frame", s.frame_count)
 	strings.write_string(reply, `,"stats":`)
 	frame_stats_json(reply, s.frame_render.stats)
+	imports := s.packs.uploads.imports.counts
+	fmt.sbprintf(reply, `,"imports":{{"read":%v,"made":%v}}`, imports.read, imports.made)
 	return .Read, ""
 }

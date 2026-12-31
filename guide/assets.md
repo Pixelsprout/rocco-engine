@@ -555,6 +555,33 @@ walk = |player, { input, grid, tiles, solids, dt }| {
 ```
 <!-- endregion -->
 
+## The Import cache
+
+On a desktop, the host converts the textures of your meshes to BC7 the first
+time that it loads them. It keeps the result, so the next start skips the PNGs
+and loads faster. You do nothing to get this. The Editor and every game use it.
+
+The converted textures are in one folder for all your games:
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Caches/rocco/imports` |
+| Linux | `~/.cache/rocco/imports`, or in `XDG_CACHE_HOME` if that is set |
+| Windows | `%LOCALAPPDATA%\rocco\imports` |
+
+You can delete the folder at any time, and the next start makes it again. When
+you edit a PNG, the host sees new bytes and converts it again, so you never need
+to clear the cache to see an edit. Above 2 GB, the host deletes the textures that
+no game has used for the longest time.
+
+A shipped game does the same on the player's computer, so its first start is a
+little slower than the ones after it. If the host can't write to the folder, it
+logs that once and the game runs as normal.
+
+Set `ROCCO_IMPORT_CACHE` to use another folder. A run with the
+[Bridge](bridge.md), in Lockstep or Headless, or with `ROCCO_EXIT_AFTER_FRAMES`
+uses the cache only if you set it. A web page has no Import cache.
+
 ## Reference
 
 ### Where the host looks for assets
@@ -689,7 +716,7 @@ height field.
   quarter of the GPU memory and changes some texels a little. A texture stays
   as it is when its sampler has a nearest filter, when its width or height is
   not a multiple of 4, or when the GPU has no BC7. For pixel art, use a nearest
-  filter.
+  filter. The host keeps the result in [the Import cache](#the-import-cache).
 - Every texture reads the first UV set, `TEXCOORD_0`. A texture that names
   another `texCoord` still draws, with the first UV set, and the host logs
   a line that ends in "a texture names a texCoord other than 0, so it

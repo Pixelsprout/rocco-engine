@@ -48,7 +48,7 @@ platform_store_read :: proc(s: ^Store, values: ^[dynamic]Saved_Value, allocator:
 }
 
 platform_store_save :: proc(s: ^Store, key, value: string) -> (why: string) {
-	if err := store_make_folder(s.dir); err != nil {
+	if err := system.make_folders(s.dir); err != nil {
 		return fmt.tprintf("%v: %v", s.dir, system.error_string(err))
 	}
 	path := store_path(s, key)
@@ -79,20 +79,6 @@ store_read_file :: proc(path: string, allocator: mem.Allocator) -> (value, why: 
 		return "", "it is not UTF-8"
 	}
 	return string(bytes), ""
-}
-
-// Starts at the last folder. A sandbox can refuse a mkdir of an existing
-// folder above the ones that it allows.
-@(private = "file")
-store_make_folder :: proc(path: string) -> os.Error {
-	if path == "" || os.is_directory(path) { return nil }
-	parent, _ := os.split_path(path)
-	if parent != path {
-		store_make_folder(parent) or_return
-	}
-	err := os.make_directory(path, os.perm(0o700))
-	// Another program can make the folder at the same time.
-	return nil if os.is_directory(path) else err
 }
 
 @(private = "file")

@@ -110,6 +110,7 @@ Set a variable before the command, for example
 | `ROCCO_STORE=path` | Keeps saved values in this folder and not in the player's own. In Lockstep, Headless and Bridge runs, nothing is saved without it. See [Saving and restarting](saving.md#where-the-values-are). |
 | `ROCCO_START_TIME=SECONDS,MINUTES` | Sets `started` in the Config: Unix seconds, then the offset from UTC in minutes, which you can leave out. Without it, a real clock run gets the time of the system, and the other runs get 0. |
 | `ROCCO_START_FOLDER=path` | Sets `folder` in the Config to this absolute path. Without it, a real clock run gets the folder that you started the game in, and the other runs get `""`. The game still runs in the same folder. |
+| `ROCCO_IMPORT_CACHE=path` | Keeps the converted textures in this folder and not in the player's own. Lockstep, Headless and Bridge runs, and runs with `ROCCO_EXIT_AFTER_FRAMES`, keep none without it. See [The Import cache](assets.md#the-import-cache). |
 | `ROCCO_LOAD_WORKERS=N` | Sets the number of threads that read and decode assets for Loads, from 0 to 64. `0` does that work on the main thread. The default is the core count minus 2, from 1 to 8. A web build always uses 0. |
 
 The host checks the values of `ROCCO_SEED`, `ROCCO_EXIT_AFTER_FRAMES`,

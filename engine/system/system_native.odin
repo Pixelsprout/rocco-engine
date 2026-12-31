@@ -63,14 +63,7 @@ replace_file :: proc(path: string, data: []byte) -> Error {
 			return open_err
 		}
 	}
-	temp: string
-	file: ^os.File
-	err := Error(.Exist)
-	// Another program can write the same path now, so an open must make the file.
-	for i := 1; i <= REPLACE_NAMES && err == .Exist; i += 1 {
-		temp = fmt.tprintf("%v.%v.tmp", path, i)
-		file, err = os.open(temp, {.Write, .Create, .Excl}, mode + {.Write_User})
-	}
+	temp, file, err := open_temporary(path, mode + {.Write_User})
 	if err != nil { return err }
 	_, err = os.write(file, data)
 	when ODIN_OS != .Windows {
@@ -92,6 +85,17 @@ replace_file :: proc(path: string, data: []byte) -> Error {
 		_ = os.remove(temp)
 	}
 	return err
+}
+
+// Another program can write the same path now, so an open must make the file.
+@(private)
+open_temporary :: proc(path: string, mode: os.Permissions) -> (temp: string, file: ^os.File, err: Error) {
+	err = .Exist
+	for i := 1; i <= REPLACE_NAMES && err == .Exist; i += 1 {
+		temp = fmt.tprintf("%v.%v.tmp", path, i)
+		file, err = os.open(temp, {.Write, .Create, .Excl}, mode)
+	}
+	return
 }
 
 // Refuses a path that exists, also a link.
