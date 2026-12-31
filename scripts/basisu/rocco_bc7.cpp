@@ -63,7 +63,14 @@ namespace {
 namespace std {
 using namespace ::std;
 using ::std::swap;
+#if defined(_MSC_VER) && !defined(__clang__)
+/* cl calls the C sqrtf for a negative number, and the host does not import it. */
+inline float sqrtf(float v) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(v))); }
+#endif
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+using std::sqrtf;
+#endif
 #include "../../basis_universal/transcoder/basisu_transcoder.cpp"
 
 namespace basist {

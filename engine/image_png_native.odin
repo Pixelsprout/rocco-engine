@@ -102,7 +102,7 @@ png_channel :: proc(px: []byte, k, stride: int) -> byte {
 
 // Reads the common PNG: 8-bit RGB or RGBA, one image pass, no transparent
 // colour. core:image/png reads it too, but takes twice as long. ok is false for
-// every other PNG and for a broken one.
+// every other PNG, for a broken one and for each chunk that core can refuse.
 @(private = "file")
 png_decode_plain :: proc(bytes: []byte) -> (width, height: int, rgba: []byte, ok: bool) {
 	signature := PNG_SIGNATURE
@@ -113,6 +113,7 @@ png_decode_plain :: proc(bytes: []byte) -> (width, height: int, rgba: []byte, ok
 	idat: []byte
 	joined: [dynamic]byte
 	joined.allocator = context.temp_allocator
+	last := ""
 	rest := bytes[len(signature):]
 	chunks: for {
 		length := int(endian.get_u32(rest, .Big) or_return)
@@ -124,9 +125,13 @@ png_decode_plain :: proc(bytes: []byte) -> (width, height: int, rgba: []byte, ok
 		if hash.crc32(rest[4:][:length + 4]) != sum {
 			return
 		}
-		switch kind := string(rest[4:8]); kind {
+		kind := string(rest[4:8])
+		if (channels == 0) != (kind == "IHDR") || length > (png.MAX_IDAT_SIZE if kind == "IDAT" else png.MAX_CHUNK_SIZE) {
+			return
+		}
+		switch kind {
 		case "IHDR":
-			if channels != 0 || length != 13 {
+			if length != 13 {
 				return
 			}
 			width, height = int(endian.unchecked_get_u32be(data)), int(endian.unchecked_get_u32be(data[4:]))
@@ -142,10 +147,13 @@ png_decode_plain :: proc(bytes: []byte) -> (width, height: int, rgba: []byte, ok
 			case:
 				return
 			}
-			if width <= 0 || height <= 0 || width > IMAGE_MAX_SIDE || height > IMAGE_MAX_SIDE {
+			if !png_size_is_plain(width, height) {
 				return
 			}
 		case "IDAT":
+			if idat != nil && last != "IDAT" {
+				return
+			}
 			// Most files have one IDAT, which needs no copy.
 			if idat == nil {
 				idat = data
@@ -157,15 +165,16 @@ png_decode_plain :: proc(bytes: []byte) -> (width, height: int, rgba: []byte, ok
 				append(&joined, ..data)
 				idat = joined[:]
 			}
-		case "tRNS":
+			if len(idat) > png.MAX_IDAT_SIZE {
+				return
+			}
+		case "PLTE", "tRNS", "bKGD", "iDOT", "CgBI":
 			return
 		case "IEND":
 			break chunks
 		}
+		last = kind
 		rest = rest[length + 12:]
-	}
-	if channels == 0 {
-		return
 	}
 
 	size := (width * channels + 1) * height
@@ -176,6 +185,10 @@ png_decode_plain :: proc(bytes: []byte) -> (width, height: int, rgba: []byte, ok
 	rgba = make([]byte, width * height * 4, context.temp_allocator)
 	ok = png_unfilter(rgba, filtered[:], width, height, 3) if channels == 3 else png_unfilter(rgba, filtered[:], width, height, 4)
 	return
+}
+
+png_size_is_plain :: proc(width, height: int) -> bool {
+	return width > 0 && height > 0 && width <= IMAGE_MAX_SIDE && height <= IMAGE_MAX_SIDE && width * height <= image.MAX_DIMENSIONS
 }
 
 // Undoes the row filters and writes RGBA8. a is the texel to the left, and c is
