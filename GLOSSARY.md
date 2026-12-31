@@ -977,7 +977,7 @@ shipped output only. See ADR 0044.
 _Avoid_: import, compile, cook, convert
 
 **Editor**:
-A composition of Mods for authoring a game's Prefabs and inspecting its run.
+A composition of parts for authoring a game's Prefabs and inspecting its run.
 _Avoid_: IDE, studio, inspector, tool
 
 **Project**:
@@ -990,20 +990,23 @@ and opens one of them.
 _Avoid_: home, start page, welcome screen, hub
 
 **Shell**:
-The app that composes the Editor's Mods and lays out its Panes.
+The app that composes the Editor's parts and lays out its Panes.
 _Avoid_: frame, host, workspace, window
 
 **Mod**:
-A stock or custom part of an Editor that contributes UI and behavior
-through a defined interface with the Shell.
+Something that a player installs into a finished game. Rocco does not
+support Mods yet. The Editor's code and ADRs 0065 to 0078 use the word for a
+part of an app that the parent compiles in, which is a design pattern and
+not a Mod. `guide/parts.md` describes it.
+_Avoid_: Mod for a part of an app
 
 **UI theme**:
 The colours, sizes and fonts of an interface, each named by its role.
-Every Mod of one Shell uses the same one.
+Every part of one Shell uses the same one.
 _Avoid_: Theme alone (the look of a level), skin, style, palette, Look
 
 **Pane**:
-One rectangle of the Shell's layout where a Mod can show its UI.
+One rectangle of the Shell's layout where a part of the Editor can show its UI.
 _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
 **Assets Pane**:
@@ -1013,7 +1016,7 @@ _Avoid_: browser, library, content drawer, file list
 
 **Tool**:
 A Roc package for one editing job, such as browsing files. Its core names
-no Rocco type, so a Mod or another Roc app can use it.
+no Rocco type, so a part of the Editor or another Roc app can use it.
 _Avoid_: module, plugin, panel, dock, widget
 
 **Selection**:
