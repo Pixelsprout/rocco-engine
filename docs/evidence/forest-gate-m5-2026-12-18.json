@@ -1,0 +1,15 @@
+{
+  "on": {
+    "frame_p95_ms": 1.91432805,
+    "render_p95_ms": 1.8561844999999997,
+    "passes": true,
+    "shadow_triangles_median": 39621075.0
+  },
+  "off": {
+    "frame_p95_ms": 1.59405845,
+    "render_p95_ms": 1.5461908500000001,
+    "passes": true,
+    "shadow_triangles_median": 0.0
+  },
+  "shadow_share_p95_percent": 16.730131494442656
+}
