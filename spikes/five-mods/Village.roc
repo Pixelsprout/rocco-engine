@@ -44,7 +44,7 @@ Village := {
 			slots: seed_kinds,
 			chosen: Wheat,
 		}),
-		plots: [0, 1, 2].join_map(|row| [0, 1, 2].map(|column| plot_at(row, column))),
+		plots: [0, 1, 2].join_map(|row| [0, 1, 2].map(|column| plot_at({ row, column }))),
 		notice: NoNotice,
 		bell: Bell.init,
 		bell_sound: 0,
@@ -65,10 +65,10 @@ Village := {
 			village.pending.weather.map(|RainStarted| Strike(1)),
 		])
 
-		# 2. Answer the person.
+		# 2. Answer the person before any Mod steps.
 		asked = requests.fold(village, answer)
 
-		# 3. Step each Mod with those facts.
+		# 3. Step each Mod with the facts of 1, not with the new Models of the others.
 		{ clock, published: clock_events } = asked.clock.step(dt)
 		{ weather, published: weather_events } = asked.weather.step({ hour: hour })
 		{ bell, published: bell_events } = asked.bell.step({ inputs: strikes, dt })
@@ -89,8 +89,6 @@ Village := {
 		minutes = (village.clock.hour() * 60.0).to_u64_wrap()
 		"${two_digits(minutes // 60)}:${two_digits(minutes % 60)}"
 	}
-
-	is_eq : _
 }
 
 two_digits : U64 -> Str
@@ -143,8 +141,8 @@ fade = |notice, dt| match notice {
 	_ => NoNotice
 }
 
-plot_at : U64, U64 -> Village.Plot
-plot_at = |row, column| {
+plot_at : { row : U64, column : U64 } -> Village.Plot
+plot_at = |{ row, column }| {
 	farming: Farming.empty({}),
 	pos: { x: column.to_f32() * 2.4 - 2.4, y: 0.0, z: row.to_f32() * 2.4 - 2.4 },
 	is_irrigated: row == 0,
@@ -183,8 +181,9 @@ expect {
 
 ## A harvest clears its own plot and adds two seeds.
 expect {
-	after = ask(ripe, [Harvest(0)])
-	views(ripe).first() == Ok(Ripe(Wheat)) and views(after) == views(Village.init) and seeds(after) == { wheat: 4, pumpkin: 1 }
+	before = ask(ripe, [Plant(4)])
+	after = ask(before, [Harvest(0)])
+	views(before).first() == Ok(Ripe(Wheat)) and views(after) == (views(before).set(0, Soil) ?? []) and seeds(after) == { wheat: 3, pumpkin: 1 }
 }
 
 ## A refusal changes neither the plots nor the Inventory.
@@ -233,14 +232,14 @@ expect {
 ## The text shows the hour and the minute with two digits each.
 expect [Village.init, wait(Village.init, 7.6)].map(|village| village.day_text()) == ["07:00", "10:02"]
 
-# 10 o'clock, one step into the first shower.
+# 10 o'clock in the first shower, after the step that delivered `RainStarted`.
 raining : Village
-raining = wait(wait(Village.init, 7.5), 0.0)
+raining = wait(wait(wait(Village.init, 7.5), 0.0), 0.0)
 
 ## A crop planted during a shower grows, though no plot heard the rain start.
 expect {
 	after = wait(ask(raining, [Plant(4)]), 4.0)
-	raining.weather.is_raining() and views(after).get(4) == Ok(Growing({ crop: Wheat, growth: 0.5 }))
+	raining.pending.weather.is_empty() and raining.weather.is_raining() and views(after).get(4) == Ok(Growing({ crop: Wheat, growth: 0.5 }))
 }
 
 # The Plays while the clock runs from `village` for `seconds`.
@@ -255,6 +254,9 @@ plays = |village, seconds| List.repeat({}, (seconds * 10.0).to_u64_wrap()).fold(
 
 ## The bell strikes once for a shower, however long it rains.
 expect plays(Village.init, 15.0) == 1
+
+## A whole day has three showers and one dawn.
+expect plays(Village.init, 60.0) == 6
 
 ## It strikes three times at dawn. 24:00 to 08:00 has no shower.
 expect plays(wait(Village.init, 42.5), 20.0) == 3

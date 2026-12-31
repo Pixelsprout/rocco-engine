@@ -93,8 +93,11 @@ expect start.choose(Rock) == start
 expect start.take(Leek).map_ok(counts) == Ok([2, 1])
 expect start.add({ item: Bean, count: 2 }).map_ok(counts) == Ok([3, 3])
 
-## Neither one moves the choice.
+## A take does not move the choice.
 expect start.take(Bean).map_ok(Inventory.chosen) == Ok(Leek)
+
+## An add of the other kind does not move it either.
+expect start.add({ item: Bean, count: 2 }).map_ok(Inventory.chosen) == Ok(Leek)
 
 ## The last seed can go, and then there is none to take.
 expect match start.take(Bean) {

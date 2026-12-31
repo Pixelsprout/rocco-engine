@@ -47,7 +47,8 @@ field_click = |village, { input, results }| if input.pointer.inside and MouseBut
 	match plot_under(village, input) {
 		Ok(index) => match village.plots.get(index).map_ok(|plot| plot.farming.view()) {
 			Ok(Soil) => [Plant(index)]
-			_ => [Harvest(index)]
+			Ok(Growing(_)) | Ok(Ripe(_)) => [Harvest(index)]
+			Err(OutOfBounds) => []
 		}
 		Err(_) => []
 	}
@@ -67,7 +68,7 @@ plot_under = |village, { window, pointer, .. }| {
 view : Model -> Vocabulary.Scene
 view = |{ village, buttons }| {
 	bar = Panel({ ..Ui.float_at(CenterBottom, { x: 0.0, y: -16.0 }), id: bar_id }, [village.inventory.view({ buttons, theme })])
-	{ ..Scenery.scene(village), ui: [bar, sign(LeftTop, village.day_text()), notice(village.notice)].map(element) }
+	{ ..Scenery.scene(village), ui: [bar, sign({ corner: LeftTop, x: 16.0 }, village.day_text()), notice(village.notice)].map(element) }
 }
 
 # The bar has an id so that a click between two seeds does not reach the field.
@@ -77,13 +78,21 @@ bar_id = 100
 theme : Ui.Theme
 theme = Ui.dark
 
-sign : Ui.AttachPoint, Str -> Ui.Node
-sign = |corner, str| Panel({ ..Ui.float_at(corner, { x: if (corner == LeftTop) 16.0 else 0.0, y: 16.0 }), pad: { left: 16.0, right: 16.0, top: 6.0, bottom: 6.0 }, background: theme.surface, radius: 6.0 }, [Widget.label(theme, str)])
+sign : { corner : Ui.AttachPoint, x : F32 }, Str -> Ui.Node
+sign = |{ corner, x }, str| Panel(
+	{
+		..Ui.float_at(corner, { x, y: 16.0 }),
+		pad: { left: 16.0, right: 16.0, top: 6.0, bottom: 6.0 },
+		background: theme.surface,
+		radius: 6.0,
+	},
+	[Widget.label(theme, str)],
+)
 
 notice : Village.Notice -> Ui.Node
 notice = |shown| match shown {
 	NoNotice => Panel(Ui.default_panel, [])
-	Refused({ refusal, .. }) => sign(CenterTop, refusal_text(refusal))
+	Refused({ refusal, .. }) => sign({ corner: CenterTop, x: 0.0 }, refusal_text(refusal))
 }
 
 refusal_text : Village.Refusal -> Str
