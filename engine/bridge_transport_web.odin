@@ -35,6 +35,8 @@ Bridge_Transport :: struct {
 	port:      int,
 	socket:    i32,
 	connected: bool,
+	// The Driver behind the Relay. A page has no Observers.
+	peer:      Bridge_Peer,
 	// The count of connections opened. The Relay hides each Driver's
 	// connection, so devices last until the page connects again.
 	drivers:   u64,
@@ -99,6 +101,27 @@ bridge_transport_close :: proc(t: ^Bridge_Transport) {
 	arenas.destroy(&t.scratch)
 }
 
+bridge_transport_driver :: proc(t: ^Bridge_Transport) -> ^Bridge_Peer {
+	return &t.peer if t.connected && t.peer.role == .Driver else nil
+}
+
+// The Relay passes on one Driver at a time, so the place is always free.
+bridge_transport_claim :: proc(t: ^Bridge_Transport, peer: ^Bridge_Peer) -> bool {
+	peer.role = .Driver
+	return true
+}
+
+// A page has no Observers, so nothing hears its run.
+bridge_transport_start_hearing :: proc(t: ^Bridge_Transport, peer: ^Bridge_Peer) {}
+
+bridge_transport_hears :: proc(t: ^Bridge_Transport) -> bool {
+	return false
+}
+
+bridge_transport_hear :: proc(t: ^Bridge_Transport, line: string) {}
+
+bridge_transport_send_heard :: proc(t: ^Bridge_Transport) {}
+
 // A handler that returns .Stop or .Hold ends the poll, and the next poll
 // answers the requests that are left first. wait is for Headless only.
 bridge_transport_poll :: proc(t: ^Bridge_Transport, wait: bool, handle: Bridge_Handler, ctx: rawptr) {
@@ -156,6 +179,8 @@ bridge_transport_on_event :: proc "c" (user: rawptr, socket: i32, kind: Bridge_S
 	switch kind {
 	case .Open:
 		t.connected = true
+		t.peer.role = .Undecided
+		bridge_name_set(&t.peer.name, BRIDGE_UNNAMED)
 		t.drivers += 1
 	case .Message:
 		append(&t.requests, strings.clone(string(data[:size]), t.allocator))
@@ -177,7 +202,7 @@ bridge_transport_answer :: proc(t: ^Bridge_Transport, line: string, handle: Brid
 		if len(line) > BRIDGE_MAX_LINE {
 			bridge_reply_error(&t.reply, "the request is longer than 1 MiB")
 		} else {
-			next = handle(ctx, line, &t.reply)
+			next = handle(ctx, &t.peer, line, &t.reply)
 		}
 	}
 	if next == .Hold {

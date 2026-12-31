@@ -7,14 +7,18 @@ import "core:strings"
 import "core:testing"
 
 Bridge_Echo :: struct {
-	answered: int,
+	transport: ^Bridge_Transport,
+	answered:  int,
 }
 
-// Replies with the line, so a test sees what the transport passed on. A
-// "stop" line returns .Stop, and a "hold" line returns .Hold.
+// Replies with the line, so a test sees what the transport passed on. Each
+// process asks to drive, as one that names no role does.
 @(private = "file")
-echo_handler :: proc(ctx: rawptr, line: string, reply: ^strings.Builder) -> Bridge_Next {
+echo_handler :: proc(ctx: rawptr, peer: ^Bridge_Peer, line: string, reply: ^strings.Builder) -> Bridge_Next {
 	echo := (^Bridge_Echo)(ctx)
+	if peer.role == .Undecided && !bridge_transport_claim(echo.transport, peer) {
+		return .Wait
+	}
 	echo.answered += 1
 	strings.write_string(reply, `{"ok":true`)
 	bridge_reply_field(reply, "line", line)
@@ -105,7 +109,7 @@ test_bridge_transport_answers_each_line_and_keeps_the_driver_after_an_error :: p
 	defer bridge_transport_close(&transport)
 	driver := driver_dial(t, port)
 	defer net.close(driver)
-	echo: Bridge_Echo
+	echo := Bridge_Echo{transport = &transport}
 
 	driver_send(t, driver, "one\ntwo\nth")
 	bridge_transport_poll(&transport, true, echo_handler, &echo)
@@ -115,7 +119,7 @@ test_bridge_transport_answers_each_line_and_keeps_the_driver_after_an_error :: p
 	bridge_transport_poll(&transport, true, echo_handler, &echo)
 	testing.expect_value(t, driver_read_lines(t, driver, 1), "{\"ok\":true,\"line\":\"three\"}\n")
 	testing.expect_value(t, echo.answered, 3)
-	testing.expect(t, transport.connected)
+	testing.expect(t, transport.driver != nil)
 }
 
 @(test)
@@ -123,12 +127,12 @@ test_bridge_transport_without_wait_returns_when_no_request_is_waiting :: proc(t:
 	transport: Bridge_Transport
 	open_transport(t, &transport)
 	defer bridge_transport_close(&transport)
-	echo: Bridge_Echo
+	echo := Bridge_Echo{transport = &transport}
 
 	bridge_transport_poll(&transport, false, echo_handler, &echo)
 
 	testing.expect_value(t, echo.answered, 0)
-	testing.expect(t, !transport.connected)
+	testing.expect(t, transport.driver == nil)
 }
 
 @(test)
@@ -139,7 +143,7 @@ test_bridge_transport_stop_leaves_the_next_lines_for_the_next_poll :: proc(t: ^t
 	defer bridge_transport_close(&transport)
 	driver := driver_dial(t, port)
 	defer net.close(driver)
-	echo: Bridge_Echo
+	echo := Bridge_Echo{transport = &transport}
 
 	driver_send(t, driver, "stop\nafter\n")
 	bridge_transport_poll(&transport, true, echo_handler, &echo)
@@ -161,7 +165,7 @@ test_bridge_transport_hold_sends_the_reply_later_and_reads_nothing_until_then ::
 	defer bridge_transport_close(&transport)
 	driver := driver_dial(t, port)
 	defer net.close(driver)
-	echo: Bridge_Echo
+	echo := Bridge_Echo{transport = &transport}
 
 	driver_send(t, driver, "hold\nafter\n")
 	bridge_transport_poll(&transport, true, echo_handler, &echo)
@@ -183,7 +187,7 @@ test_bridge_transport_waits_for_the_next_driver_after_a_disconnect :: proc(t: ^t
 	transport: Bridge_Transport
 	port := open_transport(t, &transport)
 	defer bridge_transport_close(&transport)
-	echo: Bridge_Echo
+	echo := Bridge_Echo{transport = &transport}
 
 	first := driver_dial(t, port)
 	driver_send(t, first, "first\n")

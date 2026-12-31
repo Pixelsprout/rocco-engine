@@ -32,14 +32,24 @@ Nodes loses about 5.5 ms of each Frame.
   reads and Watches, but cannot step or inject Input. `hello` names each
   process and gives a protocol version and a capability list. The Editor
   stays open as an Observer and shows which process drives.
+- A connection that names no role is a Driver, so a Driver from before
+  Observers works unchanged. It waits until the Driver before it leaves. One
+  that names the role `driver` gets an error at once instead.
+- After `hear`, an Observer gets each Command as an event line. The host keeps
+  one bounded log of these lines for all Observers and sends with non-blocking
+  sockets on the Frame thread. An Observer that falls behind the log loses the
+  oldest lines and gets their count.
+- A crash leaves a stale `session.json`. A reader compares its process id with
+  the one in `hello`. The Relay serves one Driver, so a web run has no
+  Observers.
 - Requests and the `scene` reply stay JSON. A Watch sends a binary Scene
   codec that the glue generates from the Vocabulary, with the Roc decoder.
   The host copies the stored Scene and encodes and sends it off the Frame
   thread. Each Watch has its own rate, and a slow Observer gets the
   newest Scene, not a queue.
-- New ops: `watch`, `manifest` (the loaded Packs and their ids) and
-  `asset` (an asset's bytes). The Editor gets everything through the
-  protocol, so another editor can do the same.
+- New ops: `hear` (each Command as it happens), `watch`, `manifest` (the
+  loaded Packs and their ids) and `asset` (an asset's bytes). The Editor gets
+  everything through the protocol, so another editor can do the same.
 - The Scene pane draws the game's Scene in the Editor, with the Editor's
   camera. A Render, a Scene drawn into an Image, puts it in a Pane. The
   Game pane shows the game's own frames through a shared GPU texture in a

@@ -15,8 +15,9 @@ Screenshot_Hold :: struct {
 
 // Holds the reply as the web screenshot op does after it starts the read.
 @(private = "file")
-hold_handler :: proc(ctx: rawptr, line: string, reply: ^strings.Builder) -> Bridge_Next {
+hold_handler :: proc(ctx: rawptr, peer: ^Bridge_Peer, line: string, reply: ^strings.Builder) -> Bridge_Next {
 	h := (^Screenshot_Hold)(ctx)
+	bridge_transport_claim(&h.s.bridge.transport, peer)
 	return bridge_screenshot_hold(h.s, h.path)
 }
 
