@@ -153,6 +153,7 @@ drive_field_page! = |{ shot, folder, window }| {
 		folder,
 		window,
 		origin: NewOrigin,
+		args: [],
 		drive!: |bridge| drive_field!(bridge).map_err(|problem| Failed(Checks.failure_text(problem))),
 	}).map_err(
 		|problem| match problem {
@@ -176,6 +177,7 @@ check_page_copies! = |{ shot, folder, tmp, window }| {
 			folder,
 			window,
 			origin: Origin({ profile, http_port }),
+			args: [],
 			drive!: |bridge| count_imports!(bridge, beside(shot, "-imports-${tag}")).map_err(|problem| Failed(Checks.failure_text(problem))),
 		}).map_err(
 			|problem| match problem {

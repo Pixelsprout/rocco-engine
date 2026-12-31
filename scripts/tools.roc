@@ -292,7 +292,7 @@ expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
 
 ## screenshot passes its page, game, PNG and steps on.
-expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ page: Web, game: "pong", out: "o.png", steps: Steps(60) }))
+expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ page: Web, game: "pong", out: "o.png", steps: Steps(60), args: [] }))
 
 ## tour-content takes only check.
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))

@@ -40,7 +40,7 @@ roc scripts/tools.roc bridge --port 7878 quit
 
 The first request lets the Packs load. The second request runs the 1.8 m eye-height walk through the centre and the 40 m flight. The Camera stops at the northwest corner and looks at the centre.
 
-The default 960 × 540 window uses high DPI. Pass `--full-hd` for a 1920 × 1080 window with high DPI off.
+The default 960 × 540 window uses high DPI. Pass `--full-hd` for a 1920 × 1080 window with high DPI off. Pass `--no-shadows` to turn off the sun's shadow, which is most of the GPU work. CI uses it for the web page.
 
 See the [asset preparation guide](tools/README.md) and [tree sources](assets/meshes/README.md).
 

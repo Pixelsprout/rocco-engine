@@ -3,7 +3,7 @@
 # Screenshots a web build in the CI web job's browser setup, from any machine
 # with Docker:
 #
-#   sh scripts/linux/web-shot.sh <game> <out.png> [steps]
+#   sh scripts/linux/web-shot.sh <game> <out.png> [steps] [-- <arg>...]
 #
 # Build the page on the host first with roc scripts/build.roc web <game>. The
 # image runs headless Chrome with WebGPU on lavapipe, so a run that fails in
@@ -11,7 +11,7 @@
 # slowly. A relative out.png is read from the repository root.
 set -eu
 if [ $# -lt 2 ]; then
-	echo "usage: sh scripts/linux/web-shot.sh <game> <out.png> [steps]" >&2
+	echo "usage: sh scripts/linux/web-shot.sh <game> <out.png> [steps] [-- <arg>...]" >&2
 	exit 2
 fi
 cd "$(dirname "$0")/../.."

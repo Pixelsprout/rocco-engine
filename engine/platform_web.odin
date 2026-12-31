@@ -25,6 +25,7 @@ g_web_packs: ^Packs
 @(default_calling_convention = "c")
 foreign env {
 	rocco_web_read_texture :: proc(device, texture: rawptr, width, height: i32, done: Read_Done, user: rawptr) ---
+	rocco_web_on_gpu_done :: proc(device: rawptr, done: proc "c" (user: rawptr), user: rawptr) ---
 	rocco_web_dispatch_quit :: proc() ---
 	rocco_web_dispatch_ready :: proc() ---
 	rocco_web_args :: proc(out: [^]u8, size: i32) ---
@@ -82,6 +83,16 @@ platform_person_system :: proc() -> Person_System {
 // stops a paste past the limit first.
 platform_clipboard_open :: proc() {
 	rocco_web_paste_guard_open(CLIPBOARD_LIMIT)
+}
+
+// Counts the Frame that sokol just submitted until the GPU finishes it. The
+// browser calls back between Frames, also when the device is lost.
+platform_frame_submitted :: proc(gate: ^Page_Gate) {
+	page_gate_submitted(gate)
+	rocco_web_on_gpu_done(sg.wgpu_device(), proc "c" (user: rawptr) {
+		context = runtime.default_context()
+		page_gate_finished((^Page_Gate)(user))
+	}, gate)
 }
 
 // The page can hide its loading screen once the canvas shows the game.

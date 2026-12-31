@@ -21,15 +21,16 @@ WebPage := [].{
 	## and the caller deletes the profile.
 	Origin : [NewOrigin, Origin({ profile : Path, http_port : U16 })]
 
-	## Opens the page of `game`, gives its Bridge to `drive!` and closes Chrome.
+	## Opens the page of `game` with `args` as its Config.args, gives its Bridge to
+	## `drive!` and closes Chrome.
 	## `drive!` must quit the game before it returns. Chrome's output goes to
 	## chrome.log in `folder`, and a failed run prints its console lines. A
 	## `Headless` run fails after 180 s.
 	##
 	## The children end when their last reference goes, so an early return stops
 	## them too. manage_tree also stops the app that roc runs as its own child.
-	run! : { game : Str, port : U16, folder : Path, window : [Windowed, Headless], origin : Origin, drive! : Driver.Bridge(Tcp.Connection) => Try(answer, [Failed(Str)]) } => Try(answer, [NotBuilt(Str), Failed(Str)])
-	run! = |{ game, port, folder, window, origin, drive! }| {
+	run! : { game : Str, port : U16, folder : Path, window : [Windowed, Headless], origin : Origin, args : List(Str), drive! : Driver.Bridge(Tcp.Connection) => Try(answer, [Failed(Str)]) } => Try(answer, [NotBuilt(Str), Failed(Str)])
+	run! = |{ game, port, folder, window, origin, args, drive! }| {
 		headless = window == Headless
 		page = page_dir(game)
 		if !WebPage.is_file!(path_of("${page}/index.wasm")) {
@@ -49,15 +50,15 @@ WebPage := [].{
 		}
 		log = folder.join("chrome.log")
 		size = env_or!("CHROME_WINDOW", if (headless) "960,683" else "960,540")
-		args = chrome_args({
+		switches = chrome_args({
 			profile: profile.display(),
 			headless,
 			window: size,
 			extra: env_or!("CHROME_FLAGS", ""),
-			url: "http://127.0.0.1:${http_port.to_str()}/index.html?bridge=${port.to_str()}",
+			url: page_url({ http_port, bridge_port: port, args }),
 		})
 		browser = Cmd.new(OsStr.from_str(chrome))
-			.args(args.map(OsStr.from_str))
+			.args(switches.map(OsStr.from_str))
 			.stdout(File(log, Truncate, {}))
 			.stderr(MergeWithStdout)
 			.manage_tree(Bool.True)
@@ -226,6 +227,9 @@ expect {
 ## A failed run shows the last console, error, WebGPU and Vulkan lines of chrome.log.
 expect console_lines("a\r\n[1:2:INFO:CONSOLE(3)] \"hi\"\r\nnoise\nWebGPU off\nVulkan: none\nx ERROR y\n", 3) == ["WebGPU off", "Vulkan: none", "x ERROR y"]
 
+## The page's URL holds the game's args, and an & in one does not split it.
+expect page_url({ http_port: 9, bridge_port: 7, args: ["--no-shadows", "a=1&b +%"] }) == "http://127.0.0.1:9/index.html?bridge=7&--no-shadows&a=1%26b%20%2B%25"
+
 ## tutorial/08-sound builds its page in build/web/08-sound.
 expect [page_dir("tutorial/08-sound"), page_dir("pong")] == ["build/web/08-sound", "build/web/pong"]
 
@@ -250,6 +254,28 @@ console_lines = |log, count|
 	Text.lines(log)
 		.keep_if(|line| ["CONSOLE", "ERROR", "WebGPU", "Vulkan"].any(|word| line.contains(word)))
 		.take_last(count)
+
+# The page splits its query at each & into the game's args, and rocco_web.c
+# skips the bridge word.
+page_url : { http_port : U16, bridge_port : U16, args : List(Str) } -> Str
+page_url = |{ http_port, bridge_port, args }| {
+	query = List.join([["bridge=${bridge_port.to_str()}"], args.map(percent_encoded)])
+	"http://127.0.0.1:${http_port.to_str()}/index.html?${Str.join_with(query, "&")}"
+}
+
+percent_encoded : Str -> Str
+percent_encoded = |text| {
+	digits = "0123456789ABCDEF".to_utf8()
+	digit = |nibble| digits.get(nibble.to_u64()) ?? '0'
+	Str.from_utf8_lossy(
+		text.to_utf8().join_map(
+			|byte| if ("-._~=".to_utf8().contains(byte) or is_alphanumeric(byte)) [byte] else ['%', digit(byte // 16), digit(byte % 16)],
+		),
+	)
+}
+
+is_alphanumeric : U8 -> Bool
+is_alphanumeric = |byte| (byte >= '0' and byte <= '9') or (byte >= 'A' and byte <= 'Z') or (byte >= 'a' and byte <= 'z')
 
 page_dir : Str -> Str
 page_dir = |game| "build/web/${game.split_on("/").last() ?? game}"
