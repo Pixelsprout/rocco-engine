@@ -57,7 +57,15 @@ odin build "$root/engine" -target:freestanding_wasm32 -build-mode:obj -no-entry-
 	-default-to-nil-allocator $odin_opt -vet -strict-style -out:"$work/engine.o"
 
 objects="$work/main.o $work/rocco_web.o $work/engine.o $work/sokol_log.o $work/sokol_gfx.o $work/sokol_app.o $work/sokol_glue.o
-	$work/miniaudio.o $work/stb_image.o $root/clay/bindings/odin/clay-odin/wasm/clay.o"
+	$work/miniaudio.o $work/stb_image.o $work/bc7.o $root/clay/bindings/odin/clay-odin/wasm/clay.o"
+
+# bc7f has SSE4.1 code, which emscripten turns into wasm SIMD. Each browser with
+# WebGPU has that. The other flags are those of scripts/linux/build-basisu.sh.
+echo "== em++: bc7 encoder"
+em++ -c -std=c++17 -O2 -DNDEBUG -w -msimd128 -msse4.1 \
+	-fno-strict-aliasing -ffp-contract=off -fno-math-errno \
+	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-c++-static-destructors -fno-stack-protector \
+	"$root/scripts/basisu/rocco_bc7.cpp" -o "$work/bc7.o"
 
 # The Roc functions stay undefined here. The loader gets an unused stub for
 # each, and the Roc link defines them, so the game's wasm never imports them.
@@ -79,4 +87,8 @@ echo "== wasm-ld: relocatable host.o"
 cp "$work/index.js" "$target/index.js"
 cp "$work/index.wasm" "$target/reference.wasm"
 cp "$root/scripts/web/index.html" "$root/scripts/web/rocco.js" "$target/"
+# Each target ships the licence of the bc7 encoder, as scripts/build.roc does.
+for name in LICENSE NOTICE; do
+	cp "$root/basis_universal/$name" "$target/bc7-$name.txt"
+done
 echo "== ready: $target"

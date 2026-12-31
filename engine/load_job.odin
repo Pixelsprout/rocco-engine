@@ -8,6 +8,8 @@ import "core:strings"
 import "core:time"
 import "system"
 
+LOAD_JOB_BAD_PNG :: "the PNG does not decode"
+
 // A read job reads and parses one asset. A decode job decodes the PNGs of
 // one texture key: one PNG, or a sky's six.
 Load_Job_Kind :: enum u8 {
@@ -152,7 +154,7 @@ load_job_run :: proc(job: ^Load_Job) {
 		}
 		width, height, rgba, ok := png_decode(job.pngs[0])
 		if !ok {
-			reason = "the PNG does not decode"
+			reason = LOAD_JOB_BAD_PNG
 			break
 		}
 		converts := texture_converts(width, height, job.texture.sampler, job.gpu_bc7)

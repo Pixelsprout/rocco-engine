@@ -438,6 +438,7 @@ jobs:
           sh scripts/toolchain.sh run roc scripts/build.roc web pong
           sh scripts/toolchain.sh run roc scripts/build.roc web streaming
           sh scripts/toolchain.sh run roc scripts/build.roc web widgets
+          sh scripts/toolchain.sh run roc scripts/build.roc web glow
 
       - uses: actions/upload-artifact@v4
         with:
@@ -498,7 +499,7 @@ jobs:
             exit 1
           fi
 
-      - name: Type, paste and cut in widgets on the web
+      - name: Type in widgets and visit glow twice on the web
         run: sh scripts/toolchain.sh run roc scripts/tools.roc bridge-check --web --headless build/web-check/widgets/widgets-web.png
 
       - uses: actions/upload-artifact@v4

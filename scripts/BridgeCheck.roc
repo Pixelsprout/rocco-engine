@@ -62,10 +62,11 @@ BridgeCheck := [].{
 		\\                        and the log lines of a Load of a loading Pack,
 		\\                        an empty square and an Unload of the World
 		\\
-		\\  --web        drive only the text field of widgets, in its page from
-		\\               roc scripts/build.roc web widgets: typed text, pastes, a held
-		\\               key and a cut. It opens a Chrome window, and Chrome's output
-		\\               goes to chrome.log beside <out.png>.
+		\\  --web        drive only two pages, which roc scripts/build.roc web builds.
+		\\               widgets: typed text, pastes, a held key and a cut in its
+		\\               text field. glow: a second visit reads the textures that
+		\\               the first left in the browser. It opens a Chrome window,
+		\\               and Chrome's output goes to chrome.log beside <out.png>.
 		\\  --headless   run Chrome headless, as screenshot --web --headless does
 		\\
 		\\It saves the first screenshot to <out.png>, by default in a temporary
@@ -122,16 +123,21 @@ check_games! = |{ games, out }| {
 	shot = first.display()
 	result = match games {
 		Native => drive_games!({ shot, tmp })
-		Web => drive_page!({ shot, folder, window: Windowed })
-		Headless => drive_page!({ shot, folder, window: Headless })
+		Web => drive_pages!({ shot, folder, tmp, window: Windowed })
+		Headless => drive_pages!({ shot, folder, tmp, window: Headless })
 	}
 	Path.delete_all!(tmp) ?? {}
 	result
 }
 
+drive_pages! = |{ shot, folder, tmp, window }| {
+	drive_field_page!({ shot, folder, window })?
+	check_page_copies!({ shot, folder, tmp, window })
+}
+
 # The Bridge sends Input past the browser's own keyboard and paste events, so
 # this checks the wasm build and not those events.
-drive_page! = |{ shot, folder, window }| {
+drive_field_page! = |{ shot, folder, window }| {
 	port = (BridgeIo.checks.free_port!)()?
 	drive_field! = |bridge| {
 		_ = send!(bridge, Hello({}))?
@@ -146,12 +152,40 @@ drive_page! = |{ shot, folder, window }| {
 		port,
 		folder,
 		window,
+		origin: NewOrigin,
 		drive!: |bridge| drive_field!(bridge).map_err(|problem| Failed(Checks.failure_text(problem))),
 	}).map_err(
 		|problem| match problem {
 			NotBuilt(why) | Failed(why) => CheckFailed(why)
 		},
 	)
+}
+
+# Visits the glow page twice as one person. The browser keeps the copies for a
+# profile and an address, so both visits have the same two.
+check_page_copies! = |{ shot, folder, tmp, window }| {
+	profile = tmp.join("chrome-profile")
+	Path.create_all!(profile)?
+	http_port = (BridgeIo.checks.free_port!)()?
+	visit! = |tag| {
+		Stdout.line!("== glow, the ${tag} visit to its page") ?? {}
+		port = (BridgeIo.checks.free_port!)()?
+		WebPage.run!({
+			game: "glow",
+			port,
+			folder,
+			window,
+			origin: Origin({ profile, http_port }),
+			drive!: |bridge| count_imports!(bridge, beside(shot, "-imports-${tag}")).map_err(|problem| Failed(Checks.failure_text(problem))),
+		}).map_err(
+			|problem| match problem {
+				NotBuilt(why) | Failed(why) => CheckFailed(why)
+			},
+		)
+	}
+	first = visit!("first")?
+	second = visit!("second")?
+	check_copies_read!({ first, second })
 }
 
 drive_games! = |{ shot, tmp }| {
@@ -2256,8 +2290,7 @@ check_glass! = |bridge, { reply, on, out, scale }| {
 # the first run ends.
 check_import_cache! = |{ io, suffix, log_dir }, shot| {
 	start! = |tag| {
-		out = beside(shot, "-imports-${tag}")
-		counted = Checks.run!(
+		Checks.run!(
 			io,
 			{
 				label: "glow, the ${tag} start with one Import cache",
@@ -2266,22 +2299,31 @@ check_import_cache! = |{ io, suffix, log_dir }, shot| {
 				args: [],
 				env: [{ name: "ROCCO_IMPORT_CACHE", value: "${log_dir}/imports" }],
 				log: "${log_dir}/imports.log",
-				drive!: |bridge| {
-					_ = send!(bridge, Hello({}))?
-					_ = send!(bridge, Step({ count: 3 }))?
-					_ = send!(bridge, Screenshot(out))?
-					counts = Checks.field(send!(bridge, Stats)?, ["imports"])?
-					_ = send!(bridge, Quit)?
-					Ok({ read: Checks.number_at(counts, ["read"])?, made: Checks.number_at(counts, ["made"])? })
-				},
+				drive!: |bridge| count_imports!(bridge, beside(shot, "-imports-${tag}")),
 			},
-		)?
-		Ok({ counted, image: read_image!(out)? })
+		)
 	}
 	first = start!("first")?
 	second = start!("second")?
-	check!(first.counted.made > 0 and first.counted.read == 0, "imports: the first start converts ${first.counted.made.to_str()} textures and reads ${first.counted.read.to_str()} copies")?
-	check!(second.counted.read == first.counted.made and second.counted.made == 0, "imports: the second start reads ${second.counted.read.to_str()} copies and converts ${second.counted.made.to_str()} textures")?
+	check_copies_read!({ first, second })
+}
+
+count_imports! = |bridge, out| {
+	_ = send!(bridge, Hello({}))?
+	_ = send!(bridge, Step({ count: 3 }))?
+	_ = send!(bridge, Screenshot(out))?
+	counts = Checks.field(send!(bridge, Stats)?, ["imports"])?
+	_ = send!(bridge, Quit)?
+	Ok({
+		read: Checks.number_at(counts, ["read"])?,
+		made: Checks.number_at(counts, ["made"])?,
+		image: read_image!(out)?,
+	})
+}
+
+check_copies_read! = |{ first, second }| {
+	check!(first.made > 0 and first.read == 0, "imports: the first start converts ${first.made.to_str()} textures and reads ${first.read.to_str()} copies")?
+	check!(second.read == first.made and second.made == 0, "imports: the second start reads ${second.read.to_str()} copies and converts ${second.made.to_str()} textures")?
 	changed = Driver.changed_pixels(first.image, second.image)?
 	check!(changed == 0, "imports: ${changed.to_str()} pixels differ between the two starts")
 }
