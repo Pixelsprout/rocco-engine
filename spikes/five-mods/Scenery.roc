@@ -1,5 +1,6 @@
 import cam.Camera as Cam
 import farming.Farming
+import linalg.Quat
 import mesh.Mesh as Mesh
 import pf.Draw
 import pf.Emitter
@@ -29,6 +30,7 @@ Scenery := [].{
 				[Draw(part({ mesh: Plane, pos: { x: 0.0, y: 0.0, z: 0.0 }, scale: { x: 60.0, y: 1.0, z: 60.0 }, tint: { r: 0.12, g: 0.24, b: 0.07 } }))],
 				lights(hour),
 				village.plots.join_map(plot_nodes),
+				bell_nodes(village.bell.swing()),
 				if (village.weather.is_raining()) [Emitter(rain)] else [],
 			]),
 			environment: { ..Environment.default, clear: sky(hour) },
@@ -42,6 +44,25 @@ sun_height = |hour| sun_angle(hour).sin()
 
 sun_angle : F32 -> F32
 sun_angle = |hour| (hour - 6.0) / 12.0 * 3.1415927
+
+# The bell hangs from a beam, and turns about it.
+bell_nodes : F32 -> List(Node)
+bell_nodes = |swing| {
+	wood = { r: 0.25, g: 0.13, b: 0.06 }
+	brass = { r: 0.8, g: 0.5, b: 0.12 }
+	[
+		Draw(part({ mesh: Cube, pos: { x: 4.3, y: 1.1, z: -2.4 }, scale: { x: 0.18, y: 2.2, z: 0.18 }, tint: wood })),
+		Draw(part({ mesh: Cube, pos: { x: 5.9, y: 1.1, z: -2.4 }, scale: { x: 0.18, y: 2.2, z: 0.18 }, tint: wood })),
+		Draw(part({ mesh: Cube, pos: { x: 5.1, y: 2.25, z: -2.4 }, scale: { x: 2.0, y: 0.18, z: 0.2 }, tint: wood })),
+		Group(
+			{ id: 1, pos: { x: 5.1, y: 2.15, z: -2.4 }, rot: Quat.from_axis_angle({ x: 0.0, y: 0.0, z: 1.0 }, swing * 0.6), selected: False },
+			[
+				Draw(part({ mesh: Sphere, pos: { x: 0.0, y: -0.45, z: 0.0 }, scale: { x: 0.7, y: 0.8, z: 0.7 }, tint: brass })),
+				Draw(part({ mesh: Cylinder, pos: { x: 0.0, y: -0.8, z: 0.0 }, scale: { x: 0.95, y: 0.2, z: 0.95 }, tint: brass })),
+			],
+		),
+	]
+}
 
 rain : Vocabulary.Emitter
 rain = {

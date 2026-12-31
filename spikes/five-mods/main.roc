@@ -1,4 +1,4 @@
-app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", clock: "clock/main.roc", farming: "farming/main.roc", inventory: "inventory/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc", weather: "weather/main.roc" }
+app [init, launch, loaded, step, view] { bell: "bell/main.roc", cam: "../../packages/camera/main.roc", clock: "clock/main.roc", farming: "farming/main.roc", inventory: "inventory/main.roc", linalg: "../../packages/linalg/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc", weather: "weather/main.roc" }
 
 # A farm with nine plots. Pick a seed in the bar, then click a plot to plant it.
 # A click on a ripe crop harvests it.
@@ -22,16 +22,17 @@ launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Five Mods" } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| { model: { village: Village.init, buttons: Button.idle }, commands: [] }
+init = |_config| { model: { village: Village.init, buttons: Button.idle }, commands: [Load({ pack: "village", assets: ["sound/bell"] })] }
 
 loaded : Model, Str, Manifest -> Model
-loaded = |model, _pack, _manifest| model
+loaded = |model, _pack, manifest| { ..model, village: model.village.loaded(manifest) }
 
 step : Model, Vocabulary.Input, Vocabulary.QueryResults, F32 -> { model : Model, commands : List(Command) }
 step = |model, input, results, dt| {
 	{ buttons, events } = model.buttons.update({ input, results })
 	requests = List.join([events.join_map(choice), field_click(model.village, { input, results })])
-	{ model: { village: model.village.step({ requests, dt }), buttons }, commands: [] }
+	{ village, commands } = model.village.step({ requests, dt })
+	{ model: { village, buttons }, commands }
 }
 
 choice : Widget.Event -> List(Village.Request)
@@ -115,7 +116,7 @@ expect {
 
 ## A press on a crop asks for a harvest, also before it is ripe.
 expect {
-	village = start.village.step({ requests: [Plant(4)], dt: 0.0 })
+	{ village, .. } = start.village.step({ requests: [Plant(4)], dt: 0.0 })
 	field_click(village, { input: press_on({ x: 0.0, y: 0.0, z: 0.0 }), results: QueryResults.empty }) == [Harvest(4)]
 }
 

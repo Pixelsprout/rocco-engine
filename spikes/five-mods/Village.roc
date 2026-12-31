@@ -1,16 +1,22 @@
+import bell.Bell
 import clock.Clock
 import farming.Farming
 import inventory.Inventory
-import pf.Vocabulary exposing [Vec3]
+import pf.ManifestEntry
+import pf.Sound
+import pf.Vocabulary exposing [Command, Manifest, Vec3]
 import weather.Weather
 
 ## The parent of the Mods. Only Village knows how one Mod affects another.
 Village := {
 	clock : Clock,
 	weather : Weather,
+	bell : Bell,
+	bell_sound : U32,
 	inventory : Inventory(Crop),
 	plots : List(Plot),
 	notice : Notice,
+	pending : { clock : List(Clock.Event), weather : List(Weather.Event) },
 }.{
 	Crop : [Wheat, Pumpkin]
 
@@ -40,24 +46,41 @@ Village := {
 		}),
 		plots: [0, 1, 2].join_map(|row| [0, 1, 2].map(|column| plot_at(row, column))),
 		notice: NoNotice,
+		bell: Bell.init,
+		bell_sound: 0,
+		pending: { clock: [], weather: [] },
 	}
 
-	step : Village, { requests : List(Request), dt : F32 } -> Village
+	loaded : Village, Manifest -> Village
+	loaded = |village, manifest| { ..village, bell_sound: Sound.resolve(manifest, "sound/bell") }
+
+	step : Village, { requests : List(Request), dt : F32 } -> { village : Village, commands : List(Command) }
 	step = |village, { requests, dt }| {
-		# 1. Read the facts from the start of the step.
+		# 1. Read the facts from the start of the step, and the events of the last one.
 		hour = village.clock.hour()
 		is_daylight = village.clock.is_daylight()
 		is_raining = village.weather.is_raining()
+		strikes = List.join([
+			village.pending.clock.map(|Dawn| Strike(3)),
+			village.pending.weather.map(|RainStarted| Strike(1)),
+		])
 
 		# 2. Answer the person.
 		asked = requests.fold(village, answer)
 
 		# 3. Step each Mod with those facts.
-		{ clock, .. } = asked.clock.step(dt)
-		{ weather, .. } = asked.weather.step({ hour: hour })
+		{ clock, published: clock_events } = asked.clock.step(dt)
+		{ weather, published: weather_events } = asked.weather.step({ hour: hour })
+		{ bell, published: bell_events } = asked.bell.step({ inputs: strikes, dt })
 		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated or is_raining, is_daylight }, dt }) })
 
-		{ ..asked, clock, weather, plots, notice: fade(asked.notice, dt) }
+		# 4. Keep the new events for the next step.
+		pending = { clock: clock_events, weather: weather_events }
+
+		{
+			village: { ..asked, clock, weather, bell, plots, notice: fade(asked.notice, dt), pending },
+			commands: bell_events.map(|Struck| Sound.play(asked.bell_sound)),
+		}
 	}
 
 	## The hour as text, such as `07:00`.
@@ -129,10 +152,10 @@ plot_at = |row, column| {
 
 # Plot 0 is irrigated and plot 4 is not.
 ask : Village, List(Village.Request) -> Village
-ask = |village, requests| village.step({ requests, dt: 0.0 })
+ask = |village, requests| village.step({ requests, dt: 0.0 }).village
 
 wait : Village, F32 -> Village
-wait = |village, seconds| village.step({ requests: [], dt: seconds })
+wait = |village, seconds| village.step({ requests: [], dt: seconds }).village
 
 seeds : Village -> { wheat : U64, pumpkin : U64 }
 seeds = |village| { wheat: village.inventory.count(Wheat), pumpkin: village.inventory.count(Pumpkin) }
@@ -218,4 +241,27 @@ raining = wait(wait(Village.init, 7.5), 0.0)
 expect {
 	after = wait(ask(raining, [Plant(4)]), 4.0)
 	raining.weather.is_raining() and views(after).get(4) == Ok(Growing({ crop: Wheat, growth: 0.5 }))
+}
+
+# The Plays while the clock runs from `village` for `seconds`.
+plays : Village, F32 -> U64
+plays = |village, seconds| List.repeat({}, (seconds * 10.0).to_u64_wrap()).fold(
+	{ village, count: 0 },
+	|state, {}| {
+		stepped = state.village.step({ requests: [], dt: 0.1 })
+		{ village: stepped.village, count: state.count + stepped.commands.len() }
+	},
+).count
+
+## The bell strikes once for a shower, however long it rains.
+expect plays(Village.init, 15.0) == 1
+
+## It strikes three times at dawn. 24:00 to 08:00 has no shower.
+expect plays(wait(Village.init, 42.5), 20.0) == 3
+
+## A bell sound is the one that the Manifest gave.
+expect {
+	village = Village.init.loaded([{ ..ManifestEntry.empty, name: "sound/bell", id: 7 }])
+	struck = wait(wait(village, 7.5), 0.0).step({ requests: [], dt: 0.0 })
+	struck.commands == [Sound.play(7)]
 }
