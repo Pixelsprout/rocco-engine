@@ -11,6 +11,7 @@ app [main!] {
 import pf.OsStr
 import pf.Stderr
 import AllocCheck
+import BasisuCheck
 import Bridge
 import BridgeCheck
 import CiWait
@@ -40,6 +41,7 @@ import Worktree
 
 Tool : [
 	AllocCheck,
+	BasisuCheck,
 	Bridge(Bridge.Options),
 	BridgeCheck(BridgeCheck.Options),
 	CiWait(CiWait.Options),
@@ -73,6 +75,7 @@ usage =
 	\\
 	\\Tools:
 	\\  alloc-check          Check the allocations per fixed step of four games.
+	\\  basisu-check         Compare the files in basis_universal/ with upstream.
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
 	\\  bridge-check         Drive twelve games over the Bridge and check the replies and screenshots.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
@@ -108,6 +111,10 @@ parse : List(Str) -> Try(Tool, [Usage(Str)])
 parse = |args| match args {
 	["alloc-check"] => Ok(AllocCheck)
 	["alloc-check", ..] => Err(Usage(AllocCheck.usage))
+	["basisu-check", .. as rest] => match BasisuCheck.parse(rest) {
+		Ok({}) => Ok(BasisuCheck)
+		Err(Usage) => Err(Usage(BasisuCheck.usage))
+	}
 	["bridge", .. as rest] => match Bridge.parse(rest) {
 		Ok(options) => Ok(Bridge(options))
 		Err(Usage) => Err(Usage(Bridge.usage))
@@ -215,6 +222,7 @@ parse = |args| match args {
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(AllocCheck) => AllocCheck.run!()
+	Ok(BasisuCheck) => BasisuCheck.run!({})
 	Ok(Bridge(options)) => Bridge.run!(options)
 	Ok(BridgeCheck(options)) => BridgeCheck.run!(options)
 	Ok(CiWait(options)) => CiWait.run!(options)

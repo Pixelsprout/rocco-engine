@@ -158,6 +158,7 @@ renderer_init :: proc(r: ^Renderer, launch: Launch) {
 	render_target_init(&r.target, sample_count)
 	particle_gpu_init(&r.particles, sample_count)
 	r.instance_slot_count = instance_slot_count(int(launch.shadow_cascades))
+	r.meshes.texture_cache.gpu_bc7 = texture_gpu_bc7()
 	mesh_table_upload(&r.meshes)
 	if r.shaders != nil { shader_table_upload(r.shaders, sample_count) }
 	sky_table_upload(&r.skies)

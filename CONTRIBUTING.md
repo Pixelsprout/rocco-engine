@@ -34,6 +34,7 @@ In an existing clone, run `git submodule update --init`.
 | System tools | Xcode command line tools | Docker | Visual Studio Build Tools with the Desktop development with C++ workload and its Windows SDK, for the sokol build. Python 3 and Zig 0.16.0, only to change an import library |
 | sokol archives | `sh build_clibs_macos.sh` in `sokol-odin/sokol/`, once | The Linux check builds them | `scripts\windows\build_sokol.cmd` from the repo root, once |
 | miniaudio archive | `sh scripts/macos/build-miniaudio.sh`, once | The Linux check builds it | `scripts\windows\build_miniaudio.cmd` from the repo root, once |
+| bc7 archive | `sh scripts/macos/build-basisu.sh`, once | The Linux check builds it | `scripts\windows\build_basisu.cmd` from the repo root, once |
 | sokol-shdc, dev-only | `bin/osx_arm64` from sokol-tools-bin | Not tested | Not tested |
 
 CI uses the `dev-2026-11` release archive, which reports `9a69916`. A source
@@ -42,7 +43,7 @@ build of the same tag can report another commit and compile differently.
 `~/tools`, and `sh scripts/toolchain.sh check` compares them with `PATH`.
 
 On macOS, `roc scripts/tools.roc worktree setup` fills the submodules and
-builds the sokol and miniaudio archives and the local inputs. It also puts
+builds the sokol, miniaudio and bc7 archives and the local inputs. It also puts
 the pinned `sokol-shdc` in your cache, where the builds find it. Run it again
 after a pull that moves a submodule pin. `roc scripts/tools.roc worktree new
 <path> <branch>` fetches origin, adds a git worktree on a new branch from
@@ -54,8 +55,9 @@ Enable the hooks once per clone with `git config core.hooksPath .githooks`.
 The pre-push hook checks every Odin package for each CI target, checks that
 tests make their folders with `test_temp_dir`, links a
 game on macOS, runs the package tests when a file under `packages/`
-changes and runs `roc scripts/tools.roc roc-lint` when a `.roc` file
-changes. It runs `roc scripts/tools.roc pre-push --hook`. Without the hook,
+changes, runs `roc scripts/tools.roc roc-lint` when a `.roc` file
+changes and runs `roc scripts/tools.roc basisu-check` when a file under
+`basis_universal/` changes. It runs `roc scripts/tools.roc pre-push --hook`. Without the hook,
 run `roc scripts/tools.roc pre-push` to check the changes since origin/main.
 
 The Roc pin lives in `platform/main.roc`, in every app under `examples/` and
@@ -135,6 +137,12 @@ The submodules:
   `build/miniaudio/`. `engine/miniaudio.odin` binds the calls the host makes.
   See ADR 0011.
 
+`basis_universal/` is a copy and not a submodule. It holds the files of
+BinomialLLC/basis_universal that its `bc7f` encoder needs, and its `README.md`
+names the upstream commit. The build-basisu script for each OS compiles
+`scripts/basisu/rocco_bc7.cpp`, which includes them, into one archive in
+`build/basisu/`. `engine/image_bc7_native.odin` binds it. See ADR 0085.
+
 You need `sokol-shdc` to change an engine shader and to build a game with a
 `shaders.json`, such as the village or the Editor. The build downloads the
 pinned one into `~/.cache/rocco/shader-tools/` the first time and checks its
@@ -150,7 +158,7 @@ The target is the machine it runs on. Odin and Roc come from `PATH`.
 |---|---|---|
 | `glue` | When `platform/main.roc` changes. | `roc glue --no-cache glue/OdinGlue.roc ./engine platform/main.roc` |
 | `host` | When `engine/` changes. | `odin build engine -build-mode:static -debug -o:speed -define:ROCCO_TRACK_ALLOC=true -vet -strict-style` into `platform/targets/<target>/`. `--debug` and `--release` build another host. See "The host modes". `--release --track-alloc` adds `ROCCO_TRACK_ALLOC` to a release host. `--spans`, also after `--debug` or `--release`, adds `-define:ROCCO_SPANS=true`, which turns on the Span timers. The step keeps the library if no input changed since the last build. Otherwise it deletes the old library first. |
-| `inputs` | Once, and after a sokol, Clay, miniaudio or SDK update. | Copies the debug sokol archives, Clay's `clay.a` and the debug miniaudio archive into `platform/targets/<target>/`. `--debug` copies the same archives. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
+| `inputs` | Once, and after a sokol, Clay, miniaudio, basis_universal or SDK update. | Copies the debug sokol archives, Clay's `clay.a`, the debug miniaudio archive, `bc7.a` and its licence into `platform/targets/<target>/`. `--debug` copies the same archives. With `--release`, it copies the release sokol and miniaudio archives. The copies drop the mode from the name, for example `sokol_gfx.a`. On macOS, copies compiler-rt. On Linux, copies nothing more: the CRT objects and stubs are committed. On Windows, copies nothing more: the import libraries are committed. |
 | `game <name>` | When anything changes. | `roc build` in `examples/<name>/`. The binary takes the name of the last folder, so `game tutorial/01-window` writes `examples/tutorial/01-window/01-window.bin`. |
 | `editor` | When the Editor changes. | `roc build` in `editor/app/`, after it builds the outline shader with `sokol-shdc`. See [the Editor's README](editor/app/README.md). |
 | `shaders` | When a file in `engine/shaders/` changes. | `sokol-shdc` with the command in the header of `engine/shader_basic.odin`, `engine/shader_particles.odin` and `engine/shader_debug_lines.odin`. Then `scripts/SokolShdc.roc` moves the GL storage buffers of the clustered sources to bindings 0 to 2. It runs the `sokol-shdc` in `ROCCO_SHDC`, or the one on `PATH`, or else the pinned one, and skips if the download fails. If a step fails, all files keep their old bytes. CI runs it on each OS and fails if a file changes. |
@@ -204,12 +212,13 @@ diff and runs the audit. The Linux job runs
 stub audit. The container script also runs `docs --check`,
 `roc scripts/tools.roc test --packages --roc` and the Bridge check under xvfb.
 The Windows job
-builds sokol with `scripts\windows\build_sokol.cmd` and miniaudio with
-`scripts\windows\build_miniaudio.cmd`, then builds with
+builds sokol with `scripts\windows\build_sokol.cmd`, miniaudio with
+`scripts\windows\build_miniaudio.cmd` and bc7 with
+`scripts\windows\build_basisu.cmd`, then builds with
 `--release`, runs the same games and the Bridge check, and runs
 `roc scripts/tools.roc test --packages --roc` and
 `roc scripts/tools.roc make-windows-import-libs --check`. Only
-the sokol and miniaudio step runs `vcvars64.bat`, so the Roc link runs with `LIB` unset. A
+the step for these libraries runs `vcvars64.bat`, so the Roc link runs with `LIB` unset. A
 fourth job runs the generator tests, regenerates the Linux stubs
 and fails on a diff.
 
@@ -452,6 +461,7 @@ warm-against-cold stale check and drives the Preview in headless Chrome.
 ```sh
 cd sokol-odin/sokol && sh build_clibs_macos.sh && cd ../..
 sh scripts/macos/build-miniaudio.sh
+sh scripts/macos/build-basisu.sh
 roc scripts/build.roc all
 ./examples/entity-game/entity-game.bin
 ```
@@ -466,7 +476,7 @@ On macOS, the script also calls `xcrun` to find compiler-rt and the SDK.
 
 The script needs Docker and runs on any machine that has it. It builds the
 Docker image in `scripts/linux/`. In the Docker image, it builds the sokol GL
-archives and the miniaudio archive. Then it runs the `all` command of the build script. Then it runs
+archives, the miniaudio archive and the bc7 archive. Then it runs the `all` command of the build script. Then it runs
 each game under `xvfb-run` with software GL and `ROCCO_EXIT_AFTER_FRAMES=120`.
 Each run passes on exit code 0 and one `Frame Count: 120` line. Then it runs
 the Bridge check, the host check and `bench/check.sh`. The script builds
@@ -485,17 +495,18 @@ x64 desktop.
 
 ### Linux, on the machine
 
-You need Odin and Roc on `PATH`, a C compiler, glibc 2.39 or newer, and the
+You need Odin and Roc on `PATH`, a C compiler, clang, glibc 2.39 or newer, and the
 X11, Xi, Xcursor and GL libraries with their headers.
 
 | Distro | Packages |
 |---|---|
-| Ubuntu, Debian | `build-essential libx11-dev libxi-dev libxcursor-dev libgl-dev libglx-mesa0` |
-| Arch, tested on Omarchy through XWayland | `base-devel libx11 libxi libxcursor libglvnd mesa`. Omarchy has them all by default. |
+| Ubuntu, Debian | `build-essential clang libx11-dev libxi-dev libxcursor-dev libgl-dev libglx-mesa0` |
+| Arch, tested on Omarchy through XWayland | `base-devel clang libx11 libxi libxcursor libglvnd mesa`. Omarchy has them all by default. |
 
 ```sh
 cd sokol-odin/sokol && sh build_clibs_linux.sh && cd ../..
 sh scripts/linux/build-miniaudio.sh
+sh scripts/linux/build-basisu.sh
 roc scripts/build.roc all
 ./examples/entity-game/entity-game_linux.bin
 ```
@@ -517,7 +528,8 @@ Roc links x64win with no Visual Studio CRT. `build_sokol.cmd` builds the
 sokol libraries with `/Zl /GS-`, so they name no CRT library. sokol's own
 `build_clibs_windows.cmd` does not, and its libraries fail that link.
 The C runtime comes from `ucrtbase.dll`. `build_miniaudio.cmd` builds
-miniaudio with the same flags.
+miniaudio with the same flags, and `build_basisu.cmd` also turns off C++
+exceptions and RTTI, so the encoder needs no C++ runtime.
 
 The import libraries in `platform/targets/x64win/` are committed, so the link
 needs no Windows SDK and no `LIB` variable. `roc scripts/tools.roc
@@ -529,6 +541,7 @@ a committed library differs from its `.def` file. The sokol build still needs th
 ```bat
 scripts\windows\build_sokol.cmd
 scripts\windows\build_miniaudio.cmd
+scripts\windows\build_basisu.cmd
 roc scripts\build.roc all
 examples\entity-game\entity-game.exe
 ```
@@ -653,10 +666,10 @@ lldb ./pong-debug.bin
 | `platform/Config.roc` | Gives `Config.empty`, the Config a test gives `launch` and `init`. |
 | `platform/Input.roc` | Gives `Input.empty`, the Input a test gives `step`. |
 | `platform/ManifestEntry.roc` | Gives `ManifestEntry.empty`, from which a test builds the Manifest that it gives `loaded`. |
-| `platform/targets/arm64mac/` | `libhost.a`, the sokol Metal archives, `clay.a`, `miniaudio.a` and compiler-rt. Not committed. |
+| `platform/targets/arm64mac/` | `libhost.a`, the sokol Metal archives, `clay.a`, `miniaudio.a`, `bc7.a` and compiler-rt. Not committed. |
 | `platform/targets/macos-sysroot/` | The stubs the macOS link reads. `roc scripts/tools.roc make-macos-sysroot` writes them. Committed. Do not edit. |
-| `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a` and `miniaudio.a` are not committed. `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
-| `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib` and `miniaudio.lib` are not committed. `roc scripts/tools.roc make-windows-import-libs` writes the import libraries. They are committed. Do not edit them. |
+| `platform/targets/x64glibc/` | `libhost.a`, the sokol GL archives, `clay.a`, `miniaudio.a` and `bc7.a` are not committed. `roc scripts/tools.roc make-linux-stubs` writes the CRT objects and the stub shared libraries. They are committed. Do not edit them. |
+| `platform/targets/x64win/` | `host.lib`, the sokol D3D11 libraries, `clay.lib`, `miniaudio.lib` and `bc7.lib` are not committed. `roc scripts/tools.roc make-windows-import-libs` writes the import libraries. They are committed. Do not edit them. |
 | `examples/cards/` | A game with no entities: SPACE deals a card. |
 | `examples/entity-game/` | A game with entities: WASD moves the player, the camera follows, pickups open a door. Its meshes are in `assets/meshes/` and its sky in `assets/sky/meadow/`. |
 | `examples/pong/` | Two-player pong: W and S move the left paddle, UP and DOWN the right, SPACE pauses. Its `Scene.ui` shows the score, a banner when paused or won, and the keys. It is the UI test for CI. |
@@ -727,7 +740,7 @@ lldb ./pong-debug.bin
 | `scripts/WebData.roc` | Writes a Web page's `index.data.js`, lists the assets, picks the files that go into `index.data`, writes the asset file list and checks itch.io's 1,000 file limit, as `scripts/rocco_web.py` does. The Tour host uses it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `project` makes a new game from the Editor's Template or checks the Template. `roc-lint` checks the `.roc` files for five rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `basisu-check` compares `basis_universal/` with upstream. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `project` makes a new game from the Editor's Template or checks the Template. `roc-lint` checks the `.roc` files for five rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/WebPixelCheck.roc` | `roc scripts/tools.roc web-pixel-check <native png> <web png> [--tolerance N] [--limit N]` counts the pixels with a colour channel that differs by more than the tolerance, and fails above the limit. The `web-pixels` CI job runs it on the native and web pong frames. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
@@ -747,6 +760,9 @@ lldb ./pong-debug.bin
 | `scripts/windows/build_sokol.cmd` | Builds the sokol D3D11 libraries with no CRT library names. |
 | `scripts/miniaudio/rocco_miniaudio.c` | The one C file of the miniaudio archive: its defines, miniaudio and stb_vorbis. |
 | `scripts/macos/build-miniaudio.sh`, `scripts/linux/build-miniaudio.sh`, `scripts/windows/build_miniaudio.cmd` | Build the debug and release miniaudio archive for each OS into `build/miniaudio/`. |
+| `scripts/basisu/rocco_bc7.cpp` | The one C++ file of the bc7 archive: the `bc7f` encoder of basis_universal behind three C functions. |
+| `scripts/macos/build-basisu.sh`, `scripts/linux/build-basisu.sh`, `scripts/windows/build_basisu.cmd` | Build the bc7 archive for each OS into `build/basisu/`. Every host mode takes the same optimised archive. |
+| `scripts/BasisuCheck.roc` | `roc scripts/tools.roc basisu-check` compares the files in `basis_universal/` with the upstream commit that its `README.md` names. Pre-push runs it when one changes. |
 | `scripts/Project.roc` | `roc scripts/tools.roc project new <folder> [--name <name>] [--engine <path>]` makes a new game from `editor/app/assets/template`. `project check` makes one with the release and one with this engine, then checks, tests, builds and runs each one. CI runs it on macOS, Linux and Windows. |
 | `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. |
 | `scripts/WebPage.roc` | Runs a web page in Chrome with the Bridge for `screenshot --web` and `bridge-check --web`. It starts `bridge relay` and `serve` as child processes. |
@@ -761,6 +777,7 @@ lldb ./pong-debug.bin
 | `glue/` | Submodule: the roc-odin-glue spec. |
 | `clay/` | Submodule: nicbarker/clay. The engine imports `bindings/odin/clay-odin/`. |
 | `miniaudio/` | Submodule: mackron/miniaudio at `0.11.24`. `scripts/miniaudio/rocco_miniaudio.c` compiles it. |
+| `basis_universal/` | Copied files of BinomialLLC/basis_universal, unmodified, with its licence. `scripts/basisu/rocco_bc7.cpp` compiles them. |
 | `docs/DESIGN.md` | The design. Read first. |
 | `docs/ROADMAP.md` | The destination, the order of the arcs and what is out of scope. dex holds the milestones. |
 | `docs/guides/benchmarks.md` | How the benchmarks measure, how to repeat a run, and the reference results. |

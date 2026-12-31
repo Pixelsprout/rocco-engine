@@ -562,6 +562,32 @@ test_glb_keys_each_texture_by_its_png_bytes_role_mip_flag_and_cutoff :: proc(t: 
 	testing.expect_value(t, data_texture.key, texture_key(png, .Linear, mipmaps = true))
 }
 
+// A nearest filter on either side makes the texture nearest. The filter between
+// mips does not.
+@(test)
+test_glb_keys_a_texture_with_a_nearest_filter_apart_from_a_linear_one :: proc(t: ^testing.T) {
+	png := png_make(2, 2, PNG_GRAY, {0, 0, 0, 0})
+	Case :: struct {
+		sampler: string,
+		nearest: bool,
+	}
+	cases := []Case{
+		{`{"magFilter":9729,"minFilter":9987}`, false},
+		{`{"magFilter":9729,"minFilter":9985}`, false},
+		{`{"magFilter":9728,"minFilter":9987}`, true},
+		{`{"magFilter":9729,"minFilter":9986}`, true},
+		{`{"magFilter":9728,"minFilter":9984}`, true},
+	}
+	for c in cases {
+		glb := textured_glb(png, texture = `{"source":0,"sampler":0}`, samplers = fmt.tprintf(`"samplers":[%v],`, c.sampler))
+		data, _, err := glb_parse(glb, context.temp_allocator)
+		testing.expect_value(t, err, Glb_Error.None)
+		tex, ok := part_texture(data, data.parts[0].texture).?
+		testing.expect(t, ok)
+		testing.expect_value(t, tex.key, texture_key(png, .Srgb, mipmaps = true, nearest = c.nearest))
+	}
+}
+
 @(test)
 test_glb_reads_the_sampler_and_builds_mipmaps_when_the_min_filter_asks :: proc(t: ^testing.T) {
 	samplers := `"samplers":[{"magFilter":9728,"minFilter":9986,"wrapS":33071,"wrapT":33648}],`

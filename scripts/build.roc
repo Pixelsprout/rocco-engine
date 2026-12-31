@@ -139,7 +139,7 @@ web_mode_name = |mode| match mode {
 	WebRelease => "release"
 }
 
-# extra_inputs names what inputs copies besides the sokol, Clay and miniaudio archives.
+# extra_inputs names what inputs copies besides the sokol, Clay, miniaudio and bc7 archives.
 # host_flags are the Odin flags that only this target's host build takes.
 # odin_linker names the -linker for every Odin build, or is empty for Odin's default.
 Target : {
@@ -476,16 +476,29 @@ clay_copies = |target| match target.extra_inputs {
 clay_copy : Str, Target -> Copy
 clay_copy = |os_dir, target| { from: "${clay_odin_dir}/${os_dir}/clay${target.lib_ext}", to: "${target.dir}/clay${target.lib_ext}" }
 
+archive_os : Target -> Str
+archive_os = |target| match target.extra_inputs {
+	MacSdk => "macos_arm64"
+	LinuxStubs => "linux_x64"
+	WindowsImportLibs => "windows_x64"
+}
+
 # The build-miniaudio script for each OS writes these archives.
 miniaudio_copy : Target, Mode -> Copy
 miniaudio_copy = |target, mode| {
-	os = match target.extra_inputs {
-		MacSdk => "macos_arm64"
-		LinuxStubs => "linux_x64"
-		WindowsImportLibs => "windows_x64"
-	}
-	{ from: "build/miniaudio/miniaudio_${os}_${archive_mode(mode)}${target.lib_ext}", to: "${target.dir}/miniaudio${target.lib_ext}" }
+	from: "build/miniaudio/miniaudio_${archive_os(target)}_${archive_mode(mode)}${target.lib_ext}",
+	to: "${target.dir}/miniaudio${target.lib_ext}",
 }
+
+# The build-basisu script for each OS writes this archive. Every mode takes the
+# optimised one.
+bc7_copy : Target -> Copy
+bc7_copy = |target| { from: "build/basisu/bc7_${archive_os(target)}${target.lib_ext}", to: "${target.dir}/bc7${target.lib_ext}" }
+
+# The Apache License 2.0 asks for its text and the notice beside each copy of
+# the library. The platform bundle takes the whole target folder.
+bc7_licence_copies : Target -> List(Copy)
+bc7_licence_copies = |target| ["LICENSE", "NOTICE"].map(|name| { from: "basis_universal/${name}", to: "${target.dir}/bc7-${name}.txt" })
 
 compiler_rt_copy : Str, Target -> Copy
 compiler_rt_copy = |resource_dir, target| {
@@ -497,7 +510,7 @@ usage : Str
 usage =
 	\\Usage: roc scripts/build.roc <command>
 	\\
-	\\  inputs          copy sokol, Clay, miniaudio and compiler-rt libraries into platform/targets/<target>/
+	\\  inputs          copy sokol, Clay, miniaudio, bc7 and compiler-rt libraries into platform/targets/<target>/
 	\\  glue            regenerate engine/roc_platform_abi.odin
 	\\  host            build the engine into platform/targets/<target>/. It keeps the
 	\\                  library if no input changed since the last build
@@ -945,6 +958,11 @@ inputs! = |target, mode| {
 	}
 	audio = miniaudio_copy(target, mode)
 	copy!(audio) ? |_| Failed("${audio.from} is missing. Build it with the build-miniaudio script in scripts/ for this OS.")
+	bc7 = bc7_copy(target)
+	copy!(bc7) ? |_| Failed("${bc7.from} is missing. Build it with the build-basisu script in scripts/ for this OS.")
+	for file in bc7_licence_copies(target) {
+		copy!(file)?
+	}
 	match target.extra_inputs {
 		MacSdk => {
 			out = Cmd.new("xcrun").args(["clang", "-print-resource-dir"]).capture!()?
@@ -1101,6 +1119,14 @@ expect target_for(windows).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odi
 expect target_for(mac).map_ok(|target| miniaudio_copy(target, Debug)) == Ok({ from: "build/miniaudio/miniaudio_macos_arm64_debug.a", to: "platform/targets/arm64mac/miniaudio.a" })
 expect target_for(linux).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_linux_x64_release.a", to: "platform/targets/x64glibc/miniaudio.a" })
 expect target_for(windows).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_windows_x64_release.lib", to: "platform/targets/x64win/miniaudio.lib" })
+
+expect target_for(mac).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_macos_arm64.a", to: "platform/targets/arm64mac/bc7.a" })
+expect target_for(linux).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_linux_x64.a", to: "platform/targets/x64glibc/bc7.a" })
+expect target_for(windows).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_windows_x64.lib", to: "platform/targets/x64win/bc7.lib" })
+expect {
+	copies = target_for(mac).map_ok(bc7_licence_copies)
+	copies == Ok([{ from: "basis_universal/LICENSE", to: "platform/targets/arm64mac/bc7-LICENSE.txt" }, { from: "basis_universal/NOTICE", to: "platform/targets/arm64mac/bc7-NOTICE.txt" }])
+}
 
 expect {
 	names = target_for(windows).map_ok(|target| sokol_copies(target, Debug).map(|file| file.to))

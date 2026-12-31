@@ -11,6 +11,9 @@ IMAGE_MAX_SIDE :: 1 << 15
 // linear values that one sRGB byte covers. Then a bucket holds at most two bytes.
 SRGB_BUCKETS :: 4096
 
+// One block holds 4 x 4 texels.
+BC7_BLOCK_BYTES :: 16
+
 Texture_Sampler :: struct {
 	min_filter:    sg.Filter,
 	mag_filter:    sg.Filter,
@@ -20,16 +23,23 @@ Texture_Sampler :: struct {
 	mipmaps:       bool,
 }
 
+Texture_Format :: enum u8 {
+	Rgba8,
+	Bc7,
+}
+
+// pixels holds texels or BC7 blocks, by the format of the texture.
 Image_Level :: struct {
 	width, height: int,
 	pixels:        []byte,
 }
 
-// RGBA8, level 0 first. Every level's pixels sit in one allocation. Base
+// Level 0 first. Every level's pixels sit in one allocation. Base
 // colour is sRGB; a data texture such as metallic-roughness is linear. The
 // texture cache shares one GPU image among the textures with one key.
 Texture :: struct {
 	key:     Texture_Key,
+	format:  Texture_Format,
 	levels:  []Image_Level,
 	pixels:  []byte,
 	sampler: Texture_Sampler,
@@ -124,15 +134,43 @@ texture_upload :: proc(tex: Texture) -> Mesh_Texture {
 
 texture_image_desc :: proc(tex: Texture) -> sg.Image_Desc {
 	label: cstring = "mesh-base-colour" if tex.srgb else "mesh-linear"
+	format: sg.Pixel_Format
+	switch tex.format {
+	case .Rgba8:
+		format = .SRGB8A8 if tex.srgb else .RGBA8
+	case .Bc7:
+		format = .BC7_SRGBA if tex.srgb else .BC7_RGBA
+	}
 	desc := sg.Image_Desc {
 		width        = i32(tex.levels[0].width),
 		height       = i32(tex.levels[0].height),
 		num_mipmaps  = i32(len(tex.levels)),
-		pixel_format = .SRGB8A8 if tex.srgb else .RGBA8,
+		pixel_format = format,
 		label        = label,
 	}
 	desc.data = image_levels_data(tex.levels)
 	return desc
+}
+
+image_level_size :: proc(format: Texture_Format, width, height: int) -> int {
+	switch format {
+	case .Rgba8:
+		return width * height * 4
+	case .Bc7:
+		return (width + 3) / 4 * ((height + 3) / 4) * BC7_BLOCK_BYTES
+	}
+	return 0
+}
+
+// A nearest filter is often pixel art, which BC7 can smear. D3D11 refuses a
+// block format whose level 0 is not whole blocks.
+texture_converts :: proc(width, height: int, sampler: Texture_Sampler, gpu_bc7: bool) -> bool {
+	return gpu_bc7 && !texture_nearest(sampler) && width % 4 == 0 && height % 4 == 0
+}
+
+// The filter between mips does not count: it does not show the texels as squares.
+texture_nearest :: proc(s: Texture_Sampler) -> bool {
+	return s.min_filter == .NEAREST || s.mag_filter == .NEAREST
 }
 
 // sokol takes every mip level as one packed range, so each level must
@@ -146,12 +184,14 @@ image_levels_data :: proc(levels: []Image_Level) -> sg.Range {
 	return {ptr = raw_data(levels[0].pixels), size = uint(size)}
 }
 
-// Copies rgba into level 0. Each further level averages 2 x 2 texels of the
-// one before, down to 1 x 1. An sRGB texture averages its colour in linear
-// light. An odd side drops its last texel.
-texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler, srgb: bool, allocator: mem.Allocator, alpha_cutoff: f32 = 0) -> Texture {
+// Copies rgba into level 0. Each further level averages 2 x 2 texels of the one
+// before, down to 1 x 1. An sRGB texture averages its colour in linear light. An
+// odd side drops its last texel.
+// With borrow, level 0 is rgba itself, so the texture can convert but not upload.
+texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler, srgb: bool, allocator: mem.Allocator, alpha_cutoff: f32 = 0, borrow := false) -> Texture {
 	count := 1
-	total := width * height * 4
+	base := width * height * 4
+	total := 0 if borrow else base
 	if sampler.mipmaps {
 		w, h := width, height
 		for w > 1 || h > 1 {
@@ -168,35 +208,46 @@ texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler
 		srgb    = srgb,
 		alpha_cutoff = alpha_cutoff if count > 1 && alpha_cutoff > 0 && alpha_cutoff <= 1 else 0,
 	}
-	copy(tex.pixels, rgba[:width * height * 4])
-	tex.levels[0] = {width = width, height = height, pixels = tex.pixels[:width * height * 4]}
+	offset := 0
+	tex.levels[0] = {width = width, height = height, pixels = rgba[:base]}
+	if !borrow {
+		copy(tex.pixels, rgba[:base])
+		tex.levels[0].pixels = tex.pixels[:base]
+		offset = base
+	}
 
 	tables: Srgb_Tables
 	if srgb && count > 1 {
 		srgb_tables_init(&tables)
 	}
-	offset := width * height * 4
 	for i in 1 ..< count {
 		src := tex.levels[i - 1]
 		w, h := max(src.width / 2, 1), max(src.height / 2, 1)
 		dst := Image_Level{width = w, height = h, pixels = tex.pixels[offset:][:w * h * 4]}
 		offset += w * h * 4
 		stride := src.width * 4
-		for y in 0 ..< h {
-			upper := src.pixels[min(2 * y, src.height - 1) * stride:][:stride]
-			lower := src.pixels[min(2 * y + 1, src.height - 1) * stride:][:stride]
-			out := dst.pixels[y * w * 4:][:w * 4]
+		// A side of 1 texel has no second texel, so it reads the first one twice.
+		right := 4 if src.width > 1 else 0
+		below := stride if src.height > 1 else 0
+		assert(len(src.pixels) == src.height * stride)
+		#no_bounds_check for y in 0 ..< h {
+			upper := raw_data(src.pixels[2 * y * stride:])
+			lower := upper[below:]
+			out := raw_data(dst.pixels[y * w * 4:])
 			for x in 0 ..< w {
-				left, right := min(2 * x, src.width - 1) * 4, min(2 * x + 1, src.width - 1) * 4
-				for k in 0 ..< 4 {
-					p := [4]byte{upper[left + k], upper[right + k], lower[left + k], lower[right + k]}
-					if srgb && k < 3 {
-						sum := tables.to_linear[p[0]] + tables.to_linear[p[1]] + tables.to_linear[p[2]] + tables.to_linear[p[3]]
-						out[x * 4 + k] = srgb8_from_linear(&tables, sum / 4)
-					} else {
-						out[x * 4 + k] = byte((int(p[0]) + int(p[1]) + int(p[2]) + int(p[3]) + 2) / 4)
+				a, b, c, d := upper[x * 8:], upper[x * 8 + right:], lower[x * 8:], lower[x * 8 + right:]
+				texel := out[x * 4:]
+				if srgb {
+					for k in 0 ..< 3 {
+						sum := tables.to_linear[a[k]] + tables.to_linear[b[k]] + tables.to_linear[c[k]] + tables.to_linear[d[k]]
+						texel[k] = srgb8_from_linear(&tables, sum / 4)
+					}
+				} else {
+					for k in 0 ..< 3 {
+						texel[k] = byte((int(a[k]) + int(b[k]) + int(c[k]) + int(d[k]) + 2) / 4)
 					}
 				}
+				texel[3] = byte((int(a[3]) + int(b[3]) + int(c[3]) + int(d[3]) + 2) / 4)
 			}
 		}
 		tex.levels[i] = dst

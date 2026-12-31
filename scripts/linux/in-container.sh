@@ -17,6 +17,7 @@ roc version
 
 sh scripts/linux/build-sokol.sh
 sh scripts/linux/build-miniaudio.sh
+sh scripts/linux/build-basisu.sh
 
 # The timeout turns a hang into a failure instead of a stuck container.
 RUN="timeout 600 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1"

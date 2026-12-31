@@ -24,6 +24,7 @@ PrePush := [].{
 		\\  - On macOS, when the engine, the platform or an archive input changed,
 		\\    the archives build and a game links.
 		\\  - When a package or the Roc pin changed, the package tests pass.
+		\\  - When a file in basis_universal/ changed, it is equal to upstream.
 		\\  - When a .roc file or scripts/roc-lint-allow.txt changed, roc-lint passes.
 		\\
 		\\The checks read the working tree, not the pushed commits. Skip them once
@@ -75,7 +76,7 @@ PrePush := [].{
 
 Push : { tip : Str, start : [ForkPoint, OldTip(Str)] }
 
-Check : [CheckOdin, LintRoc, LinkGame([RebuildArchives, KeepArchives]), TestPackages]
+Check : [CheckBasisu, CheckOdin, LintRoc, LinkGame([RebuildArchives, KeepArchives]), TestPackages]
 
 Command : { program : Str, args : List(Str) }
 
@@ -84,7 +85,7 @@ zero_sha = "0000000000000000000000000000000000000000"
 evidence_limit : U64
 evidence_limit = 1048576
 
-archive_inputs = ["sokol-odin", "miniaudio", "scripts/macos/", "scripts/miniaudio/"]
+archive_inputs = ["sokol-odin", "miniaudio", "basis_universal", "scripts/macos/", "scripts/miniaudio/", "scripts/basisu/"]
 
 link_inputs = List.join([archive_inputs, ["engine/", "platform/", "glue", "clay", "scripts/build.roc", "scripts/HostStamp.roc"]])
 
@@ -114,6 +115,7 @@ check! = |options| {
 				if archives == RebuildArchives {
 					run_command!({ program: "sh", args: ["scripts/macos/build-sokol.sh"] })?
 					run_command!({ program: "sh", args: ["scripts/macos/build-miniaudio.sh"] })?
+					run_command!({ program: "sh", args: ["scripts/macos/build-basisu.sh"] })?
 				}
 				run_command!({ program: "roc", args: ["scripts/build.roc", "host"] })?
 				run_command!({ program: "roc", args: ["scripts/build.roc", "inputs"] })?
@@ -123,6 +125,7 @@ check! = |options| {
 					Err(other) => return Err(other)
 				}
 			}
+			CheckBasisu => run_command!({ program: "roc", args: ["scripts/tools.roc", "basisu-check"] })?
 			LintRoc => run_command!({ program: "roc", args: ["scripts/tools.roc", "roc-lint"] })?
 			TestPackages => run_command!({ program: "roc", args: ["scripts/tools.roc", "test", "--packages"] })?
 		}
@@ -261,6 +264,7 @@ checks_for : { changed : List(Str), os : [MacOS, Other] } -> List(Check)
 checks_for = |{ changed, os }| {
 	touches = |covers| changed.any(covers)
 	starts_with_any = |prefixes| |file| prefixes.any(|prefix| file.starts_with(prefix))
+	basisu = if (touches(|file| file.starts_with("basis_universal/"))) [CheckBasisu] else []
 	odin = if (touches(|file| file.ends_with(".odin"))) [CheckOdin] else []
 	roc_lint = if (touches(|file| file.ends_with(".roc") or file == "scripts/roc-lint-allow.txt")) [LintRoc] else []
 	# Games link against the committed macOS sysroot, which lacks some libc
@@ -277,7 +281,7 @@ checks_for = |{ changed, os }| {
 	package_changed = touches(starts_with_any(["packages/", "editor/"]))
 	input_changed = touches(|file| file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")
 	package_tests = if (package_changed or input_changed) [TestPackages] else []
-	List.join([odin, roc_lint, link, package_tests])
+	List.join([basisu, odin, roc_lint, link, package_tests])
 }
 
 odin_checks : List(Str) -> List(Command)
@@ -413,6 +417,8 @@ expect {
 		\\build script: ${on_mac(["scripts/build.roc"])}
 		\\host stamp: ${on_mac(["scripts/HostStamp.roc"])}
 		\\miniaudio script: ${on_mac(["scripts/miniaudio/miniaudio.c"])}
+		\\bc7 script: ${on_mac(["scripts/basisu/rocco_bc7.cpp"])}
+		\\bc7 library: ${on_mac(["basis_universal/transcoder/basisu_transcoder.cpp"])}
 		\\package: ${on_mac(["packages/ui/main.roc"])}
 		\\editor: ${on_mac(["editor/Shell.roc"])}
 		\\text corpus: ${on_mac(["engine/text_corpus_test.odin"])}
@@ -427,6 +433,8 @@ expect {
 		\\build script: [LintRoc, LinkGame(KeepArchives)]
 		\\host stamp: [LintRoc, LinkGame(KeepArchives)]
 		\\miniaudio script: [LinkGame(RebuildArchives)]
+		\\bc7 script: [LinkGame(RebuildArchives)]
+		\\bc7 library: [CheckBasisu, LinkGame(RebuildArchives)]
 		\\package: [LintRoc, TestPackages]
 		\\editor: [LintRoc, TestPackages]
 		\\text corpus: [CheckOdin, LinkGame(KeepArchives), TestPackages]

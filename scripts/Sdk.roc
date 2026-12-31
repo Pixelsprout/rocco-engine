@@ -427,6 +427,7 @@ expect {
 expect {
 	files = [
 		"targets/arm64mac/libhost.a",
+		"targets/arm64mac/bc7-LICENSE.txt",
 		"targets/x64win/host.lib",
 		"targets/x64win/host.pdb",
 		"shader-tools/build.py",
@@ -435,7 +436,7 @@ expect {
 		"shader-tools/tests/test_shader_assets.py",
 		"shader-tools/tests/contract/install.py",
 	]
-	files.keep_if(is_shipped) == ["targets/arm64mac/libhost.a", "targets/x64win/host.lib", "shader-tools/build.py", "shader-tools/contract-v1/compiler.json"]
+	files.keep_if(is_shipped) == ["targets/arm64mac/libhost.a", "targets/arm64mac/bc7-LICENSE.txt", "targets/x64win/host.lib", "shader-tools/build.py", "shader-tools/contract-v1/compiler.json"]
 }
 
 ## A header names its siblings by relative path, in header order.
