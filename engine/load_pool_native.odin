@@ -71,6 +71,20 @@ load_pool_take :: proc(pool: ^Load_Pool, wait: bool) -> ^Load_Job {
 	return load_queue_pop(&pool.results)
 }
 
+// Runs every request and joins the threads. The results stay for
+// load_pool_take.
+load_pool_finish :: proc(pool: ^Load_Pool) {
+	sync.mutex_lock(&pool.request_lock)
+	pool.quit = true
+	sync.cond_broadcast(&pool.request_ready)
+	sync.mutex_unlock(&pool.request_lock)
+	for &t in pool.threads {
+		if t == nil { continue }
+		load_thread_join(t)
+		t = nil
+	}
+}
+
 // Clears the requests, lets each worker finish its job, joins the threads and
 // frees every job that still waits in the pool.
 load_pool_stop :: proc(pool: ^Load_Pool, allocator: mem.Allocator) {
@@ -78,18 +92,13 @@ load_pool_stop :: proc(pool: ^Load_Pool, allocator: mem.Allocator) {
 		return
 	}
 	sync.mutex_lock(&pool.request_lock)
-	pool.quit = true
 	cleared := pool.requests
 	pool.requests = {}
-	sync.cond_broadcast(&pool.request_ready)
 	sync.mutex_unlock(&pool.request_lock)
 	for job := load_queue_pop(&cleared); job != nil; job = load_queue_pop(&cleared) {
 		load_job_free(job, allocator)
 	}
-	for t in pool.threads {
-		if t == nil { continue }
-		load_thread_join(t)
-	}
+	load_pool_finish(pool)
 	delete(pool.threads, allocator)
 	for job := load_queue_pop(&pool.results); job != nil; job = load_queue_pop(&pool.results) {
 		load_job_free(job, allocator)

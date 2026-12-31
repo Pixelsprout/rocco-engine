@@ -2,6 +2,7 @@ package engine
 
 import sg "../sokol-odin/sokol/gfx"
 import "core:math"
+import "core:math/bits"
 import "core:mem"
 
 // sokol takes at most 16 mip levels, and a 32768 texel side needs all 16.
@@ -150,6 +151,22 @@ texture_image_desc :: proc(tex: Texture) -> sg.Image_Desc {
 	}
 	desc.data = image_levels_data(tex.levels)
 	return desc
+}
+
+// The levels of a BC7 texture over its blocks, level 0 first. Not ok when the
+// blocks have another size.
+texture_bc7_levels :: proc(width, height: int, mipmaps: bool, blocks: []byte, allocator: mem.Allocator) -> (levels: []Image_Level, ok: bool) {
+	count := bits.log2(uint(max(width, height))) + 1 if mipmaps else 1
+	levels = make([]Image_Level, count, allocator)
+	rest := blocks
+	for &level, i in levels {
+		w, h := max(width >> uint(i), 1), max(height >> uint(i), 1)
+		size := image_level_size(.Bc7, w, h)
+		if size > len(rest) { return nil, false }
+		level = {width = w, height = h, pixels = rest[:size]}
+		rest = rest[size:]
+	}
+	return levels, len(rest) == 0
 }
 
 image_level_size :: proc(format: Texture_Format, width, height: int) -> int {

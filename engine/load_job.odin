@@ -16,6 +16,9 @@ Load_Job_Kind :: enum u8 {
 	Decode_Image,
 	Decode_Sky,
  Bake_Source,
+	// The saver of the Import cache runs these two.
+	Save_Import,
+	Prune_Imports,
 }
 
 // A Pack Image's two copies from one decode: pixels is bled sRGB, linear is
@@ -50,7 +53,8 @@ Load_Output :: union {
 }
 
 // A job reads and writes only its own memory: the input the main thread
-// copied into its arena, and the output it builds there. It never logs, never
+// copied into its arena, and the output it builds there. The files that it
+// reads or writes are assets and copies in the Import cache. It never logs, never
 // calls Roc and touches no table, so a worker thread can run it. The main
 // thread owns owner and done, and frees the arena with the job. A job with
 // no owner was cancelled while out on a worker. next links the pool's queues,
@@ -66,6 +70,11 @@ Load_Job :: struct {
 	texture: Texture,
 	// The GPU takes a BC7 texture.
 	gpu_bc7: bool,
+	// Where the Import cache keeps the converted texture.
+	copy:    Import_Copy,
+	// The output came from the copy.
+	imported: bool,
+	import_limit: i64,
 	output:  Load_Output,
 	// Empty when the job succeeded. A mesh with notes still loads.
 	reason:  string,
@@ -130,7 +139,17 @@ load_job_run :: proc(job: ^Load_Job) {
    if len(data.influences)>0 {reason="an impostor source cannot be skinned";break}
    job.output=data
   }
+	case .Save_Import:
+		reason = import_copy_write(job.copy, job.output.(Texture))
+	case .Prune_Imports:
+		import_cache_prune(job.dir, job.import_limit)
 	case .Decode_Texture:
+		if job.copy.path != "" {
+			if tex, found := import_copy_read(job.copy, job.pngs[0], job.texture, arena); found {
+				job.output, job.imported = tex, true
+				break
+			}
+		}
 		width, height, rgba, ok := png_decode(job.pngs[0])
 		if !ok {
 			reason = "the PNG does not decode"

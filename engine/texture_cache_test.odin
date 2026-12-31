@@ -2,6 +2,7 @@
 package engine
 
 import sg "../sokol-odin/sokol/gfx"
+import "core:hash"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -11,6 +12,8 @@ Texture_Fake_GPU :: struct {
 	next: u32,
 	live_images, live_samplers: map[u32]bool,
 	image_formats: map[u32]sg.Pixel_Format,
+	// A hash of the bytes that each live image got.
+	image_hashes: map[u32]u64,
 	sampler_settings: map[u32]Texture_Sampler,
 	images_created, images_destroyed, samplers_destroyed: int,
 	fail_image_at, image_attempts, fail_sampler_at, sampler_attempts: int,
@@ -23,6 +26,7 @@ texture_fake_image :: proc(ctx: rawptr, desc: sg.Image_Desc) -> (sg.Image, sg.Vi
 	f.next += 1
 	f.live_images[f.next] = true
 	f.image_formats[f.next] = desc.pixel_format
+	f.image_hashes[f.next] = hash.fnv64a(([^]byte)(desc.data.ptr)[:desc.data.size])
 	f.images_created += 1
 	return {id = f.next}, {id = f.next}, true
 }
@@ -32,6 +36,7 @@ texture_fake_image_destroy :: proc(ctx: rawptr, image: sg.Image, _: sg.View) {
 	assert(f.live_images[image.id])
 	delete_key(&f.live_images, image.id)
 	delete_key(&f.image_formats, image.id)
+	delete_key(&f.image_hashes, image.id)
 	f.images_destroyed += 1
 }
 
@@ -56,6 +61,7 @@ texture_fake_sampler_destroy :: proc(ctx: rawptr, sampler: sg.Sampler) {
 texture_fake_init :: proc(c: ^Texture_Cache, f: ^Texture_Fake_GPU) {
 	f.live_images = make(map[u32]bool)
 	f.image_formats = make(map[u32]sg.Pixel_Format)
+	f.image_hashes = make(map[u32]u64)
 	f.live_samplers = make(map[u32]bool)
 	f.sampler_settings = make(map[u32]Texture_Sampler)
 	c.gpu = {f, texture_fake_image, texture_fake_image_destroy, texture_fake_sampler, texture_fake_sampler_destroy}
@@ -65,6 +71,7 @@ texture_fake_destroy :: proc(f: ^Texture_Fake_GPU) {
 	assert(len(f.live_images) == 0 && len(f.live_samplers) == 0)
 	delete(f.live_images)
 	delete(f.image_formats)
+	delete(f.image_hashes)
 	delete(f.live_samplers)
 	delete(f.sampler_settings)
 }

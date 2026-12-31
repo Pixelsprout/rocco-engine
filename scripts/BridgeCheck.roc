@@ -53,6 +53,8 @@ BridgeCheck := [].{
 		\\                        click and a held arrow change only the large one
 		\\  glow                  neon, the panel's normal map, the glass tube,
 		\\                        tone maps and bloom
+		\\                        A second start reads the copies that the first
+		\\                        left in the Import cache and shows the same frame
 		\\  streaming             the loaded order of the World, its base Pack and
 		\\                        its Chunks, which crates draw, the held player
 		\\                        at a pending tile, the same Scenes with and
@@ -170,6 +172,7 @@ drive_games! = |{ shot, tmp }| {
 	Checks.run_game!(io, { game: "widgets", suffix, log_dir, drive!: |bridge| drive_widgets!(bridge, shot) })?
 	Checks.run_game!(io, { game: "inventory", suffix, log_dir, drive!: |bridge| drive_inventory!(bridge, shot) })?
 	Checks.run_game!(io, { game: "glow", suffix, log_dir, drive!: |bridge| drive_glow!(bridge, shot) })?
+	check_import_cache!({ io, suffix, log_dir }, shot)?
 	check_streaming!({ io, suffix, log_dir }, { window: Windowed, shots: Shots(shot) })?
 	check_streaming!({ io, suffix, log_dir }, { window: Headless, shots: NoShots })?
 	Ok({})
@@ -177,7 +180,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 24
+protocol = 25
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -2247,6 +2250,40 @@ check_glass! = |bridge, { reply, on, out, scale }| {
 	check!(on_floor > off_floor - max_glass_floor_loss, "the tube casts no floor shadow: ${fixed(on_floor, 2)} with glass, ${fixed(off_floor, 2)} without")?
 	_ = send!(bridge, Step({ tap: ["G"] }))?
 	Ok({})
+}
+
+# Starts glow twice with an empty Import cache. The host writes the copies before
+# the first run ends.
+check_import_cache! = |{ io, suffix, log_dir }, shot| {
+	start! = |tag| {
+		out = beside(shot, "-imports-${tag}")
+		counted = Checks.run!(
+			io,
+			{
+				label: "glow, the ${tag} start with one Import cache",
+				binary: "examples/glow/glow${suffix}",
+				dir: "examples/glow",
+				args: [],
+				env: [{ name: "ROCCO_IMPORT_CACHE", value: "${log_dir}/imports" }],
+				log: "${log_dir}/imports.log",
+				drive!: |bridge| {
+					_ = send!(bridge, Hello({}))?
+					_ = send!(bridge, Step({ count: 3 }))?
+					_ = send!(bridge, Screenshot(out))?
+					counts = Checks.field(send!(bridge, Stats)?, ["imports"])?
+					_ = send!(bridge, Quit)?
+					Ok({ read: Checks.number_at(counts, ["read"])?, made: Checks.number_at(counts, ["made"])? })
+				},
+			},
+		)?
+		Ok({ counted, image: read_image!(out)? })
+	}
+	first = start!("first")?
+	second = start!("second")?
+	check!(first.counted.made > 0 and first.counted.read == 0, "imports: the first start converts ${first.counted.made.to_str()} textures and reads ${first.counted.read.to_str()} copies")?
+	check!(second.counted.read == first.counted.made and second.counted.made == 0, "imports: the second start reads ${second.counted.read.to_str()} copies and converts ${second.counted.made.to_str()} textures")?
+	changed = Driver.changed_pixels(first.image, second.image)?
+	check!(changed == 0, "imports: ${changed.to_str()} pixels differ between the two starts")
 }
 
 check_tone_maps! = |bridge, { out, last }| {

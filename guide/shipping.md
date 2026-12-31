@@ -81,6 +81,9 @@ Ship these files together:
 When the player starts the binary by a path, such as `./my-game`, it finds
 `assets/` in its own folder.
 
+The first start converts the textures and keeps them in the player's cache
+folder. See [The Import cache](assets.md#the-import-cache).
+
 The binary loads some libraries of the OS when it starts:
 
 | OS | Libraries |

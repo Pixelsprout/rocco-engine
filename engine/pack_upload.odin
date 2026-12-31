@@ -34,6 +34,7 @@ Pack_Uploads :: struct {
 	// takes results in this order, so N workers load as 0 do.
 	jobs:          [dynamic]^Load_Job,
 	pool:          Load_Pool,
+	imports:       Import_Cache,
 	fetcher:       Pack_Fetcher,
 	// By path. Only the web fetches, and it has 0 workers.
 	fetches:       map[string]^File_Fetch,
@@ -135,6 +136,7 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 	if load_pool_workers(&u.pool) > 0 {
 		pack_take_results(p, wait = false)
 	}
+	import_cache_poll(&u.imports)
 	pack_fetch_poll(p)
 	pack_sounds_fetched(p)
 	for &load in p.pending {
@@ -160,6 +162,9 @@ pack_upload_pass :: proc(p: ^Packs, allocator: mem.Allocator, block := true, bud
 		if !pack_finish_loads(p, &done) || !block {
 			break
 		}
+	}
+	if len(done) > 0 {
+		import_cache_poll(&u.imports, loaded = true)
 	}
 	stats.peak_bytes = u.peak_bytes
 	stats.job_time = u.job_time
@@ -195,6 +200,7 @@ pack_uploads_destroy :: proc(p: ^Packs) {
 	}
 	assert(len(u.assets) == 0 && len(u.textures) == 0 && len(u.jobs) == 0)
 	load_pool_stop(&u.pool, p.allocator)
+	import_cache_destroy(&u.imports)
 	pack_fetches_destroy(p)
 	delete(u.jobs)
 	delete(u.assets)
@@ -557,6 +563,9 @@ pack_mesh_texture_want :: proc(p: ^Packs, name: string, tex: Texture) -> ^Textur
 		job := load_job_new(.Decode_Texture, .Mesh, "", name, pngs, p.allocator)
 		job.texture = {key = tex.key, sampler = tex.sampler, srgb = tex.srgb, alpha_cutoff = tex.alpha_cutoff}
 		job.gpu_bc7 = p.meshes.uploaded && p.meshes.texture_cache.gpu_bc7
+		if job.gpu_bc7 {
+			job.copy = import_copy(&p.uploads.imports, tex.key, arenas.allocator(&job.arena))
+		}
 		pack_texture_decode(p, w, job)
 	}
 	return w
@@ -704,8 +713,28 @@ pack_texture_upload :: proc(p: ^Packs, w: ^Texture_Wait) {
 	}
 	w.entry = texture_cache_insert(cache, &w.staged)
 	if w.use == .Mesh {
-		pack_job_release(p, &w.job)
+		pack_texture_uploaded(p, w)
 	}
+}
+
+// Drops the decoded texture, or gives a new conversion to the Import cache.
+@(private = "file")
+pack_texture_uploaded :: proc(p: ^Packs, w: ^Texture_Wait) {
+	imports := &p.uploads.imports
+	if tex := w.job.output.(Texture); tex.format == .Bc7 {
+		if w.job.imported {
+			imports.counts.read += 1
+		} else {
+			imports.counts.made += 1
+			if w.job.copy.path != "" {
+				p.uploads.waiting_bytes -= w.job.bytes
+				import_cache_save(imports, w.job)
+				w.job = nil
+				return
+			}
+		}
+	}
+	pack_job_release(p, &w.job)
 }
 
 // Without a GPU, a decoded texture is ready: the asset keeps its pixels.

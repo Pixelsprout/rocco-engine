@@ -45,7 +45,7 @@ without_long_prefix :: proc(path: string) -> string {
 	return strings.trim_prefix(path, `\\?\`)
 }
 
-@(private = "file")
+@(private)
 is_folder :: proc(path: string) -> (yes: bool, err: Error) {
 	wide := wide_path(path) or_return
 	attributes := win32.GetFileAttributesW(wide)
