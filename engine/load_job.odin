@@ -65,7 +65,7 @@ Load_Job :: struct {
 	pngs:    [][]byte,
 	texture: Texture,
 	// The GPU takes a BC7 texture.
-	bc7:     bool,
+	gpu_bc7: bool,
 	output:  Load_Output,
 	// Empty when the job succeeded. A mesh with notes still loads.
 	reason:  string,
@@ -136,7 +136,7 @@ load_job_run :: proc(job: ^Load_Job) {
 			reason = "the PNG does not decode"
 			break
 		}
-		converts := texture_converts(width, height, job.texture.sampler, job.bc7)
+		converts := texture_converts(width, height, job.texture.sampler, job.gpu_bc7)
 		// The RGBA8 levels of a converted texture go with the scratch.
 		tex := texture_build(width, height, rgba, job.texture.sampler, job.texture.srgb, context.temp_allocator if converts else arena, job.texture.alpha_cutoff, borrow = converts)
 		if converts {

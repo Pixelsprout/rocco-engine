@@ -27,7 +27,6 @@ bc7_test_pixels :: proc(width, height: int) -> []byte {
 	return rgba
 }
 
-// Loads one glb and gives the format of the one GPU image it makes.
 bc7_loaded_format :: proc(t: ^testing.T, glb: []byte, bc7: bool) -> sg.Pixel_Format {
 	files := make(map[string][]byte, context.temp_allocator)
 	files["meshes/a.glb"] = glb
@@ -36,7 +35,7 @@ bc7_loaded_format :: proc(t: ^testing.T, glb: []byte, bc7: bool) -> sg.Pixel_For
 	f: Upload_Fixture
 	upload_fixture_init(&f, dir)
 	defer upload_fixture_destroy(&f)
-	f.meshes.texture_cache.bc7 = bc7
+	f.meshes.texture_cache.gpu_bc7 = bc7
 
 	pack_request(&f.packs, "room", {"mesh/a"})
 	finished, _ := pack_upload_pass(&f.packs, context.temp_allocator)
@@ -48,7 +47,6 @@ bc7_loaded_format :: proc(t: ^testing.T, glb: []byte, bc7: bool) -> sg.Pixel_For
 	return .NONE
 }
 
-// The RGBA8 texels of one BC7 level.
 bc7_test_decode :: proc(level: Image_Level) -> []byte {
 	rgba := make([]byte, level.width * level.height * 4, context.temp_allocator)
 	across := (level.width + 3) / 4
@@ -161,7 +159,7 @@ test_a_load_keeps_a_pack_image_and_a_sky_rgba8 :: proc(t: ^testing.T) {
 	f: Upload_Fixture
 	upload_fixture_init(&f, dir)
 	defer upload_fixture_destroy(&f)
-	f.meshes.texture_cache.bc7 = true
+	f.meshes.texture_cache.gpu_bc7 = true
 
 	pack_request(&f.packs, "room", {"image/coin", "sky/clear"})
 	pack_upload_pass(&f.packs, context.temp_allocator)
@@ -184,7 +182,7 @@ test_one_png_with_a_nearest_and_a_linear_sampler_makes_an_image_for_each :: proc
 	f: Upload_Fixture
 	upload_fixture_init(&f, dir)
 	defer upload_fixture_destroy(&f)
-	f.meshes.texture_cache.bc7 = true
+	f.meshes.texture_cache.gpu_bc7 = true
 
 	pack_request(&f.packs, "room", {"mesh/linear", "mesh/nearest"})
 	finished, _ := pack_upload_pass(&f.packs, context.temp_allocator)

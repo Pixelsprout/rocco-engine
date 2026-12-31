@@ -18,7 +18,7 @@ Worktree := [].{
 		\\           It stops when a local <base> is behind its upstream.
 		\\  --task   Stop, and remove the new worktree, when dex does not find
 		\\           task <id> in it.
-		\\  setup    Fill the submodules of this worktree, then build the sokol
+		\\  setup    Fill the submodules of this worktree, then build the sokol,
 		\\           miniaudio and bc7 archives and the local inputs. It also puts the
 		\\           pinned sokol-shdc in the user's cache, where builds find it.
 		\\

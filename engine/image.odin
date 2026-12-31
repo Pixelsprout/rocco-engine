@@ -164,8 +164,8 @@ image_level_size :: proc(format: Texture_Format, width, height: int) -> int {
 
 // A nearest filter is often pixel art, which BC7 can smear. D3D11 refuses a
 // block format whose level 0 is not whole blocks.
-texture_converts :: proc(width, height: int, sampler: Texture_Sampler, bc7: bool) -> bool {
-	return bc7 && !texture_nearest(sampler) && width % 4 == 0 && height % 4 == 0
+texture_converts :: proc(width, height: int, sampler: Texture_Sampler, gpu_bc7: bool) -> bool {
+	return gpu_bc7 && !texture_nearest(sampler) && width % 4 == 0 && height % 4 == 0
 }
 
 // The filter between mips does not count: it does not show the texels as squares.
@@ -184,10 +184,10 @@ image_levels_data :: proc(levels: []Image_Level) -> sg.Range {
 	return {ptr = raw_data(levels[0].pixels), size = uint(size)}
 }
 
-// Copies rgba into level 0. With borrow, level 0 is rgba itself and pixels holds
-// only the mips, so the texture can convert but not upload. Each further level averages 2 x 2 texels of the
-// one before, down to 1 x 1. An sRGB texture averages its colour in linear
-// light. An odd side drops its last texel.
+// Copies rgba into level 0. Each further level averages 2 x 2 texels of the one
+// before, down to 1 x 1. An sRGB texture averages its colour in linear light. An
+// odd side drops its last texel.
+// With borrow, level 0 is rgba itself, so the texture can convert but not upload.
 texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler, srgb: bool, allocator: mem.Allocator, alpha_cutoff: f32 = 0, borrow := false) -> Texture {
 	count := 1
 	base := width * height * 4

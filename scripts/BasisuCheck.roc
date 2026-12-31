@@ -42,8 +42,8 @@ check! = || {
 	paths = Text.lines(listed).keep_if(|line| !line.is_empty() and line != "${folder}/README.md")
 	# --no-filters hashes the bytes on disk, as upstream has them.
 	hashes = Cmd.new("git").args(List.join([["hash-object", "--no-filters", "--"], paths]).map(OsStr.from_str)).capture!()?
-	copies = List.map2(paths, Text.lines(hashes).keep_if(|line| !line.is_empty()), |path, sha| { path: path.drop_prefix("${folder}/"), sha })
-	match different(copies, upstream) {
+	copies = paths.map2(Text.lines(hashes).keep_if(|line| !line.is_empty()), |path, sha| { path: path.drop_prefix("${folder}/"), sha })
+	match different({ copies, upstream }) {
 		[] => Ok(copies.len())
 		names => Err(Different({ commit, names }))
 	}
@@ -52,7 +52,19 @@ check! = || {
 # curl, not Http: basic-cli trusts only its bundled WebPKI roots, so it fails
 # behind a proxy that re-signs TLS with a root from the OS trust store.
 fetch! : Str => Try(Str, _)
-fetch! = |url| Cmd.new("curl").args(["--fail", "--silent", "--show-error", "--location", "--max-time", "60", "--user-agent", "rocco-engine", url].map(OsStr.from_str)).capture!()
+fetch! = |url| {
+	options = [
+		"--fail",
+		"--silent",
+		"--show-error",
+		"--location",
+		"--max-time",
+		"60",
+		"--user-agent",
+		"rocco-engine",
+	]
+	Cmd.new("curl").args(options.append(url).map(OsStr.from_str)).capture!()
+}
 
 # The first 40-digit hash in backticks.
 find_commit : Str -> Try(Str, [NoCommit])
@@ -68,8 +80,8 @@ upstream_files = |json| {
 }
 
 # The copies that upstream does not have with the same bytes.
-different : List(File), List(File) -> List(Str)
-different = |copies, upstream| copies.keep_if(|copy| !upstream.contains(copy)).map(|copy| copy.path)
+different : { copies : List(File), upstream : List(File) } -> List(Str)
+different = |{ copies, upstream }| copies.keep_if(|copy| !upstream.contains(copy)).map(|copy| copy.path)
 
 describe : _ -> Str
 describe = |problem| match problem {
@@ -79,14 +91,21 @@ describe = |problem| match problem {
 	other => Str.inspect(other)
 }
 
+## Other text in backticks is not the commit.
 expect find_commit("at commit `820d071034adb8615a818b4a9f7916667236d9d8`, under `LICENSE`") == Ok("820d071034adb8615a818b4a9f7916667236d9d8")
+
+## A README without a hash cannot pass.
 expect find_commit("no hash, only `LICENSE`") == Err(NoCommit)
+
+## Only the path and the hash of an entry count.
 expect upstream_files("{\"tree\":[{\"path\":\"LICENSE\",\"sha\":\"ab\",\"size\":3}]}") == Ok([{ path: "LICENSE", sha: "ab" }])
+
+## The API answers with a message and no tree when it refuses.
 expect upstream_files("{\"message\":\"rate limit\"}") == Err(BadTree)
 
 ## A changed file and a file that upstream does not have are both different.
 expect {
 	upstream = [{ path: "LICENSE", sha: "ab" }, { path: "transcoder/a.h", sha: "cd" }, { path: "webgl/demo.html", sha: "ef" }]
 	copies = [{ path: "LICENSE", sha: "ab" }, { path: "transcoder/a.h", sha: "00" }, { path: "extra.h", sha: "11" }]
-	different(copies, upstream) == ["transcoder/a.h", "extra.h"]
+	different({ copies, upstream }) == ["transcoder/a.h", "extra.h"]
 }

@@ -56,8 +56,7 @@ Texture_GPU :: struct {
 Texture_Cache :: struct {
 	entries: map[Texture_Key]^Texture_Image,
 	gpu: Texture_GPU,
-	// The GPU samples BC7, so a Load can convert a glb texture.
-	bc7: bool,
+	gpu_bc7: bool,
 	allocator: mem.Allocator,
 	hits, references: u64,
 	unique_payload_bytes, referenced_payload_bytes: u64,
