@@ -1,5 +1,7 @@
 app [init, launch, loaded, step, view] { bell: "bell/main.roc", cam: "../../packages/camera/main.roc", clock: "clock/main.roc", farming: "farming/main.roc", inventory: "inventory/main.roc", linalg: "../../packages/linalg/main.roc", mesh: "../../packages/mesh/main.roc", pf: platform "../../platform/main.roc", roc: "0.1.0", ui: "../../packages/ui/main.roc", weather: "weather/main.roc" }
 
+# guide/parts.md copies the regions in Village.roc. Run roc scripts/build.roc docs after a change.
+
 # A farm with nine plots. Pick a seed in the bar, then click a plot to plant it.
 # A click on a ripe crop harvests it.
 
@@ -19,7 +21,7 @@ import Village
 Model : { village : Village, buttons : Button }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
-launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Five Mods" } }
+launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title: "Farm" } }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| { model: { village: Village.init, buttons: Button.idle }, commands: [Load({ pack: "village", assets: ["sound/bell"] })] }

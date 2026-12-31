@@ -10,7 +10,7 @@ import pf.Scene
 import pf.Vocabulary exposing [Node, Rgb, Vec3]
 import Village
 
-## Turns the plain records of the Mods into Nodes.
+## Turns the plain records of the parts into Nodes.
 Scenery := [].{
 
 	## Half the side of a plot in metres.

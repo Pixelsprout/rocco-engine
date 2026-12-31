@@ -2,9 +2,11 @@
 
 Date: 2026-12-31.
 
-Status: open. Tested in a standalone Roc package, a
+Status: answered on 1 January 2027. The pattern is documented in
+[the guide](../../guide/parts.md), and ADR 0065 has a note. Tested in a standalone Roc package, a
 [prototype](#what-the-prototype-showed) and a
 [game with five Mods](#what-the-five-mod-game-showed). ADRs 0065 and 0066 remain in force.
+This note says Mod for what the guide calls a part of a game.
 
 ## Finding
 
@@ -192,16 +194,16 @@ consumer defines. Generated wiring waits for that decision.
 
 ## What the five-Mod game showed
 
-The game is in `spikes/five-mods/`. Village connects Clock, Weather, Farming,
+The game is in `examples/farm/`. Village connects Clock, Weather, Farming,
 Inventory and Bell. It was tested on 1 January 2027 with Roc 0.1.0 on an M-series
-Mac. The owner has not yet judged whether Village's `step` reads well, so ADR
-0065 stays as it is.
+Mac. The owner accepted it, as a design pattern and not as something that the
+engine provides.
 
 | Pass criterion | Result |
 | --- | --- |
 | No Mod package depends on another Mod package | Met. Only Inventory has a dependency, on `packages/ui`. |
 | The commit that adds Bell changes no other Mod | Met. Clock already published `Dawn` and Weather `RainStarted`. |
-| The owner can read `step` and explain its order | Open. |
+| The owner can read `step` and explain its order | Accepted by the owner. |
 | Removing Weather changes only Village, in a few clear edits | Met if Village means the whole parent app. No Mod changed. `Village.roc` needed 12 small edits, and the drawing and the app header one each. |
 | A Fixed step where nothing is planted copies no list | Met with `--opt=speed`. With `--opt=dev`, `List.map` copies the plots once. |
 

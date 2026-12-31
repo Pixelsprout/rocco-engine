@@ -7,7 +7,7 @@ import pf.Sound
 import pf.Vocabulary exposing [Command, Manifest, Vec3]
 import weather.Weather
 
-## The parent of the Mods. Only Village knows how one Mod affects another.
+## The parent of the parts. Only Village knows how one part affects another.
 Village := {
 	clock : Clock,
 	weather : Weather,
@@ -54,6 +54,7 @@ Village := {
 	loaded : Village, Manifest -> Village
 	loaded = |village, manifest| { ..village, bell_sound: Sound.resolve(manifest, "sound/bell") }
 
+	# region: step
 	step : Village, { requests : List(Request), dt : F32 } -> { village : Village, commands : List(Command) }
 	step = |village, { requests, dt }| {
 		# 1. Read the facts from the start of the step, and the events of the last one.
@@ -65,10 +66,10 @@ Village := {
 			village.pending.weather.map(|RainStarted| Strike(1)),
 		])
 
-		# 2. Answer the person before any Mod steps.
+		# 2. Answer the person before any part steps.
 		asked = requests.fold(village, answer)
 
-		# 3. Step each Mod with the facts of 1, not with the new Models of the others.
+		# 3. Step each part with the facts of 1, not with the new Models of the others.
 		{ clock, published: clock_events } = asked.clock.step(dt)
 		{ weather, published: weather_events } = asked.weather.step({ hour: hour })
 		{ bell, published: bell_events } = asked.bell.step({ inputs: strikes, dt })
@@ -82,6 +83,8 @@ Village := {
 			commands: bell_events.map(|Struck| Sound.play(asked.bell_sound)),
 		}
 	}
+
+	# endregion
 
 	## The hour as text, such as `07:00`.
 	day_text : Village -> Str
@@ -107,7 +110,8 @@ answer = |village, request| {
 	}
 }
 
-# A `?` leaves before anything changes, so a refusal by either Mod keeps both
+# region: plant
+# A `?` leaves before anything changes, so a refusal by either part keeps both
 # old Models.
 plant : Village, U64 -> Try(Village, Village.Refusal)
 plant = |village, index| {
@@ -118,6 +122,8 @@ plant = |village, index| {
 	plots = village.plots.set(index, { ..plot, farming })?
 	Ok({ ..village, plots, inventory })
 }
+
+# endregion
 
 harvest : Village, U64 -> Try(Village, Village.Refusal)
 harvest = |village, index| {

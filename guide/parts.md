@@ -15,8 +15,9 @@ It is a design pattern, not an engine feature. The host still makes the same
 [five calls](calls.md) and knows nothing about your parts. You need only Roc
 modules and functions, so use as much of the pattern as helps you.
 
-The examples come from a small farm. Rain waters the crops, crops grow in
-daylight, and a bell rings when rain starts.
+The code comes from `examples/farm`, a small farm. Rain waters the crops,
+crops grow in daylight, and a bell rings when rain starts. Its parent is
+called Village.
 
 ## A part owns its state
 
@@ -50,15 +51,38 @@ works in the same order:
 3. Step each part with the facts from 1.
 4. Keep the new events for the next step.
 
+<!-- region: examples/farm/Village.roc#step -->
 ```roc
-is_raining = village.weather.is_raining()
-is_daylight = village.clock.is_daylight()
+	step : Village, { requests : List(Request), dt : F32 } -> { village : Village, commands : List(Command) }
+	step = |village, { requests, dt }| {
+		# 1. Read the facts from the start of the step, and the events of the last one.
+		hour = village.clock.hour()
+		is_daylight = village.clock.is_daylight()
+		is_raining = village.weather.is_raining()
+		strikes = List.join([
+			village.pending.clock.map(|Dawn| Strike(3)),
+			village.pending.weather.map(|RainStarted| Strike(1)),
+		])
 
-plots = village.plots.map(|plot| {
-	is_watered = plot.is_irrigated or is_raining
-	{ ..plot, farming: plot.farming.step({ context: { is_watered, is_daylight }, dt }) }
-})
+		# 2. Answer the person before any part steps.
+		asked = requests.fold(village, answer)
+
+		# 3. Step each part with the facts of 1, not with the new Models of the others.
+		{ clock, published: clock_events } = asked.clock.step(dt)
+		{ weather, published: weather_events } = asked.weather.step({ hour: hour })
+		{ bell, published: bell_events } = asked.bell.step({ inputs: strikes, dt })
+		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated or is_raining, is_daylight }, dt }) })
+
+		# 4. Keep the new events for the next step.
+		pending = { clock: clock_events, weather: weather_events }
+
+		{
+			village: { ..asked, clock, weather, bell, plots, notice: fade(asked.notice, dt), pending },
+			commands: bell_events.map(|Struck| Sound.play(asked.bell_sound)),
+		}
+	}
 ```
+<!-- endregion -->
 
 Because every part sees the start of the step, the order in which you step
 them does not change the result. The price is that a change reaches another
@@ -84,7 +108,11 @@ halfway through a shower. That is why it reads a fact.
 With `?`, a refusal from either part leaves before anything changes, so you
 never have to give a seed back:
 
+<!-- region: examples/farm/Village.roc#plant -->
 ```roc
+# A `?` leaves before anything changes, so a refusal by either part keeps both
+# old Models.
+plant : Village, U64 -> Try(Village, Village.Refusal)
 plant = |village, index| {
 	plot = village.plots.get(index)?
 	crop = village.inventory.chosen()
@@ -94,6 +122,7 @@ plant = |village, index| {
 	Ok({ ..village, plots, inventory })
 }
 ```
+<!-- endregion -->
 
 ## If you know ECS
 
