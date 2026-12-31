@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: wiring Mods together</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafaf8;--panel:#fff;--ink:#1d1f21;--dim:#676b70;--line:#dedfdc;--accent:#1f6f54;--tint:#e2f1ea;--bad:#a8371f}
+@media(prefers-color-scheme:dark){:root{--bg:#17191a;--panel:#1f2224;--ink:#e6e7e5;--dim:#9ba0a4;--line:#363a3d;--accent:#6fc7a3;--tint:#21392f;--bad:#f0947d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1440px;margin:auto;padding:28px 24px 60px}
+h1{font-size:25px;margin:0 0 6px}h2{font-size:17px;margin:0 0 10px}
+p{margin:0 0 10px;max-width:78ch}.dim{color:var(--dim)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;margin-top:20px;align-items:start}
+@media(max-width:1000px){.cols{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:20px}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover:not(:disabled),button:focus-visible{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:var(--tint);border-color:var(--accent)}
+button.next{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--dim)}
+.scroll{overflow-x:auto}
+.hit{color:var(--accent);font-weight:600}.stale{color:var(--bad);font-weight:600}
+.choice{display:grid;grid-template-columns:170px 1fr;gap:4px 12px;margin-bottom:8px;align-items:center}
+.choice .row{margin:0}
+@media(max-width:600px){.choice{grid-template-columns:1fr}}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,Menlo,monospace;tab-size:2}
+pre span{display:block;min-height:1.5em;padding:0 8px}
+pre .new{background:var(--tint)}pre .c{color:var(--dim)}
+ol{list-style:none;margin:0;padding:0}
+ol li{display:grid;grid-template-columns:200px 1fr;gap:12px;padding:8px 0;border-top:1px solid var(--line);align-items:start}
+@media(max-width:600px){ol li{grid-template-columns:1fr}}
+</style>
+<main>
+<h1>What does it feel like to write a Mod, and to wire Mods together?</h1>
+<p>Prototype, to be thrown away. A Weather Mod decides when it rains. A Farming Mod grows crops. Neither knows the other. The Village owns both and connects them. The question: <b>is it pleasant for the Village to ask Weather a question and hand Farming the one fact it needs?</b></p>
+<p class="dim">Play the village on the left. Change the connections on the right and see which files you would have to rewrite.</p>
+<div class="cols">
+<div>
+<section><h2>The village now</h2><div id="state"></div>
+<div class="row" id="free" style="margin-top:14px"></div>
+<div class="scroll"><table id="log"></table></div></section>
+<section><h2>Guided walkthroughs</h2><div class="row" id="tabs"></div><div id="walk"></div></section>
+</div>
+<div>
+<section><h2>How the Village connects its Mods</h2><div id="wiring"></div>
+<p class="dim" id="touched" style="margin-top:12px"></p></section>
+<section><h2>The code for this wiring</h2><div class="row" id="files"></div><p class="dim" id="seat"></p><pre id="code"></pre></section>
+<section><h2>Make a mistake</h2><p class="dim">Each output is what Roc 0.1.0 printed for that change to the first wiring.</p><div class="row" id="breaks"></div><div id="broken"></div></section>
+</div>
+</div>
+</main>
+
+<script id="logic">
+// The model in question. It touches no page.
+const Logic = (() => {
+  const isRaining = streak => streak === 2;
+  const weatherStep = (streak, sample) => {
+    const next = sample === 'Dry' ? 0 : Math.min(2, streak + 1);
+    const was = isRaining(streak), is = isRaining(next);
+    return { streak: next, published: !was && is ? ['RainStarted'] : was && !is ? ['RainStopped'] : [] };
+  };
+  const newPlot = () => ({ growth: 0, irrigated: false, believesRain: false, watered: null });
+  const first = { feed: 'context', order: 'start', bell: 'event', weather: true };
+  const init = () => ({ streak: 0, pending: [], plots: [newPlot()], ring: false, steps: 0 });
+  const plant = v => ({ ...v, plots: [...v.plots, newPlot()] });
+  const turnTap = (v, i) => ({ ...v, plots: v.plots.map((p, at) => at === i ? { ...p, irrigated: !p.irrigated } : p) });
+  const step = (v, sample, w) => {
+    const next = w.weather ? weatherStep(v.streak, sample) : { streak: 0, published: [] };
+    const seen = w.order === 'start' ? v.streak : next.streak;
+    const heard = w.order === 'start' ? v.pending : next.published;
+    const plots = v.plots.map(p => {
+      const believesRain = heard.reduce((_, e) => e === 'RainStarted', p.believesRain);
+      const rain = w.feed === 'context' ? isRaining(seen) : believesRain;
+      const watered = rain || p.irrigated;
+      return { ...p, believesRain, watered, growth: p.growth + (watered ? 1 : 0) };
+    });
+    const ring = w.bell === 'event' ? heard.includes('RainStarted') : isRaining(seen);
+    return { streak: next.streak, pending: next.published, plots, ring, steps: v.steps + 1 };
+  };
+  return { init, plant, turnTap, step, isRaining, first };
+})();
+</script>
+
+<script id="roc">
+// The Roc source for each wiring.
+const Roc = (() => {
+  const lines = (...parts) => parts.flat(Infinity).filter(x => x !== null).join('\n') + '\n';
+  const weather = `## Two consecutive wet samples start rain. A dry sample ends it.
+Weather :: { wet_streak : U8 }.{
+	Sample : [Wet, Dry]
+	Event : [RainStarted, RainStopped]
+
+	init : Weather
+	init = { wet_streak: 0 }
+
+	is_raining : Weather -> Bool
+	is_raining = |model| model.wet_streak == 2
+
+	step : Weather, Sample -> { model : Weather, published : List(Event) }
+	step = |model, sample| {
+		next : Weather
+		next = match sample {
+			Wet if model.is_raining() => model
+			Wet => { wet_streak: model.wet_streak + 1 }
+			Dry => init
+		}
+		published = match (model.is_raining(), next.is_raining()) {
+			(False, True) => [RainStarted]
+			(True, False) => [RainStopped]
+			_ => []
+		}
+		{ model: next, published }
+	}
+}
+`;
+  const farmContext = `## Each watered step contributes one unit to a crop.
+Farming :: { growth : U64 }.{
+	Context : { is_watered : Bool }
+
+	init : Farming
+	init = { growth: 0 }
+
+	growth : Farming -> U64
+	growth = |model| model.growth
+
+	step : Farming, Context -> Farming
+	step = |model, context| if context.is_watered {
+		{ growth: model.growth + 1 }
+	} else model
+}
+`;
+  const farmEvents = `import Weather
+
+## Each watered step contributes one unit to a crop.
+Farming :: { growth : U64, is_raining : Bool }.{
+	Context : { irrigated : Bool, heard : List(Weather.Event) }
+
+	init : Farming
+	init = { growth: 0, is_raining: False }
+
+	growth : Farming -> U64
+	growth = |model| model.growth
+
+	step : Farming, Context -> Farming
+	step = |model, context| {
+		# A second copy of what Weather already knows.
+		is_raining = context.heard.fold(
+			model.is_raining,
+			|_, event| match event {
+				RainStarted => True
+				RainStopped => False
+			},
+		)
+		{ growth: if (is_raining or context.irrigated) model.growth + 1 else model.growth, is_raining }
+	}
+}
+`;
+  const village = w => {
+    const has = w.weather, ctx = w.feed === 'context', start = w.order === 'start';
+    const keeps = has && start && (w.bell === 'event' || !ctx);
+    const seen = start ? 'village.weather' : 'weather.model';
+    const heard = !has ? '[]' : start ? 'village.pending' : 'weather.published';
+    const told = !ctx ? `{ irrigated: plot.irrigated, heard: ${heard} }`
+      : has ? `water(${seen}, plot.irrigated)` : '{ is_watered: plot.irrigated }';
+    const plots = `\t\tplots = village.plots.map(|plot| { ..plot, farm: plot.farm.step(${told}) })`;
+    const ring = w.bell === 'observe' ? `\t\tring = ${seen}.is_raining()`
+      : `\t\tring = ${heard}.any(\n\t\t\t|event| match event {\n\t\t\t\tRainStarted => True\n\t\t\t\tRainStopped => False\n\t\t\t},\n\t\t)`;
+    const weatherLine = '\t\tweather = village.weather.step(sample)';
+    return lines(
+      has ? 'import Weather' : null, 'import Farming', '',
+      'Village :: {', has ? '\tweather : Weather,' : null, '\tplots : List({ farm : Farming, irrigated : Bool }),',
+      keeps ? '\tpending : List(Weather.Event),' : null, '}.{',
+      '\tinit : Village',
+      `\tinit = { ${has ? 'weather: Weather.init, ' : ''}plots: [new_plot]${keeps ? ', pending: []' : ''} }`, '',
+      '\tplant : Village -> Village',
+      `\tplant = |village| { ${has ? '..village, ' : ''}plots: village.plots.append(new_plot) }`, '',
+      '\tturn_tap : Village, U64 -> Village', '\tturn_tap = |village, index| {',
+      '\t\tplots = village.plots.map_with_index(|plot, at| if (at == index) { ..plot, irrigated: !plot.irrigated } else plot)',
+      `\t\t{ ${has ? '..village, ' : ''}plots }`, '\t}', '',
+      has && ctx ? ['\t# Only the parent knows how rain and irrigation affect a plot.', '\twater : Weather, Bool -> Farming.Context',
+        '\twater = |weather, irrigated| { is_watered: weather.is_raining() or irrigated }', ''] : null,
+      has ? ['\tstep : Village, Weather.Sample -> { model : Village, ring : Bool }', '\tstep = |village, sample| {',
+        start ? [ring, plots, weatherLine] : [weatherLine, ring, plots],
+        `\t\t{ model: { weather: weather.model, plots${keeps ? ', pending: weather.published' : ''} }, ring }`, '\t}', '',
+        '\tview : Village -> { is_raining : Bool, growth : List(U64) }',
+        '\tview = |village| { is_raining: village.weather.is_raining(), growth: village.plots.map(|plot| plot.farm.growth()) }']
+        : ['\tstep : Village -> Village', '\tstep = |village| {', plots, '\t\t{ plots }', '\t}', '',
+          '\tview : Village -> { growth : List(U64) }', '\tview = |village| { growth: village.plots.map(|plot| plot.farm.growth()) }'],
+      '}', '', 'new_plot : { farm : Farming, irrigated : Bool }', 'new_plot = { farm: Farming.init, irrigated: False }');
+  };
+  const files = w => ({
+    'Village.roc': village(w),
+    'Farming.roc': w.feed === 'context' ? farmContext : farmEvents,
+    ...(w.weather || w.feed === 'events' ? { 'Weather.roc': weather } : {}),
+  });
+  return { files };
+})();
+const Breaks = {"private": {"file": "Village.roc", "old": "view = |village| { is_raining: village.weather.is_raining(),", "new": "view = |village| { is_raining: village.weather.wet_streak == 2,", "cmd": "roc check main.roc", "out": "── ✗ type mismatch ─────────────────────────────────────────── Village.roc:39:40\n\nThis is not a record, so it does not have any fields to access.\n\nview = |village| { is_raining: village.weather.wet_streak == 2, growth: village.plots.map(|plot| plot.farm.growth()) }\n                                      ^^^^^^^^\n\nIt is:\n\n    Weather\n\nBut I need a record with a wet_streak field.\n\n── 1 error and 0 warnings ───────────────────────────────────────────── main.roc", "code": 1}, "missing": {"file": "Village.roc", "old": "{ is_watered: weather.is_raining() or irrigated }", "new": "{}", "cmd": "roc check main.roc", "out": "── ● unused variable ───────────────────────────────────────── Village.roc:23:11\n\nVariable weather is defined here and then never used.\n\nwater = |weather, irrigated| {}\n         ^^^^^^^\n\nIf you don't need this variable, prefix it with an underscore like _weather to\nsuppress this warning.\n\n── ● unused variable ───────────────────────────────────────── Village.roc:23:20\n\nVariable irrigated is defined here and then never used.\n\nwater = |weather, irrigated| {}\n                  ^^^^^^^^^\n\nIf you don't need this variable, prefix it with an underscore like _irrigated\nto suppress this warning.\n\n── ✗ type mismatch ─────────────────────────────────────────── Village.roc:23:31\n\nThis expression is used in an unexpected way.\n\nwater = |weather, irrigated| {}\n                             ^^\n\nIt has the type:\n\n    {}\n\nBut the annotation says it should be:\n\n    Farming.Context\n\nHint: This record is missing the field: is_watered\n\n── 1 error and 2 warnings ───────────────────────────────────────────── main.roc", "code": 1}, "wrong": {"file": "Village.roc", "old": "{ is_watered: weather.is_raining() or irrigated }", "new": "{ is_watered: \"wet\" }", "cmd": "roc check main.roc", "out": "── ● unused variable ───────────────────────────────────────── Village.roc:23:11\n\nVariable weather is defined here and then never used.\n\nwater = |weather, irrigated| { is_watered: \"wet\" }\n         ^^^^^^^\n\nIf you don't need this variable, prefix it with an underscore like _weather to\nsuppress this warning.\n\n── ● unused variable ───────────────────────────────────────── Village.roc:23:20\n\nVariable irrigated is defined here and then never used.\n\nwater = |weather, irrigated| { is_watered: \"wet\" }\n                  ^^^^^^^^^\n\nIf you don't need this variable, prefix it with an underscore like _irrigated\nto suppress this warning.\n\n── ✗ type mismatch ─────────────────────────────────────────── Village.roc:23:45\n\nThis string literal is being used where a non-string type is needed.\n\nwater = |weather, irrigated| { is_watered: \"wet\" }\n                                           ^^^^^\n\nThe type was determined to be:\n\n    Bool\n\n── 1 error and 2 warnings ───────────────────────────────────────────── main.roc", "code": 1}, "snow": {"file": "Weather.roc", "old": "[RainStarted, RainStopped]", "new": "[RainStarted, RainStopped, SnowStarted]", "cmd": "roc check main.roc", "out": "── ✗ non exhaustive match ──────────────────────────────────── Village.roc:28:12\n\nThis match expression doesn't cover all possible cases.\n\n|event| match event {\n        ^^^^^\n\nThe value being matched on has type:\n        Weather.Event\n\nMissing patterns:\n        SnowStarted\n\nHint: Add branches to handle these cases, or use _ to match anything.\n\n── 1 error and 0 warnings ───────────────────────────────────────────── main.roc", "code": 1}, "negate": {"file": "Village.roc", "old": "weather.is_raining() or irrigated }", "new": "!weather.is_raining() or irrigated }", "cmd": "roc test main.roc", "out": "── ✗ fail ───────────────────────────────────────────────────────── main.roc:9:1\n\nexpect {\n    raining = Village.init.step(Wet).model.step(Wet).model.step(Wet)\n    planted = raining.model.plant().step(Wet)\n    raining.ring and !planted.ring and planted.model.view() == { is_raining: True, growth: [2, 1] }\n}\n\nRan 1 tests in 6.2 ms.:\n    0 passed\n    1 failed\n    0 compiler errors", "code": 1}};
+</script>
+
+<script id="walks">
+const Walks = [
+  { name: 'One shower', about: 'Two wet samples in a row start the rain. Watch who finds out, and when.', wiring: {}, steps: [
+    ['Wet', 'One wet sample is not rain yet.'],
+    ['Wet', 'It rains now. The crop did not grow, because Farming was told how things stood when the step began.'],
+    ['Dry', 'The sky is clear again, yet the bell rings and the crop grows. Both react one step late.'],
+    ['Dry', 'Nothing more happens. The shower gave one step of growth.']] },
+  { name: 'Planting mid-shower', about: 'The case that started this. First Farming is handed a fact. Then it listens to announcements instead.', wiring: {}, steps: [
+    ['Wet', 'Not raining yet.'], ['Wet', 'It rains.'], ['Wet', 'Plot 1 grows. The announcement "rain started" has been and gone.'],
+    ['Plant', 'Plot 2 starts now, in the middle of the shower.'],
+    ['Wet', 'Plot 2 grows at once. It needed no history.'],
+    [{ feed: 'events' }, 'Same village, but Farming listens to announcements. Look at how Farming.roc changed: it imports Weather and keeps its own copy of the rain.'],
+    ['Wet', 'Not raining yet.'], ['Wet', 'It rains.'], ['Wet', 'Plot 1 heard the announcement and grows.'],
+    ['Plant', 'Plot 2 starts now. It has heard nothing.'],
+    ['Wet', 'Plot 2 stays dry in the rain. It believes the sky is clear.']] },
+  { name: 'The bell', about: 'The bell should ring once when a shower starts. Here an announcement is the right tool, and a question is the wrong one.', wiring: {}, steps: [
+    ['Wet', 'Silent.'], ['Wet', 'It rains. The bell will hear about it next step.'], ['Wet', 'The bell rings.'], ['Wet', 'Still raining, and the bell is silent.'],
+    [{ bell: 'observe' }, 'Now the bell asks "is it raining?" instead. The code got shorter.'],
+    ['Wet', 'Silent.'], ['Wet', 'It rains.'], ['Wet', 'The bell rings.'], ['Wet', 'It rings again, and will on every step of the shower. Nothing in the compiler warned about this.']] },
+  { name: 'No delay', about: 'The Village can step Weather first and hand on the new answer. Only Village.roc changes.', wiring: { order: 'weatherFirst' }, steps: [
+    ['Wet', 'Not raining yet.'],
+    ['Wet', 'It rains, the bell rings and the crop grows, all in one step. Village no longer keeps announcements for later.'],
+    ['Dry', 'The rain stops, and so does the growth. The order of the lines in Village.step now matters.']] },
+  { name: 'Indoor garden', about: 'Another game wants Farming but has no Weather.', wiring: { weather: false }, steps: [
+    ['Step', 'No tap, no growth. The parent chose what missing weather means.'],
+    ['Tap', 'The tap of plot 1 is on.'], ['Step', 'The crop grows. Farming.roc is the same file as before.'],
+    [{ weather: false, feed: 'events' }, 'With the listening version, Farming still imports Weather. The garden must ship a Mod that it never uses.'],
+    ['Tap', 'The tap of plot 1 is on.'], ['Step', 'It works, but look at the files the garden needs.']] },
+];
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+const say = { RainStarted: 'Rain started', RainStopped: 'Rain stopped' };
+let wiring = { ...Logic.first }, village = Logic.init(), log = [];
+let shown = Roc.files(wiring), before = null, file = 'Village.roc', walk = 0, at = 0, broken = 'private';
+
+function rewire(next) {
+  before = shown;
+  wiring = next;
+  shown = Roc.files(wiring);
+  if (!shown[file]) file = 'Village.roc';
+  village = Logic.init(); log = [];
+}
+function act(what) {
+  if (what === 'Plant') { village = Logic.plant(village); return; }
+  if (what === 'Tap') { village = Logic.turnTap(village, 0); return; }
+  village = Logic.step(village, what, wiring);
+  log.push({ n: village.steps, sample: wiring.weather ? what : 'none', v: village });
+}
+const free = what => () => { act(what); at = 0; render(); };
+
+function renderState() {
+  const box = $('state'); box.replaceChildren();
+  const rain = Logic.isRaining(village.streak), t = el('table', '');
+  const row = (k, v, cls = '') => { const r = el('tr', ''); r.append(el('th', k), el('td', v, { className: cls })); t.append(r); };
+  if (wiring.weather) {
+    row('Private to Weather', `${village.streak} wet sample${village.streak === 1 ? '' : 's'} in a row`, 'dim');
+    row('Is it raining?', rain ? 'Yes' : 'No', rain ? 'hit' : '');
+    row('Just announced', village.pending.map(e => say[e]).join(', ') || 'Nothing', village.pending.length ? 'hit' : '');
+    row('Bell in the last step', village.ring ? 'Rang' : 'Silent', village.ring ? 'hit' : '');
+  } else row('Weather', 'Not part of this game');
+  box.append(t);
+  const plots = el('table', '', { style: 'margin-top:12px' }), h = el('tr', '');
+  h.append(el('th', 'Plot'), el('th', 'Tap'), el('th', 'Last step'), el('th', 'Growth'));
+  if (wiring.feed === 'events') h.append(el('th', 'Believes'));
+  plots.append(h);
+  village.plots.forEach((p, i) => {
+    const r = el('tr', ''), tap = el('td', '');
+    tap.append(el('button', p.irrigated ? 'On' : 'Off', { onclick: () => { village = Logic.turnTap(village, i); at = 0; render(); }, ariaPressed: String(p.irrigated), ariaLabel: `Tap of plot ${i + 1}` }));
+    r.append(el('td', String(i + 1)), tap, el('td', p.watered === null ? 'New' : p.watered ? 'Watered' : 'Dry', { className: p.watered ? 'hit' : '' }), el('td', String(p.growth)));
+    if (wiring.feed === 'events') {
+      const stale = wiring.weather && p.believesRain !== rain && !(wiring.order === 'start' && village.pending.length);
+      r.append(el('td', (p.believesRain ? 'Raining' : 'Clear sky') + (stale ? ' (wrong)' : ''), { className: stale ? 'stale' : '' }));
+    }
+    plots.append(r);
+  });
+  box.append(plots);
+  $('free').replaceChildren(
+    ...(wiring.weather ? [el('button', 'Step with a wet sample', { onclick: free('Wet') }), el('button', 'Step with a dry sample', { onclick: free('Dry') })] : [el('button', 'Step', { onclick: free('Step') })]),
+    el('button', 'Plant another plot', { onclick: free('Plant') }),
+    el('button', 'Start over', { onclick: () => { village = Logic.init(); log = []; at = 0; render(); } }));
+  const table = $('log'), head = el('tr', '');
+  ['Step', 'Sample', 'Raining after', 'Bell', 'Growth'].forEach(x => head.append(el('th', x)));
+  table.replaceChildren(head, ...log.slice(-8).map(({ n, sample, v }) => {
+    const r = el('tr', '');
+    [n, sample, Logic.isRaining(v.streak) ? 'Yes' : 'No', v.ring ? 'Rang' : '', v.plots.map(p => p.growth).join(', ')].forEach(x => r.append(el('td', String(x))));
+    return r;
+  }));
+}
+function renderWalk() {
+  $('tabs').replaceChildren(...Walks.map((w, i) => el('button', w.name, { ariaPressed: String(i === walk), onclick: () => { walk = i; at = 0; renderWalk(); } })));
+  const w = Walks[walk], list = el('ol', '');
+  const name = d => typeof d === 'object' ? 'Rewire and start over' : { Wet: 'Wet sample', Dry: 'Dry sample', Plant: 'Plant another plot', Tap: 'Turn the tap', Step: 'Step' }[d];
+  w.steps.forEach(([d, text], i) => {
+    const li = el('li', '');
+    li.append(el('button', `${i + 1}. ${name(d)}`, { disabled: i !== at, className: i === at ? 'next' : '', onclick: () => {
+      if (i === 0) rewire({ ...Logic.first, ...w.wiring });
+      if (typeof d === 'object') rewire({ ...Logic.first, ...d }); else act(d);
+      at = i + 1; render();
+    } }), el('div', i < at ? text : ''));
+    list.append(li);
+  });
+  $('walk').replaceChildren(el('p', w.about), list);
+  if (at) $('walk').append(el('button', 'Restart this walkthrough', { onclick: () => { at = 0; renderWalk(); } }));
+}
+const Choices = [
+  ['weather', 'Weather', [[true, 'Installed'], [false, 'Not in this game']]],
+  ['feed', 'Farming learns of rain', [['context', 'The Village hands it a fact'], ['events', 'It listens to announcements']]],
+  ['bell', 'The bell', [['event', 'Listens to announcements'], ['observe', 'Asks whether it rains']]],
+  ['order', 'Mods see', [['start', 'How the step began'], ['weatherFirst', 'Weather\u2019s new answer']]],
+];
+function renderCode() {
+  $('wiring').replaceChildren(...Choices.map(([key, label, options]) => {
+    const c = el('div', '', { className: 'choice' }), r = el('div', '', { className: 'row' });
+    options.forEach(([value, text]) => r.append(el('button', text, { ariaPressed: String(wiring[key] === value),
+      disabled: !wiring.weather && (key === 'bell' || key === 'order'),
+      onclick: () => { if (wiring[key] === value) return; rewire({ ...wiring, [key]: value }); at = 0; render(); } })));
+    c.append(el('div', label), r); return c;
+  }));
+  const names = Object.keys(shown);
+  const changed = before ? [...names.filter(n => before[n] !== shown[n]).map(n => n + (before[n] ? ' changed' : ' added')), ...Object.keys(before).filter(n => !shown[n]).map(n => n + ' is no longer needed')] : [];
+  $('touched').textContent = !before ? 'A new choice starts the village over.' : changed.length ? 'Compared with the wiring before: ' + changed.join(', ') + '.' : 'No file changed.';
+  $('files').replaceChildren(...names.map(n => el('button', n, { ariaPressed: String(n === file), onclick: () => { file = n; renderCode(); } })));
+  $('seat').textContent = { 'Village.roc': 'You use the Mods: this is the game that connects them.', 'Farming.roc': 'You write a Mod: ' + (wiring.feed === 'context' ? 'it names the one fact it needs.' : 'it must know Weather and remember what it heard.'), 'Weather.roc': 'You write a Mod: you choose what others may ask, and what you announce.' }[file];
+  const old = before ? new Set((before[file] || '').split('\n')) : null;
+  $('code').replaceChildren(...shown[file].trimEnd().split('\n').map(l => el('span', l, { className: (old && l.trim() && !old.has(l) ? 'new ' : '') + (l.trim().startsWith('#') ? 'c' : '') })));
+}
+const BreakNames = { private: 'Read Weather\u2019s private count', missing: 'Forget the fact', wrong: 'Give the wrong kind of fact', snow: 'Weather starts to announce snow', negate: 'Get the fact backwards' };
+const BreakNotes = { private: 'Caught when it compiles. The Village can only ask what Weather chose to answer.', missing: 'Caught when it compiles, with the missing name in the hint.', wrong: 'Caught when it compiles.', snow: 'Caught when it compiles, in the bell. The Village must decide what snow means for it.', negate: 'It compiles. Only a test of the Village finds it.' };
+function renderBreaks() {
+  $('breaks').replaceChildren(...Object.keys(Breaks).map(k => el('button', BreakNames[k], { ariaPressed: String(k === broken), onclick: () => { broken = k; renderBreaks(); } })));
+  const b = Breaks[broken], pre = el('pre', '');
+  pre.append(el('span', b.file, { className: 'c' }), el('span', '- ' + b.old), el('span', '+ ' + b.new, { className: 'new' }), el('span', ''), el('span', '$ ' + b.cmd, { className: 'c' }), ...b.out.split('\n').map(l => el('span', l)));
+  $('broken').replaceChildren(el('p', BreakNotes[broken]), pre);
+}
+function render() { renderState(); renderWalk(); renderCode(); }
+render(); renderBreaks();
+</script>
+</html>
