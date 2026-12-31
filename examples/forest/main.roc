@@ -31,6 +31,7 @@ Model : {
 	base : [Loading, Ready],
 	chunks : Dict(Streaming.Square, Chunk),
 	player : Player,
+	shadows : Bool,
 }
 
 Chunk : { ground : Ground.Ground, trunks : Solids }
@@ -59,12 +60,13 @@ launch = |config| {
 }
 
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
-init = |_config| {
+init = |config| {
 	model = {
 		world: Err(Missing),
 		base: Loading,
 		chunks: Dict.empty(),
 		player: Player.new,
+		shadows: !config.args.contains("--no-shadows"),
 	}
 	{ model, commands: [Load({ pack: "base", assets: base_assets }), Load({ pack: "world", assets: [world_name] })] }
 }
@@ -159,6 +161,7 @@ view = |model| {
 		_ => []
 	}
 	sky = { r: 0.44, g: 0.56, b: 0.67 }
+	sun = if (model.shadows) Light.sun else Light.directional
 	{
 		..Scene.empty,
 		camera: model.player.camera(),
@@ -172,7 +175,7 @@ view = |model| {
 			world,
 			[
 				Light(Light.ambient({ r: 0.38, g: 0.43, b: 0.48 })),
-				Light(Light.sun({ x: -0.4, y: -0.8, z: -0.45 }, { r: 3.2, g: 3.05, b: 2.75 })),
+				Light(sun({ x: -0.4, y: -0.8, z: -0.45 }, { r: 3.2, g: 3.05, b: 2.75 })),
 			],
 		]),
 	}
@@ -221,6 +224,17 @@ expect {
 		target: final.target,
 	}
 	actual == { walk: Bool.True, flight: Bool.True, eye: { x: -960.0, y: 40.0, z: -960.0 }, target: { x: 0.0, y: 12.0, z: 0.0 } }
+}
+
+## --no-shadows keeps the sun's light and drops only its shadow.
+expect {
+	sun_shadows = |args| view(init({ ..Config.empty, args }).model).nodes.keep_oks(
+		|node| match node {
+			Light(Directional({ shadow, .. })) => Ok(shadow)
+			_ => Err({})
+		},
+	)
+	[sun_shadows([]), sun_shadows(["--no-shadows"])] == [[Bool.True], [Bool.False]]
 }
 
 ## A trunk in a Chunk Manifest blocks the player even when the player holds W.

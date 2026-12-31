@@ -22,6 +22,8 @@ typedef void (*rocco_read_done)(void *user, const uint8_t *rgba, int width, int 
 // engine/platform_web.odin defines it. ok is 0 when the fetch failed.
 void rocco_web_fetch_done(const char *file, int ok);
 
+typedef void (*rocco_gpu_done)(void *user);
+
 typedef struct rocco_socket {
 	void *user;
 	rocco_socket_event on_event;
@@ -272,10 +274,33 @@ bool rocco_web_socket_send(int socket, const char *text) {
 	return emscripten_websocket_send_utf8_text(socket, text) == EMSCRIPTEN_RESULT_SUCCESS;
 }
 
+bool rocco_web_socket_unsent(int socket) {
+	size_t size = 0;
+	emscripten_websocket_get_buffered_amount(socket, &size);
+	return size > 0;
+}
+
 // The browser sends what is queued before the close, and on_event still
 // gets CLOSED.
 void rocco_web_socket_close(int socket) {
 	emscripten_websocket_close(socket, 1000, "the run ended");
+}
+
+static void rocco_work_done(WGPUQueueWorkDoneStatus status, WGPUStringView message, void *done, void *user) {
+	((rocco_gpu_done)done)(user);
+}
+
+// Calls done once the GPU has finished all the work submitted so far.
+void rocco_web_on_gpu_done(WGPUDevice device, rocco_gpu_done done, void *user) {
+	WGPUQueue queue = wgpuDeviceGetQueue(device);
+	WGPUQueueWorkDoneCallbackInfo callback = {
+		.mode = WGPUCallbackMode_AllowSpontaneous,
+		.callback = rocco_work_done,
+		.userdata1 = (void *)done,
+		.userdata2 = user,
+	};
+	wgpuQueueOnSubmittedWorkDone(queue, callback);
+	wgpuQueueRelease(queue);
 }
 
 static void rocco_read_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *data, void *unused) {

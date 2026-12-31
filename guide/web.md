@@ -276,7 +276,9 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
 - **The Bridge.** A page cannot listen on a socket, so it connects out to
   a Relay. The next section shows how.
 - **Vsync.** The browser draws on its own refresh, so the page ignores a
-  Launch `vsync` of `False`.
+  Launch `vsync` of `False`. When the GPU is three frames behind, the page
+  skips a refresh instead of adding to the queue, and the next frame gets the
+  time of the skipped ones. A Bridge run waits for the GPU after each frame.
 - **Shader reload.** The page's files never change, so the host does not
   watch the shader packs.
 - **Spans, capture and GPU timing.** These measure native runs only. A web

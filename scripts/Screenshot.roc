@@ -13,12 +13,13 @@ import WebPage
 
 Screenshot := [].{
 	usage =
-		\\usage: roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps]
+		\\usage: roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps] [-- <arg>...]
 		\\
 		\\Runs a built game from examples/ with the Bridge, runs [steps] fixed
 		\\steps with no Input (default: one second of steps), saves the frame to
 		\\out.png and quits the game. ROCCO_* variables pass through to the
 		\\game, and ROCCO_BRIDGE picks the Bridge port (default: a free one).
+		\\The game gets each <arg> in Config.args.
 		\\
 		\\  --web        run the page from roc scripts/build.roc web <game> in
 		\\               Chrome, through a Relay and a static server. Chrome's
@@ -35,12 +36,14 @@ Screenshot := [].{
 		\\Exit status: 0 when the PNG is saved, 1 when the run fails, 2 when the
 		\\game or the page is not built.
 
-	Options : { page : [Native, Web, Headless], game : Str, out : Str, steps : [StepHz, Steps(U64)] }
+	Options : { page : [Native, Web, Headless], game : Str, out : Str, steps : [StepHz, Steps(U64)], args : List(Str) }
 
 	parse : List(Str) -> Try(Options, [Usage])
-	parse = |args| {
+	parse = |words| {
+		end = words.find_first_index(|word| word == "--") ?? words.len()
+		args = words.drop_first(end + 1)
 		var $page = Native
-		var $rest = args
+		var $rest = words.take_first(end)
 		while Bool.True {
 			match $rest {
 				["--web", .. as more] if $page == Native => {
@@ -55,8 +58,8 @@ Screenshot := [].{
 			}
 		}
 		match $rest {
-			[game, out] if !game.starts_with("-") => Ok({ page: $page, game, out, steps: StepHz })
-			[game, out, steps] if !game.starts_with("-") => Ok({ page: $page, game, out, steps: Steps(U64.from_str(steps) ? |_| Usage) })
+			[game, out] if !game.starts_with("-") => Ok({ page: $page, game, out, steps: StepHz, args })
+			[game, out, steps] if !game.starts_with("-") => Ok({ page: $page, game, out, steps: Steps(U64.from_str(steps) ? |_| Usage), args })
 			_ => Err(Usage)
 		}
 	}
@@ -78,7 +81,7 @@ Screenshot := [].{
 	}
 }
 
-Shot : { port : U16, out : Str, folder : Path, steps : [StepHz, Steps(U64)] }
+Shot : { port : U16, out : Str, folder : Path, steps : [StepHz, Steps(U64)], args : List(Str) }
 
 # Gives the screenshot reply line.
 shoot! : Screenshot.Options => Try(Str, [NotBuilt(Str), Failed(Str)])
@@ -88,7 +91,7 @@ shoot! = |options| {
 	out = out_path.to_str() ? |_| Failed("${options.out} is not text")
 	folder = out_path.parent() ? |_| Failed("${options.out} has no folder")
 	Path.create_all!(folder) ? |_| Failed("cannot create the folder of ${options.out}")
-	shot = { port: bridge_port!()?, out, folder, steps: options.steps }
+	shot = { port: bridge_port!()?, out, folder, steps: options.steps, args: options.args }
 	match options.page {
 		Native => native!(options.game, shot)
 		Web => web!(options.game, { shot, window: Windowed })
@@ -109,7 +112,7 @@ native! = |game, shot| {
 		return Err(NotBuilt("examples/${game}/${name} is missing. Run roc scripts/build.roc game ${game} first."))
 	}
 	# The game runs from its own folder, as roc run does, so it finds assets/.
-	child = Cmd.new(binary.to_os_str()).cwd(dir).env("ROCCO_BRIDGE", OsStr.from_str(shot.port.to_str())).spawn!() ? |problem| Failed("cannot start ${name}: ${Str.inspect(problem)}")
+	child = Cmd.new(binary.to_os_str()).args(shot.args.map(OsStr.from_str)).cwd(dir).env("ROCCO_BRIDGE", OsStr.from_str(shot.port.to_str())).spawn!() ? |problem| Failed("cannot start ${name}: ${Str.inspect(problem)}")
 	keep_trying! = || match child.poll!() {
 		Ok(Running) => KeepTrying
 		_ => GiveUp("${name} exited before its Bridge opened")
@@ -123,7 +126,7 @@ native! = |game, shot| {
 }
 
 web! : Str, { shot : Shot, window : [Windowed, Headless] } => Try(Str, [NotBuilt(Str), Failed(Str)])
-web! = |game, { shot, window }| WebPage.run!({ game, port: shot.port, folder: shot.folder, window, drive!: |bridge| take!(bridge, shot) })
+web! = |game, { shot, window }| WebPage.run!({ game, port: shot.port, folder: shot.folder, window, args: shot.args, drive!: |bridge| take!(bridge, shot) })
 
 # Runs the steps, saves the frame, quits the game and gives the screenshot
 # reply line.
@@ -161,12 +164,18 @@ path_of : Str -> Path
 path_of = |text| Path.from_os_str(OsStr.from_str(text))
 
 ## A game and a PNG take one second of steps, natively.
-expect Screenshot.parse(["pong", "out.png"]) == Ok({ page: Native, game: "pong", out: "out.png", steps: StepHz })
+expect Screenshot.parse(["pong", "out.png"]) == Ok({ page: Native, game: "pong", out: "out.png", steps: StepHz, args: [] })
+
+## The words after -- go to the game, whatever they look like.
+expect {
+	actual = [["forest", "o.png", "2", "--", "--no-shadows", "--"], ["--web", "forest", "o.png", "--", "7"]].map(Screenshot.parse)
+	actual == [Ok({ page: Native, game: "forest", out: "o.png", steps: Steps(2), args: ["--no-shadows", "--"] }), Ok({ page: Web, game: "forest", out: "o.png", steps: StepHz, args: ["7"] })]
+}
 
 ## --web and --headless pick the page, and a step count follows the PNG.
 expect {
 	actual = [["--web", "pong", "o.png", "60"], ["--web", "--headless", "tutorial/08-sound", "o.png"]].map(Screenshot.parse)
-	actual == [Ok({ page: Web, game: "pong", out: "o.png", steps: Steps(60) }), Ok({ page: Headless, game: "tutorial/08-sound", out: "o.png", steps: StepHz })]
+	actual == [Ok({ page: Web, game: "pong", out: "o.png", steps: Steps(60), args: [] }), Ok({ page: Headless, game: "tutorial/08-sound", out: "o.png", steps: StepHz, args: [] })]
 }
 
 ## --headless needs --web first, and the step count must be a number.

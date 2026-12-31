@@ -146,6 +146,7 @@ drive_page! = |{ shot, folder, window }| {
 		port,
 		folder,
 		window,
+		args: [],
 		drive!: |bridge| drive_field!(bridge).map_err(|problem| Failed(Checks.failure_text(problem))),
 	}).map_err(
 		|problem| match problem {

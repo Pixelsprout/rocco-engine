@@ -501,9 +501,11 @@ jobs:
       - name: Type, paste and cut in widgets on the web
         run: sh scripts/toolchain.sh run roc scripts/tools.roc bridge-check --web --headless build/web-check/widgets/widgets-web.png
 
+      # The first step asks for the Chunks and the second one has them. lavapipe
+      # needs most of a minute for one Frame with the sun's shadow.
       - name: Screenshot forest on the web
         run: |
-          sh scripts/toolchain.sh run roc scripts/tools.roc screenshot --web --headless forest build/web-check/forest/forest-web.png
+          sh scripts/toolchain.sh run roc scripts/tools.roc screenshot --web --headless forest build/web-check/forest/forest-web.png 2 -- --no-shadows
           log=build/web-check/forest/chrome.log
           grep -Fq 'The game is ready.' "$log" || {
             echo "The forest page never logged 'The game is ready.'"

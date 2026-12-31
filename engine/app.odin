@@ -44,6 +44,7 @@ State :: struct {
 	spans:             Span_Sink,
 	capture:           Capture_Sink,
 	bridge:            Bridge,
+	page_gate:         Page_Gate,
 	store:             Store,
 	// Set by Restart. The host runs it after it has destroyed the rest.
 	restart:           Restart,
@@ -227,11 +228,19 @@ frame_cb :: proc "c" () {
 	if g_state.read_gamepads {
 		gamepads_poll(&g_state.input.gamepads, &g_state.gamepad_reader)
 	}
+	frame_duration := sapp.frame_duration()
+	when PAGE_GATE {
+		draws: bool
+		frame_duration, draws = page_gate_take(&g_state.page_gate, &g_state.bridge, bridge_transport_leaving(&g_state.bridge.transport), frame_duration)
+		if !draws {
+			return
+		}
+	}
 	gpu_timing_app_frame()
 	frame_run(
 		&g_state,
 		{
-			frame_duration = sapp.frame_duration(),
+			frame_duration = frame_duration,
 			capture_start = capture_start,
 			window = {size = {f32(sapp.width()), f32(sapp.height())}, dpi = sapp.dpi_scale()},
 			mouse_locked = sapp.mouse_locked(),
@@ -243,6 +252,9 @@ frame_cb :: proc "c" () {
 			put_clipboard = clipboard_put,
 		},
 	)
+	when PAGE_GATE {
+		platform_frame_submitted(&g_state.page_gate)
+	}
 	// Only a browser reads this. It must know before the close whether to ask.
 	sapp.html5_ask_leave_site(g_state.seam.curr.holds_close)
 }
