@@ -8,6 +8,7 @@ import "core:slice"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import "system"
 
 // What one start of a game did with the texture of mesh/a.
 Import_Start :: struct {
@@ -107,7 +108,6 @@ test_an_edited_png_and_a_new_converter_version_do_not_read_the_old_copy :: proc(
 	testing.expect_value(t, import_test_start(t, before, cache), Import_Start{{read = 1}, old.format, old.hash})
 }
 
-// The colour space, the mips and the alpha cutoff change the blocks of one PNG.
 @(test)
 test_each_choice_that_changes_the_blocks_has_its_own_copy :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
@@ -120,12 +120,12 @@ test_each_choice_that_changes_the_blocks_has_its_own_copy :: proc(t: ^testing.T)
 		for mipmaps in ([]bool{false, true}) {
 			for cutoff in ([]f32{0, 0.5, 0.6}) {
 				if cutoff > 0 && !mipmaps { continue }
-				seen[import_copy(&c, texture_key(png, role, mipmaps, cutoff), context.temp_allocator).path] = {}
+				seen[import_copy_of(&c, texture_key(png, role, mipmaps, cutoff), context.temp_allocator).path] = {}
 			}
 		}
 	}
 	testing.expect_value(t, len(seen), 8)
-	testing.expect_value(t, import_copy(&c, texture_key(png, .Srgb, true, nearest = true), context.temp_allocator).path, "")
+	testing.expect_value(t, import_copy_of(&c, texture_key(png, .Srgb, true, nearest = true), context.temp_allocator).path, "")
 }
 
 @(test)
@@ -209,6 +209,29 @@ test_a_cache_over_its_limit_loses_the_copies_with_the_oldest_last_use :: proc(t:
 	testing.expect_value(t, import_test_start(t, assets[0], cache).counts, Import_Counts{read = 1})
 	testing.expect_value(t, import_test_start(t, assets[2], cache).counts, Import_Counts{read = 1})
 	testing.expect_value(t, import_test_start(t, assets[1], cache).counts, Import_Counts{made = 1})
+}
+
+// An earlier run can end before it checks the limit.
+@(test)
+test_a_start_that_only_reads_copies_checks_the_limit :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	assets := import_test_assets(t, import_test_glb(import_test_png()))
+	defer os.remove_all(assets)
+	cache := test_temp_dir(t, "rocco-imports")
+	defer os.remove_all(cache)
+	import_test_start(t, assets, cache)
+	testing.expect_value(t, len(import_test_files(cache)), 1)
+	testing.expect_value(t, import_test_start(t, assets, cache, limit = 0).counts, Import_Counts{read = 1})
+	testing.expect_value(t, len(import_test_files(cache)), 0)
+}
+
+// Two games can check the limit of one cache at the same time.
+@(test)
+test_a_copy_that_another_game_deleted_counts_as_deleted :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	cache := test_temp_dir(t, "rocco-imports")
+	defer os.remove_all(cache)
+	testing.expect_value(t, system.delete_file(fmt.tprintf("%v/gone", cache)), nil)
 }
 
 // A person can name any folder in ROCCO_IMPORT_CACHE.

@@ -3,10 +3,13 @@
 package system
 
 import "base:runtime"
-import "core:fmt"
 import "core:os"
 
-delete_file :: os.remove
+// A file that is gone already is a success.
+delete_file :: proc(path: string) -> Error {
+	err := os.remove(path)
+	return nil if err == .Not_Exist else err
+}
 
 // Starts at the last folder. A sandbox can refuse a mkdir of an existing
 // folder above the ones that it allows.
@@ -24,13 +27,7 @@ make_folders :: proc(path: string) -> Error {
 // As replace_file, but with no sync, because that takes longer than the write.
 // A power cut can leave a file with wrong bytes, so the reader must check them.
 write_cache_file :: proc(path: string, parts: [][]byte) -> Error {
-	temp: string
-	file: ^os.File
-	err := Error(.Exist)
-	for i := 1; i <= REPLACE_NAMES && err == .Exist; i += 1 {
-		temp = fmt.tprintf("%v.%v.tmp", path, i)
-		file, err = os.open(temp, {.Write, .Create, .Excl}, os.perm(0o600))
-	}
+	temp, file, err := open_temporary(path, os.perm(0o600))
 	if err != nil { return err }
 	for part in parts {
 		if err == nil { _, err = os.write(file, part) }

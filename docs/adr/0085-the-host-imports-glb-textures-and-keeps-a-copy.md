@@ -2,7 +2,9 @@
 
 Status: accepted, 2026-12-31. Grilled in 5woo1r56. Amends
 [ADR 0044](0044-an-author-makes-a-pack-from-prefabs.md), which says that the host always
-reads source files.
+reads source files, and [ADR 0053](0053-a-load-decodes-on-workers-and-the-main-thread-owns-sokol.md), which says that a
+worker only reads files. A Load worker also marks a copy as used, and one more worker writes
+and deletes copies.
 
 ## Context
 
@@ -49,6 +51,9 @@ the decode, the mips and the conversion.
 - A missing or damaged copy is made again. If the host cannot write the folder, it logs that
   once and the game runs.
 - When the cache is larger than 2 GB, the host deletes the copies with the oldest last use.
+- Only a run on the real clock with no `ROCCO_EXIT_AFTER_FRAMES` uses the folder of the person.
+  Other runs keep no copies unless `ROCCO_IMPORT_CACHE` names a folder, as with a Store.
+- At exit the host finishes the copies that wait. The next start then has them all.
 
 **A shipped desktop game holds the source files.** The first start on the player's computer
 fills the cache there.

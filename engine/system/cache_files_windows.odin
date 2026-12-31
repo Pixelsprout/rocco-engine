@@ -11,7 +11,8 @@ import "core:time"
 // says. cache_files_posix.odin says what each one does.
 
 delete_file :: proc(path: string) -> Error {
-	return last_error(win32.DeleteFileW(wide_path(path) or_return))
+	err := last_error(win32.DeleteFileW(wide_path(path) or_return))
+	return nil if err == os.Platform_Error(win32.ERROR_FILE_NOT_FOUND) else err
 }
 
 make_folders :: proc(path: string) -> Error {

@@ -6,8 +6,8 @@ first start pay? For ticket 5woo1r56 and
 one of [village-load-times-2026-12-30.md](village-load-times-2026-12-30.md).
 
 Machine: Apple M5, 10 cores, 16 GB, macOS 27.2, Metal. Release build, warm file cache.
-No cache: the BC7 engine of commit ae7b78b5. With cache: the same engine with the change of
-this ticket. Both programs have the timers of the earlier reports.
+No cache: the BC7 engine of commit ae7b78b5. With cache: the same engine with commit af85bb65 of
+the branch feat/import-cache. Both programs have the timers of the earlier reports.
 
 ## Result
 

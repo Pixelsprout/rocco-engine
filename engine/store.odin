@@ -8,6 +8,7 @@ STORE_ENV :: "ROCCO_STORE"
 STORE_NAME_LIMIT :: 64
 STORE_KEY_LIMIT :: 64
 STORE_VALUE_LIMIT :: 1 << 20
+STORE_PERSON_DIR :: Person_Dir{"APPDATA", "Library/Application Support", ".local/share", "XDG_DATA_HOME"}
 
 // Where a run keeps its Stores. The zero value keeps nothing.
 Store_Place :: struct {
@@ -50,27 +51,8 @@ store_place :: proc(folder: string, mode: Run_Mode, system: Person_System, get: 
 	if mode != .Real_Clock {
 		return {}
 	}
-	dir, problem := store_person_dir(system, get)
+	dir, problem := person_dir(STORE_PERSON_DIR, system, get)
 	return {keeps = true, dir = dir, problem = problem}
-}
-
-store_person_dir :: proc(system: Person_System, get: proc(name: string) -> string) -> (dir, problem: string) {
-	switch system {
-	case .Windows:
-		dir = get("APPDATA")
-		return dir, "APPDATA is not set" if dir == "" else ""
-	case .MacOS:
-		home := get("HOME")
-		if home == "" { return "", "HOME is not set" }
-		return strings.concatenate({home, "/Library/Application Support"}, context.temp_allocator), ""
-	case .Other:
-		// The XDG rules ignore a relative path.
-		if data := get("XDG_DATA_HOME"); strings.has_prefix(data, "/") { return data, "" }
-		home := get("HOME")
-		if home == "" { return "", "HOME is not set" }
-		return strings.concatenate({home, "/.local/share"}, context.temp_allocator), ""
-	}
-	return
 }
 
 // The name becomes a folder name, so it holds no character that a file system

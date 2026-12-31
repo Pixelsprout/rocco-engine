@@ -252,13 +252,13 @@ test_the_store_is_in_the_folder_of_the_person :: proc(t: ^testing.T) {
 		{.Windows, windows, `C:\Users\ana\AppData\Roaming`},
 	}
 	for c in cases {
-		dir, problem := store_person_dir(c.system, c.get)
+		dir, problem := person_dir(STORE_PERSON_DIR, c.system, c.get)
 		testing.expect_value(t, dir, c.dir)
 		testing.expect_value(t, problem, "")
 	}
-	_, problem := store_person_dir(.MacOS, none)
+	_, problem := person_dir(STORE_PERSON_DIR, .MacOS, none)
 	testing.expect_value(t, problem, "HOME is not set")
-	_, problem = store_person_dir(.Windows, none)
+	_, problem = person_dir(STORE_PERSON_DIR, .Windows, none)
 	testing.expect_value(t, problem, "APPDATA is not set")
 }
 
