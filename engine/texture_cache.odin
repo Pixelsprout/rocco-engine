@@ -22,12 +22,14 @@ Texture_Shape :: enum u8 {
 
 // Known from the encoded PNG before any decode, so a Load can skip the decode
 // of a texture the cache already holds. Equal pixels from different bytes get
-// two images. The sampler is not part of the key.
+// two images. Of the sampler, only nearest is part of the key: it keeps the
+// image RGBA8.
 Texture_Key :: struct {
 	digest: [32]byte,
 	shape: Texture_Shape,
 	role: Texture_Role,
 	mipmaps: bool,
+	nearest: bool,
 	cutoff_bits: u32,
 }
 
@@ -54,6 +56,8 @@ Texture_GPU :: struct {
 Texture_Cache :: struct {
 	entries: map[Texture_Key]^Texture_Image,
 	gpu: Texture_GPU,
+	// The GPU samples BC7, so a Load can convert a glb texture.
+	bc7: bool,
 	allocator: mem.Allocator,
 	hits, references: u64,
 	unique_payload_bytes, referenced_payload_bytes: u64,
@@ -66,8 +70,8 @@ texture_cache_init :: proc(c: ^Texture_Cache, allocator: mem.Allocator) {
 
 // SHA-256 collisions are assumed infeasible. texture_build ignores a cutoff
 // outside (0, 1] or without mipmaps, so the key does too.
-texture_key :: proc(png: []byte, role: Texture_Role, mipmaps: bool, alpha_cutoff: f32 = 0) -> (key: Texture_Key) {
-	key = {shape = .Flat, role = role, mipmaps = mipmaps}
+texture_key :: proc(png: []byte, role: Texture_Role, mipmaps: bool, alpha_cutoff: f32 = 0, nearest := false) -> (key: Texture_Key) {
+	key = {shape = .Flat, role = role, mipmaps = mipmaps, nearest = nearest}
 	if mipmaps && alpha_cutoff > 0 && alpha_cutoff <= 1 { key.cutoff_bits = transmute(u32)alpha_cutoff }
 	hash: sha2.Context_256
 	sha2.init_256(&hash)
@@ -89,11 +93,11 @@ texture_key_cube :: proc(faces: [6][]byte, role: Texture_Role) -> (key: Texture_
 	return key
 }
 
-// sokol takes 1 to 16 levels, and each must hold RGBA8 texels.
+// sokol takes 1 to 16 levels, and each must hold all its texels or blocks.
 texture_valid :: proc(tex: Texture) -> bool {
 	if len(tex.levels) == 0 || len(tex.levels) > 16 { return false }
 	for level in tex.levels {
-		if level.width <= 0 || level.height <= 0 || level.width > IMAGE_MAX_SIDE || level.height > IMAGE_MAX_SIDE || len(level.pixels) != level.width * level.height * 4 { return false }
+		if level.width <= 0 || level.height <= 0 || level.width > IMAGE_MAX_SIDE || level.height > IMAGE_MAX_SIDE || len(level.pixels) != image_level_size(tex.format, level.width, level.height) { return false }
 	}
 	return true
 }

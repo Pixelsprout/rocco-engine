@@ -1,7 +1,10 @@
 #+test
 package engine
 
+import "core:image/png"
 import "core:math"
+import "core:math/rand"
+import "core:slice"
 import "core:testing"
 
 // Writes the test image in frame memory.
@@ -277,4 +280,36 @@ test_mask_mips_keep_empty_coverage_empty :: proc(t: ^testing.T) {
 	for level in mask.levels {
 		for i in 0 ..< level.width * level.height { testing.expect_value(t, level.pixels[i * 4 + 3], 64) }
 	}
+}
+
+// Any bytes are the filtered rows of some image, so this reaches each filter
+// with each kind of neighbour. core:image/png gives the expected texels.
+@(test)
+test_png_decode_gives_the_same_texels_as_the_core_decoder_for_each_row_filter :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	for size in ([][2]int{{1, 1}, {1, 7}, {7, 1}, {5, 11}, {64, 33}, {129, 40}}) {
+		for color_type in ([]int{PNG_RGB, PNG_RGBA}) {
+			channels := 3 if color_type == PNG_RGB else 4
+			row := size.x * channels
+			filtered := make([]byte, (row + 1) * size.y, context.temp_allocator)
+			for &b in filtered { b = byte(rand.uint32()) }
+			for y in 0 ..< size.y { filtered[y * (row + 1)] = byte(y % 5) if y > 0 else byte(rand.uint32() % 5) }
+			bytes := png_encode_filtered(size.x, size.y, filtered, color_type, 8, context.temp_allocator)
+
+			want, err := png.load_from_bytes(bytes, {.alpha_add_if_missing}, context.temp_allocator)
+			testing.expect(t, err == nil)
+			width, height, got, ok := png_decode(bytes)
+			testing.expect(t, ok)
+			testing.expect_value(t, [2]int{width, height}, size)
+			testing.expectf(t, slice.equal(got, want.pixels[:]), "%v with %v channels", size, channels)
+		}
+	}
+}
+
+@(test)
+test_png_decode_refuses_a_row_filter_that_does_not_exist :: proc(t: ^testing.T) {
+	filtered := make([]byte, 13 * 2, context.temp_allocator)
+	filtered[13] = 5
+	_, _, _, ok := png_decode(png_encode_filtered(4, 2, filtered, PNG_RGB, 8, context.temp_allocator))
+	testing.expect(t, !ok)
 }

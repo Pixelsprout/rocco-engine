@@ -685,6 +685,11 @@ height field.
 - glTF lets one image carry occlusion in red, roughness in green and
   metallic in blue. Name it as both the `occlusionTexture` and the
   `metallicRoughnessTexture`, and the host decodes it once.
+- On a desktop, the host converts each texture to BC7, which takes about a
+  quarter of the GPU memory and changes some texels a little. A texture stays
+  as it is when its sampler has a nearest filter, when its width or height is
+  not a multiple of 4, or when the GPU has no BC7. For pixel art, use a nearest
+  filter.
 - Every texture reads the first UV set, `TEXCOORD_0`. A texture that names
   another `texCoord` still draws, with the first UV set, and the host logs
   a line that ends in "a texture names a texCoord other than 0, so it

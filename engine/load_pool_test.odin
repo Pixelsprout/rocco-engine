@@ -181,7 +181,7 @@ test_load_workers_run_the_thread_local_cleaners_only_off_windows :: proc(t: ^tes
 }
 
 @(test)
-test_load_workers_default_to_the_core_count_minus_2_from_1_to_6 :: proc(t: ^testing.T) {
+test_load_workers_default_to_the_core_count_minus_2_from_1_to_8 :: proc(t: ^testing.T) {
 	Case :: struct {
 		value:   string,
 		cores:   int,
@@ -192,7 +192,8 @@ test_load_workers_default_to_the_core_count_minus_2_from_1_to_6 :: proc(t: ^test
 		{"", 1, 1, true},
 		{"", 4, 2, true},
 		{"", 8, 6, true},
-		{"", 32, 6, true},
+		{"", 10, 8, true},
+		{"", 32, 8, true},
 		{"0", 8, 0, true},
 		{"12", 4, 12, true},
 		{"64", 4, 64, true},

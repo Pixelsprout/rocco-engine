@@ -7,5 +7,8 @@ engine/shader_particles.odin text eol=lf
 *.roc text eol=lf
 # make-windows-import-libs --check compares these bytes exactly.
 platform/targets/x64win/*.lib binary
+# roc scripts/tools.roc basisu-check compares these bytes with upstream.
+basis_universal/** -text linguist-vendored
+basis_universal/README.md text linguist-vendored=false
 # The bench golden tests compare these bytes exactly.
 *.golden text eol=lf

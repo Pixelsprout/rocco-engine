@@ -12,7 +12,8 @@ nearly the same scene after 0.6 to 0.7 s. The village also holds 1,063 MB of RGB
 GPU, and Godot holds 433 MB.
 
 The [load report](../evidence/village-load-times-2026-12-30.md) and the
-[encoder report](../evidence/texture-encoders-2026-12-31.md) have the measurements. A fast
+[encoder report](../evidence/texture-encoders-2026-12-31.md) have the measurements. The
+[BC7 report](../evidence/village-bc7-2026-12-31.md) has the village with the conversion. A fast
 encoder makes BC7 from all textures of the village in 0.17 s, so a conversion does not need
 a step of its own.
 

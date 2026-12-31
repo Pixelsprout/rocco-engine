@@ -556,6 +556,7 @@ pack_mesh_texture_want :: proc(p: ^Packs, name: string, tex: Texture) -> ^Textur
 		pngs := [][]byte{tex.png}
 		job := load_job_new(.Decode_Texture, .Mesh, "", name, pngs, p.allocator)
 		job.texture = {key = tex.key, sampler = tex.sampler, srgb = tex.srgb, alpha_cutoff = tex.alpha_cutoff}
+		job.bc7 = p.meshes.uploaded && p.meshes.texture_cache.bc7
 		pack_texture_decode(p, w, job)
 	}
 	return w

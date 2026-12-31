@@ -19,7 +19,7 @@ Worktree := [].{
 		\\  --task   Stop, and remove the new worktree, when dex does not find
 		\\           task <id> in it.
 		\\  setup    Fill the submodules of this worktree, then build the sokol
-		\\           and miniaudio archives and the local inputs. It also puts the
+		\\           miniaudio and bc7 archives and the local inputs. It also puts the
 		\\           pinned sokol-shdc in the user's cache, where builds find it.
 		\\
 		\\A new worktree starts with empty submodules and no built archives.
@@ -143,6 +143,7 @@ setup! = |root| {
 	check_submodules!(root)?
 	call_in!(root, { program: "sh", args: ["scripts/macos/build-sokol.sh"] })?
 	call_in!(root, { program: "sh", args: ["scripts/macos/build-miniaudio.sh"] })?
+	call_in!(root, { program: "sh", args: ["scripts/macos/build-basisu.sh"] })?
 	call_in!(root, { program: "sh", args: ["scripts/toolchain.sh", "run", "roc", "scripts/build.roc", "inputs"] })?
 	# Only a build with shaders needs sokol-shdc, and it tries the download again.
 	call_optional!(root, { program: "python3", args: ["platform/shader-tools/build.py", "--install", "--print-compiler"] })?

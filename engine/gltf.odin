@@ -934,7 +934,7 @@ glb_texture :: proc(l: ^Glb_Loader, index: int, srgb: bool, allocator: mem.Alloc
 
 	switch img.mime_type {
 	case "image/png":
-		key := texture_key(bytes, .Srgb if srgb else .Linear, sampler.mipmaps, alpha_cutoff)
+		key := texture_key(bytes, .Srgb if srgb else .Linear, sampler.mipmaps, alpha_cutoff, texture_nearest(sampler))
 		if !l.decode {
 			width, height, sized := png_size(bytes)
 			if !sized {

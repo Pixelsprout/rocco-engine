@@ -82,6 +82,9 @@ jobs:
       - name: Build the miniaudio archive
         run: sh scripts/macos/build-miniaudio.sh
 
+      - name: Build the bc7 archive
+        run: sh scripts/macos/build-basisu.sh
+
       - name: Fetch the pinned sokol-shdc
         id: ready
         run: python3 platform/shader-tools/tests/contract/install.py
@@ -271,13 +274,14 @@ jobs:
 
       # vcvars64 runs only in this step. The Roc link reads the committed
       # import libraries, so later steps run with LIB unset.
-      - name: Build the sokol D3D11 libraries and the miniaudio library
+      - name: Build the sokol D3D11, miniaudio and bc7 libraries
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set vs=%%i
           call "%vs%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           call scripts\windows\build_sokol.cmd || exit /b 1
           call scripts\windows\build_miniaudio.cmd || exit /b 1
+          call scripts\windows\build_basisu.cmd || exit /b 1
 
       - name: Fetch the pinned sokol-shdc
         id: ready

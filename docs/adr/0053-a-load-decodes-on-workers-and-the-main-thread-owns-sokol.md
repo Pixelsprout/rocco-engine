@@ -25,7 +25,8 @@ threads (research/sokol-threads).
   `sg_*` call, slot allocation in the Mesh, Image and Sky tables, the
   texture cache, refcounts, the Manifest and the `loaded` call.
 - The host starts a fixed pool of workers at launch. The count is the core
-  count minus 2, from 1 to 6. `ROCCO_LOAD_WORKERS` overrides it. The game
+  count minus 2, from 1 to 8. The most was 6 until the workers also
+  converted textures to BC7 (ADR 0085). `ROCCO_LOAD_WORKERS` overrides it. The game
   does not set it, so it is not in the Launch.
 - There are two job kinds, in one FIFO queue. A read job reads and parses
   one asset. It returns the geometry and each texture with a key that is
