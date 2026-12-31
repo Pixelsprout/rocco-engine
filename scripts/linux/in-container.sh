@@ -46,7 +46,7 @@ check "docs check" roc scripts/build.roc docs --check
 
 check "Roc tests" roc scripts/tools.roc test --packages --roc
 
-check "run games" env RUN_PREFIX="$RUN" roc scripts/tools.roc run-games "$FRAMES" cards entity-game pong bridge-echo glow mask widgets clustered-lights particles inventory streaming tutorial/00-start tutorial/01-window tutorial/02-character tutorial/03-moving tutorial/04-lights tutorial/05-pickups tutorial/06-door tutorial/07-hud tutorial/08-sound tutorial/09-gamepad tutorial/10-animation
+check "run games" env RUN_PREFIX="$RUN" roc scripts/tools.roc run-games "$FRAMES" cards entity-game pong bridge-echo glow mask widgets clustered-lights particles inventory farm streaming tutorial/00-start tutorial/01-window tutorial/02-character tutorial/03-moving tutorial/04-lights tutorial/05-pickups tutorial/06-door tutorial/07-hud tutorial/08-sound tutorial/09-gamepad tutorial/10-animation
 
 # CI uploads the screenshots from build/bridge-check.
 check "Bridge check" env RUN_PREFIX="$RUN" roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png

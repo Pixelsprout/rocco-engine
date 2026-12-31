@@ -1,6 +1,6 @@
 # 0065: Apps and Mods share a programming model
 
-Status: accepted, 2026-12-27. Grilled for hno7bc01. Refines the Shell
+Status: accepted, 2026-12-27. Amended 2027-01-01, see the end. Grilled for hno7bc01. Refines the Shell
 and Tool decision in ADR 0042.
 
 ## Context
@@ -64,3 +64,22 @@ The preview moves the Group, including its windows. Opening the shared
 - Ordinary Roc packages suffice. We defer a common framework until a
   game demonstrates what it shares with the Editor. The concrete Shell
   API, input routing and ordering between Mods remain Editor decisions.
+
+## Amendment, 2027-01-01: a design pattern, and Contexts of a part
+
+This ADR says Mod for a part of an app. That is a design pattern in plain
+Roc. The engine provides nothing for it. A Mod is now the word for something
+that a player installs, which Rocco does not support.
+
+`examples/farm` connects five parts and shows that these rules read well in a
+game. `guide/parts.md` describes them for authors.
+
+- A part can define its own Context with only the facts that it needs. The
+  parent fills it in. The Editor keeps its one shared Context.
+- A function that can refuse returns a `Try`. The parent keeps all the new
+  Models or none of them.
+- The parent keeps the events of a step and reads them on the next one.
+- The laws of ADR 0066 apply to a setter, such as `choose`. `plant` and `take`
+  are transitions, so "write what you read" and "the last write wins" do not
+  apply to them. An accepted transition shows in the getters and changes only
+  its own target. A refused one changes nothing.
