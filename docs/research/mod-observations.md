@@ -2,7 +2,8 @@
 
 Date: 2026-12-31.
 
-Status: open. Tested in a standalone Roc package. ADRs 0065 and 0066 remain in force.
+Status: open. Tested in a standalone Roc package and a
+[prototype](#what-the-prototype-showed). ADRs 0065 and 0066 remain in force.
 
 ## Finding
 
@@ -152,6 +153,41 @@ added mid-shower grows without replaying an event.
 The parent recomputes the observation each step. A reactive signal could
 track which derived values need refreshing, but this example provides
 no evidence that caching them would save work.
+
+## What the prototype showed
+
+A prototype on 31 December 2026 let a person step the village, change how
+its Mods connect and read the Roc for each wiring. It is in
+`spikes/mod-observations/` on the branch `prototype/mod-observations`, and
+is not meant for main. All 16 wirings compiled with Roc 0.1.0, and rain,
+bell and growth matched the page at every step of one test sequence.
+
+The owner agreed with these conclusions:
+
+- **Let a reusable consumer name the facts it needs.** The same
+  `Farming.roc` ran with Weather and without it. A version that listened to
+  `RainStarted` had to import Weather and keep its own copy of the rain. A
+  plot planted mid-shower then stayed dry.
+- **Use a fact for what is true now and an event for what just happened.** A
+  bell that asked `is_raining()` rang on each step of rain. The compiler
+  accepts either choice, so this needs a written rule and tests of the parent.
+- **Keep the start of the step as the default view.** Step a Mod first only
+  where the delay of one step matters.
+- **Ship a Mod as an ordinary Roc package that depends on no other Mod
+  package.** Weather, Farming and Village also compiled as three local
+  packages and passed their test. Two versions of one Mod package were not
+  tested.
+
+The parent holds every connection and the order in which they run. That reads
+well with two Mods. The prototype does not show that it does with more. It
+also leaves out Commands that can be refused, Mods that draw and allocation
+costs.
+
+The next step is a small playable game with five Mods: Clock, Weather,
+Farming, Inventory and Bell. Planting is its main case. Inventory spends a
+seed only if Farming accepts the plot, and Farming plants only if there is a
+seed. The result decides whether ADR 0065 should allow Contexts that the
+consumer defines. Generated wiring waits for that decision.
 
 ## Reproduce the experiment
 
