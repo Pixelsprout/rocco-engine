@@ -4,6 +4,9 @@ import "core:math/linalg"
 import "core:mem"
 import "system"
 
+// Mixed into each Position key, so that it differs from every hash of
+// prefab_node_id, which can start from the same id.
+POSITION_KEY_SALT :: 0x5CE4E1D5A7B3C96F
 POSE_IDENTITY :: Pose {
 	rot = 1,
 }
@@ -20,9 +23,10 @@ Pose :: struct {
 }
 
 // The Group or Attach that a Node sits in. A root Node has grouped false.
-// An Attach has the draw id and its joint hash, and a Group has joint 0.
+// An Attach has the draw id and its joint hash, and a Group has joint 0. The
+// id of a Group with id 0 is its Position key.
 Parent_Id :: struct {
-	id:      u64,
+	id:         u64,
 	grouped:    bool,
 	joint_hash: u64,
 }
@@ -33,13 +37,16 @@ Parent_Id :: struct {
 // for a duplicate Group id or a Group past the capacity. no_world marks the
 // Nodes under an Attach in a walk with no joint proc, whose world Pose is
 // not known. anchor is the nearest enclosing Group with a non-zero id, or
-// the Attach, and is zero at the root.
+// the Attach, and is zero at the root. zero_draws and zero_groups count the
+// children with id 0 so far, for their Position keys.
 Walk_Parent :: struct {
 	id:          Parent_Id,
 	anchor:      Parent_Id,
 	unpaired:    bool,
 	no_world:    bool,
 	selected:    bool,
+	zero_draws:  u64,
+	zero_groups: u64,
 	world:       Pose,
 	scene_world: Pose,
 }
@@ -61,22 +68,25 @@ Attach_Joint :: #type proc(walk: ^Tree_Walk, config: ^Attach_Config) -> (world: 
 
 // With a pairing, the walk interpolates each Group from its partner in the
 // previous Scene. Without one, world and scene_world are the same Pose.
-// A Group's visit sets group_unpaired, and tree_walk moves it to that
-// Group's Walk_Parent. An Attach waits in attaches until the caller runs
+// group_key is the pairing key of the Group that a visit gets. A Group's
+// visit sets group_unpaired, and tree_walk moves it to that Group's
+// Walk_Parent. An Attach waits in attaches until the caller runs
 // tree_walk_attached after the root Nodes.
 Tree_Walk :: struct {
 	visit:          Tree_Visit,
 	pairing:        ^Pairing,
 	alpha:          f32,
 	data:           rawptr,
+	group_key:      u64,
 	group_unpaired: bool,
 	joint_pose:      Attach_Joint,
 	joint_pose_data: rawptr,
 	attaches:       [dynamic]Attach_Pending,
 }
 
-// Maps each draw id of the previous Scene to its index in prev_draws, and
-// each Group id to that Group's Pose. Rebuilt every Frame with clear, so the
+// Maps the key of each Draw of the previous Scene to its index in prev_draws,
+// and the key of each Group to that Group's Pose. A key is the id, or the
+// Position key for id 0. Rebuilt every Frame with clear, so the
 // maps keep the capacity init reserved. The Group map takes no more than
 // group_capacity Groups, so it never grows. The draw map holds an index, not
 // the Draw, so its small value keeps the robin hood moves of an insert short.
@@ -105,8 +115,16 @@ Prev_Draw :: struct {
 // at its world Pose already, so only the other root Nodes need the walk.
 tree_walk :: proc(walk: ^Tree_Walk, nodes: []Node, parent: ^Walk_Parent) {
 	for &node in nodes {
+		if node.tag == .Group {
+			walk.group_key = group_key(&node.payload.group, parent)
+		}
+		key := walk.group_key
 		walk.visit(walk, &node, parent)
 		if node.tag == .Attach {
+			// Id 0 names no Draw, so the children have no place.
+			if node.payload.attach._0.draw == 0 {
+				continue
+			}
 			if walk.attaches == nil {
 				walk.attaches = make([dynamic]Attach_Pending, 0, 4, context.temp_allocator)
 			}
@@ -120,7 +138,7 @@ tree_walk :: proc(walk: ^Tree_Walk, nodes: []Node, parent: ^Walk_Parent) {
 		g := &group._0
 		local := pose_of(g.pos, g.rot)
 		child := Walk_Parent {
-			id          = {id = g.id, grouped = true},
+			id          = {id = key, grouped = true},
 			anchor      = parent.anchor,
 			unpaired    = walk.group_unpaired,
 			no_world    = parent.no_world,
@@ -134,7 +152,7 @@ tree_walk :: proc(walk: ^Tree_Walk, nodes: []Node, parent: ^Walk_Parent) {
 		if walk.pairing == nil {
 			child.world = child.scene_world
 		} else {
-			child.world = node_world(pairing_group(walk.pairing, g.id), parent, local, walk.alpha)
+			child.world = node_world(pairing_group(walk.pairing, key), parent, local, walk.alpha)
 		}
 		tree_walk(walk, group_children(group), &child)
 	}
@@ -142,6 +160,34 @@ tree_walk :: proc(walk: ^Tree_Walk, nodes: []Node, parent: ^Walk_Parent) {
 
 group_children :: #force_inline proc(group: ^Group) -> []Node {
 	return group._1.elements[:group._1.length]
+}
+
+// The key that pairs a Draw. It counts a Draw with id 0, so each walk calls it
+// once for every Draw, in tree order.
+draw_key :: #force_inline proc(d: ^Draw, parent: ^Walk_Parent) -> u64 {
+	if d.id != 0 {
+		return d.id
+	}
+	parent.zero_draws += 1
+	return position_key(parent.id, parent.zero_draws)
+}
+
+@(private = "file")
+group_key :: #force_inline proc(g: ^Group, parent: ^Walk_Parent) -> u64 {
+	if g._0.id != 0 {
+		return g._0.id
+	}
+	parent.zero_groups += 1
+	return position_key(parent.id, parent.zero_groups)
+}
+
+// The Position key of ADR 0045 as one hash. A Group with id 0 passes its own
+// key down as the parent id, so the key holds each place from the nearest
+// Group with an id. Bit 63 keeps it apart from every typed id.
+position_key :: proc(parent: Parent_Id, place: u64) -> u64 {
+	hash := prefab_hash_start(parent.id ~ POSITION_KEY_SALT)
+	hash = prefab_hash_step(hash, parent.joint_hash)
+	return prefab_hash_end(prefab_hash_step(hash, place))
 }
 
 // The Node's Pose for this Frame. If prev has the same parent Group id, the
@@ -285,7 +331,7 @@ pairing_build :: proc(p: ^Pairing, nodes: []Node) {
 	root := WALK_ROOT
 	for &node, i in nodes {
 		if node.tag == .Draw {
-			pairing_add(p, &node.payload.draw, root.id, false)
+			pairing_add(p, &node.payload.draw, draw_key(&node.payload.draw, &root), root.id, false)
 		} else {
 			tree_walk(&walk, nodes[i:i + 1], &root)
 		}
@@ -302,11 +348,12 @@ pairing_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) {
 	p := (^Pairing)(walk.data)
 	switch node.tag {
 	case .Draw:
-		pairing_add(p, &node.payload.draw, parent.id, parent.unpaired || parent.no_world)
+		pairing_add(p, &node.payload.draw, draw_key(&node.payload.draw, parent), parent.id, parent.unpaired || parent.no_world)
 	case .Group:
 		g := node.payload.group._0
-		if g.id in p.groups {
-			if !p.group_duplicate_logged {
+		if walk.group_key in p.groups {
+			// Two Position keys match only under a shared id, which is logged.
+			if g.id != 0 && !p.group_duplicate_logged {
 				p.group_duplicate_logged = true
 				system.eprintfln("two groups share id %v; the first one pairs", g.id)
 			}
@@ -322,31 +369,31 @@ pairing_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) {
 			return
 		}
 		local := pose_of(g.pos, g.rot)
-		p.groups[g.id] = {parent = parent.id, local = local, world = pose_under(parent.id.grouped, parent.scene_world, local), no_world = parent.no_world}
+		p.groups[walk.group_key] = {parent = parent.id, local = local, world = pose_under(parent.id.grouped, parent.scene_world, local), no_world = parent.no_world}
 	case .Scatter, .Attach, .Light, .Collider, .Speaker, .Emitter, .Prefab:
 	}
 }
 
 // An `in` test and an insert cost less here than map_entry.
-pairing_add :: #force_inline proc(p: ^Pairing, d: ^Draw, parent: Parent_Id, parent_unpaired: bool) {
+pairing_add :: #force_inline proc(p: ^Pairing, d: ^Draw, key: u64, parent: Parent_Id, parent_unpaired: bool) {
 	p.draws_seen += 1
-	if d.id in p.draws {
-		if d.id not_in p.logged {
+	if key in p.draws {
+		if d.id != 0 && d.id not_in p.logged {
 			p.logged[d.id] = {}
 			system.eprintfln("two draws share id %v; the first one pairs", d.id)
 		}
 		return
 	}
-	p.draws[d.id] = i32(len(p.prev_draws))
+	p.draws[key] = i32(len(p.prev_draws))
 	append(&p.prev_draws, Prev_Draw{draw = d, parent = parent, parent_unpaired = parent_unpaired})
 }
 
-// The previous Draw with this id and its Pose, for a Draw whose parent is
+// The previous Draw with this key and its Pose, for a Draw whose parent is
 // now. Not paired when the previous Scene has no such Draw, or when the
 // parent changed and the previous parent Group did not pair, so its world
 // Pose is unknown.
-pairing_draw :: #force_inline proc(p: ^Pairing, id: u64, now: Parent_Id) -> (draw: ^Draw, prev: Prev_Pose, paired: bool) {
-	index := p.draws[id] or_return
+pairing_draw :: #force_inline proc(p: ^Pairing, key: u64, now: Parent_Id) -> (draw: ^Draw, prev: Prev_Pose, paired: bool) {
+	index := p.draws[key] or_return
 	entry := &p.prev_draws[index]
 	prev = {parent = entry.parent, local = pose_of(entry.draw.pos, entry.draw.rot)}
 	prev.world = prev.local
@@ -359,9 +406,9 @@ pairing_draw :: #force_inline proc(p: ^Pairing, id: u64, now: Parent_Id) -> (dra
 	return entry.draw, prev, true
 }
 
-// nil when the previous Scene has no paired Group with this id.
-pairing_group :: proc(p: ^Pairing, id: u64) -> ^Prev_Pose {
-	if found, ok := &p.groups[id]; ok {
+// nil when the previous Scene has no paired Group with this key.
+pairing_group :: proc(p: ^Pairing, key: u64) -> ^Prev_Pose {
+	if found, ok := &p.groups[key]; ok {
 		return found
 	}
 	return nil

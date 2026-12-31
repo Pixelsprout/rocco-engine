@@ -11,6 +11,9 @@ REQUIRED_PASSES = {'Shadow', 'Main', 'Scene_Depth', 'Selection', 'Game_Post_HDR'
                    'Game_Post_LDR', 'Bloom_Prefilter', 'Bloom_Down', 'Bloom_Up', 'Post', 'Blit'}
 ENABLED_SETTINGS = {'wind', 'canopy', 'grass', 'field', 'source_casts_shadow', 'outline', 'visible_only',
                     'pulse', 'glow', 'colour', 'smoke', 'dust', 'sun', 'sky', 'exposure', 'bloom', 'haze', 'lamps', 'ground'}
+# The Group id of HouseB, which the game selects for a capture. A test in
+# examples/village/main.roc pins it.
+HOUSE_B_GROUP = 1010077498104054085
 GPU_STATUSES = {'Valid', 'Disjoint', 'Invalid', 'Overflow', 'Missing_Busy', 'Missing_Shutdown', 'Query_Error'}
 
 
@@ -254,8 +257,8 @@ def summarise(path, cpu=None, gpu=None, presentmon=None, operation=False, expect
         raise ValueError('invalid native clock or unexpected game seed')
     # The game sends 1,219 source Draws. Five Prefab Nodes hold the other 217 placements.
     if (meta['source_draws'] != 1219 or not 0 < meta['field_draws'] <= 22000 or meta['post_count'] != 2
-            or meta['emitter_count'] != 41 or meta['selected_groups'] != [20]):
-        raise ValueError('capture lacks full source content, field, selected Group 20, or required effects')
+            or meta['emitter_count'] != 41 or meta['selected_groups'] != [HOUSE_B_GROUP]):
+        raise ValueError('capture lacks full source content, field, selected HouseB, or required effects')
     if not 0 <= expected_supplement <= 160:
         raise ValueError('expected supplement count is outside its reserved range')
     if 'supplement_draws' not in meta or 'other_draws' not in meta:

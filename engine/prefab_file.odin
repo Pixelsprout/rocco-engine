@@ -273,7 +273,6 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 		kind_key = key
 	}
 	if kind_key == "" { return fmt.tprintf("%s: has no kind", at) }
-	if "scale" in o && kind_key != "draw" && kind_key != "prefab" { return fmt.tprintf("%s: scale is only for a draw or a prefab", at) }
 	if "children" in o && kind_key != "group" { return fmt.tprintf("%s: children are only for a group", at) }
 
 	if tags, has_tags := o["tags"]; has_tags {
@@ -298,6 +297,7 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 	if rot, has_rot := o["rot"]; has_rot { if !prefab_file_numbers(rot, node.rot[:]) { return fmt.tprintf("%s: rot must be 4 numbers", at) } }
 	if scale, has_scale := o["scale"]; has_scale { if !prefab_file_numbers(scale, node.scale[:]) { return fmt.tprintf("%s: scale must be 3 numbers", at) } }
 	if err := prefab_file_kind(r, node, kind_key, o[kind_key], at); err != "" { return err }
+	if "scale" in o && !prefab_kind_has_scale(node.kind) { return fmt.tprintf("%s: scale is only for a draw, a group or a prefab", at) }
 
 	if children, has_children := o["children"]; has_children {
 		list, is_list := children.(json.Array)
@@ -309,6 +309,13 @@ prefab_file_read_node :: proc(r: ^Prefab_File_Reader, value: json.Value, parent:
 	return ""
 }
 
+prefab_kind_has_scale :: proc(kind: Prefab_File_Kind) -> bool {
+	#partial switch _ in kind {
+	case Prefab_File_Draw, Prefab_File_Group, Prefab_File_Instance: return true
+	}
+	return false
+}
+
 prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: string, value: json.Value, at: string) -> string {
 	switch key {
 	case "group", "marker":
@@ -318,6 +325,7 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 	case "prefab":
 		name, is_string := value.(json.String)
 		if !is_string { return fmt.tprintf("%s: prefab must be an asset name", at) }
+		if err := prefab_file_asset_kind(at, "prefab", name, {.Prefab, .Unknown}, "a Prefab"); err != "" { return err }
 		node.kind = Prefab_File_Instance{prefab = strings.clone(name, r.allocator)}
  case "scatter":
   o,object:=value.(json.Object)
@@ -337,6 +345,7 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		if err := prefab_file_unknown_key(o, {"mesh", "tint", "glow", "casts_shadow"}, at); err != "" { return err }
 		mesh, has_mesh := o["mesh"].(json.String)
 		if !has_mesh { return fmt.tprintf("%s: draw.mesh must be an asset name", at) }
+		if err := prefab_file_asset_kind(at, "draw.mesh", mesh, {.Mesh, .Lod, .Unknown}, "a mesh"); err != "" { return err }
 		draw := Prefab_File_Draw{tint = {1, 1, 1}, casts_shadow = true}
 		if tint, has := o["tint"]; has && !prefab_file_numbers(tint, draw.tint[:]) { return fmt.tprintf("%s: draw.tint must be 3 numbers", at) }
 		if glow, has := o["glow"]; has && !prefab_file_numbers(glow, draw.glow[:]) { return fmt.tprintf("%s: draw.glow must be 3 numbers", at) }
@@ -361,6 +370,7 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		if err := prefab_file_unknown_key(o, {"sound", "gain", "pitch", "range", "repeat"}, at); err != "" { return err }
 		sound, has_sound := o["sound"].(json.String)
 		if !has_sound { return fmt.tprintf("%s: speaker.sound must be an asset name", at) }
+		if err := prefab_file_asset_kind(at, "speaker.sound", sound, {.Sound, .Unknown}, "a Sound"); err != "" { return err }
 		speaker: Prefab_File_Speaker
 		gain_ok, pitch_ok, range_ok: bool
 		speaker.gain, gain_ok = prefab_file_number(o["gain"])
@@ -376,6 +386,13 @@ prefab_file_kind :: proc(r: ^Prefab_File_Reader, node: ^Prefab_File_Node, key: s
 		node.kind = speaker
 	}
 	return ""
+}
+
+// An id of one table is a different asset in another, so a name of another
+// kind fails the file. A name with no known prefix gets id 0 at the Load.
+prefab_file_asset_kind :: proc(at, field, name: string, allowed: bit_set[Asset_Kind], wanted: string) -> string {
+	if pack_kind(name) in allowed { return "" }
+	return fmt.tprintf("%s: %s names %q, which is not %s", at, field, name, wanted)
 }
 
 prefab_file_light :: proc(value: json.Value, at: string) -> (light: Prefab_File_Light, err: string) {

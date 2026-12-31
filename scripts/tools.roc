@@ -3,6 +3,7 @@ app [main!] {
 	lib: "lib/main.roc",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
 	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	project: "../editor/project/main.roc",
 	roc: "0.1.0",
 	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
 }
@@ -10,6 +11,7 @@ app [main!] {
 import pf.OsStr
 import pf.Stderr
 import AllocCheck
+import BasisuCheck
 import Bridge
 import BridgeCheck
 import CiWait
@@ -23,6 +25,7 @@ import MakeMacosSysroot
 import MakeWindowsImportLibs
 import PageShot
 import PrePush
+import Project
 import Release
 import RocLint
 import RocPatches
@@ -38,6 +41,7 @@ import Worktree
 
 Tool : [
 	AllocCheck,
+	BasisuCheck,
 	Bridge(Bridge.Options),
 	BridgeCheck(BridgeCheck.Options),
 	CiWait(CiWait.Options),
@@ -51,6 +55,7 @@ Tool : [
 	MakeWindowsImportLibs(MakeWindowsImportLibs.Mode),
 	PageShot(PageShot.Options),
 	PrePush(PrePush.Options),
+	Project(Project.Options),
 	Release(Release.Options),
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
@@ -70,6 +75,7 @@ usage =
 	\\
 	\\Tools:
 	\\  alloc-check          Check the allocations per fixed step of four games.
+	\\  basisu-check         Compare the files in basis_universal/ with upstream.
 	\\  bridge               Send one request to a game's Bridge, or run a Relay for a web page.
 	\\  bridge-check         Drive twelve games over the Bridge and check the replies and screenshots.
 	\\  ci-wait              Wait for CI and print the output of each failed step.
@@ -85,6 +91,7 @@ usage =
 	\\                       Write or check the x64win import libraries.
 	\\  page-shot            Open a web build in Chrome, print its console and save a screenshot.
 	\\  pre-push             Run the checks that catch CI failures before a push.
+	\\  project              Make a new game from the Editor's Template, or check the Template.
 	\\  release              Point an app at the bundle URLs, write the notes, pack and check the docs.
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
@@ -104,6 +111,10 @@ parse : List(Str) -> Try(Tool, [Usage(Str)])
 parse = |args| match args {
 	["alloc-check"] => Ok(AllocCheck)
 	["alloc-check", ..] => Err(Usage(AllocCheck.usage))
+	["basisu-check", .. as rest] => match BasisuCheck.parse(rest) {
+		Ok({}) => Ok(BasisuCheck)
+		Err(Usage) => Err(Usage(BasisuCheck.usage))
+	}
 	["bridge", .. as rest] => match Bridge.parse(rest) {
 		Ok(options) => Ok(Bridge(options))
 		Err(Usage) => Err(Usage(Bridge.usage))
@@ -152,6 +163,10 @@ parse = |args| match args {
 	["pre-push", .. as rest] => match PrePush.parse(rest) {
 		Ok(options) => Ok(PrePush(options))
 		Err(Usage) => Err(Usage(PrePush.usage))
+	}
+	["project", .. as rest] => match Project.parse(rest) {
+		Ok(options) => Ok(Project(options))
+		Err(Usage) => Err(Usage(Project.usage))
 	}
 	["release", .. as rest] => match Release.parse(rest) {
 		Ok(options) => Ok(Release(options))
@@ -207,6 +222,7 @@ parse = |args| match args {
 main! : List(OsStr) => Try({}, [Exit(I32)])
 main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(AllocCheck) => AllocCheck.run!()
+	Ok(BasisuCheck) => BasisuCheck.run!({})
 	Ok(Bridge(options)) => Bridge.run!(options)
 	Ok(BridgeCheck(options)) => BridgeCheck.run!(options)
 	Ok(CiWait(options)) => CiWait.run!(options)
@@ -220,6 +236,7 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(MakeWindowsImportLibs(mode)) => MakeWindowsImportLibs.run!(mode)
 	Ok(PageShot(options)) => PageShot.run!(options)
 	Ok(PrePush(options)) => PrePush.run!(options)
+	Ok(Project(options)) => Project.run!(options)
 	Ok(Release(options)) => Release.run!(options)
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
@@ -281,7 +298,7 @@ expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ 
 expect parse(["tour-content", "check"]) == Ok(TourContent) and parse(["tour-content"]) == Err(Usage(TourContent.usage))
 
 ## bridge-check passes its screenshot path on.
-expect parse(["bridge-check", "build/bridge-check/bridge-check.png"]) == Ok(BridgeCheck({ out: OutFile("build/bridge-check/bridge-check.png") }))
+expect parse(["bridge-check", "build/bridge-check/bridge-check.png"]) == Ok(BridgeCheck({ games: Native, out: OutFile("build/bridge-check/bridge-check.png") }))
 
 ## web-pixel-check passes its two images on, and one image gives its usage.
 expect {

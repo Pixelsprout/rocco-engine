@@ -40,7 +40,7 @@ def fixture(path, supplement=0):
     meta = dict(version=1, frames=31, frequency_hz=1000000, error='', seed=0, mode='Real_Clock',
                 msaa=4, shadow_map=2048, shadow_cascades=2, step_hz=120, spans=False,
                 d3d_timestamps=False, source_draws=1219, field_draws=21000, supplement_draws=supplement, other_draws=1, post_count=2,
-                emitter_count=41, selected_groups=[20], clock='QueryPerformanceCounter', pass_labels=True)
+                emitter_count=41, selected_groups=[capture.HOUSE_B_GROUP], clock='QueryPerformanceCounter', pass_labels=True)
     Path(str(path)+'.meta.json').write_text(json.dumps(meta))
     events = [('ready', 0, 1, 0, 1), ('warmup_start', 0, 1, 0, 1),
               ('warmup_end', 0, 120, 0, 121), ('route_start', 1, 1, 0, 121),
@@ -139,7 +139,7 @@ class BoundaryTests(unittest.TestCase):
             meta = fixture(path)
             meta['selected_groups'] = []
             Path(str(path)+'.meta.json').write_text(json.dumps(meta))
-            with self.assertRaisesRegex(ValueError, 'Group 20'):
+            with self.assertRaisesRegex(ValueError, 'HouseB'):
                 capture.summarise(path, operation=True)
 
 

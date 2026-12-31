@@ -71,6 +71,7 @@ test_launch_check_names_the_first_bad_field_and_its_rule :: proc(t: ^testing.T) 
 		{proc(l: ^Launch) {l.capacity.draws = DRAW_LIMIT + 1}, "capacity.draws", LAUNCH_RULE_DRAWS},
 		{proc(l: ^Launch) {l.capacity.groups = GROUP_LIMIT + 1}, "capacity.groups", LAUNCH_RULE_GROUPS},
 		{proc(l: ^Launch) {l.shadow_cascades = 5}, "shadow_cascades", LAUNCH_RULE_CASCADES},
+		{proc(l: ^Launch) {l.store = roc_str_from_slice("../a")}, "store", LAUNCH_RULE_STORE},
 	}
 	for c in cases {
 		launch := launch_default()

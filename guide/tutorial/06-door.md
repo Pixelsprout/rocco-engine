@@ -50,10 +50,12 @@ Pickup : { id : U64, pos : Vec3 }
 
 Phase : [Playing, Won]
 
+# ids makes the ids of Pip, the door and the pickups. Pip takes the first one, so
+# Pip is always `a` in a Contact.
 # pip is 0, the fallback mesh, until loaded gives its id.
 # yaw turns Pip about +y. At 0, Pip faces +z.
 # door_lift goes from 0, shut, to door_height, open.
-Model : { cube : U32, sphere : U32, pip : U32, pos : Vec3, yaw : F32, pickups : List(Pickup), door_lift : F32, phase : Phase }
+Model : { ids : Id.Ids, pip_id : U64, door_id : U64, cube : U32, sphere : U32, pip : U32, pos : Vec3, yaw : F32, pickups : List(Pickup), door_lift : F32, phase : Phase }
 ```
 <!-- endregion -->
 
@@ -61,31 +63,18 @@ A tag union such as `Phase` names each phase of the game. `step` matches
 on it, so each phase gets its own rules, and Roc checks that `step`
 handles every phase.
 
-Give the door an id. It is higher than Pip's id, so Pip is still `a` in
-each of its Contacts:
-
-<!-- region: examples/tutorial/06-door/main.roc#ids -->
-```roc
-ground_id : U64
-ground_id = 1
-
-# Pip's id is lower than the id of every other Collider, so Pip is always `a`
-# in a Contact.
-pip_id : U64
-pip_id = 2
-
-door_id : U64
-door_id = 3
-```
-<!-- endregion -->
-
+The door needs an id too, because `step` looks for it in Pip's Contacts.
+Take it after Pip's, so it is higher and Pip is still `a` in each Contact.
 The game starts in `Playing`, with the door shut:
 
 <!-- region: examples/tutorial/06-door/main.roc#init -->
 ```roc
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, pos: V.zero, yaw: 0.0, pickups: start_pickups, door_lift: 0.0, phase: Playing }
+	(after_pip, pip_id) = Id.empty.fresh()
+	(after_door, door_id) = after_pip.fresh()
+	spawned = spawn_pickups(after_door)
+	model = { ids: spawned.ids, pip_id, door_id, cube: Mesh.primitive(Cube), sphere: Mesh.primitive(Sphere), pip: 0, pos: V.zero, yaw: 0.0, pickups: spawned.pickups, door_lift: 0.0, phase: Playing }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 ```
@@ -148,7 +137,7 @@ is_open = |model| model.door_lift >= door_height
 # points from Pip to the door.
 push_out : Model, List(Contact) -> Model
 push_out = |model, contacts|
-	match List.find_first(contacts, |c| c.a == pip_id and c.b == door_id) {
+	match List.find_first(contacts, |c| c.a == model.pip_id and c.b == model.door_id) {
 		Ok(c) if !is_open(model) => {
 			back = V.sub(model.pos, V.scale(c.normal, c.depth))
 			{ ..model, pos: { ..back, y: 0.0 } }
@@ -158,7 +147,7 @@ push_out = |model, contacts|
 
 win : Model, List(Contact) -> Model
 win = |model, contacts|
-	if is_open(model) and List.contains(touched(contacts), door_id) {
+	if is_open(model) and List.contains(touched(model, contacts), model.door_id) {
 		{ ..model, phase: Won }
 	} else {
 		model
@@ -201,17 +190,17 @@ door_pos = { x: 0.0, y: door_half.y, z: -2.9 }
 
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: ground_id, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
-	door = { ..Draw.default, id: door_id, mesh: model.cube, pos: { ..door_pos, y: door_pos.y + model.door_lift }, scale: V.scale(door_half, 2.0), tint: { r: 0.45, g: 0.12, b: 0.05 } }
+	ground = { ..Draw.default, mesh: model.cube, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip, pos: model.pos, rot: Quat.from_yaw(model.yaw) }
+	door = { ..Draw.default, id: model.door_id, mesh: model.cube, pos: { ..door_pos, y: door_pos.y + model.door_lift }, scale: V.scale(door_half, 2.0), tint: { r: 0.45, g: 0.12, b: 0.05 } }
 	pickups = model.pickups.map(|p| Draw(pickup(model.sphere, p)))
 	camera = Cam.look_at({ x: 0.0, y: 3.6, z: 4.8 }, { x: 0.0, y: 0.0, z: 0.3 })
 	# The box's centre is half its height up, so it stands on Pip's feet.
-	pip_box = Collider.box(pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
+	pip_box = Collider.box(model.pip_id, { ..model.pos, y: pip_half.y }, Quat.from_yaw(model.yaw), pip_half)
 	# The doorway keeps its Collider while the door rises.
-	door_box = Collider.box(door_id, door_pos, Quat.identity, door_half)
+	door_box = Collider.box(model.door_id, door_pos, Quat.identity, door_half)
 	colliders = [Collider(pip_box), Collider(door_box)].concat(model.pickups.map(|p| Collider(Collider.sphere(p.id, p.pos, pickup_radius))))
-	queries = [Query.contacts_of(pip_id)]
+	queries = [Query.contacts_of(model.pip_id)]
 	nodes = [Light(sky_light), Light(sunlight), Draw(ground), Draw(pip), Draw(door)].concat(pickups).concat(colliders)
 	{ ..Scene.empty, camera, nodes, queries }
 }

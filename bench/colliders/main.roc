@@ -7,6 +7,7 @@ import pf.Query
 import pf.Vocabulary exposing [Command, Config, Input, Manifest, Quat, Scene, Vec3]
 import pf.QueryResults
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 import "colliders.golden" as golden_colliders : Str
@@ -120,10 +121,13 @@ view = |m| {
 		camera: Cam.look_at({ x: 0.0, y: m.half * 2.0, z: m.half * 1.5 }, { x: 0.0, y: 0.0, z: 0.0 }),
 		nodes: m.bodies.map(|b| Collider(to_collider(b))),
 		cursor: Free,
+		holds_close: False,
 		environment: Environment.default,
 		shadow: Shadow.default,
+		debug: Debug.off,
 		post: [],
 		shader_values: [],
+		small_scenes: [],
 		ui: [],
 		queries: queries(m.half),
 	}
@@ -220,12 +224,13 @@ expect {
 }
 
 # The Queries stay the same at every N.
-query_kinds : List(Vocabulary.Query) -> List([Ray, Overlap, Contacts, Listen])
+query_kinds : List(Vocabulary.Query) -> List([Ray, Overlap, Contacts, DrawRay, Listen])
 query_kinds = |qs| qs.map(
 	|q| match q {
 		Raycast(_) => Ray
 		Overlap(_) => Overlap
 		ContactsOf(_) => Contacts
+		DrawRay(_) => DrawRay
 		Listen(_) => Listen
 	},
 )

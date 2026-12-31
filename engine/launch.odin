@@ -13,8 +13,10 @@ LAUNCH_RULE_DRAWS :: "must be at most 272645, so the uniform buffer size fits so
 LAUNCH_RULE_GROUPS :: "must be at most 1048576"
 LAUNCH_RULE_SHADOW_MAP :: "must be from 8 to 16384 texels"
 LAUNCH_RULE_CASCADES :: "must be at most 4"
+LAUNCH_RULE_STORE :: "must be empty, or 1 to 64 lower-case letters, digits, - and _"
 // The rules above spell these numbers out.
 #assert(UI_QUAD_LIMIT == 16384 && len(Primitive) == 5 && SKY_CAPACITY_MIN == 2 && SOUND_CAPACITY_MIN == 2 && IMAGE_CAPACITY_MIN == 2)
+#assert(STORE_NAME_LIMIT == 64)
 #assert(SLOT_LIMIT == 65536 && DRAW_LIMIT == 272645 && GROUP_LIMIT == 1048576 && MAX_CASCADES == 4)
 // GL flattens each uniform block to vec4. A skinned vertex shader needs its
 // vertex block and the whole skin block, and a package shader adds
@@ -36,6 +38,8 @@ launch_default :: proc() -> Launch {
 		shadow_map = 2048,
 		shadow_cascades = 1,
 		capacity = {meshes = 64, skies = 16, images = 256, draws = 16384, groups = 1024, ui_quads = 16384, sounds = 64, voices = 64},
+		assets = roc_str_from_slice(""),
+		store = roc_str_from_slice(""),
 	}
 }
 
@@ -43,6 +47,8 @@ launch_default :: proc() -> Launch {
 // when every field passes. A zero fails before a bound.
 launch_check :: proc(launch: Launch) -> (field: string, rule: string, ok: bool) {
 	capacity := launch.capacity
+	store_text := launch.store
+	store := roc_str_string(&store_text)
 	switch {
 	case launch.window.width == 0:
 		return "window.width", LAUNCH_RULE_ZERO, false
@@ -98,6 +104,8 @@ launch_check :: proc(launch: Launch) -> (field: string, rule: string, ok: bool) 
 		return "shadow_map", LAUNCH_RULE_SHADOW_MAP, false
 	case launch.shadow_cascades > MAX_CASCADES:
 		return "shadow_cascades", LAUNCH_RULE_CASCADES, false
+	case store != "" && !store_name_ok(store):
+		return "store", LAUNCH_RULE_STORE, false
 	}
 	return "", "", true
 }

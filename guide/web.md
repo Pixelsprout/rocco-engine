@@ -249,6 +249,23 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   web, and `Off` draws with 1.
 - **Gamepads.** The web host reports no connected gamepad yet. The game's
   `gamepads` list is always empty.
+- **Clipboard.** The browser lets a page copy only soon after a key press or
+  a click, so a late `Copy` gives `Refused`. See
+  [Copy and cut](input.md#copy-and-cut). In Safari, a paste may not reach the
+  game: in a test with WebKit, the browser sent no paste to the canvas.
+- **Typed text.** The browser's key events carry one 16-bit unit, so an emoji
+  from the keyboard does not reach `Input.text`. A pasted emoji does.
+- **Saved values.** The page keeps them in `localStorage`, as
+  `rocco/<store>/<key>`. Pages on one site share it, so on a site such as
+  itch.io pick a Store name that no other game uses. The browser limits the
+  size for the whole site, often to about 5 million characters, and a private
+  window forgets everything. If the browser refuses a value, the game gets
+  `WriteFailed`. See [Saving and restarting](saving.md).
+- **Closing the page.** While `Scene.holds_close` is true, the browser asks its
+  own "Leave site?" question before the page goes. The game gets no
+  `Input.close_asked`. See [Hold a close](input.md#hold-a-close).
+- **Restart and folders.** A `Restart` gives `NotSupported`, and so do
+  `CheckFolder` and `MakeProject`. A `ChooseFolder` gives `NotAvailable`.
 - **Environment.** A page has no environment variables. Its URL query is its
   command line: `Config.args` holds the decoded text between each `&`, in
   order, so `index.html?msaa=1&grass=0` gives `["msaa=1", "grass=0"]`. The

@@ -9,13 +9,20 @@ import pf.Sleep
 import pf.Stderr
 import pf.Stdout
 import pf.System
+import pf.Utc
 import DocCheck
 import FontTable
+import HostStamp
 import Keys
 import Regions
 import SokolShdc
 
-Mode : [Debug, Release]
+# Local is the host for daily work: the code of a release host, with debug
+# symbols and the checks of a debug host. Debug is for work in a debugger.
+Mode : [Local, Debug, Release]
+
+# The web host has no Local build.
+WebMode : [WebDebug, WebRelease]
 
 # Tracked builds the host with the host tracking allocator and its leak report.
 HostAlloc : [Tracked, Untracked]
@@ -33,21 +40,25 @@ BenchMode : [Headless, Windowed]
 # Check writes no guide page. It fails if a guide page differs from its regions.
 DocsMode : [Write, Check]
 
-Step : [Inputs(Mode), Glue, Host(Mode, HostAlloc, HostSpans), Game(Str), WebHost(Mode), Web(Str), Shaders, Font, FontTable, Keys, Target, Docs(DocsMode), BenchGame(Str), BenchTwin(Str), BenchRun(Bench)]
+Step : [Inputs(Mode), Glue, Host(Mode, HostAlloc, HostSpans), Game(Str), Editor, WebHost(WebMode), Web(Str), Shaders, Font, FontTable, Keys, Target, Docs(DocsMode), BenchGame(Str), BenchTwin(Str), BenchRun(Bench)]
 
 parse : List(Str) -> Try(List(Step), [Usage])
 parse = |args| match args {
-	["inputs"] => Ok([Inputs(Debug)])
+	["inputs"] => Ok([Inputs(Local)])
+	["inputs", "--debug"] => Ok([Inputs(Debug)])
 	["inputs", "--release"] => Ok([Inputs(Release)])
 	["glue"] => Ok([Glue])
-	["host"] => Ok([Host(Debug, default_host_alloc(Debug), NoSpans)])
-	["host", "--spans"] => Ok([Host(Debug, default_host_alloc(Debug), Spans)])
+	["host"] => Ok([Host(Local, default_host_alloc(Local), NoSpans)])
+	["host", "--spans"] => Ok([Host(Local, default_host_alloc(Local), Spans)])
+	["host", "--debug"] => Ok([Host(Debug, default_host_alloc(Debug), NoSpans)])
+	["host", "--debug", "--spans"] => Ok([Host(Debug, default_host_alloc(Debug), Spans)])
 	["host", "--release"] => Ok([Host(Release, default_host_alloc(Release), NoSpans)])
 	["host", "--release", "--spans"] => Ok([Host(Release, default_host_alloc(Release), Spans)])
 	["host", "--release", "--track-alloc"] => Ok([Host(Release, Tracked, NoSpans)])
 	["game", name] => Ok([Game(name)])
-	["web-host"] => Ok([WebHost(Debug)])
-	["web-host", "--release"] => Ok([WebHost(Release)])
+	["editor"] => Ok([Editor])
+	["web-host"] => Ok([WebHost(WebDebug)])
+	["web-host", "--release"] => Ok([WebHost(WebRelease)])
 	["web", name] => Ok([Web(name)])
 	["shaders"] => Ok([Shaders])
 	["font"] => Ok([Font, FontTable])
@@ -56,7 +67,8 @@ parse = |args| match args {
 	["target"] => Ok([Target])
 	["docs"] => Ok([Docs(Write)])
 	["docs", "--check"] => Ok([Docs(Check)])
-	["all"] => Ok(all_steps(Debug))
+	["all"] => Ok(all_steps(Local))
+	["all", "--debug"] => Ok(all_steps(Debug))
 	["all", "--release"] => Ok(all_steps(Release))
 	["bench", names, .. as rest] => bench_parse(names, rest)
 	_ => Err(Usage)
@@ -95,24 +107,39 @@ bench_steps = |bench| {
 }
 
 all_steps : Mode -> List(Step)
-all_steps = |mode| [Glue, FontTable, Host(mode, default_host_alloc(mode), NoSpans), Inputs(mode)].concat(example_games.map(|name| Game(name)))
+all_steps = |mode| [Glue, FontTable, Host(mode, default_host_alloc(mode), NoSpans), Inputs(mode)].concat(example_games.map(|name| Game(name))).append(Editor)
 
 example_games : List(Str)
-example_games = ["cards", "entity-game", "pong", "bridge-echo", "glow", "mask", "widgets", "clustered-lights", "particles", "environment-lighting", "village", "attach", "primitives", "prefabs", "streaming", "animation", "third-person", "tutorial/00-start", "tutorial/01-window", "tutorial/02-character", "tutorial/03-moving", "tutorial/04-lights", "tutorial/05-pickups", "tutorial/06-door", "tutorial/07-hud", "tutorial/08-sound", "tutorial/09-gamepad", "tutorial/10-animation"]
+example_games = ["cards", "entity-game", "pong", "bridge-echo", "glow", "mask", "widgets", "clustered-lights", "particles", "environment-lighting", "village", "attach", "inventory", "primitives", "debug-draw", "prefabs", "streaming", "animation", "third-person", "tutorial/00-start", "tutorial/01-window", "tutorial/02-character", "tutorial/03-moving", "tutorial/04-lights", "tutorial/05-pickups", "tutorial/06-door", "tutorial/07-hud", "tutorial/08-sound", "tutorial/09-gamepad", "tutorial/10-animation"]
 
 default_host_alloc : Mode -> HostAlloc
 default_host_alloc = |mode| match mode {
-	Debug => Tracked
+	Local | Debug => Tracked
 	Release => Untracked
 }
 
 mode_name : Mode -> Str
 mode_name = |mode| match mode {
+	Local => "local"
 	Debug => "debug"
 	Release => "release"
 }
 
-# extra_inputs names what inputs copies besides the sokol, Clay and miniaudio archives.
+# The sokol and miniaudio archives have two builds. A local host takes the debug
+# ones, because only they have sokol's validation layer.
+archive_mode : Mode -> Str
+archive_mode = |mode| match mode {
+	Local | Debug => "debug"
+	Release => "release"
+}
+
+web_mode_name : WebMode -> Str
+web_mode_name = |mode| match mode {
+	WebDebug => "debug"
+	WebRelease => "release"
+}
+
+# extra_inputs names what inputs copies besides the sokol, Clay, miniaudio and bc7 archives.
 # host_flags are the Odin flags that only this target's host build takes.
 # odin_linker names the -linker for every Odin build, or is empty for Odin's default.
 Target : {
@@ -187,6 +214,7 @@ glue_run = { program: "roc", args: ["glue", "--no-cache", "glue/OdinGlue.roc", "
 host_run : Target, Mode, HostAlloc, HostSpans -> Run
 host_run = |target, mode, alloc, spans| {
 	opt = match mode {
+		Local => ["-debug", "-o:speed"]
 		Debug => ["-debug"]
 		Release => ["-o:speed"]
 	}
@@ -223,11 +251,12 @@ game_run = |target, dir, name| {
 	cwd: dir,
 }
 
-# The tool binary goes in build/ so it stays out of the checkout.
+# The tool binary goes in build/ so it stays out of the checkout. Each name is a
+# font tag of the Vocabulary's Text.
 font_run : Run
 font_run = {
 	program: "odin",
-	args: ["run", "scripts/font_bake", "-out:build/font_bake", "--", "scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "engine/font_baked.odin"],
+	args: ["run", "scripts/font_bake", "-out:build/font_bake", "--", "engine/font_baked.odin", "AtkinsonHyperlegible=scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "JetBrainsMono=scripts/fonts/JetBrainsMono-Medium.ttf", "SpaceGrotesk=scripts/fonts/SpaceGrotesk-Medium.ttf"],
 	cwd: ".",
 }
 
@@ -428,7 +457,7 @@ Copy : { from : Str, to : Str }
 sokol_copies : Target, Mode -> List(Copy)
 sokol_copies = |target, mode| ["app", "gfx", "glue", "log"].map(
 	|part| {
-		built = "sokol_${part}_${target.sokol_platform}_${mode_name(mode)}${target.lib_ext}"
+		built = "sokol_${part}_${target.sokol_platform}_${archive_mode(mode)}${target.lib_ext}"
 		{ from: "sokol-odin/sokol/${part}/${built}", to: "${target.dir}/sokol_${part}${target.lib_ext}" }
 	},
 )
@@ -447,16 +476,29 @@ clay_copies = |target| match target.extra_inputs {
 clay_copy : Str, Target -> Copy
 clay_copy = |os_dir, target| { from: "${clay_odin_dir}/${os_dir}/clay${target.lib_ext}", to: "${target.dir}/clay${target.lib_ext}" }
 
+archive_os : Target -> Str
+archive_os = |target| match target.extra_inputs {
+	MacSdk => "macos_arm64"
+	LinuxStubs => "linux_x64"
+	WindowsImportLibs => "windows_x64"
+}
+
 # The build-miniaudio script for each OS writes these archives.
 miniaudio_copy : Target, Mode -> Copy
 miniaudio_copy = |target, mode| {
-	os = match target.extra_inputs {
-		MacSdk => "macos_arm64"
-		LinuxStubs => "linux_x64"
-		WindowsImportLibs => "windows_x64"
-	}
-	{ from: "build/miniaudio/miniaudio_${os}_${mode_name(mode)}${target.lib_ext}", to: "${target.dir}/miniaudio${target.lib_ext}" }
+	from: "build/miniaudio/miniaudio_${archive_os(target)}_${archive_mode(mode)}${target.lib_ext}",
+	to: "${target.dir}/miniaudio${target.lib_ext}",
 }
+
+# The build-basisu script for each OS writes this archive. Every mode takes the
+# optimised one.
+bc7_copy : Target -> Copy
+bc7_copy = |target| { from: "build/basisu/bc7_${archive_os(target)}${target.lib_ext}", to: "${target.dir}/bc7${target.lib_ext}" }
+
+# The Apache License 2.0 asks for its text and the notice beside each copy of
+# the library. The platform bundle takes the whole target folder.
+bc7_licence_copies : Target -> List(Copy)
+bc7_licence_copies = |target| ["LICENSE", "NOTICE"].map(|name| { from: "basis_universal/${name}", to: "${target.dir}/bc7-${name}.txt" })
 
 compiler_rt_copy : Str, Target -> Copy
 compiler_rt_copy = |resource_dir, target| {
@@ -468,18 +510,21 @@ usage : Str
 usage =
 	\\Usage: roc scripts/build.roc <command>
 	\\
-	\\  inputs          copy sokol, Clay, miniaudio and compiler-rt libraries into platform/targets/<target>/
+	\\  inputs          copy sokol, Clay, miniaudio, bc7 and compiler-rt libraries into platform/targets/<target>/
 	\\  glue            regenerate engine/roc_platform_abi.odin
-	\\  host            build the engine into platform/targets/<target>/
+	\\  host            build the engine into platform/targets/<target>/. It keeps the
+	\\                  library if no input changed since the last build
 	\\  game <name>     link examples/<name> against the platform, such as
 	\\                  cards or tutorial/01-window
+	\\  editor          link the Editor into editor/app/
 	\\  web-host        build the web host into platform/targets/wasm32/ with emcc
 	\\  web <name>      build examples/<name> for the web into build/web/<name>/:
 	\\                  index.html, index.js, index.wasm, index.data and a zip for
 	\\                  itch.io. It builds a debug web host first if there is none
-	\\  shaders         regenerate engine/shader_basic.odin and engine/shader_particles.odin
-	\\                  with the sokol-shdc in ROCCO_SHDC, or else on PATH. Without one
-	\\                  it keeps the committed files
+	\\  shaders         regenerate the engine/shader_*.odin files of engine/shaders/
+	\\                  with the sokol-shdc in ROCCO_SHDC, or on PATH, or else the pinned
+	\\                  one, which it downloads once. Without one it keeps the
+	\\                  committed files
 	\\  font            regenerate engine/font_baked.odin from scripts/fonts/, if odin is on PATH,
 	\\                  then font-table
 	\\  font-table      regenerate packages/ui/Font.roc from engine/font_baked.odin
@@ -490,7 +535,8 @@ usage =
 	\\                  copy each region into the guide/ pages. --check writes no
 	\\                  guide page and fails if a page differs from its source
 	\\  all             glue, font-table, host, inputs, then game for cards,
-	\\                  entity-game, pong, bridge-echo, glow, mask, widgets and each tutorial chapter
+	\\                  entity-game, pong, bridge-echo, glow, mask, widgets and each tutorial chapter,
+	\\                  then editor
 	\\  bench <game>[,<game>...] [n...] [--windowed]
 	\\                  build a release host with Spans, the release inputs and
 	\\                  each bench/<game>, then run a sweep: N from 64 to 16384 in
@@ -508,13 +554,21 @@ usage =
 	\\                  vsync off instead of Headless, so the render Spans are
 	\\                  measured.
 	\\
-	\\inputs, host, web-host and all take --release to use the release sokol and miniaudio archives and build
-	\\the host with -o:speed and without -debug. Without it they use debug.
+	\\inputs, host and all take a mode:
 	\\
-	\\A debug host has the host tracking allocator and its leak report. A release
+	\\  (none)          the local host for daily work: optimised, with debug symbols.
+	\\                  It takes the debug sokol and miniaudio archives
+	\\  --debug         the debug host for work in a debugger: not optimised. It takes the
+	\\                  same archives as the local host
+	\\  --release       the release host that ships: optimised, no debug symbols. It takes
+	\\                  the release sokol and miniaudio archives
+	\\
+	\\web-host builds a debug host, or a release host with --release.
+	\\
+	\\A local or debug host has the host tracking allocator and its leak report. A release
 	\\host has it only with host --release --track-alloc.
 	\\
-	\\host --spans and host --release --spans add the per-Frame Span timers. Such a
+	\\host --spans adds the per-Frame Span timers, also after --debug or --release. Such a
 	\\host writes one CSV row per Frame to the path in ROCCO_SPANS_CSV, and stops at
 	\\startup if ROCCO_SPANS_CSV or ROCCO_EXIT_AFTER_FRAMES is not set.
 	\\
@@ -556,17 +610,18 @@ run_step! : Step, Target => Try({}, _)
 run_step! = |step, target| match step {
 	Inputs(mode) => inputs!(target, mode)
 	Glue => exec!(glue_run)
-	Host(mode, alloc, spans) => host!(target, host_run(target, mode, alloc, spans))
+	Host(mode, alloc, spans) => host!({ target, mode, run: host_run(target, mode, alloc, spans) })
 	Game(name) => link_game!(target, "examples/${name}", game_binary(name))
+	Editor => link_game!(target, "editor/app", "editor")
 	BenchGame(name) => link_game!(target, "bench/${name}", name)
 	WebHost(mode) => web_host!(mode)
 	Web(name) => web_game!(target, name)
 	BenchTwin(name) => exec!(twin_run(target, name))
 	BenchRun(bench) => bench!(target, bench)
 	Shaders =>
-		match SokolShdc.find!() {
+		match SokolShdc.find!({ python: target.python }) {
 			Compiler(shdc) => SokolShdc.build!(shdc)
-			NoCompiler => Stdout.line!("== shaders: ROCCO_SHDC is not set and sokol-shdc is not on PATH, keeping the committed engine shaders")
+			NoCompiler => Stdout.line!("== shaders: found no sokol-shdc and could not download the pinned one, keeping the committed engine shaders")
 		}
 	Font =>
 		if Cmd.check_available!(font_run.program) {
@@ -586,9 +641,34 @@ run_step! = |step, target| match step {
 	Docs(mode) => docs!(mode)
 }
 
-host! : Target, Run => Try({}, _)
-host! = |target, run| {
+# The stamp of the last host build of each target. The Linux image shares the
+# checkout with macOS, so one stamp cannot serve both.
+host_record_dir : Str
+host_record_dir = "build/host"
+
+host_record : Target, Run -> HostStamp.Build
+host_record = |target, run| {
+	fixups = host_fixups(target)
+	{
+		command: Str.join_with([run].concat(fixups).map(command_line), " && "),
+		# The script of a fixup is its first argument.
+		extra_files: fixups.keep_oks(|fixup| fixup.args.first()),
+		library: "${target.dir}/${target.host_lib}",
+		stamp: "${host_record_dir}/${target.roc_target}.stamp",
+		reads: "${host_record_dir}/${target.roc_target}.reads.json",
+	}
+}
+
+host! : { target : Target, mode : Mode, run : Run } => Try({}, _)
+host! = |{ target, mode, run }| {
+	record = host_record(target, run)
+	if HostStamp.is_current!(record) {
+		return Stdout.line!("== ${mode_name(mode)} host for ${target.roc_target}: no input changed, so ${record.library} stays. Delete it to build it again.")
+	}
+	Stdout.line!("== ${mode_name(mode)} host for ${target.roc_target}")?
 	Path.utf8(target.dir).create_all!()?
+	Path.utf8(host_record_dir).create_all!()?
+	HostStamp.forget!(record)?
 	# odin adds members to an existing archive, so an object from an older
 	# build with other defines can survive.
 	match Path.utf8("${target.dir}/${target.host_lib}").delete!() {
@@ -596,11 +676,15 @@ host! = |target, run| {
 		Err(PathErr(NotFound, _)) => {}
 		Err(err) => return Err(err)
 	}
-	exec!(run)?
+	started = Utc.now!()
+	exec!({ ..run, args: run.args.concat(HostStamp.report_flags(record)) })?
 	for fixup in host_fixups(target) {
 		exec!(fixup)?
 	}
-	Ok({})
+	match HostStamp.record!(record, started) {
+		Ok({}) => Ok({})
+		Err(NoStamp(why)) => Stdout.line!("== The next host step builds again: ${why}.")
+	}
 }
 
 # roc build exits 2 when it wrote the binary with warnings and no errors.
@@ -612,7 +696,7 @@ link_game! = |target, dir, name| {
 	}
 	if Path.utf8("${dir}/shaders.json").is_file!() ?? Bool.False {
 		root = (Env.cwd!() ? |_| Failed("The working directory is unavailable.")).display()
-		exec!({ program: target.python, args: ["${root}/platform/shader-tools/build.py"], cwd: dir })?
+		exec!({ program: target.python, args: ["${root}/platform/shader-tools/build.py", "--install"], cwd: dir })?
 	}
 	exec_allowing!(game_run(target, dir, name), [2])
 }
@@ -620,8 +704,8 @@ link_game! = |target, dir, name| {
 web_host_dir : Str
 web_host_dir = "platform/targets/wasm32"
 
-web_host_run : Mode -> Run
-web_host_run = |mode| { program: "sh", args: ["scripts/web/build-host.sh", mode_name(mode)], cwd: "." }
+web_host_run : WebMode -> Run
+web_host_run = |mode| { program: "sh", args: ["scripts/web/build-host.sh", web_mode_name(mode)], cwd: "." }
 
 # The page folder holds index.html, the loader, the game's wasm, its packed
 # assets and the zip for itch.io.
@@ -637,7 +721,7 @@ web_package_run = |target, name| {
 	cwd: ".",
 }
 
-web_host! : Mode => Try({}, _)
+web_host! : WebMode => Try({}, _)
 web_host! = |mode| {
 	if !Cmd.check_available!("emcc") {
 		return Err(Failed("emcc is not on PATH. Run sh scripts/toolchain.sh install-emsdk, then run this through sh scripts/toolchain.sh run."))
@@ -653,7 +737,7 @@ web_game! = |target, name| {
 		return Err(Failed("${dir}/main.roc does not exist."))
 	}
 	if !(Path.utf8("${web_host_dir}/host.o").is_file!() ?? Bool.False) {
-		web_host!(Debug)?
+		web_host!(WebDebug)?
 	}
 	exec!(web_package_run(target, name))
 }
@@ -699,7 +783,7 @@ exec_allowing! = |run, ok_codes| exec_env_allowing!(run, [], ok_codes)
 exec_env_allowing! : Run, List((Str, Str)), List(I32) => Try({}, _)
 exec_env_allowing! = |run, env, ok_codes| {
 	env_words = env.map(|(name, value)| "${name}=${value} ")
-	Stdout.line!("== ${Str.join_with(env_words, "")}${run.program} ${Str.join_with(run.args, " ")}")?
+	Stdout.line!("== ${Str.join_with(env_words, "")}${command_line(run)}")?
 	match command(run, env).call!() {
 		Ok({}) => Ok({})
 		Err(BadExitStatus(output)) =>
@@ -711,6 +795,9 @@ exec_env_allowing! = |run, env, ok_codes| {
 		Err(other) => Err(other)
 	}
 }
+
+command_line : Run -> Str
+command_line = |run| Str.join_with(List.join([[run.program], run.args]), " ")
 
 command : Run, List((Str, Str)) -> Cmd.Command
 command = |run, env| {
@@ -844,13 +931,15 @@ font_table! = || {
 	Path.utf8(FontTable.module_path).write_utf8!(FontTable.font_module(metrics))
 }
 
-font_table_problem : [MissingConstant(Str), BadConstantLine(Str), BadGlyphLine(Str), BadKernLine(Str), GlyphCount(U64), ExponentNumber(Str)] -> Str
+font_table_problem : [MissingConstant(Str), BadConstantLine(Str), BadFaceLine(Str), BadGlyphLine(Str), BadKernLine(Str), KernRange(Str), GlyphCount(U64), ExponentNumber(Str)] -> Str
 font_table_problem = |problem| match problem {
 	MissingConstant(name) => "${name} is missing."
 	BadConstantLine(line) => "a constant is not NAME :: number or NAME :: f32(number): ${line}"
+	BadFaceLine(line) => "a FONT_FACES line is not .Tag = {line_height = number, kern_start = number, kern_end = number}: ${line}"
+	KernRange(name) => "FONT_KERNING does not hold the kern_start to kern_end of ${name}."
 	BadGlyphLine(line) => "a FONT_GLYPHS line has no {advance = number,: ${line}"
 	BadKernLine(line) => "a FONT_KERNING line is not {pair = hex, advance = number}: ${line}"
-	GlyphCount(count) => "FONT_GLYPHS has ${count.to_str()} lines, not FONT_LAST - FONT_FIRST + 1."
+	GlyphCount(count) => "FONT_GLYPHS has ${count.to_str()} lines, not FONT_LAST - FONT_FIRST + 1 for each font."
 	ExponentNumber(text) => "${text} is in exponent form, which the generator does not copy."
 }
 
@@ -859,7 +948,7 @@ copy! = |file| Path.copy!(Path.utf8(file.from), Path.utf8(file.to))
 
 inputs! : Target, Mode => Try({}, _)
 inputs! = |target, mode| {
-	Stdout.line!("== ${mode_name(mode)} inputs for ${target.roc_target}")?
+	Stdout.line!("== ${mode_name(mode)} inputs for ${target.roc_target}: the ${archive_mode(mode)} sokol and miniaudio archives")?
 	Path.utf8(target.dir).create_all!()?
 	for file in sokol_copies(target, mode) {
 		copy!(file) ? |_| Failed("${file.from} is missing. Build it with sokol's build_clibs script for this OS.")
@@ -869,6 +958,11 @@ inputs! = |target, mode| {
 	}
 	audio = miniaudio_copy(target, mode)
 	copy!(audio) ? |_| Failed("${audio.from} is missing. Build it with the build-miniaudio script in scripts/ for this OS.")
+	bc7 = bc7_copy(target)
+	copy!(bc7) ? |_| Failed("${bc7.from} is missing. Build it with the build-basisu script in scripts/ for this OS.")
+	for file in bc7_licence_copies(target) {
+		copy!(file)?
+	}
 	match target.extra_inputs {
 		MacSdk => {
 			out = Cmd.new("xcrun").args(["clang", "-print-resource-dir"]).capture!()?
@@ -881,28 +975,33 @@ inputs! = |target, mode| {
 	}
 }
 
-expect parse(["inputs"]) == Ok([Inputs(Debug)])
+expect parse(["inputs"]) == Ok([Inputs(Local)])
+expect parse(["inputs", "--debug"]) == Ok([Inputs(Debug)])
 expect parse(["inputs", "--release"]) == Ok([Inputs(Release)])
 expect parse(["glue"]) == Ok([Glue])
-expect parse(["host"]) == Ok([Host(Debug, Tracked, NoSpans)])
-expect parse(["host", "--spans"]) == Ok([Host(Debug, Tracked, Spans)])
+expect parse(["host"]) == Ok([Host(Local, Tracked, NoSpans)])
+expect parse(["host", "--spans"]) == Ok([Host(Local, Tracked, Spans)])
+expect parse(["host", "--debug"]) == Ok([Host(Debug, Tracked, NoSpans)])
+expect parse(["host", "--debug", "--spans"]) == Ok([Host(Debug, Tracked, Spans)])
+expect parse(["host", "--debug", "--release"]) == Err(Usage)
 expect parse(["host", "--release"]) == Ok([Host(Release, Untracked, NoSpans)])
 expect parse(["host", "--release", "--spans"]) == Ok([Host(Release, Untracked, Spans)])
 expect parse(["host", "--release", "--track-alloc"]) == Ok([Host(Release, Tracked, NoSpans)])
 expect parse(["game", "cards"]) == Ok([Game("cards")])
+expect parse(["editor"]) == Ok([Editor])
 expect parse(["shaders"]) == Ok([Shaders])
-expect parse(["all"]) == Ok([Glue, FontTable, Host(Debug, Tracked, NoSpans), Inputs(Debug), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("primitives"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation")])
-expect parse(["all", "--release"]) == Ok([Glue, FontTable, Host(Release, Untracked, NoSpans), Inputs(Release), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("primitives"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation")])
+expect parse(["all", "--debug"]) == Ok([Glue, FontTable, Host(Debug, Tracked, NoSpans), Inputs(Debug)].concat((parse(["all"]) ?? []).drop_first(4)))
+expect parse(["all"]) == Ok([Glue, FontTable, Host(Local, Tracked, NoSpans), Inputs(Local), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("inventory"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation"), Editor])
+expect parse(["all", "--release"]) == Ok([Glue, FontTable, Host(Release, Untracked, NoSpans), Inputs(Release), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("inventory"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation"), Editor])
 expect game_binary("pong") == "pong"
 expect target_for(mac).map_ok(|target| web_package_run(target, "tutorial/08-sound").args) == Ok(["scripts/rocco_web.py", "examples/tutorial/08-sound", "--out", "build/web/08-sound"])
 expect game_binary("tutorial/01-window") == "01-window"
-expect parse(["web-host"]) == Ok([WebHost(Debug)])
-expect parse(["web-host", "--release"]) == Ok([WebHost(Release)])
+expect parse(["web-host"]) == Ok([WebHost(WebDebug)])
+expect parse(["web-host", "--release"]) == Ok([WebHost(WebRelease)])
 expect parse(["web", "tutorial/08-sound"]) == Ok([Web("tutorial/08-sound")])
 expect parse(["web"]) == Err(Usage)
 expect parse(["web-host", "--spans"]) == Err(Usage)
 expect parse(["glue", "--release"]) == Err(Usage)
-expect parse(["inputs", "--debug"]) == Err(Usage)
 expect parse(["inputs", "--release", "--track-alloc"]) == Err(Usage)
 expect parse(["host", "--track-alloc"]) == Err(Usage)
 expect parse(["host", "--spans", "--release"]) == Err(Usage)
@@ -934,6 +1033,11 @@ expect target_for({ arch: X64, os: MacOS }) == Err(UnsupportedMachine)
 expect target_for({ arch: Arm64, os: Linux }) == Err(UnsupportedMachine)
 
 expect glue_run == { program: "roc", args: ["glue", "--no-cache", "glue/OdinGlue.roc", "./engine", "platform/main.roc"], cwd: "." }
+
+expect {
+	run = target_for(mac).map_ok(|target| host_run(target, Local, Tracked, NoSpans))
+	run == Ok({ program: "odin", args: ["build", "engine", "-build-mode:static", "-out:platform/targets/arm64mac/libhost.a", "-debug", "-o:speed", "-define:ROCCO_TRACK_ALLOC=true", "-vet", "-strict-style"], cwd: "." })
+}
 
 expect {
 	run = target_for(mac).map_ok(|target| host_run(target, Debug, Tracked, NoSpans))
@@ -968,6 +1072,14 @@ expect {
 
 expect target_for(linux).map_ok(|target| target.host_flags) == Ok([])
 
+# The mode, the target and the fixup script are inputs of the host.
+expect {
+	record_of = |machine, mode| target_for(machine).map_ok(|target| host_record(target, host_run(target, mode, Tracked, NoSpans)))
+	commands = [record_of(mac, Local), record_of(mac, Debug), record_of(mac, Release), record_of(windows, Local)].map(|record| record.map_ok(|r| r.command))
+	all_unique(commands) and record_of(windows, Local).map_ok(|record| record.extra_files) == Ok(["scripts/host_fltused.py"])
+}
+expect target_for(linux).map_ok(|target| host_record(target, host_run(target, Local, Tracked, NoSpans)).stamp) == Ok("build/host/x64glibc.stamp")
+
 expect target_for(mac).map_ok(host_fixups) == Ok([])
 expect target_for(windows).map_ok(host_fixups) == Ok([{ program: "python", args: ["scripts/host_fltused.py", "platform/targets/x64win/host.lib"], cwd: "." }])
 
@@ -997,6 +1109,8 @@ expect {
 }
 
 expect target_for(mac).map_ok(|target| sokol_copies(target, Debug).len()) == Ok(4)
+expect target_for(mac).map_ok(|target| sokol_copies(target, Local) == sokol_copies(target, Debug)) == Ok(Bool.True)
+expect target_for(mac).map_ok(|target| miniaudio_copy(target, Local) == miniaudio_copy(target, Debug)) == Ok(Bool.True)
 
 expect target_for(mac).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/macos-arm64/clay.a", to: "platform/targets/arm64mac/clay.a" }])
 expect target_for(linux).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/linux/clay.a", to: "platform/targets/x64glibc/clay.a" }])
@@ -1005,6 +1119,14 @@ expect target_for(windows).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odi
 expect target_for(mac).map_ok(|target| miniaudio_copy(target, Debug)) == Ok({ from: "build/miniaudio/miniaudio_macos_arm64_debug.a", to: "platform/targets/arm64mac/miniaudio.a" })
 expect target_for(linux).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_linux_x64_release.a", to: "platform/targets/x64glibc/miniaudio.a" })
 expect target_for(windows).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_windows_x64_release.lib", to: "platform/targets/x64win/miniaudio.lib" })
+
+expect target_for(mac).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_macos_arm64.a", to: "platform/targets/arm64mac/bc7.a" })
+expect target_for(linux).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_linux_x64.a", to: "platform/targets/x64glibc/bc7.a" })
+expect target_for(windows).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_windows_x64.lib", to: "platform/targets/x64win/bc7.lib" })
+expect {
+	copies = target_for(mac).map_ok(bc7_licence_copies)
+	copies == Ok([{ from: "basis_universal/LICENSE", to: "platform/targets/arm64mac/bc7-LICENSE.txt" }, { from: "basis_universal/NOTICE", to: "platform/targets/arm64mac/bc7-NOTICE.txt" }])
+}
 
 expect {
 	names = target_for(windows).map_ok(|target| sokol_copies(target, Debug).map(|file| file.to))
@@ -1023,7 +1145,7 @@ expect {
 
 expect parse(["font"]) == Ok([Font, FontTable])
 expect parse(["font-table"]) == Ok([FontTable])
-expect font_run.args == ["run", "scripts/font_bake", "-out:build/font_bake", "--", "scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "engine/font_baked.odin"]
+expect font_run.args == ["run", "scripts/font_bake", "-out:build/font_bake", "--", "engine/font_baked.odin", "AtkinsonHyperlegible=scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "JetBrainsMono=scripts/fonts/JetBrainsMono-Medium.ttf", "SpaceGrotesk=scripts/fonts/SpaceGrotesk-Medium.ttf"]
 
 expect target_for(mac).map_ok(|target| target.extra_inputs) == Ok(MacSdk)
 expect target_for(linux).map_ok(|target| target.extra_inputs) == Ok(LinuxStubs)

@@ -2,6 +2,7 @@ app [main!] {
 	io: "../../../scripts/io/main.roc",
 	lib: "../../../scripts/lib/main.roc",
 	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	village: "village/main.roc",
 }
 
 import pf.Cmd
@@ -19,6 +20,7 @@ import io.BridgeIo
 import lib.Driver
 import lib.JsonValue
 import lib.Text
+import village.Village
 
 usage =
 	\\usage: roc examples/village/checks/scene_effects.roc <out> [--retina-1080 | --hosted-compat] [--movie] [--canopy-only] [--compare-probe <dir>]
@@ -74,12 +76,6 @@ Session : {
 	physical : Size,
 	logical : Size,
 }
-
-source_placements = 1436
-
-# The game draws these source placements itself. Five Prefab Nodes hold the
-# other 217 and the six Colliders.
-shaded_placements = 1219
 
 placed_prefabs = 5
 
@@ -408,13 +404,15 @@ check_effects! = |session, { report, movie }| {
 		],
 	)?
 	selected = scene!(bridge)?
-	group = nodes_of(selected).keep_oks(|node| node.get("Group")).find_first(|candidate| int_at(candidate, "id") == Ok(20))?
+	group = nodes_of(selected).keep_oks(|node| node.get("Group")).find_first(|candidate| int_at(candidate, "id") == Ok(Village.houses.b))?
 	children = group.get("children")?.items()?
-	ensure(group.get("selected") == Ok(JsonValue.Bool(Bool.True)) and children.len() > 1, "Group 20 must be selected with its children")?
-	ensure(children.all(is_white_tint), "A selected Group keeps each child's white tint")?
+	ensure(group.get("selected") == Ok(JsonValue.Bool(Bool.True)) and children.len() > 1, "HouseB must be selected with its children")?
+	# The house Prefab is a child too, and a Prefab Node has no tint.
+	windows = children.keep_if(|child| child.get("Draw").is_ok())
+	ensure(!windows.is_empty() and windows.all(is_white_tint), "A selected Group keeps each window's white tint")?
 	send_all!(bridge, [Tell({ port: "view", message: "square" }), Step({})])?
 	outline_camera = scene!(bridge)?.get("camera")?
-	$report = put_all($report, [("selected_group", int(20)), ("selected_children", int(children.len()))])
+	$report = put_all($report, [("selected_group", JsonValue.Int(Village.houses.b)), ("selected_children", int(children.len()))])
 	$report = put_in($report, { group: "cameras", key: "outline", value: outline_camera })
 	$report = snap!(session, { report: $report, name: "visible" })?
 	send_all!(bridge, [Tell({ port: "effects", message: "through" }), Step({})])?
@@ -467,7 +465,7 @@ check_effects! = |session, { report, movie }| {
 	ensure(Driver.scene_emitters(nodes_of(scene!(bridge)?)).len() == 41, "All effects on must give 41 Emitters")?
 	send_all!(bridge, [Tell({ port: "vegetation", message: "field" }), Tell({ port: "vegetation", message: "casting" }), Step({})])?
 	switched = draws(nodes_of(scene!(bridge)?))
-	ensure(switched.len() == 1437 and switched.all(|draw| id_of(draw) < 100 or !casts_shadow(draw)), "Field off must leave 1437 Draws that cast no vegetation shadow")?
+	ensure(switched.len() == Village.source_placements + 1 and switched.all(|draw| id_of(draw) < 100 or !casts_shadow(draw)), "Field off must leave the source and ground Draws, with no vegetation shadow")?
 	send_all!(bridge, [Tell({ port: "vegetation", message: "field" }), Tell({ port: "vegetation", message: "casting" }), Step({})])?
 	restored = draws(nodes_of(scene!(bridge)?))
 	ensure(restored.len() > 20000 and restored.all(|draw| id_of(draw) < 100000 or !casts_shadow(draw)), "Field on must restore the field without its shadows")?
@@ -641,11 +639,11 @@ check_ready_scene = |nodes| {
 	placed = draws(nodes)
 	source_count = placed.count_if(|draw| id_of(draw) >= 100 and id_of(draw) < 100000)
 	field_count = placed.count_if(|draw| id_of(draw) >= 100000)
-	ensure(source_count == shaded_placements, "The scene must hold ${shaded_placements.to_str()} source Draws, not ${source_count.to_str()}")?
+	ensure(source_count == Village.source_placements, "The scene must hold ${Village.source_placements.to_str()} source Draws, not ${source_count.to_str()}")?
 	ensure(field_count > 20000, "The scene must hold more than 20000 field Draws, not ${field_count.to_str()}")?
 	ensure(placed.all(|draw| (int_at(draw, "mesh") ?? 0) != 0), "Every Draw must have a mesh")?
 	groups = nodes.keep_oks(|node| node.get("Group")).map(|group| int_at(group, "id") ?? -1)
-	ensure(groups == [10, 20, 30, 40, 1, 2], "The root Groups must be 10, 20, 30, 40, 1, 2, not ${Str.inspect(groups)}")?
+	ensure(groups == Village.root_groups, "The root Groups must be ${Str.inspect(Village.root_groups)}, not ${Str.inspect(groups)}")?
 	prefabs = prefab_count(nodes)
 	ensure(prefabs == placed_prefabs, "The scene must place ${placed_prefabs.to_str()} Prefabs, not ${prefabs.to_str()}")?
 	emitters = Driver.scene_emitters(nodes)
@@ -977,7 +975,7 @@ initial_report = |run| {
 	object([
 		("seed", int(run.seed)),
 		("full_density", int(22000)),
-		("source_placements", int(source_placements)),
+		("source_placements", int(Village.source_placements)),
 		("warmup_steps", int(if (quick) 0 else warmup_steps)),
 		("evidence_mode", JsonValue.String(evidence_mode)),
 		("expected_physical", size_json(physical_of(run.display))),
@@ -1277,13 +1275,13 @@ expect {
 	draw = |id| JsonValue.Object([{ key: "Draw", value: object([("id", JsonValue.Int(id)), ("mesh", JsonValue.Int(1))]) }])
 	group = |id, children| JsonValue.Object([{ key: "Group", value: object([("id", JsonValue.Int(id)), ("children", JsonValue.Array(children))]) }])
 	sources : List(I64)
-	sources = (100.I64).until(1319).collect()
+	sources = (100.I64).until(100 + Village.source_placements.to_i64_wrap()).collect()
 	field : List(I64)
 	field = (100000.I64).until(120001).collect()
 	emitter = |blend| JsonValue.Object([{ key: "Emitter", value: object([("image", JsonValue.Int(1)), ("blend", JsonValue.String(blend))]) }])
 	prefab = JsonValue.Object([{ key: "Prefab", value: object([]) }])
 	nodes = List.join([
-		[10, 20, 30, 40].map(|id| group(id, [prefab])),
+		Village.root_groups.take_first(4).map(|id| group(id, [prefab])),
 		[group(1, [])],
 		[group(2, List.join([sources.map(draw), field.map(draw)]))],
 		[prefab],

@@ -268,7 +268,7 @@ pack_load_want :: proc(p: ^Packs, load: ^Pending_Load, name: string) {
 		return
 	}
 	if kind != .Sound {
-		a.job = load_job_new(.Read, kind, pack_dir(p, kind), name, nil, p.allocator)
+		a.job = load_job_new(.Read, kind, pack_dir(p, kind, name), name, nil, p.allocator)
 		a.job.owner = a
 		pack_job_queue(p, a.job)
 	}
@@ -505,7 +505,7 @@ pack_asset_read :: proc(p: ^Packs, a: ^Asset_Load) {
   for tier in read.tiers {
    if tier.impostor==nil {continue}
    source:=read.tiers[0].mesh
-   a.source_job=load_job_new(.Bake_Source,.Mesh,p.mesh_dir,source,nil,p.allocator)
+   a.source_job=load_job_new(.Bake_Source,.Mesh,pack_dir(p,.Mesh,source),source,nil,p.allocator)
    a.source_job.owner=a
    old_name,old_kind:=a.name,a.kind
    a.name,a.kind=source,.Mesh
@@ -535,7 +535,7 @@ pack_asset_read :: proc(p: ^Packs, a: ^Asset_Load) {
 		w, decode := pack_texture_want(p, read.key, .Image, hit = read.sized)
 		if decode {
 			pngs := [][]byte{read.png}
-			pack_texture_decode(p, w, load_job_new(.Decode_Image, .Image, p.image_dir, a.name, pngs, p.allocator))
+			pack_texture_decode(p, w, load_job_new(.Decode_Image, .Image, pack_dir(p, .Image, a.name), a.name, pngs, p.allocator))
 		}
 		a.textures[0] = w
 	case Sky_Read:
@@ -543,7 +543,7 @@ pack_asset_read :: proc(p: ^Packs, a: ^Asset_Load) {
 		w, decode := pack_texture_want(p, read.key, .Sky, hit = read.sized)
 		if decode {
 			files := read.files
-			pack_texture_decode(p, w, load_job_new(.Decode_Sky, .Sky, p.sky_dir, a.name, files[:], p.allocator))
+			pack_texture_decode(p, w, load_job_new(.Decode_Sky, .Sky, pack_dir(p, .Sky, a.name), a.name, files[:], p.allocator))
 		}
 		a.textures[0] = w
 	}
@@ -556,6 +556,7 @@ pack_mesh_texture_want :: proc(p: ^Packs, name: string, tex: Texture) -> ^Textur
 		pngs := [][]byte{tex.png}
 		job := load_job_new(.Decode_Texture, .Mesh, "", name, pngs, p.allocator)
 		job.texture = {key = tex.key, sampler = tex.sampler, srgb = tex.srgb, alpha_cutoff = tex.alpha_cutoff}
+		job.gpu_bc7 = p.meshes.uploaded && p.meshes.texture_cache.gpu_bc7
 		pack_texture_decode(p, w, job)
 	}
 	return w
@@ -847,7 +848,12 @@ pack_finish_loads :: proc(p: ^Packs, done: ^[dynamic]Finished_Load) -> (more: bo
 			}
 		}
 		p.uploads.prepared = true
-		lines, _ := pack_load(p, load.pack, load.assets, done.allocator)
+		lines: []Manifest_Line
+		if load.reload {
+			lines = pack_load_again(p, load.pack, load.assets, done.allocator)
+		} else {
+			lines, _ = pack_load(p, load.pack, load.assets, done.allocator)
+		}
 		p.uploads.prepared = false
 		// The first lines name the pending strings, which go next.
 		for &line in lines {
@@ -884,7 +890,7 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 		read := job.output.(Image_Read)
 		w := a.textures[0]
 		if w.failed {
-			return 0, fmt.tprintf("%v is not a PNG it can read", asset_path(.Image, p.image_dir, a.name)), .Failed
+			return 0, fmt.tprintf("%v is not a PNG it can read", asset_path(.Image, pack_dir(p, .Image, a.name), a.name)), .Failed
 		}
 		if w.upload_failed {
 			return 0, "GPU texture upload failed", .Failed
@@ -929,7 +935,7 @@ pack_asset_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, o
 		field.values = slice.clone(field.values, t.allocator)
 		id = heightfield_table_add(t, field)
 	case .Prefab:
-		path := asset_path(.Prefab, p.prefab_dir, a.name)
+		path := asset_path(.Prefab, pack_dir(p, .Prefab, a.name), a.name)
 		id, reason, ok = prefab_add_file(&p.prefabs, path, a.name, ([]byte)(job.output.(File_Read)))
 	case .Shader:
 		t := &p.shaders
@@ -968,7 +974,7 @@ pack_mesh_add :: proc(p: ^Packs, a: ^Asset_Load) -> (id: u32, reason: string, ok
 			data.textures[i].sampler = tex.sampler
 		}
 	}
-	path := asset_path(.Mesh, p.mesh_dir, a.name)
+	path := asset_path(.Mesh, pack_dir(p, .Mesh, a.name), a.name)
 	for note in notes {
 		system.eprintfln("%v loaded, but %v", path, GLB_NOTE_REASONS[note])
 	}
@@ -1026,29 +1032,4 @@ pack_table_full :: proc(p: ^Packs, kind: Asset_Kind) -> bool {
 	case .Chunk, .Unknown:
 	}
 	return true
-}
-
-@(private = "file")
-pack_dir :: proc(p: ^Packs, kind: Asset_Kind) -> string {
-	switch kind {
- case .Scatter: return fmt.tprintf("%v/scatters",strings.trim_suffix(p.mesh_dir,"/meshes"))
-	case .Lod:
- return fmt.tprintf("%v/lods", strings.trim_suffix(p.mesh_dir, "/meshes"))
- case .Mesh:
-		return p.mesh_dir
-	case .Sky:
-		return p.sky_dir
-	case .Sound:
-		return p.sound_dir
-	case .Image:
-		return p.image_dir
-	case .Shader:
-		return p.shader_dir
-	case .Prefab:
-		return p.prefab_dir
-	case .Heightfield:
-		return p.heightfield_dir
-	case .Chunk, .Unknown:
-	}
-	return ""
 }

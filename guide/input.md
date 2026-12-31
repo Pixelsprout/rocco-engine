@@ -1,6 +1,6 @@
 ---
 title: Input
-summary: Held keys for things that last and pressed keys for things that happen once, the mouse movement, the mouse lock, the window size, and how to test input.
+summary: Held keys for things that last and pressed keys for things that happen once, key repeat, typed text, copy and paste, the mouse movement, the mouse lock, the window size, and how to test input.
 order: 6
 ---
 
@@ -88,6 +88,126 @@ none. If a frame runs no step, the next step gets the presses.
 
 When the window loses focus, the host releases each held key.
 
+## Repeat a held key
+
+Hold Backspace in a text editor and it deletes one character, waits, then
+deletes many. `pressed` does not hold these repeats, because only your game
+knows which keys should repeat and how fast. When you want them, use
+[`KeyRepeat`][KeyRepeat] from the [ui package](ui.md#a-first-ui). It fits
+the editing keys of a field, a slider that moves in small steps, or a list
+that the arrow keys walk through.
+
+Keep one `KeyRepeat` in your Model, starting from `KeyRepeat.idle`. In each
+step, give its `update` the Input, the codes of the keys that may repeat, and
+`dt`. It gives back the next `KeyRepeat` and the codes that fired:
+
+```roc
+arrows = model.repeat.update({ input, keys: [Key.code(Left), Key.code(Right)], dt })
+level = if (arrows.fired.contains(Key.code(Right))) model.level + 1 else model.level
+{ model: { ..model, repeat: arrows.repeat, level }, commands: [] }
+```
+
+A key fires on the step that it is pressed, again after 0.4 seconds, and then
+each 0.04 seconds until it goes up. For other times, start from
+`KeyRepeat.new({ delay: 0.3, interval: 0.1 })`.
+
+`fired` already holds the press, so do not also read `Key.pressed` for the
+same key. When a person holds two of the keys, only the newest one repeats.
+To stop the repeats, such as when a field closes, leave the key out of `keys`.
+A slow step fires a key once and drops the repeats that it missed.
+
+The other two answers still fit most of a game. Use `Key.held` for something
+that moves smoothly while the key is down, such as a walk. Use `Key.pressed`
+for something that should happen once, such as a jump or a menu that opens.
+The times are the same for everyone: `KeyRepeat` does not read the repeat
+speed in the person's system settings.
+
+## Typed text
+
+To let the player type a name, use a [text field](ui.md#text-fields) from the
+ui package. It reads `Input.text`, and so can you. It holds the characters
+typed since the last step, in order, as one `Str`:
+
+```roc
+name = m.name.concat(input.text)
+```
+
+The system turns the keys into characters. So the text follows the player's
+keyboard layout, Shift and dead keys, and a key that the player holds repeats
+at the speed set in the system. `Input.text` holds no control characters.
+Enter, Backspace, Tab and the arrows stay keys, so read those with
+[`Key.pressed`][Key.pressed]. A character typed with Cmd or Ctrl is a shortcut
+and is left out, but the characters that AltGr gives are there.
+
+`held` and `pressed` still get every key. While a text field has the focus,
+your game should not also read W as "walk".
+
+As with presses, the first step of a frame gets the text. If a frame runs no
+step, the next step gets it. The Text element of the UI draws only the ASCII
+characters 32 to 126 and draws `?` for the others, but `Input.text` can hold
+any character.
+
+The host has no support for an input method, the window that a system opens to
+write Japanese or Chinese. On Linux a dead key does not combine with the next
+letter: an acute accent and then E give `´e`, not `é`.
+
+## Paste
+
+When the player pastes, with Cmd+V on macOS or Ctrl+V elsewhere, the next step
+gets the text in `Input.pastes`:
+
+```roc
+pasted = input.pastes.map(|paste| match paste {
+	Pasted(text) => text
+	TooLarge => ""
+})
+```
+
+There is one entry for each paste, in order. `TooLarge` stands for text of
+more than 65,536 bytes of UTF-8. The host never cuts a paste, so tell the
+player that it did not fit.
+
+The text arrives as the clipboard has it, with its line breaks and tabs. A
+field with one line has to replace them. A clipboard that holds no text, such
+as an image, gives no entry.
+
+A paste is the only way to get clipboard text. The game cannot ask for it,
+because the clipboard can hold something private. For the same reason, do not
+write a paste to a Log.
+
+## Copy and cut
+
+To copy, return the `Copy` Command from `step` with the text. The host binds no
+key to it, so the game decides when to copy:
+
+```roc
+commands = if copy_pressed { [Copy(selected)] } else { [] }
+```
+
+Cmd is `LeftSuper` or `RightSuper` in [Key], and Ctrl is `LeftControl` or
+`RightControl`. `Config.system` says which one the player expects: `MacOS`,
+`Windows` or `Other`, which is Linux. A web page asks the browser for the
+player's own system. Keep it in your Model if you need it in `step`, and use it
+for keys only. On Windows, AltGr gives Ctrl and Alt together, so ignore a
+shortcut while Alt is down.
+
+The next step gets one entry in `Input.copies` for each `Copy`, in order:
+
+- `Copied`: the text is on the clipboard.
+- `Refused`: the system did not take the text. A Headless run refuses unless
+  a [Bridge](bridge.md) drives it. So does a `Copy` from `init`, or text with a
+  zero byte.
+- `TooLarge`: the text has more than 65,536 bytes of UTF-8.
+
+To cut, send the `Copy` first and delete the text when `Copied` arrives. If the
+copy fails, the player loses nothing.
+
+On the web, a browser lets a page copy only for a short time after a key press
+or a click: about a second in Safari and a few seconds in Chrome and Firefox.
+A `Copy` from the step that sees the key works. A `Copy` after a long wait
+gives `Refused`. See [Web builds](web.md#differences) for paste in
+Safari. On Linux the copied text goes away when the game exits.
+
 ## The mouse
 
 `Input.mouse` holds `dx` and `dy`: how far the mouse moved since the last
@@ -149,7 +269,8 @@ The hit names the Collider's id, so give each thing you want to pick a
 Collider. The answer comes one step after the click, like every Query. Skip
 the pick when `results.ui.over` is not empty, so a click on a Panel does not
 also pick what is behind it. `examples/bridge-echo` picks its cube this way.
-See [Collisions](collisions.md) for Raycasts.
+See [Collisions](collisions.md) for Raycasts. To pick a mesh that has no Collider,
+send a [DrawRay](collisions.md#rays-against-the-draws) instead.
 
 ## The mouse lock
 
@@ -166,6 +287,38 @@ frees the mouse if they differ.
 
 With `ROCCO_DEBUG_CAMERA=1`, the host locks the mouse and ignores the
 Cursor. See [Running and debugging](running.md).
+
+## Hold a close
+
+The player can close the window at any time, and the game then ends at once.
+If the player would lose something, such as an unsaved drawing, set
+`holds_close` in the [Scene]. While it is true, the window stays open and the
+next `step` gets `Input.close_asked`. Ask the player what to do, and return
+`Quit` to close:
+
+```roc
+view = |model| { ..Scene.empty, holds_close: model.is_unsaved, ui: question(model) }
+
+step = |model, input, _, _|
+	if input.close_asked {
+		{ model: { ..model, is_asking: True }, commands: [] }
+	} else if model.is_asking and Key.pressed(input, Enter) {
+		{ model, commands: [Quit] }
+	} else {
+		{ model, commands: [] }
+	}
+```
+
+- Set `holds_close` only while there is something to lose. With false, the
+  value in `Scene.empty`, the window closes at once.
+- Each close gives one report. A second close does not close the window either,
+  so a game that never returns `Quit` closes only with the Force Quit of the
+  system.
+- It covers the close button on macOS, Windows and Linux, and Quit in the Dock
+  of macOS. `Quit` and `Restart` do not wait for it.
+- On the web, the browser asks its own "Leave site?" question, and the game gets
+  no report. Most browsers ask only after the player has used the page.
+- Force Quit, a crash and a power cut still end the game at once. Save often.
 
 ## Test the input
 
@@ -193,4 +346,5 @@ expect {
 [Key.pressed]: https://pixelsprout.dev/projects/rocco/api/platform/Key/#Key.pressed
 [Key.axis]: https://pixelsprout.dev/projects/rocco/api/platform/Key/#Key.axis
 [Key.code]: https://pixelsprout.dev/projects/rocco/api/platform/Key/#Key.code
+[KeyRepeat]: https://pixelsprout.dev/projects/rocco/api/ui/KeyRepeat/
 [MouseButton]: https://pixelsprout.dev/projects/rocco/api/platform/MouseButton/

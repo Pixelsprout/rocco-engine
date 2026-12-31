@@ -32,7 +32,7 @@ Name only the packages that your game imports:
 | `pf` | `{{platform_url}}` | the [platform][Platform]: the vocabulary, `Key`, `Light`, `Query` and the defaults |
 | `mesh` | `{{mesh_url}}` | the [mesh package][Mesh]: `Mesh.primitive` and `Mesh.resolve` |
 | `ui` | `{{ui_url}}` | the [ui package][Ui]: `Ui.default_panel`, `Ui.label` and `Ui.panel` |
-| `linalg` | `{{linalg_url}}` | the [linalg package][Linalg]: `Vec3`, `Quat` and `Pose` |
+| `linalg` | `{{linalg_url}}` | the [linalg package][Linalg]: `Vec3`, `Quat`, `Degrees` and `Pose` |
 | `cam` | `{{camera_url}}` | the [camera package][Camera]: `Cam.look_at`, `Cam.follow` and `Cam.orbit` |
 | `collide` | `{{collide_url}}` | the [collide package][Collide]: `Ground` and `Solids` |
 | `controller` | `{{controller_url}}` | the [controller package][Controller]: a third-person `Controller` |
@@ -86,7 +86,7 @@ The binary loads some libraries of the OS when it starts:
 | OS | Libraries |
 |---|---|
 | macOS | the system frameworks, such as Metal |
-| Linux | `libX11.so.6`, `libXi.so.6`, `libXcursor.so.1`, `libGL.so.1` and the C library. The player needs an X11 desktop and an OpenGL driver. |
+| Linux | `libX11.so.6`, `libXi.so.6`, `libXcursor.so.1`, `libGL.so.1` and the C library. The player needs an X11 desktop and an OpenGL driver. For a `ChooseFolder`, it also looks for `libdbus-1.so.3` and works without it. |
 | Windows | `ucrtbase.dll`, `kernel32.dll`, `user32.dll`, `gdi32.dll`, `shell32.dll` and `d3d11.dll` |
 
 [Platform]: https://pixelsprout.dev/projects/rocco/api/platform/

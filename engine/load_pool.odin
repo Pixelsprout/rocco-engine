@@ -5,9 +5,9 @@ import "core:strconv"
 LOAD_WORKERS_ENV :: "ROCCO_LOAD_WORKERS"
 // ROCCO_LOAD_WORKERS takes 0 to this many workers.
 LOAD_WORKERS_MAX :: 64
-// The pool size the host picks is the core count minus 2, from 1 to 6.
+// The pool size the host picks is the core count minus 2, from 1 to 8.
 LOAD_WORKERS_DEFAULT_MIN :: 1
-LOAD_WORKERS_DEFAULT_MAX :: 6
+LOAD_WORKERS_DEFAULT_MAX :: 8
 
 // A FIFO of jobs, linked through Load_Job.next, so a push allocates nothing.
 Load_Queue :: struct {

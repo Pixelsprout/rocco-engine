@@ -672,29 +672,41 @@ out vec4 frag_color;
 // FONT_SDF_ON_EDGE / 255 in engine/font_baked.odin.
 const float SDF_ON_EDGE = 180.0 / 255.0;
 
-// v_local is the offset from the centre, so d is the distance outside the rounded rect.
-float rounded_rect_coverage() {
+// The distance outside the rounded rect. v_local is the offset from the centre.
+float rounded_rect_distance() {
     vec2 half_size = v_shape.xy;
     float r = min(v_shape.z, min(half_size.x, half_size.y));
     vec2 q = abs(v_local) - half_size + r;
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    return 1.0 - smoothstep(-0.5, 0.5, d);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-// shape.w is the Ui_Quad_Kind: 0 a rect, 1 a glyph, 2 an Image. The Image
-// is sRGB, so the sample is linear, like the tint.
+float outside(float d) {
+    return smoothstep(-0.5, 0.5, d);
+}
+
+// shape.w is the Ui_Quad_Kind: 0 a rect, 1 a glyph, 2 an Image, 3 a border,
+// 4 the picture of a Small Scene. The Image is sRGB, so the sample is linear,
+// like the tint. The picture is in sRGB values already.
 void main() {
     vec4 color = v_color;
     float coverage;
-    if (v_shape.w > 1.5) {
+    if (v_shape.w > 3.5) {
+        vec3 picture = texture(sampler2D(image_tex, image_smp), v_uv).rgb;
+        frag_color = vec4(picture, 1.0 - outside(rounded_rect_distance()));
+        return;
+    }
+    if (v_shape.w > 2.5) {
+        float d = rounded_rect_distance();
+        coverage = (1.0 - outside(d)) * outside(d + v_uv.x);
+    } else if (v_shape.w > 1.5) {
         color *= texture(sampler2D(image_tex, image_smp), v_uv);
-        coverage = rounded_rect_coverage();
+        coverage = 1.0 - outside(rounded_rect_distance());
     } else if (v_shape.w > 0.5) {
         float d = texture(sampler2D(font_tex, font_smp), v_uv).r;
         float w = max(0.7071 * length(vec2(dFdx(d), dFdy(d))), 1e-4);
         coverage = smoothstep(SDF_ON_EDGE - w, SDF_ON_EDGE + w, d);
     } else {
-        coverage = rounded_rect_coverage();
+        coverage = 1.0 - outside(rounded_rect_distance());
     }
     frag_color = vec4(linear_to_srgb(color.rgb), color.a * coverage);
 }

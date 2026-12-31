@@ -6,13 +6,15 @@ import cam.Camera as Cam
 import mesh.Mesh as Mesh
 import pf.Vocabulary exposing [Command, Manifest]
 import pf.Draw
+import pf.Id
 import pf.Launch
 import pf.Light
 import pf.Scene
 
 # region: model
+# ids makes the ids of the Draws, and pip_id is the id of Pip's Draw.
 # pip is 0, the fallback mesh, until loaded gives its id.
-Model : { ground : U32, pip : U32 }
+Model : { ids : Id.Ids, pip_id : U64, ground : U32, pip : U32 }
 
 # endregion
 
@@ -22,7 +24,8 @@ launch = |_config| { ..Launch.default, window: { ..Launch.default.window, title:
 # region: load
 init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |_config| {
-	model = { ground: Mesh.primitive(Cube), pip: 0 }
+	(ids, pip_id) = Id.empty.fresh()
+	model = { ids, pip_id, ground: Mesh.primitive(Cube), pip: 0 }
 	{ model, commands: [Load({ pack: "pip", assets: ["mesh/pip"] })] }
 }
 
@@ -43,8 +46,8 @@ sunlight = Light.directional({ x: -0.4, y: -0.8, z: -0.45 }, { r: 4.0, g: 4.0, b
 # region: view
 view : Model -> Vocabulary.Scene
 view = |model| {
-	ground = { ..Draw.default, id: 1, mesh: model.ground, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
-	pip = { ..Draw.default, id: 2, mesh: model.pip }
+	ground = { ..Draw.default, mesh: model.ground, pos: { x: 0.0, y: -0.1, z: 0.0 }, scale: { x: 6.0, y: 0.2, z: 6.0 }, tint: { r: 0.12, g: 0.25, b: 0.1 } }
+	pip = { ..Draw.default, id: model.pip_id, mesh: model.pip }
 	camera = Cam.look_at({ x: 0.0, y: 1.4, z: 2.6 }, { x: 0.0, y: 0.5, z: 0.0 })
 	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(ground), Draw(pip)] }
 }

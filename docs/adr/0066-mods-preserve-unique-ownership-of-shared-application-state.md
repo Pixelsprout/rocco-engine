@@ -1,6 +1,6 @@
 # 0066: Mods preserve unique ownership of shared application state
 
-Status: proposed, 2026-12-28. Builds on [ADR 0065](0065-apps-and-mods-share-a-programming-model.md).
+Status: accepted, 2026-12-30. Builds on [ADR 0065](0065-apps-and-mods-share-a-programming-model.md).
 
 ## Context
 
@@ -54,6 +54,40 @@ leave the document unchanged. Never redirect the edit to HouseB.
 
 These laws describe the result. Check storage reuse separately. This
 decision requires no common lens package or new type at the Seam.
+
+## The Shell follows the lens laws
+
+Read the Shell as a set of lenses onto its Context. The Context that a Mod
+gets is the read side. A Command is the write side, and the Shell's
+`apply` is the only setter. `SetPosition(path, pos)` writes the local
+position of the Group at that Path, and `Editor.resolve` reads it. The
+Path may not resolve, so each of these is a partial lens.
+
+Every Command that sets a value must obey these laws:
+
+1. **Write what you read.** Setting HouseA's position to its current
+   position leaves the Context unchanged.
+2. **Read what you wrote.** After `SetPosition(house_a_path, pos)`, HouseA's
+   position is `pos`. The Shell does not round, clamp or snap it. A Mod
+   that snaps does so before it sends the Command.
+3. **The last write wins.** Two writes to one field give the same Context
+   as the second write alone.
+4. **A write stays in its field.** Moving HouseA changes no other field,
+   no other Group and not the selection.
+5. **A missing target changes nothing.** The Shell does not redirect the
+   write.
+
+The Prefab of the Context holds every node, not only the Groups. A kind that uses
+no scale is a missing target for `SetScale`. The selection is a list of Paths, and a
+`Select` with one missing Path changes nothing.
+
+`Select` and `SetTheme` follow the same laws for the selection and the
+UI theme. A Command that asks for work, such as a Save, is not a setter.
+Neither is a reload, which replaces the Context from a file. The laws do
+not cover them.
+
+A new setting Command comes with tests of these laws. The laws are a rule
+for the Shell's behaviour. They need no lens type in the code.
 
 ## Evidence and consequences
 

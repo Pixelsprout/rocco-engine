@@ -36,6 +36,23 @@ Quat := [].{
 		w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
 	}
 
+	## Restore unit length after composing rotations. A zero quaternion
+	## has no direction, so it gives the identity rotation.
+	normalize : Quat.Quat -> Quat.Quat
+	normalize = |q| {
+		length = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
+		if length == 0.0 {
+			identity
+		} else {
+			{
+				x: q.x / length,
+				y: q.y / length,
+				z: q.z / length,
+				w: q.w / length,
+			}
+		}
+	}
+
 	## The turn that undoes `q`. `q` must be unit length.
 	conjugate : Quat.Quat -> Quat.Quat
 	conjugate = |q| { x: -q.x, y: -q.y, z: -q.z, w: q.w }
@@ -138,3 +155,26 @@ expect {
 	a = { x: 1.0, y: 0.0, z: 0.0 }
 	near(Quat.rotate(a, Quat.between(a, Vec3.neg(a))), Vec3.neg(a))
 }
+
+## Normalization retains the direction and signs of all four components.
+expect {
+	Quat.normalize({
+		x: 2.0,
+		y: -2.0,
+		z: 2.0,
+		w: -2.0,
+	}) == {
+		x: 0.5,
+		y: -0.5,
+		z: 0.5,
+		w: -0.5,
+	}
+}
+
+## A zero quaternion falls back to no rotation.
+expect Quat.normalize({
+	x: 0.0,
+	y: 0.0,
+	z: 0.0,
+	w: 0.0,
+}) == Quat.identity

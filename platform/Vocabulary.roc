@@ -18,7 +18,9 @@ Vocabulary := [].{
 	## A UI colour with linear channels from 0 to 1. Alpha is not premultiplied.
 	Rgba : { r : F32, g : F32, b : F32, a : F32 }
 
-	## What the host gives `launch` and then `init`, the same value both times.
+	## What the host gives `launch` and then `init`. Both get the same value,
+	## except that `assets` in `init` also holds the names from `Launch.assets`,
+	## and only `init` gets `saved`, because `launch` names the Store.
 	## Tests start from `Config.empty`.
 	##
 	## - `seed`: the number that starts your game's randomness. The host reads it
@@ -26,7 +28,24 @@ Vocabulary := [].{
 	## - `assets`: the names of the asset files on disk, with no ids.
 	## - `args`: the words after the game's name on the command line, in the
 	##   order typed. The host does not parse them.
-	Config : { seed : U64, assets : List(Str), args : List(Str) }
+	## - `system`: whose shortcuts and editing keys the person expects, such as
+	##   Cmd+C on `MacOS` and Ctrl+C elsewhere. On the web it is the person's
+	##   system, not the server's. `Other` is Linux, and a web page that cannot
+	##   tell. Use it for keys only.
+	## - `saved`: the values in the Store that `Launch.store` names, sorted by
+	##   key. The host logs a value that it cannot read, and leaves it out. The
+	##   list is empty with no Store, and in a Headless, Lockstep or Bridge run
+	##   that sets no `ROCCO_STORE`.
+	## - `started`: when the game started. `unix_seconds` counts the seconds
+	##   since 1970 in UTC. `utc_offset_minutes` is what to add for the
+	##   person's local time, such as -300 for New York in winter. The value
+	##   does not change during the run. Both are 0 in a Headless, Lockstep or
+	##   Bridge run that sets no `ROCCO_START_TIME`.
+	## - `folder`: the absolute path of the folder that the game started in,
+	##   where a relative path in `args` starts. It does not change during the
+	##   run. It is empty on the web, when the system does not give it, and in a
+	##   Headless, Lockstep or Bridge run that sets no `ROCCO_START_FOLDER`.
+	Config : { seed : U64, assets : List(Str), args : List(Str), system : [MacOS, Windows, Other], saved : List({ key : Str, value : Str }), started : { unix_seconds : I64, utc_offset_minutes : I32 }, folder : Str }
 
 	## What your game decides before the window opens. The host reads a Launch
 	## once, before `init`, and never again. Start from `Launch.default`.
@@ -45,12 +64,22 @@ Vocabulary := [].{
 	##   view up to Scene.shadow.distance (150 by default), so near shadows are sharp and far ones
 	##   are coarse. Each cascade is one more `shadow_map` by `shadow_map` map.
 	## - `capacity`: the table sizes. No Scene field replaces them.
+	## - `assets`: a second assets folder, such as the one of a project that an
+	##   Editor opens. A relative path starts at the working directory. `""` is
+	##   none. The game's own assets folder wins if both hold a name. A page on
+	##   the web holds no second folder.
+	## - `store`: the name of the Store that keeps the person's saved values
+	##   between runs, such as `"my-game"`. From 1 to 64 lower-case letters,
+	##   digits, `-` and `_`. `""` is none, and then `SaveValue` fails. Two
+	##   games with one name share one Store.
 	Launch : {
 		window : Window,
 		step_hz : U32,
 		shadow_map : U32,
 		shadow_cascades : U32,
 		capacity : Capacity,
+		assets : Str,
+		store : Str,
 	}
 
 	## The window that a Launch opens. As in Launch, a field with no note about
@@ -95,7 +124,7 @@ Vocabulary := [].{
 	## - `groups`: the Groups per Scene that the host pairs to interpolate.
 	##   Above zero and at most 1048576. Past it, the host pairs the first
 	##   Groups.
-	## - `ui_quads`: UI quads per Frame. Above zero and at most 16384, the u16
+	## - `ui_quads`: UI and debug text quads per Frame. Above zero and at most 16384, the u16
 	##   index bound.
 	## - `sounds`: Sound slots. At least 2, for the reserved slot and one Sound,
 	##   and at most 65536.
@@ -123,6 +152,11 @@ Vocabulary := [].{
 	##   entry has 0. `Sound.duration` reads it.
 	## - `size`: the width and height of an Image in pixels. Every other entry
 	##   has 0 by 0. `Image.size` reads it.
+	## - `bounds`: the lowest and the highest corner of the box around a mesh, in
+	##   the mesh's own space. The box of a skinned mesh is larger than its bind
+	##   pose on each side, because a Clip can reach past that. An LOD set has the
+	##   box of its nearest mesh. Every other entry, and a mesh that did not load,
+	##   has 0 for both corners.
 	## - `clips`: the Clips of a skinned mesh, in file order. Every other entry
 	##   has an empty list. Each Clip has its `name` in the file, its Clip
 	##   `id`, and its `duration`, the time of its last key in seconds. Clip
@@ -148,7 +182,7 @@ Vocabulary := [].{
 
 	## Chunk entries include their square’s Scatter points alongside other content.
 	## Other entries have an empty scatters list.
-	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
+	Manifest : List({ scatters : List(ChunkScatter), name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, bounds : { min : Vec3, max : Vec3 }, clips : List({ name : Str, id : U32, duration : F32 }), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Heightfield)] })
 
 	## The squares of a World, as the World's Manifest entry gives them. A
 	## square holds the nodes whose origin lies in it. Square (0, 0) spans
@@ -169,8 +203,8 @@ Vocabulary := [].{
 	##   the node's own. A root node has one id. The parent is the node whose
 	##   path is one shorter and a prefix.
 	## - `name`, `tags`, `properties`: what the author gave the node.
-	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw
-	##   and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
+	## - `pos`, `rot`, `scale`: the Pose, local to the parent node. Only Draw,
+	##   Group and Prefab nodes use `scale`. Other nodes carry 1 on each axis.
 	## - `kind`: what the node is. A nested Prefab stays unexpanded here. Its
 	##   own Manifest entry holds its nodes.
 	PrefabNode : { path : List(U64), name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
@@ -229,9 +263,168 @@ Vocabulary := [].{
 	##   rules of the keys. Use `MouseButton` to name them. `wheel` is the
 	##   scroll since the previous step, in the units that the OS gives. Your
 	##   game scales it. `mouse` stays for mouse look.
+	## - `saves`: the result of each `SavePrefab` that the previous step sent,
+	##   in the order sent.
+	## - `text`: the characters typed since the previous step, in order. The
+	##   system applies the keyboard layout, Shift, dead keys and its own key
+	##   repeat. It holds no control characters, such as Enter or Backspace,
+	##   and no shortcuts with Cmd or Ctrl. Read those from `pressed`.
+	## - `pastes`: one entry for each paste since the previous step, in order.
+	##   A paste comes only when the person pastes, with Cmd+V or Ctrl+V. The
+	##   game cannot read the clipboard at any other time. `TooLarge` is text
+	##   of more than 65,536 bytes of UTF-8, which the host does not cut.
+	## - `copies`: the result of each `Copy` that the previous step sent, in the
+	##   order sent.
+	## - `values`: the result of each `SaveValue` and `RemoveValue` that the
+	##   previous step sent, in the order sent.
+	## - `restarts`: why each `Restart` that the previous step sent did not
+	##   start. A `Restart` that works ends the run, so it gives no entry.
+	## - `folders`: the answer to each `CheckFolder` that ended since the
+	##   previous step. `path` is the path that the game sent.
+	## - `projects`: the result of each `MakeProject` that the previous step
+	##   sent, in the order sent. `folder` is the path that the game sent.
+	## - `choices`: the answer to each `ChooseFolder` that ended since the
+	##   previous step.
+	## - `close_asked`: true if the person tried to close the window since the
+	##   previous step and `Scene.holds_close` kept it open. Return `Quit` to
+	##   close it. A web page never gets this.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), close_asked : Bool, held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+
+	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
+	##
+	## - `Copied`: the system clipboard holds the text.
+	## - `Refused`: the system did not take the text. A web page can copy only
+	##   soon after the person presses a key or clicks. A Headless run and
+	##   `init` have no clipboard. Text with a zero byte is refused too.
+	## - `TooLarge`: the text has more than 65,536 bytes of UTF-8.
+	CopyResult : [Copied, Refused, TooLarge]
+
+	## Why a `SavePrefab` did not save. The Prefab file did not change, and
+	## `loaded` does not follow. A `Str` says what went wrong.
+	##
+	## - `BadPrefab`: the file on disk cannot be read as a Prefab, or an added
+	##   node names an asset of the wrong kind.
+	## - `ContainsItself`: the added node `id` places `prefab`, which is the
+	##   saved Prefab or contains it, also through another Prefab.
+	## - `DuplicateId`: an added node has the id of a node that is there.
+	## - `IntoItself`: the Group `id` cannot move to `parent`, because that is
+	##   the Group or a node in it.
+	## - `NotGroup`: the node `id` cannot go under `parent`, which is no Group.
+	## - `NotFinite`: the node with this id has a NaN or an infinite number.
+	## - `NotLoaded`: no loaded Pack holds a Prefab of that name.
+	## - `NotSupported`: a web page cannot save, and the host does not save a
+	##   World.
+	## - `UnknownNode`: the Prefab has no node with this id.
+	## - `UnknownParent`: the node `id` cannot go under `parent`, because the
+	##   Prefab has no such node.
+	## - `WriteFailed`: the host could not write the file.
+	SaveError : [BadPrefab(Str), ContainsItself({ id : U64, prefab : Str }), DuplicateId(U64), IntoItself({ id : U64, parent : U64 }), NotGroup({ id : U64, parent : U64 }), NotFinite(U64), NotLoaded, NotSupported(Str), UnknownNode(U64), UnknownParent({ id : U64, parent : U64 }), WriteFailed(Str)]
+
+	## One edit of a Prefab file, for `SavePrefab`. Each `id` is a local id, the
+	## last id of a Path. A Pose is local to the parent.
+	##
+	## - `SetFields`: change a node of any kind. `Set` gives a field its value,
+	##   and `Keep` leaves what the file holds. A kind that uses no `scale` gets
+	##   none.
+	## - `AddNode`: add `node` with a new id. It has no children. To add a Group
+	##   with children, add the Group first and then each child under it.
+	## - `DeleteNode`: delete the node with this id and all its children. If the
+	##   file has no such node, nothing happens.
+	## - `MoveNode`: move a node with its children to another parent, or to
+	##   another place in the same parent. Its Pose keeps its numbers, so send a
+	##   `SetFields` too if the node must stay where it is in the Prefab.
+	PrefabEdit : [
+		AddNode({ node : NewNode, parent : PrefabParent, place : PrefabPlace }),
+		DeleteNode(U64),
+		MoveNode({ id : U64, parent : PrefabParent, place : PrefabPlace }),
+		SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }),
+	]
+
+	## A node to add to a Prefab file: a `PrefabNode` with its own `id` in the
+	## place of its Path. A Point Light sits at its node, so the file does not
+	## keep the light's own `pos`.
+	NewNode : { id : U64, name : Str, tags : List(Str), properties : List({ name : Str, value : Property }), pos : Vec3, rot : Quat, scale : Vec3, kind : PrefabKind }
+
+	## Where a node goes: the top level of the Prefab, or under the Group with
+	## this id.
+	PrefabParent : [TopLevel, Under(U64)]
+
+	## The place of a node among the children of its parent. If the parent has
+	## no child with the id of `After`, the node becomes the last child.
+	PrefabPlace : [First, Last, After(U64)]
+
+	## Why a `SaveValue` or a `RemoveValue` failed. The Store keeps the old value.
+	##
+	## - `BadKey`: the key is empty or has more than 64 bytes of UTF-8.
+	## - `NoStore`: the Launch names no Store.
+	## - `TooLarge`: the value has more than 1,048,576 bytes of UTF-8. The host
+	##   does not cut it.
+	## - `WriteFailed`: the system did not take the change. The `Str` says why.
+	ValueError : [BadKey, NoStore, TooLarge, WriteFailed(Str)]
+
+	## Why a `Restart` did not start the program again. The run goes on.
+	##
+	## - `BadArgs`: an Arg holds a zero byte, or the Args have more than 8,192
+	##   bytes of UTF-8 together, with one more counted for each Arg.
+	## - `NotSupported`: a web page cannot start itself again.
+	## - `StartFailed`: the host did not find the program's own file. The `Str`
+	##   says why.
+	RestartError : [BadArgs, NotSupported, StartFailed(Str)]
+
+	## What a `CheckFolder` found.
+	##
+	## - `Missing`: the path does not exist, or it is not a folder.
+	## - `Found`: `real` is the real path of the folder: it has no link and no
+	##   `..` in it, and the letter case of the disk. So two paths of one folder
+	##   give the same `real`. `holds` says what is in the folder:
+	##   - `Nothing`: it is empty.
+	##   - `Assets`: a folder with the name `assets`.
+	##   - `Files`: something, also a hidden file, but no `assets` folder.
+	## - `Failed(BadPath)`: the path is not absolute, or it holds a zero byte.
+	## - `Failed(NotSupported)`: a web page cannot look at a folder.
+	## - `Failed(Unreadable)`: the system did not let the host look. The `Str`
+	##   says why.
+	FolderCheck : [Missing, Found({ real : Str, holds : [Nothing, Assets, Files] }), Failed([BadPath, NotSupported, Unreadable(Str)])]
+
+	## What came of a `ChooseFolder`.
+	##
+	## - `Chosen`: the absolute path of the folder that the person chose.
+	## - `Cancelled`: the person closed the dialog without a choice.
+	## - `Failed(AlreadyOpen)`: an earlier `ChooseFolder` still waits for its
+	##   answer. The host drops this one, and the first dialog stays open.
+	## - `Failed(BadStart)`: `start` is not empty and not an absolute path, or it
+	##   holds a zero byte.
+	## - `Failed(BadTitle)`: `title` has more than 256 bytes of UTF-8 or holds a
+	##   control character.
+	## - `Failed(NotAvailable)`: this run or this system has no folder dialog.
+	##   The `Str` says why. Let the person type a path instead.
+	## - `Failed(NotUtf8)`: the person chose a folder whose path is not UTF-8,
+	##   so a `Str` cannot hold it.
+	FolderChoice : [Chosen(Str), Cancelled, Failed([AlreadyOpen, BadStart, BadTitle, NotAvailable(Str), NotUtf8])]
+
+	## Why a `MakeProject` made nothing. A folder that was there is as it was.
+	##
+	## - `BadFolder`: the folder is not an absolute path, or its last part
+	##   cannot name a folder on macOS, Linux and Windows. Such a part starts
+	##   with a `.` or a space, ends with one, holds a control character or one
+	##   of `<>:"/\|?*`, or is a Windows device name such as `con`.
+	## - `BadName`: the name is blank, has more than 64 bytes of UTF-8, or holds
+	##   a control character, `"`, `\` or `$`.
+	## - `NoEngine`: the path of a `Local` engine is not absolute, or it holds no
+	##   `platform/main.roc`.
+	## - `NoParent`: the folder that must hold the new folder does not exist.
+	## - `NoPath`: a Roc header needs a relative path to a `Local` engine, and
+	##   there is none. The engine is on another Windows drive, or its path
+	##   holds `"`, `\` or `$`.
+	## - `NoTemplate`: the app has no `assets/template/main.roc`.
+	## - `NotEmpty`: the folder holds something, or its path is a file or a link.
+	## - `NotSupported`: a web page cannot make a folder.
+	## - `WriteFailed`: the system did not take a file. `why` is its reason.
+	##   `left` is `Nothing`, or the path of the `Part` that the host could not
+	##   remove.
+	ProjectError : [BadFolder, BadName, NoEngine, NoParent, NoPath, NoTemplate, NotEmpty, NotSupported, WriteFailed({ why : Str, left : [Nothing, Part(Str)] })]
 
 	## One connected gamepad at one step. Use `GamepadButton` to name the buttons.
 	##
@@ -261,7 +454,11 @@ Vocabulary := [].{
 	## One thing to draw in a Scene. Start from `Draw.default`.
 	##
 	## - `id`: the draw id. The host pairs a Draw with the Draw of the same id
-	##   in the previous Scene and interpolates between them.
+	##   in the previous Scene and interpolates between them. It is optional:
+	##   id 0 means no id. The host pairs a Draw with id 0 by its place among
+	##   the Draws with id 0 in the same Group, so a new one ahead of it shifts
+	##   it. Give an id to anything that comes, goes or moves between lists. An
+	##   Attach cannot name id 0. Only the nodes of a placed Prefab set bit 63.
 	## - `mesh`: a mesh id from a Manifest. An id that the engine does not know
 	##   draws the Fallback mesh.
 	## - `pos`: the position in the space of the Draw's Group, or in the world
@@ -317,7 +514,9 @@ Vocabulary := [].{
 	## `Collider.sphere` or `Collider.capsule`.
 	##
 	## - `id`: the draw id of the Collider. A Query skips the Collider whose id
-	##   is the Query's owner.
+	##   is the Query's owner. A Collider with id 0 collides, and Contacts and
+	##   hits report it as id 0. As with every id, only the first Collider with
+	##   id 0 collides.
 	## - `pos`, `rot`: the Pose in the space of the Collider's Group. `rot` turns
 	##   the shape and is a unit quaternion. The host composes the world Pose
 	##   from the current Scene before it answers the Queries.
@@ -330,8 +529,9 @@ Vocabulary := [].{
 	## separate them.
 	Contact : { a : U64, b : U64, normal : Vec3, depth : F32 }
 
-	## The nearest Collider that a `Raycast` hit, with the owner and slot of its
-	## Query.
+	## The nearest Collider that a `Raycast` hit, or the nearest Draw that a
+	## `DrawRay` hit, with the owner and slot of its Query. `id` is the draw id. A
+	## Draw of a placed Prefab has the id that `Prefab.node_id` gives.
 	RayHit : { owner : U64, slot : U32, id : U64, point : Vec3, normal : Vec3, distance : F32 }
 
 	## One Collider that an `Overlap` touched, with the owner and slot of its Query.
@@ -347,24 +547,39 @@ Vocabulary := [].{
 	##
 	## `ui.over` lists the tagged Panels under the pointer, innermost first, from
 	## the layout that the window last showed. A floating Panel that blocks the
-	## pointer hides the Panels under it. `ui.scroll` lists each tagged `Scroll`
-	## Panel with its `view` size and its `content` size in logical pixels. Both
+	## pointer hides the Panels under it. `ui.corner` is the top-left corner of
+	## the first Panel of `ui.over`, in logical window pixels, and (0, 0) while
+	## `ui.over` is empty. Take it from `Input.pointer` to get the place in that
+	## Panel. `ui.scroll` lists each tagged `Scroll`
+	## Panel with its `view` size and its `content` size in logical pixels. All
 	## arrive every step, with no Query, one step after the Scene that drew
 	## them.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }) } }
+	##
+	## `ui.drawn` lists the id of each `SmallScene` whose picture shows what the
+	## previous Scene asked for. It is empty in a step that runs before the host
+	## has drawn that Scene.
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), draw_rays : List(RayHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
 
-	## A value in `Scene.queries` that asks the engine about the Colliders. The
-	## host runs it against that Scene and gives the QueryResults to the next
+	## A value in `Scene.queries` that asks the engine about the Colliders or the
+	## Draws. The host runs it against that Scene and gives the QueryResults to the next
 	## `step`. Build one with the functions in `Query`.
 	##
 	## The host skips the owner's own Collider. Two Queries of one kind with the
 	## same owner and slot: the host keeps the first. An `Overlap` box carries
 	## its half extents and does not turn.
 	##
+	## `DrawRay` tests the triangles of the Draws, so it needs no Collider. It
+	## skips the Draw whose id is the owner and each Draw in `exclude`. It hits
+	## what the Scene shows: a skinned mesh in its pose, and no back face that the
+	## host does not draw. It ignores textures, so it hits the clear part of a
+	## leaf card. It passes through a Scatter and the far ground of a World. The
+	## host reads the triangles of a mesh again from its file for the first
+	## `DrawRay` that reaches it, and keeps them until the mesh unloads.
+	##
 	## `Listen` asks for the messages sent to a port since the last step. A game
 	## that wants a port's messages sends it every step. Build one with
 	## `Port.listen`.
-	Query : [ContactsOf(U64), Raycast({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Overlap({ owner : U64, slot : U32, shape : [Box(Vec3), Sphere(F32)], pos : Vec3, exclude : List(U64) }), Listen(Str)]
+	Query : [ContactsOf(U64), Raycast({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Overlap({ owner : U64, slot : U32, shape : [Box(Vec3), Sphere(F32)], pos : Vec3, exclude : List(U64) }), DrawRay({ owner : U64, slot : U32, origin : Vec3, dir : Vec3, max_distance : F32, exclude : List(U64) }), Listen(Str)]
 
 	## One light in the Scene. Build one with the functions in `Light`.
 	##
@@ -406,6 +621,11 @@ Vocabulary := [].{
 	##   logs once and uses the first Panel.
 	## - `direction`: lays out the children in a `Row` or a `Col`.
 	## - `radius`: the corner radius.
+	## - `border`: a line inside the Panel's edges that follows `radius`. The host
+	##   rounds `width` to whole pixels, after the DPI scale. It draws over the
+	##   background, the Image and the children, and takes no room in the
+	##   layout, so give the Panel a `pad` of at least the width. A `width` of 0
+	##   draws none.
 	## - `overflow`: `Visible` draws the children past the edges. `Clip` cuts
 	##   them at the Panel edges. `Scroll` cuts them and moves them by the
 	##   offset, so a negative `y` shows later content. A `Scroll` Panel needs a
@@ -419,13 +639,18 @@ Vocabulary := [].{
 	## - `image`: `Show` draws an Image over the background and under the
 	##   children, cut by `radius`. `Stretch` fills the Panel. `Fit` keeps the
 	##   region's shape and centres it in the Panel. The Image does not size
-	##   the Panel. `NoImage` draws none.
-	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit])] }
+	##   the Panel. `SmallScene` shows the picture of the `SmallScene` with that
+	##   id, in the same place and cut the same way. `NoImage` draws none.
+	PanelConfig : { id : U64, width : Sizing, height : Sizing, pad : { left : F32, right : F32, top : F32, bottom : F32 }, gap : F32, direction : [Row, Col], child_align : { x : Align, y : Align }, background : Rgba, radius : F32, border : { width : F32, color : Rgba }, overflow : [Visible, Clip, Scroll({ x : F32, y : F32 })], floating : [NoFloat, Float({ to : [Window, Parent], attach : AttachPoint, on : AttachPoint, offset : { x : F32, y : F32 } })], image : [NoImage, Show(Image, [Stretch, Fit]), SmallScene(U64)] }
 
-	## One string in the engine's font, at a size in logical pixels and a
+	## One string in one of the engine's fonts, at a size in logical pixels and a
 	## colour. The names and the defaults are Clay's. The layout measures it. With `wrap` set to `Words`, the layout
 	## breaks lines between words. With `None`, it does not break lines.
-	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None] }
+	##
+	## `size` is the height of a line in every font. The default `font` is
+	## `AtkinsonHyperlegible`. In `JetBrainsMono` every character has the same
+	## width. `SpaceGrotesk` is a medium weight for the UI of a tool.
+	Text : { str : Str, size : F32, color : Rgba, wrap : [Words, None], font : [AtkinsonHyperlegible, JetBrainsMono, SpaceGrotesk] }
 
 	## One part of the UI tree. Write the tags directly.
 	##
@@ -451,7 +676,11 @@ Vocabulary := [].{
 	##
 	## - `Group`: a Group id, a Pose and the children. The children's Poses are
 	##   local to the Group. The host pairs a Group with the first Group of the
-	##   same id in the previous Scene. Group ids and draw ids are apart.
+	##   same id in the previous Scene. Group ids and draw ids are apart. The
+	##   id is optional: id 0 means no id. The host pairs a Group with id 0 by
+	##   its place among the Groups with id 0 in the same parent. If that
+	##   parent has id 0 too, its own place counts, up to the nearest Group
+	##   with an id. Only the nodes of a placed Prefab set bit 63.
 	##   `selected` includes all descendant Draws in one coverage and nearest-depth union.
 	##   The current Scene supplies selection membership without interpolation.
 	## - `Attach`: a draw id, a joint name and the children. The children's
@@ -459,7 +688,7 @@ Vocabulary := [].{
 	##   Joint's position and rot, never its scale. The parent of the Attach
 	##   does not move it. The joint is the node name in the .glb. If the Draw,
 	##   its Skin or the Joint is missing, the host logs once and omits the
-	##   children.
+	##   children. It does the same for draw id 0.
 	## - `Draw`, `Light`, `Collider`, `Speaker`, `Emitter`: the leaves.
 	## - `Prefab`: places a Prefab. `id` is the placement id. `prefab` is the
 	##   Prefab's id from a Manifest, as a Draw's `mesh` is a mesh id. `pos`,
@@ -514,7 +743,74 @@ Vocabulary := [].{
 	##   `step` gets their QueryResults.
 	## - `post`: ordered world effects. Disabled or invalid effects allocate no extra inputs.
 	## - `shader_values`: generated Scene-scope values. Omitted parameters use their Shader defaults.
-	Scene : { post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+	## - `debug`: lines, text and Collider wireframes that show what the game
+	##   computes. `Scene.empty` has `Debug.off`, which draws nothing.
+	## - `small_scenes`: the Small Scenes that Panels of `ui` show. `[]` draws
+	##   none.
+	## - `holds_close`: while it is true, the window stays open when the person
+	##   closes it, and the next `step` gets `Input.close_asked`. A web page asks
+	##   its own "Leave site?" question instead. `Quit` and `Restart` do not
+	##   wait. Set it only while the player can lose something. `Scene.empty` has
+	##   false, so the window closes at once.
+	Scene : { small_scenes : List(SmallScene), debug : Debug, post : List(Post), shader_values : List(Shader.Values), camera : Camera, nodes : List(Node), cursor : Cursor, holds_close : Bool, environment : Environment, shadow : Shadow, ui : List(Element), queries : List(Query) }
+
+	## A 3D picture inside a Panel, such as an item in an inventory. A Panel with
+	## `image: SmallScene(id)` shows it. The host draws it to a texture of the
+	## Panel's size, at most 2048 pixels on a side.
+	##
+	## - `id`: names it for the Panel and for `QueryResults.ui.drawn`. Give each
+	##   one its own id. Panel ids and Node ids are apart from it.
+	## - `nodes`: the Draws, Groups, Attaches, Lights and Prefabs to draw. The
+	##   host skips each other kind of Node. No Light casts a shadow, and the
+	##   host uses the first 16 Points.
+	## - `environment`: `sky_blend` and `bloom` do nothing here.
+	## - `update`: with `OnChange` the host draws the picture again when the
+	##   Small Scene, the Panel's size or the loaded Packs change. With `Keep`
+	##   it leaves the picture as it is and reads no Nodes, so the game can
+	##   unload their Pack.
+	##
+	## The host takes it from the current Scene, with no interpolation. On the
+	## real clock it draws at most two in one Frame, so a picture can come a few
+	## Frames late. Until then the Panel shows its `background`. The host frees the
+	## picture when the id leaves `Scene.small_scenes`. It draws at most 64 and logs
+	## once past that.
+	SmallScene : { id : U64, camera : Camera, nodes : List(Node), environment : Environment, update : [OnChange, Keep] }
+
+	## What a game or a tool draws over the 3D view to see what it computes.
+	## Start from `Debug.off`. The host takes it from the current Scene, with no
+	## interpolation.
+	##
+	## - `lines`: the lines, drawn in list order. Those that test depth draw
+	##   first.
+	## - `texts`: strings at world points.
+	## - `colliders`: draw the shape of each Collider in the Scene as green
+	##   lines on top of the 3D view, at the world Pose that the Queries test.
+	##
+	## The host draws at most 16384 lines, and a Collider uses 12 for a Box, 72
+	## for a Sphere and 100 for a Capsule. `lines` come first. Past the limit,
+	## the host logs once and drops the rest.
+	Debug : { lines : List(DebugLine), texts : List(DebugText), colliders : Bool }
+
+	## One straight line between two world points.
+	##
+	## - `color`: linear. A channel can exceed 1. The line draws before bloom
+	##   and the tone map, so both change it. Fog and Lights do not.
+	## - `depth`: `Tested` hides the parts behind an opaque or masked surface.
+	##   `OnTop` shows the whole line.
+	##
+	## A line is 1.5 logical pixels wide at any distance. The host skips a line
+	## with a number that is not finite.
+	DebugLine : { from : Vec3, to : Vec3, color : Rgba, depth : [Tested, OnTop] }
+
+	## One line of text, centred on a world point.
+	##
+	## - `size`: in logical pixels at any distance.
+	## - `color`: a UI colour. The tone map does not change it.
+	##
+	## The text uses the default UI font and draws over the 3D view and under the UI. A
+	## point behind the camera draws nothing. Each character uses one of
+	## `Capacity.ui_quads`, after the UI has taken its own.
+	DebugText : { str : Str, pos : Vec3, size : F32, color : Rgba }
 
 	## A leaf Node that the host turns into Particles. Start from `Emitter.default`.
 	##
@@ -684,6 +980,56 @@ Vocabulary := [].{
 	##   pack name and its Manifest.
 	## - `Unload`: drop the pack, and unload each asset that no other loaded
 	##   pack holds.
+	## - `SavePrefab`: write edits of nodes into the file of a loaded Prefab, such
+	##   as `prefab/village`, in list order. `PrefabEdit` says what each edit
+	##   does. If one edit fails, the host writes none of them. The rest of the
+	##   file keeps its text. The next step gets the result in `Input.saves`. After
+	##   a save the host reads the Prefab again and calls `loaded` again for
+	##   each Pack that holds it, also if `edits` is empty. The Prefab keeps
+	##   its id.
+	## - `Copy`: put text on the system clipboard, for copy and cut. The next
+	##   step gets the result in `Input.copies`. For a cut, delete the text
+	##   after `Copied`, so a refused copy loses nothing.
+	## - `SaveValue`: keep a value under a key in the Store that `Launch.store`
+	##   names. It replaces the whole old value, and a crash leaves the old one
+	##   or the new one. A key is any text of 1 to 64 bytes. A value is text of at
+	##   most 1,048,576 bytes. The next step gets the result in
+	##   `Input.values`, and `init` of the next run gets the value in
+	##   `Config.saved`. In a Headless, Lockstep or Bridge run that sets no
+	##   `ROCCO_STORE`, the result is the same and nothing is kept.
+	## - `RemoveValue`: remove the value with this key from the Store. The next
+	##   step gets the result in `Input.values`. It is `Removed` also if the
+	##   Store has no such key.
+	## - `Restart`: stop the game as `Quit` does, then start the same program
+	##   again with these Args, the same environment and the same working
+	##   directory. It cannot start another program. If a list holds both
+	##   `Quit` and `Restart`, the later one wins. If the host cannot start it,
+	##   the run goes on and the next step gets the reason in `Input.restarts`.
+	## - `CheckFolder`: ask what the folder at an absolute path is, such as a
+	##   project that a launcher offers. The answer comes in `Input.folders`. It
+	##   names no file and holds no file text. The host looks on a thread of its
+	##   own, so a slow drive holds up no frame, and the answer can take many
+	##   steps. A Headless, Lockstep or Bridge run waits for it, so there the
+	##   next step always gets it.
+	## - `ChooseFolder`: open the folder dialog of the system, so the person can
+	##   choose one folder. The game learns only the path of that folder.
+	##   `title` says what the folder is for, and `""` leaves the text of the
+	##   system. `start` is the absolute path of the folder that the dialog shows
+	##   first, and `""` lets the system pick it. The dialog opens after the
+	##   step, and the game goes on while it is open. The answer comes in
+	##   `Input.choices` of a later step. Only one dialog can be open. A web page
+	##   and a Headless, Lockstep or Bridge run open none. In a Bridge run, the
+	##   Driver gives the answer.
+	## - `MakeProject`: copy the app's own Template into a new folder. The Template
+	##   is the folder `assets/template` of the app. The host copies its top
+	##   `.roc` files, its `README.md` and its `assets` folder, and nothing
+	##   else. In the `.roc` and `.md` files it writes `name`
+	##   in the place of `{{project_name}}`. `folder` is an absolute path that
+	##   does not exist yet, or an empty folder, in a folder that exists. The
+	##   whole project appears there, or nothing does. `Released` keeps the
+	##   package URLs of the Template. `Local` is the absolute path of a copy of
+	##   the engine, and the host writes the path of its packages in the place of
+	##   their URLs. The next step gets the result in `Input.projects`.
 	## - `Play`: play a Sound once, to its end or until its pack unloads. The
 	##   game cannot stop it. It starts after the `view` of the same step, from
 	##   the Listener of that Scene. `sound`, `gain`, `pitch` and `at` follow
@@ -694,7 +1040,7 @@ Vocabulary := [].{
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List(PrefabEdit) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

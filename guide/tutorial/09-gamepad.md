@@ -52,6 +52,7 @@ import pf.Vocabulary exposing [Command, Contact, Element, Manifest, Vec3]
 import pf.Collider
 import pf.Draw
 import pf.GamepadButton
+import pf.Id
 import pf.Key
 import pf.Launch
 import pf.Light

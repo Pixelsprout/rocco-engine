@@ -47,10 +47,10 @@ Dropdown :: { button : U64, menu : U64, items : List({ id : U64, label : Str }),
 	## The button, with the label of the selected item, and the menu under it
 	## while it shows. The menu has the button's `width`, and each item fills
 	## it.
-	view : Dropdown, { buttons : Button, focus : Focus, width : Ui.Sizing, look : Widget.Look } -> Ui.Node
-	view = |dropdown, { buttons, focus, width, look }| {
+	view : Dropdown, { buttons : Button, focus : Focus, width : Ui.Sizing, theme : Ui.Theme } -> Ui.Node
+	view = |dropdown, { buttons, focus, width, theme }| {
 		label = match dropdown.items.get(dropdown.selected) {
-			Ok(item) => Widget.label(look, item.label)
+			Ok(item) => Widget.label(theme, item.label)
 			Err(_) => crash "Dropdown.view: selected is past the last item"
 		}
 		menu = Panel(
@@ -59,16 +59,16 @@ Dropdown :: { button : U64, menu : U64, items : List({ id : U64, label : Str }),
 				id: dropdown.menu,
 				width,
 				direction: Col,
-				background: look.panel,
+				background: theme.surface,
 				floating: Float({ to: Parent, attach: LeftTop, on: LeftBottom, offset: { x: 0.0, y: 0.0 } }),
 			},
-			dropdown.items.map(|item| buttons.view({ id: item.id, label: item.label, width: Grow({ min: 0.0, max: 0.0 }), look, focus })),
+			dropdown.items.map(|item| buttons.view({ id: item.id, label: item.label, width: Grow({ min: 0.0, max: 0.0 }), theme, focus })),
 		)
 		children = match dropdown.shown {
 			Open => [label, menu]
 			Closed => [label]
 		}
-		Panel(buttons.panel({ id: dropdown.button, width, look, focus }), children)
+		Panel(buttons.panel({ id: dropdown.button, width, theme, focus }), children)
 	}
 
 	## Two Dropdowns are equal when their states are equal.
@@ -94,18 +94,6 @@ act = |{ dropdown, selection }, event| {
 		(Pressed(Nowhere), Open) => { dropdown: closed, selection }
 		(Pressed(_), Closed) => { dropdown, selection }
 	}
-}
-
-look : Widget.Look
-look = {
-	idle: { r: 0.2, g: 0.2, b: 0.2, a: 1.0 },
-	hover: { r: 0.3, g: 0.3, b: 0.3, a: 1.0 },
-	down: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-	focus: { r: 0.2, g: 0.2, b: 0.5, a: 1.0 },
-	panel: { r: 0.05, g: 0.05, b: 0.05, a: 1.0 },
-	text: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-	size: 18.0,
-	pad: 7.0,
 }
 
 items = [{ id: 10, label: "All jobs" }, { id: 11, label: "Ready" }, { id: 12, label: "Claimed" }, { id: 13, label: "Merged" }]
@@ -137,14 +125,14 @@ expect (closed.focus_order(), opened.focus_order()) == ([2], [2, 10, 11, 12, 13]
 
 ## The closed view shows the selected label and no menu.
 expect
-	match closed.view({ buttons: Button.idle, focus: Focus.none, width: Fixed(160.0), look }) {
+	match closed.view({ buttons: Button.idle, focus: Focus.none, width: Fixed(160.0), theme: Ui.dark }) {
 		Panel(config, [Text(text)]) => (config.id, text.str) == (2, "All jobs")
 		_ => Bool.False
 	}
 
 ## The open view floats a tagged menu of tagged items under the button.
 expect
-	match opened.view({ buttons: Button.idle, focus: Focus.none, width: Fixed(160.0), look }) {
+	match opened.view({ buttons: Button.idle, focus: Focus.none, width: Fixed(160.0), theme: Ui.dark }) {
 		Panel(_, [Text(_), Panel(menu, rows)]) => (menu.id, menu.floating, rows.len()) == (3, Float({ to: Parent, attach: LeftTop, on: LeftBottom, offset: { x: 0.0, y: 0.0 } }), 4)
 		_ => Bool.False
 	}

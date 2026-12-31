@@ -14,9 +14,13 @@ Game_Calls :: struct {
 	drop_model: proc(model: rawptr),
 }
 
-// Runs Quit. The Seam runs Load and Unload itself, because they change the
-// Packs that the upload pass reads.
+// Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
+// change the Packs that the upload pass reads. It also runs Copy, SaveValue,
+// RemoveValue, Restart, CheckFolder, ChooseFolder and MakeProject, because a
+// later step gets the result of each. A Restart that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
+
+Clipboard_Put :: #type proc(text: string) -> bool
 
 Seam :: struct {
 	calls:       Game_Calls,
@@ -37,9 +41,32 @@ Seam :: struct {
 	prefabs:        Prefab_Cache,
 	expand_buffers: [2]Prefab_Buffers,
 	expand_slot:    int,
+	// The kinds of typed id with bit 63 that a debug build has logged.
+	reserved_logged: Id_Kinds,
 	// The next step takes these. They answer curr's queries.
 	results: Query_Results,
 	search:  Query_Search,
+	// The next step takes these, one for each SavePrefab of the last step.
+	saves:   Roc_List(Prefab_Save),
+	// The next step takes these, one for each Copy of the last step.
+	copies:  Roc_List(Copy_Result),
+	// The next step takes these, one for each SaveValue and RemoveValue of the
+	// last step.
+	values:  Roc_List(Value_Entry),
+	// The next step takes these, one for each Restart of the last step that
+	// cannot start.
+	restarts: Roc_List(Restart_Failure),
+	// nil in a test of the Seam alone, which then has no Store.
+	store:   ^Store,
+	restart: ^Restart,
+	folders: Folder_Checks,
+	dialog:  Folder_Dialog,
+	// The next step takes these, one for each MakeProject of the last step.
+	projects: Roc_List(Project_Entry),
+	// The app's own assets folder, which holds its Template.
+	assets_dir: string,
+	// nil when the run has no clipboard, as during init.
+	put_clipboard: Clipboard_Put,
 }
 
 // The first Game call. ADR 0007 puts launch before init, so the host holds
@@ -99,18 +126,29 @@ seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^
 
 // The Spans split the work finer than step_time and view_time, which the
 // alloc report keeps. With commands_json, it appends the step's Commands
-// there, because the host frees them after it runs them. quit is true when
-// the game returned Quit.
-seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil) -> (step_time, view_time: time.Duration, quit: bool) {
+// there, because the host frees them after it runs them. With hide_private,
+// private text there gives its size only. quit is true when the game returned
+// Quit, or a Restart that can start.
+seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil, hide_private := false) -> (step_time, view_time: time.Duration, quit: bool) {
 	start := time.tick_now()
 	span := span_open()
 
 	input := Input {
+		saves    = s.saves,
+		copies   = s.copies,
+		values   = s.values,
+		restarts = s.restarts,
+		folders  = seam_folder_entries(folder_checks_take(&s.folders)),
+		projects = s.projects,
+		choices  = seam_choices(folder_dialog_take(&s.dialog)),
+		text     = roc_str_from_slice(step_input.text),
+		pastes   = seam_pastes(step_input.pastes),
 		held     = roc_list_from_slice(step_input.held),
 		pressed  = roc_list_from_slice(step_input.pressed),
 		mouse    = {dx = step_input.mouse.x, dy = step_input.mouse.y},
 		gamepads = seam_gamepads(step_input.gamepads),
 		window   = {width = step_input.window.x, height = step_input.window.y},
+		close_asked = step_input.close_asked,
 		pointer  = {
 			x = step_input.pointer.pos.x,
 			y = step_input.pointer.pos.y,
@@ -126,10 +164,15 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	result := s.calls.step(s.model, input, s.results, dt)
 	s.model = result.model
 	s.results = {}
+	s.saves = {}
+	s.copies = {}
+	s.values = {}
+	s.restarts = {}
+	s.projects = {}
 	span = span_close(spans, .Step, span)
 	stepped := time.tick_now()
 	if commands_json != nil {
-		json_write_commands(commands_json, result.commands)
+		json_write_commands(commands_json, result.commands, hide_private)
 	}
 	plays: []Play_Command
 	quit, plays = seam_run_commands(s, result.commands)
@@ -153,9 +196,10 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	answers := seam_query_search(s)
 	span = span_close(spans, .Queries, span)
 	s.results = {
-		contacts = roc_list_from_slice(answers.contacts),
-		rays     = roc_list_from_slice(answers.rays),
-		overlaps = roc_list_from_slice(answers.overlaps),
+		contacts  = roc_list_from_slice(answers.contacts),
+		rays      = roc_list_from_slice(answers.rays),
+		overlaps  = roc_list_from_slice(answers.overlaps),
+		draw_rays = roc_list_from_slice(answers.draw_rays),
 	}
 	span_close(spans, .Query_Results, span)
 
@@ -178,6 +222,20 @@ seam_gamepads :: proc(step_pads: []Step_Gamepad) -> Roc_List(Gamepad) {
 		}
 	}
 	return roc_list_from_slice(pads[:len(step_pads)])
+}
+
+@(private = "file")
+seam_pastes :: proc(pastes: []Paste) -> Roc_List(Paste_Entry) {
+	entries := make([]Paste_Entry, len(pastes), context.temp_allocator)
+	for paste, i in pastes {
+		switch p in paste {
+		case string:
+			entries[i] = {tag = .Pasted, payload = {pasted = roc_str_from_slice(p)}}
+		case Paste_Too_Large:
+			entries[i] = {tag = .TooLarge}
+		}
+	}
+	return roc_list_from_slice(entries)
 }
 
 // Before the first step there is one Scene, and it pairs with itself. Each
@@ -206,6 +264,9 @@ seam_set_ui :: proc(s: ^Seam, ui: Ui_Results) {
 	if s.results.ui.scroll.length > 0 {
 		roc_list_decref(s.results.ui.scroll)
 	}
+	if s.results.ui.drawn.length > 0 {
+		roc_list_decref(s.results.ui.drawn)
+	}
 	s.results.ui = ui
 }
 
@@ -225,7 +286,9 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 		return {}
 	}
 	colliders := scene_colliders(seam_nodes(s), seam_meshes(s), context.temp_allocator)
-	return queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers := queries_answer(&s.search, colliders, queries, context.temp_allocator)
+	answers.draw_rays = draw_rays_find(&s.search, s.packs, seam_nodes(s), s.curr.camera, queries)
+	return answers
 }
 
 // The host owns the commands list and frees it after running it, so every
@@ -234,14 +297,47 @@ seam_query_search :: proc(s: ^Seam) -> Query_Answers {
 @(private = "file")
 seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool, plays: []Play_Command) {
 	pending := make([dynamic]Play_Command, context.temp_allocator)
+	saves := make([dynamic]Prefab_Save, context.temp_allocator)
+	copies := make([dynamic]Copy_Result, context.temp_allocator)
+	values := make([dynamic]Value_Entry, context.temp_allocator)
+	restarts := make([dynamic]Restart_Failure, context.temp_allocator)
+	projects := make([dynamic]Project_Entry, context.temp_allocator)
 	for &command in commands.elements[:commands.length] {
 		switch command.tag {
 		case .Load:
 			seam_request(s, &command.payload.load)
 		case .Unload:
 			pack_unload(s.packs, roc_str_string(&command.payload.unload))
+		case .SavePrefab:
+			append(&saves, seam_save_prefab(s, &command.payload.save_prefab))
+		case .Copy:
+			append(&copies, seam_copy(s, roc_str_string(&command.payload.copy)))
+		case .SaveValue:
+			save := &command.payload.save_value
+			key := roc_str_string(&save.key)
+			problem, why := store_save(s.store, key, roc_str_string(&save.value))
+			append(&values, seam_value_entry(key, .Saved, problem, why))
+		case .RemoveValue:
+			key := roc_str_string(&command.payload.remove_value)
+			problem, why := store_remove(s.store, key)
+			append(&values, seam_value_entry(key, .Removed, problem, why))
+		case .Restart:
+			if failure, failed := seam_restart(s, command.payload.restart); failed {
+				append(&restarts, failure)
+			} else {
+				quit = true
+				s.run_command({tag = .Quit})
+			}
+		case .CheckFolder:
+			folder_checks_send(&s.folders, roc_str_string(&command.payload.check_folder))
+		case .ChooseFolder:
+			choose := &command.payload.choose_folder
+			folder_dialog_send(&s.dialog, roc_str_string(&choose.title), roc_str_string(&choose.start))
+		case .MakeProject:
+			append(&projects, seam_make_project(s, &command.payload.make_project))
 		case .Quit:
 			quit = true
+			if s.restart != nil { restart_drop(s.restart) }
 			s.run_command(command)
 		case .Play:
 			append(&pending, command.payload.play)
@@ -255,7 +351,168 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 		system.eprintln(line)
 	}
 	roc_list_decref(commands)
+	s.saves = roc_list_from_slice(saves[:])
+	s.copies = roc_list_from_slice(copies[:])
+	s.values = roc_list_from_slice(values[:])
+	s.restarts = roc_list_from_slice(restarts[:])
+	s.projects = roc_list_from_slice(projects[:])
 	return quit, pending[:]
+}
+
+// The system's strings end at a zero byte, so text that holds one would be cut.
+@(private = "file")
+seam_copy :: proc(s: ^Seam, text: string) -> Copy_Result {
+	if len(text) > CLIPBOARD_LIMIT {
+		return .TooLarge
+	}
+	if s.put_clipboard == nil || strings.contains_rune(text, 0) || !s.put_clipboard(text) {
+		return .Refused
+	}
+	return .Copied
+}
+
+@(private = "file")
+seam_value_entry :: proc(key: string, done: Value_Result_Tag, problem: Store_Problem, why: string) -> Value_Entry {
+	entry := Value_Entry{key = roc_str_from_slice(key), result = {tag = .Failed}}
+	failed := &entry.result.payload.failed
+	switch problem {
+	case .None:
+		entry.result.tag = done
+	case .Bad_Key:
+		failed.tag = .BadKey
+	case .No_Store:
+		failed.tag = .NoStore
+	case .Too_Large:
+		failed.tag = .TooLarge
+	case .Write_Failed:
+		failed^ = {tag = .WriteFailed, payload = {write_failed = roc_str_from_slice(why)}}
+	}
+	return entry
+}
+
+@(private = "file")
+seam_folder_entries :: proc(answers: []Folder_Answer) -> Roc_List(Folder_Entry) {
+	entries := make([]Folder_Entry, len(answers), context.temp_allocator)
+	for answer, i in answers {
+		entry := &entries[i]
+		entry.path = roc_str_from_slice(answer.path)
+		entry.result.tag = .Failed
+		failed := &entry.result.payload.failed
+		switch answer.problem {
+		case .None:
+			if answer.look.holds == .Missing {
+				entry.result.tag = .Missing
+				continue
+			}
+			entry.result = {tag = .Found, payload = {found = {real = roc_str_from_slice(answer.look.real)}}}
+			found := &entry.result.payload.found
+			#partial switch answer.look.holds {
+			case .Nothing:
+				found.holds = .Nothing
+			case .Assets:
+				found.holds = .Assets
+			case .Files:
+				found.holds = .Files
+			}
+		case .Bad_Path:
+			failed.tag = .BadPath
+		case .Not_Supported:
+			failed.tag = .NotSupported
+		case .Unreadable:
+			failed^ = {tag = .Unreadable, payload = {unreadable = roc_str_from_slice(answer.why)}}
+		}
+	}
+	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_choices :: proc(choices: []Folder_Choice) -> Roc_List(Choice_Entry) {
+	entries := make([]Choice_Entry, len(choices), context.temp_allocator)
+	for choice, i in choices {
+		entry := &entries[i]
+		entry.tag = .Failed
+		failed := &entry.payload.failed
+		switch choice.kind {
+		case .Chosen:
+			entry^ = {tag = .Chosen, payload = {chosen = roc_str_from_slice(choice.text)}}
+		case .Cancelled:
+			entry.tag = .Cancelled
+		case .Already_Open:
+			failed.tag = .AlreadyOpen
+		case .Bad_Start:
+			failed.tag = .BadStart
+		case .Bad_Title:
+			failed.tag = .BadTitle
+		case .Not_Available:
+			failed^ = {tag = .NotAvailable, payload = {not_available = roc_str_from_slice(choice.text)}}
+		case .Not_Utf8:
+			failed.tag = .NotUtf8
+		}
+	}
+	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_make_project :: proc(s: ^Seam, make_project: ^Make_Project_Command) -> Project_Entry {
+	order := Project_Order {
+		folder = roc_str_string(&make_project.folder),
+		name   = roc_str_string(&make_project.name),
+	}
+	if make_project.engine.tag == .Local {
+		order.engine = roc_str_string(&make_project.engine.payload.local)
+	}
+	entry := Project_Entry{folder = roc_str_from_slice(order.folder), result = {tag = .Failed}}
+	failed := &entry.result.payload.failed
+	answer := project_make(s.assets_dir, order)
+	switch answer.problem {
+	case .None:
+		entry.result.tag = .Made
+	case .Bad_Folder:
+		failed.tag = .BadFolder
+	case .Bad_Name:
+		failed.tag = .BadName
+	case .No_Engine:
+		failed.tag = .NoEngine
+	case .No_Parent:
+		failed.tag = .NoParent
+	case .No_Path:
+		failed.tag = .NoPath
+	case .No_Template:
+		failed.tag = .NoTemplate
+	case .Not_Empty:
+		failed.tag = .NotEmpty
+	case .Not_Supported:
+		failed.tag = .NotSupported
+	case .Write_Failed:
+		failed^ = {tag = .WriteFailed, payload = {write_failed = {why = roc_str_from_slice(answer.why), left = {tag = .Nothing}}}}
+		if answer.left != "" {
+			failed.payload.write_failed.left = {tag = .Part, payload = {part = roc_str_from_slice(answer.left)}}
+		}
+	}
+	return entry
+}
+
+@(private = "file")
+seam_restart :: proc(s: ^Seam, words: Roc_List(Roc_Str)) -> (failure: Restart_Failure, failed: bool) {
+	args := make([]string, words.length, context.temp_allocator)
+	for &word, i in words.elements[:words.length] {
+		args[i] = roc_str_string(&word)
+	}
+	if s.restart == nil {
+		return {tag = .NotSupported}, true
+	}
+	problem, why := restart_request(s.restart, args)
+	switch problem {
+	case .None:
+		return {}, false
+	case .Bad_Args:
+		return {tag = .BadArgs}, true
+	case .Not_Supported:
+		return {tag = .NotSupported}, true
+	case .Start_Failed:
+		return {tag = .StartFailed, payload = {start_failed = roc_str_from_slice(why)}}, true
+	}
+	return {}, false
 }
 
 // A device mixes a voice as soon as it starts, so the Listener moves to the
@@ -285,7 +542,8 @@ seam_loaded :: proc(s: ^Seam, load: Finished_Load) {
 	entries := make([]Manifest_Entry, len(lines), context.temp_allocator)
 	for line, i in lines {
 		w, h := pack_line_size(s.packs, line)
-		entries[i] = {scatters = seam_chunk_scatters(s.packs, line), name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, content = {tag = .Plain}}
+		box := pack_line_bounds(s.packs, line)
+		entries[i] = {scatters = seam_chunk_scatters(s.packs, line), name = roc_str_from_slice(line.name), id = line.id, duration = pack_line_duration(s.packs, line), size = {w = w, h = h}, bounds = {min = seam_vec3(box.min), max = seam_vec3(box.max)}, content = {tag = .Plain}}
 		if prefab, is_prefab := pack_line_prefab(s.packs, line); is_prefab {
 			entries[i].content = {tag = .Prefab, payload = {prefab = seam_prefab_nodes(prefab)}}
 			if world, is_world := pack_line_world(s.packs, line); is_world {
@@ -364,7 +622,7 @@ seam_heightfield_grid :: proc(field: ^Heightfield) -> Heightfield_Grid {
 }
 
 @(private = "file")
-seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Roc_Loaded_Arg2_Content_Prefab_Properties_Value) {
+seam_prefab_property :: proc(value: Prefab_Property_Value) -> (out: Prefab_Property_Entry_Value) {
 	switch v in value {
 	case bool:
 		out = {tag = .Bool, payload = {bool = v}}
@@ -416,7 +674,7 @@ seam_prefab_kind :: proc(kind: Prefab_File_Kind) -> (out: Prefab_Kind) {
 			out.payload.collider = {tag = .Capsule, payload = {capsule = {radius = c.radius, half_height = c.half_height}}}
 		}
 	case Prefab_File_Speaker:
-		repeat: Roc_Loaded_Arg2_Content_Prefab_Kind_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
+		repeat: Prefab_Speaker_Repeat = .Loop if k.repeat == .Loop else .Once
 		out = {tag = .Speaker, payload = {speaker = {sound = roc_str_from_slice(k.sound), gain = k.gain, pitch = k.pitch, range = k.range, repeat = repeat}}}
 	case Prefab_File_Instance:
 		out = {tag = .Prefab, payload = {prefab = roc_str_from_slice(k.prefab)}}
@@ -446,7 +704,11 @@ seam_expand :: proc(s: ^Seam) {
 @(private = "file")
 seam_view :: proc(s: ^Seam) -> Scene {
 	roc_incref_box(s.model)
-	return s.calls.view(s.model)
+	scene := s.calls.view(s.model)
+	when ODIN_DEBUG {
+		reserved_ids_check(&s.reserved_logged, scene.nodes.elements[:scene.nodes.length], scene.ui.elements[:scene.ui.length])
+	}
+	return scene
 }
 
 seam_shutdown :: proc(s: ^Seam) {
@@ -455,6 +717,13 @@ seam_shutdown :: proc(s: ^Seam) {
 	}
 	roc_decref(s.curr)
 	roc_decref(s.results)
+	roc_list_decref(s.saves)
+	roc_list_decref(s.copies)
+	roc_list_decref(s.values)
+	roc_list_decref(s.restarts)
+	roc_list_decref(s.projects)
+	folder_checks_close(&s.folders)
+	folder_dialog_destroy(&s.dialog)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

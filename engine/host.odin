@@ -1,6 +1,7 @@
 package engine
 
 import "core:mem"
+import "core:strings"
 
 // What a run reads from its environment before the build.
 Host_Options :: struct {
@@ -9,6 +10,9 @@ Host_Options :: struct {
 	assets_dir:        string,
 	seed:              u64,
 	args:              []string,
+	store:             Store_Place,
+	started:           Start_Time,
+	folder:            string,
 	spans_csv:         string,
 	capture_csv:       string,
 	debug_camera:      bool,
@@ -36,18 +40,26 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	when ODIN_OS == .Freestanding {
 		s.packs.uploads.fetcher = fetcher
 	}
-	s.launch = seam_launch(&s.seam, calls, host_config(s, options))
+	s.launch = seam_launch(&s.seam, calls, host_config(s, options, nil))
 	field, rule, ok = launch_check(s.launch)
 	if !ok {
 		roc_decref(s.launch)
 		packs_destroy(&s.packs)
 		return
 	}
+	if assets := roc_str_string(&s.launch.assets); assets != "" {
+		packs_add_folder(&s.packs, assets)
+	}
+	s.store = store_open(options.store, roc_str_string(&s.launch.store), context.allocator)
+	s.seam.store, s.seam.restart = &s.store, &s.restart
+	s.seam.folders.wait = options.mode != .Real_Clock
 	when EXPECTED_BACKEND == .WGPU {
 		s.launch.window.samples = msaa_webgpu(s.launch.window.samples)
 	}
 
 	perm := s.mem.perm_allocator
+	// The options live in the temp allocator.
+	s.seam.assets_dir = strings.clone(options.assets_dir, perm)
 	capacity := s.launch.capacity
 	span_sink_init(&s.spans, options.spans_csv, options.exit_after_frames, context.allocator)
 	capture_sink_init(&s.capture, options.capture_csv, options.exit_after_frames, context.allocator)
@@ -62,8 +74,12 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	s.renderer.shaders = &s.packs.shaders
  s.renderer.packs=&s.packs
 	s.frame_render.packs = &s.packs
+	small_scenes_init(&s.small_scenes, context.allocator)
+	s.frame_render.small_scenes = &s.small_scenes
 	clock_init(&s.clock, s.launch.step_hz)
-	seam_init(&s.seam, run_command, host_config(s, options), &s.packs, &s.audio)
+	saved := store_read(&s.store, context.allocator)
+	defer store_values_destroy(saved, context.allocator)
+	seam_init(&s.seam, run_command, host_config(s, options, saved), &s.packs, &s.audio)
 	return
 }
 
@@ -98,9 +114,12 @@ host_destroy :: proc(s: ^State) {
 	audio_shutdown(&s.audio)
 	particles_destroy(&s.particles)
 	frame_render_destroy(&s.frame_render)
+	small_scenes_destroy(&s.small_scenes)
 	ui_destroy(&s.ui)
+	input_destroy(&s.input)
 	span_sink_destroy(&s.spans)
 	capture_sink_destroy(&s.capture)
+	store_close(&s.store)
 }
 
 // The audio tables need the sample rate, so audio_init runs first.
@@ -122,8 +141,9 @@ asset_tables_destroy :: proc(meshes: ^Mesh_Table, skies: ^Sky_Table, images: ^Im
 	mesh_table_destroy(meshes)
 }
 
-// launch and init get an equal Config. Each call consumes its own.
+// Each call consumes its own Config. Only init has saved values, because launch
+// names the Store.
 @(private = "file")
-host_config :: proc(s: ^State, options: Host_Options) -> Config {
-	return config_make(options.seed, s.packs.on_disk, options.args)
+host_config :: proc(s: ^State, options: Host_Options, saved: []Saved_Value) -> Config {
+	return config_make(options.seed, s.packs.on_disk, options.args, person_system(), saved, options.started, options.folder)
 }

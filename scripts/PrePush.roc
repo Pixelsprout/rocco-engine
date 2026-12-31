@@ -18,11 +18,13 @@ PrePush := [].{
 		\\
 		\\  - No CI workflow names spikes/.
 		\\  - No changed file under docs/evidence/ is over 1 MiB.
+		\\  - No Odin test but test_temp_dir calls os.make_directory_temp.
 		\\  - When an .odin file changed, odin check passes on each Odin package
 		\\    for each CI target.
 		\\  - On macOS, when the engine, the platform or an archive input changed,
 		\\    the archives build and a game links.
 		\\  - When a package or the Roc pin changed, the package tests pass.
+		\\  - When a file in basis_universal/ changed, it is equal to upstream.
 		\\  - When a .roc file or scripts/roc-lint-allow.txt changed, roc-lint passes.
 		\\
 		\\The checks read the working tree, not the pushed commits. Skip them once
@@ -74,7 +76,7 @@ PrePush := [].{
 
 Push : { tip : Str, start : [ForkPoint, OldTip(Str)] }
 
-Check : [CheckOdin, LintRoc, LinkGame([RebuildArchives, KeepArchives]), TestPackages]
+Check : [CheckBasisu, CheckOdin, LintRoc, LinkGame([RebuildArchives, KeepArchives]), TestPackages]
 
 Command : { program : Str, args : List(Str) }
 
@@ -83,9 +85,9 @@ zero_sha = "0000000000000000000000000000000000000000"
 evidence_limit : U64
 evidence_limit = 1048576
 
-archive_inputs = ["sokol-odin", "miniaudio", "scripts/macos/", "scripts/miniaudio/"]
+archive_inputs = ["sokol-odin", "miniaudio", "basis_universal", "scripts/macos/", "scripts/miniaudio/", "scripts/basisu/"]
 
-link_inputs = List.join([archive_inputs, ["engine/", "platform/", "glue", "clay", "scripts/build.roc"]])
+link_inputs = List.join([archive_inputs, ["engine/", "platform/", "glue", "clay", "scripts/build.roc", "scripts/HostStamp.roc"]])
 
 ci_targets = ["darwin_arm64", "linux_amd64", "windows_amd64"]
 
@@ -97,6 +99,7 @@ check! = |options| {
 	changed = changed_files!(options.changes)?
 	check_spikes!()?
 	check_evidence!(changed)?
+	check_test_folders!()?
 	os = match System.target!().os() {
 		MacOS(_) => MacOS
 		Linux(_) | Windows(_) => Other
@@ -112,6 +115,7 @@ check! = |options| {
 				if archives == RebuildArchives {
 					run_command!({ program: "sh", args: ["scripts/macos/build-sokol.sh"] })?
 					run_command!({ program: "sh", args: ["scripts/macos/build-miniaudio.sh"] })?
+					run_command!({ program: "sh", args: ["scripts/macos/build-basisu.sh"] })?
 				}
 				run_command!({ program: "roc", args: ["scripts/build.roc", "host"] })?
 				run_command!({ program: "roc", args: ["scripts/build.roc", "inputs"] })?
@@ -121,6 +125,7 @@ check! = |options| {
 					Err(other) => return Err(other)
 				}
 			}
+			CheckBasisu => run_command!({ program: "roc", args: ["scripts/tools.roc", "basisu-check"] })?
 			LintRoc => run_command!({ program: "roc", args: ["scripts/tools.roc", "roc-lint"] })?
 			TestPackages => run_command!({ program: "roc", args: ["scripts/tools.roc", "test", "--packages"] })?
 		}
@@ -224,10 +229,42 @@ check_evidence! = |changed| {
 	}
 }
 
+test_folder_helper = "engine/mesh_load_test.odin"
+
+# Every Odin test starts with the same random seed, so two tests that run at
+# once can get one name. Windows then refuses the second folder.
+check_test_folders! : () => Try({}, _)
+check_test_folders! = || {
+	var $found = []
+	for file in lines_of(read_git!(["ls-files", "*_test.odin"])?) {
+		path = Path.utf8(file)
+		if path.is_file!() ?? False {
+			$found = List.join([$found, shared_folder_lines({ file, text: path.read_utf8!()? })])
+		}
+	}
+	if $found.is_empty() {
+		Ok({})
+	} else {
+		for line in $found {
+			Stderr.line!(line)?
+		}
+		Err(Refused(["a test calls os.make_directory_temp. Use test_temp_dir from ${test_folder_helper}, which gives each test its own folder."]))
+	}
+}
+
+# The helper's file has the one call that is right.
+shared_folder_lines : { file : Str, text : Str } -> List(Str)
+shared_folder_lines = |{ file, text }| {
+	calls = Text.lines(text).map_with_index(|line, index| { line, number: index + 1 }).keep_if(|{ line, .. }| line.contains("make_directory_temp("))
+	extra = if (file == test_folder_helper) calls.drop_first(1) else calls
+	extra.map(|{ line, number }| "${file}:${number.to_str()}:${line}")
+}
+
 checks_for : { changed : List(Str), os : [MacOS, Other] } -> List(Check)
 checks_for = |{ changed, os }| {
 	touches = |covers| changed.any(covers)
 	starts_with_any = |prefixes| |file| prefixes.any(|prefix| file.starts_with(prefix))
+	basisu = if (touches(|file| file.starts_with("basis_universal/"))) [CheckBasisu] else []
 	odin = if (touches(|file| file.ends_with(".odin"))) [CheckOdin] else []
 	roc_lint = if (touches(|file| file.ends_with(".roc") or file == "scripts/roc-lint-allow.txt")) [LintRoc] else []
 	# Games link against the committed macOS sysroot, which lacks some libc
@@ -244,7 +281,7 @@ checks_for = |{ changed, os }| {
 	package_changed = touches(starts_with_any(["packages/", "editor/"]))
 	input_changed = touches(|file| file == "scripts/linux/Dockerfile" or file == "engine/text_corpus_test.odin")
 	package_tests = if (package_changed or input_changed) [TestPackages] else []
-	List.join([odin, roc_lint, link, package_tests])
+	List.join([basisu, odin, roc_lint, link, package_tests])
 }
 
 odin_checks : List(Str) -> List(Command)
@@ -363,6 +400,13 @@ expect {
 	spike_lines({ file: ".github/workflows/ci.yml", text }) == [".github/workflows/ci.yml:2:  run: roc spikes/canopy/main.roc", ".github/workflows/ci.yml:4:  # spikes/ never run here"]
 }
 
+## A test may not make its own temporary folder. The helper has one call.
+expect {
+	call = "	dir, err := os.make_directory_temp(\"\", pattern, context.temp_allocator)"
+	lines = |file, text| shared_folder_lines({ file, text })
+	(lines("engine/a_test.odin", "x\n${call}"), lines(test_folder_helper, call), lines(test_folder_helper, "${call}\n${call}").len()) == (["engine/a_test.odin:2:${call}"], [], 1)
+}
+
 ## Each check runs only when a file it covers changed.
 expect {
 	on_mac = |changed| Str.inspect(checks_for({ changed, os: MacOS }))
@@ -371,7 +415,10 @@ expect {
 		\\platform roc: ${on_mac(["platform/main.roc"])}
 		\\submodule: ${on_mac(["sokol-odin"])}
 		\\build script: ${on_mac(["scripts/build.roc"])}
+		\\host stamp: ${on_mac(["scripts/HostStamp.roc"])}
 		\\miniaudio script: ${on_mac(["scripts/miniaudio/miniaudio.c"])}
+		\\bc7 script: ${on_mac(["scripts/basisu/rocco_bc7.cpp"])}
+		\\bc7 library: ${on_mac(["basis_universal/transcoder/basisu_transcoder.cpp"])}
 		\\package: ${on_mac(["packages/ui/main.roc"])}
 		\\editor: ${on_mac(["editor/Shell.roc"])}
 		\\text corpus: ${on_mac(["engine/text_corpus_test.odin"])}
@@ -384,7 +431,10 @@ expect {
 		\\platform roc: [LintRoc, LinkGame(KeepArchives)]
 		\\submodule: [LinkGame(RebuildArchives)]
 		\\build script: [LintRoc, LinkGame(KeepArchives)]
+		\\host stamp: [LintRoc, LinkGame(KeepArchives)]
 		\\miniaudio script: [LinkGame(RebuildArchives)]
+		\\bc7 script: [LinkGame(RebuildArchives)]
+		\\bc7 library: [CheckBasisu, LinkGame(RebuildArchives)]
 		\\package: [LintRoc, TestPackages]
 		\\editor: [LintRoc, TestPackages]
 		\\text corpus: [CheckOdin, LinkGame(KeepArchives), TestPackages]

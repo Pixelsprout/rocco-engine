@@ -47,7 +47,8 @@ Driver := [].{
 	## The Input for count steps. An empty field is left out of the request.
 	## Each gamepad and the pointer are objects as guide/bridge.md gives
 	## them. With no gamepads, no pad is connected. OutsideWindow sends no
-	## pointer, so the pointer is outside the window.
+	## pointer, so the pointer is outside the window. The first step gets the
+	## text, the paste and the choice, which answers a ChooseFolder of the game.
 	Step := {
 		count : U64 ?? 1,
 		held : List(Str) ?? [],
@@ -55,6 +56,9 @@ Driver := [].{
 		mouse : [Still, Moved({ dx : F64, dy : F64 })] ?? Still,
 		gamepads : List(JsonValue) ?? [],
 		pointer : [OutsideWindow, Pointer(JsonValue)] ?? OutsideWindow,
+		text : Str ?? "",
+		paste : [NoPaste, Paste(Str)] ?? NoPaste,
+		choice : [NoChoice, Chosen(Str), Cancelled, NotAvailable(Str), NotUtf8] ?? NoChoice,
 	}.{
 		is_eq : _
 	}
@@ -70,6 +74,7 @@ Driver := [].{
 		Stats,
 		Tell({ port : Str, message : Str }),
 		Screenshot(Str),
+		Close,
 		Quit,
 		Inject(List(JsonValue)),
 	]
@@ -148,12 +153,25 @@ Driver := [].{
 							Pointer(pointer) => [member("pointer", pointer)]
 							OutsideWindow => []
 						},
+						if (step.text == "") [] else [member("text", JsonValue.String(step.text))],
+						match step.paste {
+							Paste(text) => [member("paste", JsonValue.String(text))]
+							NoPaste => []
+						},
+						match step.choice {
+							Chosen(path) => [member("choice", JsonValue.Object([member("Chosen", JsonValue.String(path))]))]
+							Cancelled => [member("choice", JsonValue.String("Cancelled"))]
+							NotAvailable(why) => [member("choice", JsonValue.Object([member("NotAvailable", JsonValue.String(why))]))]
+							NotUtf8 => [member("choice", JsonValue.String("NotUtf8"))]
+							NoChoice => []
+						},
 					])
 
 				Scene => [member("op", JsonValue.String("scene"))]
 				Stats => [member("op", JsonValue.String("stats"))]
 				Tell({ port, message }) => [member("op", JsonValue.String("tell")), member("port", JsonValue.String(port)), member("msg", JsonValue.String(message))]
 				Screenshot(path) => [member("op", JsonValue.String("screenshot")), member("path", JsonValue.String(path))]
+				Close => [member("op", JsonValue.String("close"))]
 				Quit => [member("op", JsonValue.String("quit"))]
 				Inject(events) => [member("op", JsonValue.String("inject")), member("events", JsonValue.Array(events))]
 			},
@@ -356,6 +374,7 @@ expect {
 		Scene,
 		Screenshot("/tmp/out.png"),
 		Tell({ port: "town", message: "hi" }),
+		Close,
 		Quit,
 	]
 	expected = [
@@ -364,6 +383,7 @@ expect {
 		"{\"op\":\"scene\"}",
 		"{\"op\":\"screenshot\",\"path\":\"/tmp/out.png\"}",
 		"{\"op\":\"tell\",\"port\":\"town\",\"msg\":\"hi\"}",
+		"{\"op\":\"close\"}",
 		"{\"op\":\"quit\"}",
 	]
 	ops.map(request_text) == expected
@@ -378,6 +398,17 @@ expect {
 	pointer = JsonValue.parse("{\"x\":5,\"y\":6,\"tap\":[\"Left\"]}") ?? JsonValue.Null
 	actual = [request_text(Step({ gamepads: [pad] })), request_text(Step({ pointer: Pointer(pointer) }))]
 	actual == ["{\"op\":\"step\",\"n\":1,\"gamepads\":[{\"slot\":1,\"held\":[\"South\"],\"left_stick\":[0,1]}]}", "{\"op\":\"step\",\"n\":1,\"pointer\":{\"x\":5,\"y\":6,\"tap\":[\"Left\"]}}"]
+}
+
+## An empty text is left out, and an empty paste is not the same as no paste.
+expect request_text(Step({ text: "hi", paste: Paste("") })) == "{\"op\":\"step\",\"n\":1,\"text\":\"hi\",\"paste\":\"\"}"
+
+## The choice is the JSON of the answer that the game gets.
+expect {
+	steps : List(Driver.Op)
+	steps = [Step({ choice: Chosen("/a b") }), Step({ choice: Cancelled }), Step({ choice: NotAvailable("no portal") }), Step({ choice: NotUtf8 })]
+	want = ["{\"Chosen\":\"/a b\"}", "\"Cancelled\"", "{\"NotAvailable\":\"no portal\"}", "\"NotUtf8\""].map(|choice| "{\"op\":\"step\",\"n\":1,\"choice\":${choice}}")
+	steps.map(request_text) == want
 }
 
 ## hello sends devices only when they are on.

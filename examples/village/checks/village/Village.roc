@@ -21,15 +21,22 @@ Village := [].{
 
 	## How a check starts the game. The log takes the game's standard output
 	## and standard error. The run_prefix words go before the game, as
-	## RUN_PREFIX gives them.
+	## RUN_PREFIX gives them. program is the village, or the Editor.
 	Launch := {
 		log : Path,
+		program : [Game, Editor] ?? Game,
 		exit_after_frames : U64,
 		seed : U64 ?? 0,
 		arguments : List(Str) ?? [],
 		env : List({ name : Str, value : Str }) ?? [],
 		run_prefix : List(Str) ?? [],
 	}
+
+	## A place, a direction or a scale in the village.
+	Vec : { x : F64, y : F64, z : F64 }
+
+	## A turn in the village.
+	Quat : { x : F64, y : F64, z : F64, w : F64 }
 
 	## A size in pixels.
 	Size : { width : I64, height : I64 }
@@ -39,14 +46,7 @@ Village := [].{
 
 	## The game's binary for this OS, in examples/village.
 	binary! : () => Try(Path, [NotRepositoryRoot(Str)])
-	binary! = || {
-		suffix = match System.target!().os() {
-			MacOS(_) => ".bin"
-			Linux(_) => "_linux.bin"
-			Windows(_) => ".exe"
-		}
-		Ok(game_dir!()?.join("village${suffix}"))
-	}
+	binary! = || Ok(program!(Game)?.binary)
 
 	## An absolute folder for a check's output. It makes the folder.
 	out_dir! : Str => Try(Path, _)
@@ -69,8 +69,7 @@ Village := [].{
 	## exits.
 	launch! : Launch => Try(Game, _)
 	launch! = |launch| {
-		dir = game_dir!()?
-		binary = Village.binary!()?
+		{ dir, binary } = program!(launch.program)?
 		port = free_port!()?
 		command = match launch.run_prefix {
 			[] => Cmd.new(binary.to_os_str()).args(launch.arguments.map(OsStr.from_str))
@@ -190,6 +189,26 @@ Village := [].{
 		Ok({ physical, logical })
 	}
 
+	## A folder with the village's assets, for a check that edits them. The Prefab
+	## files are copies. The other folders are links, since they take 700 MB
+	## and nothing writes them.
+	copy_assets! : Path, Path => Try(Path, _)
+	copy_assets! = |from, project| {
+		if project.exists!()? {
+			project.delete_all!()?
+		}
+		assets = project.join("assets")
+		assets.create_all!()?
+		for entry in from.list!()? {
+			name = entry.filename()?.display()
+			if entry.is_dir!()? and name != "prefabs" {
+				entry.symlink!(assets.join(name), Directory)?
+			}
+		}
+		from.join("prefabs").copy_dir!(assets.join("prefabs"))?
+		Ok(assets)
+	}
+
 	## The top-level Nodes of a scene.
 	nodes : JsonValue -> List(JsonValue)
 	nodes = |scene| scene.get("nodes").map_ok(|list| list.items() ?? []) ?? []
@@ -225,6 +244,11 @@ Village := [].{
 			},
 		)
 
+	## The source placements that the game draws itself. Five Prefab Nodes hold
+	## the other 217 and the six Colliders.
+	source_placements : U64
+	source_placements = 1219
+
 	## The game's own source Draws (canopy, plants and lit windows) have ids
 	## from 100 below 100000. The other source placements are in Prefabs.
 	is_source : JsonValue -> Bool
@@ -236,6 +260,16 @@ Village := [].{
 	## A generated field Draw has an id of 100000 or more.
 	is_field : JsonValue -> Bool
 	is_field = |draw| Village.int_at(draw, "id") ?? -1 >= 100_000
+
+	## The Group ids of the four houses. The game makes each from the id of the
+	## house's node in village.json, and a test in the game's main.roc pins them.
+	houses : { a : I64, b : I64, c : I64, d : I64 }
+	houses = { a: 3248842207799745014, b: 1010077498104054085, c: 2272982806698586981, d: 6645630663350971285 }
+
+	## The ids of the root Groups in order: the houses, the source Draws outside
+	## them, and the field.
+	root_groups : List(I64)
+	root_groups = [Village.houses.a, Village.houses.b, Village.houses.c, Village.houses.d, 1, 2]
 
 	## The top-level Group with this id.
 	group : JsonValue, I64 -> Try(JsonValue, [NoGroup(I64)])
@@ -256,6 +290,20 @@ Village := [].{
 	number_at = |value, key| match value.get(key).map_ok(JsonValue.number) {
 		Ok(Ok(number)) => Ok(number)
 		_ => Err(NotNumber(key))
+	}
+
+	## The place, direction or scale at key.
+	vec_at : JsonValue, Str -> Try(Vec, _)
+	vec_at = |value, key| {
+		json = value.get(key)?
+		Ok({ x: number_at(json, "x")?, y: number_at(json, "y")?, z: number_at(json, "z")? })
+	}
+
+	## The turn at key.
+	quat_at : JsonValue, Str -> Try(Quat, _)
+	quat_at = |value, key| {
+		json = value.get(key)?
+		Ok({ x: number_at(json, "x")?, y: number_at(json, "y")?, z: number_at(json, "z")?, w: number_at(json, "w")? })
 	}
 
 	## Fails the check with the message unless the condition holds.
@@ -317,12 +365,21 @@ has_first_count = |lower|
 		},
 	)
 
-game_dir! : () => Try(Path, [NotRepositoryRoot(Str)])
-game_dir! = || {
+program! : [Game, Editor] => Try({ dir : Path, binary : Path }, [NotRepositoryRoot(Str)])
+program! = |program| {
+	(folder, name) = match program {
+		Game => ("examples/village", "village")
+		Editor => ("editor/app", "editor")
+	}
+	suffix = match System.target!().os() {
+		MacOS(_) => ".bin"
+		Linux(_) => "_linux.bin"
+		Windows(_) => ".exe"
+	}
 	cwd = Env.cwd!() ? |_| NotRepositoryRoot("the working directory is unavailable")
-	dir = cwd.join("examples").join("village")
+	dir = cwd.join(folder)
 	if dir.join("main.roc").is_file!() ?? Bool.False {
-		Ok(dir)
+		Ok({ dir, binary: dir.join("${name}${suffix}") })
 	} else {
 		Err(NotRepositoryRoot("run the check from the repository root"))
 	}

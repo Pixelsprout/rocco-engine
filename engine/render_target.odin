@@ -72,16 +72,7 @@ render_target_init :: proc(t: ^Render_Target, samples: i32) {
 	t.post_action = {colors = {0 = {load_action = .DONTCARE}}}
 	t.copy_action = {colors = {0 = {load_action = .DONTCARE}}, depth = {load_action = .DONTCARE}, stencil = {load_action = .DONTCARE}}
 	bloom_chain_init(&t.bloom)
-	t.tone_map = sg.make_pipeline(
-		{
-			shader = sg.make_shader(tone_map_shader_desc(sg.query_backend())),
-			sample_count = samples,
-			colors = {0 = {pixel_format = TARGET_COLOR_FORMAT}},
-			depth = {pixel_format = .NONE},
-			cull_mode = .NONE,
-			label = "tone-map",
-		},
-	)
+	t.tone_map = tone_map_pipeline_make(samples)
 	t.composite = sg.make_pipeline({shader = sg.make_shader(blit_shader_desc(sg.query_backend())), sample_count = samples, colors = {0 = {pixel_format = TARGET_COLOR_FORMAT}}, depth = {pixel_format = .NONE}, cull_mode = .NONE})
 	// The swapchain has one sample. Its formats are the pipeline defaults.
 	t.blit = sg.make_pipeline(
@@ -91,6 +82,19 @@ render_target_init :: proc(t: ^Render_Target, samples: i32) {
 			depth = {compare = .ALWAYS},
 			cull_mode = .NONE,
 			label = "blit",
+		},
+	)
+}
+
+tone_map_pipeline_make :: proc(samples: i32) -> sg.Pipeline {
+	return sg.make_pipeline(
+		{
+			shader = sg.make_shader(tone_map_shader_desc(sg.query_backend())),
+			sample_count = samples,
+			colors = {0 = {pixel_format = TARGET_COLOR_FORMAT}},
+			depth = {pixel_format = .NONE},
+			cull_mode = .NONE,
+			label = "tone-map",
 		},
 	)
 }
@@ -260,9 +264,13 @@ render_target_bloom :: proc(t: ^Render_Target, step: Bloom_Step) {
 // Covers every pixel of the Post pass, so it must draw before the UI. With
 // no bloom mip it binds the black image, which a bloom_strength of 0 never reads.
 render_target_tone_map :: proc(t: ^Render_Target, params: Tone_Map_Params) {
-	sg.apply_pipeline(t.tone_map)
+	tone_map_draw(t, t.tone_map, t.hdr_read if t.hdr_read.id != 0 else t.hdr.texture, params)
+}
+
+tone_map_draw :: proc(t: ^Render_Target, pipeline: sg.Pipeline, hdr: sg.View, params: Tone_Map_Params) {
+	sg.apply_pipeline(pipeline)
 	bloom := t.bloom.mips[0].texture if t.bloom.count > 0 else t.bloom.black.texture
-	sg.apply_bindings({views = {VIEW_hdr_tex = t.hdr_read if t.hdr_read.id != 0 else t.hdr.texture, VIEW_bloom_tex = bloom}, samplers = {SMP_hdr_smp = t.sampler, SMP_bloom_smp = t.bloom.sampler}})
+	sg.apply_bindings({views = {VIEW_hdr_tex = hdr, VIEW_bloom_tex = bloom}, samplers = {SMP_hdr_smp = t.sampler, SMP_bloom_smp = t.bloom.sampler}})
 	p := params
 	sg.apply_uniforms(UB_tone_map_params, {ptr = &p, size = size_of(Tone_Map_Params)})
 	sg.draw(0, 3, 1)

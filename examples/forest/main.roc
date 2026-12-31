@@ -17,6 +17,7 @@ import pf.Input
 import pf.Key
 import pf.Launch
 import pf.Light
+import pf.ManifestEntry
 import pf.Prefab
 import pf.QueryResults
 import pf.Scatter
@@ -180,7 +181,7 @@ view = |model| {
 fixture : List(Vocabulary.ScatterPoint) -> Model
 fixture = |points| {
 	grid = { size: 128.0, squares: [{ column: -1, row: 0, tile: Tile }, { column: -1, row: -1, tile: Tile }] }
-	world = [{ name: world_name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: World({ nodes: [], grid }) }]
+	world = [{ ..ManifestEntry.empty, name: world_name, id: 1, content: World({ nodes: [], grid }) }]
 	start = loaded(loaded(init(Config.empty).model, "world", world), "base", [])
 	[0, -1].fold(
 		start,
@@ -188,7 +189,7 @@ fixture = |points| {
 			pack = Streaming.chunk_name({ world: world_name, column: -1, row })
 			field = { columns: 2, rows: 2, cell: 128.0, scale: 1.0, origin: { x: -128.0, y: 12.0, z: row.to_f32() * 128.0 }, values: [0, 0, 0, 0] }
 			scatters = if (row == 0) [{ scatter: "scatter/forest", meshes: [{ mesh: "lod/trees/ash", points }] }] else []
-			manifest = [{ name: pack, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters, content: Heightfield(field) }]
+			manifest = [{ ..ManifestEntry.empty, name: pack, id: 1, scatters, content: Heightfield(field) }]
 			loaded(model, pack, manifest)
 		},
 	)

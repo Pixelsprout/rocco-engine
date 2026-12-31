@@ -1,3 +1,4 @@
+import ManifestEntry
 import Vocabulary exposing [Manifest, PrefabKind, PrefabNode, Property, Quat, Vec3, WorldGrid]
 
 ## Reads the Prefabs that a Pack loads.
@@ -259,6 +260,42 @@ expect {
 	Prefab.world(cycle, { name: "prefab/a", at: placement }).map(|each| each.path) == [[1], [1, 2]] and Prefab.world(cycle, { name: "prefab/self", at: placement }).map(|each| each.path) == [[3]]
 }
 
+## `world` composes three levels, and each Path runs through all of them.
+## prefab/top scales by 2 and prefab/middle turns a quarter about +y, which
+## puts the leaf's +x on -z.
+expect {
+	levels = [
+		fake_entry("prefab/top", [fake_node({ path: [1], kind: Prefab("prefab/middle"), pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: { x: 2.0, y: 2.0, z: 2.0 } })]),
+		fake_entry("prefab/middle", [fake_node({ path: [2], kind: Prefab("prefab/leaf"), pos: { x: 0.0, y: 3.0, z: 0.0 }, rot: quarter_y, scale: unit })]),
+		fake_entry("prefab/leaf", [fake_node({ path: [3], kind: Marker, pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: unit })]),
+	]
+	placed = Prefab.world(levels, { name: "prefab/top", at: Prefab.identity })
+	double = { x: 2.0, y: 2.0, z: 2.0 }
+	expected = [
+		{ pos: { x: 1.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: double },
+		{ pos: { x: 1.0, y: 6.0, z: 0.0 }, rot: quarter_y, scale: double },
+		{ pos: { x: 1.0, y: 6.0, z: -2.0 }, rot: quarter_y, scale: double },
+	]
+	placed.map(|each| each.path) == [[1], [1, 2], [1, 2, 3]] and placed.map2(expected, is_near) == [True, True, True]
+}
+
+## A walk that enters a cycle from outside it stops at the first repeat, and
+## the nodes after the cycle still come.
+expect {
+	entered = [
+		fake_entry(
+			"prefab/entry",
+			[
+				fake_node({ path: [1], kind: Prefab("prefab/a"), pos: origin, rot: no_turn, scale: unit }),
+				fake_node({ path: [2], kind: Marker, pos: origin, rot: no_turn, scale: unit }),
+			],
+		),
+		fake_entry("prefab/a", [fake_node({ path: [3], kind: Prefab("prefab/b"), pos: origin, rot: no_turn, scale: unit })]),
+		fake_entry("prefab/b", [fake_node({ path: [4], kind: Prefab("prefab/a"), pos: origin, rot: no_turn, scale: unit })]),
+	]
+	Prefab.world(entered, { name: "prefab/entry", at: placement }).map(|each| each.path) == [[1], [1, 3], [1, 3, 4], [2]]
+}
+
 ## The same Prefab placed twice side by side is not a cycle.
 expect {
 	twice = [
@@ -308,8 +345,8 @@ placement = { pos: { x: 10.0, y: 0.0, z: 0.0 }, rot: no_turn, scale: { x: 1.0, y
 fake_node : { path : List(U64), kind : PrefabKind, pos : Vec3, rot : Quat, scale : Vec3 } -> PrefabNode
 fake_node = |{ path, kind, pos, rot, scale }| { path, name: "", tags: [], properties: [], pos, rot, scale, kind }
 
-fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
-fake_entry = |name, prefab_nodes| { name, id: 1, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Prefab(prefab_nodes) }
+fake_entry : Str, List(PrefabNode) -> { name : Str, id : U32, duration : F32, size : { w : U32, h : U32 }, bounds : { min : Vec3, max : Vec3 }, clips : List({ name : Str, id : U32, duration : F32 }), scatters : List(Vocabulary.ChunkScatter), content : [Plain, Prefab(List(PrefabNode)), World({ nodes : List(PrefabNode), grid : WorldGrid }), Heightfield(Vocabulary.Heightfield)] }
+fake_entry = |name, prefab_nodes| { ..ManifestEntry.empty, name, id: 1, content: Prefab(prefab_nodes) }
 
 # Two levels: prefab/outer places prefab/inner with a quarter turn about +y,
 # and prefab/inner turns its Draw a quarter about +x. The expected numbers
@@ -332,7 +369,7 @@ yard = [
 		],
 	),
 	inner,
-	{ name: "mesh/box", id: 9, duration: 0.0, size: { w: 0, h: 0 }, clips: [], scatters: [], content: Plain },
+	{ ..ManifestEntry.empty, name: "mesh/box", id: 9 },
 ]
 
 is_near : Prefab.Placed, { pos : Vec3, rot : Quat, scale : Vec3 } -> Bool

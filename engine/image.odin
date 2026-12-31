@@ -7,6 +7,13 @@ import "core:mem"
 // sokol takes at most 16 mip levels, and a 32768 texel side needs all 16.
 IMAGE_MAX_SIDE :: 1 << 15
 
+// A bucket must be narrower than 1 / (255 * 12.92), the smallest range of
+// linear values that one sRGB byte covers. Then a bucket holds at most two bytes.
+SRGB_BUCKETS :: 4096
+
+// One block holds 4 x 4 texels.
+BC7_BLOCK_BYTES :: 16
+
 Texture_Sampler :: struct {
 	min_filter:    sg.Filter,
 	mag_filter:    sg.Filter,
@@ -16,16 +23,23 @@ Texture_Sampler :: struct {
 	mipmaps:       bool,
 }
 
+Texture_Format :: enum u8 {
+	Rgba8,
+	Bc7,
+}
+
+// pixels holds texels or BC7 blocks, by the format of the texture.
 Image_Level :: struct {
 	width, height: int,
 	pixels:        []byte,
 }
 
-// RGBA8, level 0 first. Every level's pixels sit in one allocation. Base
+// Level 0 first. Every level's pixels sit in one allocation. Base
 // colour is sRGB; a data texture such as metallic-roughness is linear. The
 // texture cache shares one GPU image among the textures with one key.
 Texture :: struct {
 	key:     Texture_Key,
+	format:  Texture_Format,
 	levels:  []Image_Level,
 	pixels:  []byte,
 	sampler: Texture_Sampler,
@@ -34,6 +48,15 @@ Texture :: struct {
 	// The encoded PNG of a texture that waits for its decode job. It has no
 	// levels until the decode.
 	png:     []byte,
+}
+
+// Both directions of the sRGB curve, with no power function for each texel.
+Srgb_Tables :: struct {
+	to_linear: [256]f32,
+	// The smallest linear value that rounds to each byte. No value reaches the last one.
+	starts:    [257]f32,
+	// The byte at the low end of each bucket.
+	buckets:   [SRGB_BUCKETS + 1]byte,
 }
 
 // Gives each fully transparent pixel the average colour of the nearest
@@ -111,15 +134,43 @@ texture_upload :: proc(tex: Texture) -> Mesh_Texture {
 
 texture_image_desc :: proc(tex: Texture) -> sg.Image_Desc {
 	label: cstring = "mesh-base-colour" if tex.srgb else "mesh-linear"
+	format: sg.Pixel_Format
+	switch tex.format {
+	case .Rgba8:
+		format = .SRGB8A8 if tex.srgb else .RGBA8
+	case .Bc7:
+		format = .BC7_SRGBA if tex.srgb else .BC7_RGBA
+	}
 	desc := sg.Image_Desc {
 		width        = i32(tex.levels[0].width),
 		height       = i32(tex.levels[0].height),
 		num_mipmaps  = i32(len(tex.levels)),
-		pixel_format = .SRGB8A8 if tex.srgb else .RGBA8,
+		pixel_format = format,
 		label        = label,
 	}
 	desc.data = image_levels_data(tex.levels)
 	return desc
+}
+
+image_level_size :: proc(format: Texture_Format, width, height: int) -> int {
+	switch format {
+	case .Rgba8:
+		return width * height * 4
+	case .Bc7:
+		return (width + 3) / 4 * ((height + 3) / 4) * BC7_BLOCK_BYTES
+	}
+	return 0
+}
+
+// A nearest filter is often pixel art, which BC7 can smear. D3D11 refuses a
+// block format whose level 0 is not whole blocks.
+texture_converts :: proc(width, height: int, sampler: Texture_Sampler, gpu_bc7: bool) -> bool {
+	return gpu_bc7 && !texture_nearest(sampler) && width % 4 == 0 && height % 4 == 0
+}
+
+// The filter between mips does not count: it does not show the texels as squares.
+texture_nearest :: proc(s: Texture_Sampler) -> bool {
+	return s.min_filter == .NEAREST || s.mag_filter == .NEAREST
 }
 
 // sokol takes every mip level as one packed range, so each level must
@@ -133,12 +184,14 @@ image_levels_data :: proc(levels: []Image_Level) -> sg.Range {
 	return {ptr = raw_data(levels[0].pixels), size = uint(size)}
 }
 
-// Copies rgba into level 0. Each further level averages 2 x 2 texels of the
-// one before, down to 1 x 1. An sRGB texture averages its colour in linear
-// light. An odd side drops its last texel.
-texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler, srgb: bool, allocator: mem.Allocator, alpha_cutoff: f32 = 0) -> Texture {
+// Copies rgba into level 0. Each further level averages 2 x 2 texels of the one
+// before, down to 1 x 1. An sRGB texture averages its colour in linear light. An
+// odd side drops its last texel.
+// With borrow, level 0 is rgba itself, so the texture can convert but not upload.
+texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler, srgb: bool, allocator: mem.Allocator, alpha_cutoff: f32 = 0, borrow := false) -> Texture {
 	count := 1
-	total := width * height * 4
+	base := width * height * 4
+	total := 0 if borrow else base
 	if sampler.mipmaps {
 		w, h := width, height
 		for w > 1 || h > 1 {
@@ -155,35 +208,46 @@ texture_build :: proc(width, height: int, rgba: []byte, sampler: Texture_Sampler
 		srgb    = srgb,
 		alpha_cutoff = alpha_cutoff if count > 1 && alpha_cutoff > 0 && alpha_cutoff <= 1 else 0,
 	}
-	copy(tex.pixels, rgba[:width * height * 4])
-	tex.levels[0] = {width = width, height = height, pixels = tex.pixels[:width * height * 4]}
-
-	to_linear: [256]f32
-	for &v, i in to_linear {
-		v = srgb_to_linear(f32(i) / 255) if srgb else f32(i) / 255
+	offset := 0
+	tex.levels[0] = {width = width, height = height, pixels = rgba[:base]}
+	if !borrow {
+		copy(tex.pixels, rgba[:base])
+		tex.levels[0].pixels = tex.pixels[:base]
+		offset = base
 	}
-	offset := width * height * 4
+
+	tables: Srgb_Tables
+	if srgb && count > 1 {
+		srgb_tables_init(&tables)
+	}
 	for i in 1 ..< count {
 		src := tex.levels[i - 1]
 		w, h := max(src.width / 2, 1), max(src.height / 2, 1)
 		dst := Image_Level{width = w, height = h, pixels = tex.pixels[offset:][:w * h * 4]}
 		offset += w * h * 4
-		for y in 0 ..< h {
+		stride := src.width * 4
+		// A side of 1 texel has no second texel, so it reads the first one twice.
+		right := 4 if src.width > 1 else 0
+		below := stride if src.height > 1 else 0
+		assert(len(src.pixels) == src.height * stride)
+		#no_bounds_check for y in 0 ..< h {
+			upper := raw_data(src.pixels[2 * y * stride:])
+			lower := upper[below:]
+			out := raw_data(dst.pixels[y * w * 4:])
 			for x in 0 ..< w {
-				x0, y0 := min(2 * x, src.width - 1), min(2 * y, src.height - 1)
-				x1, y1 := min(2 * x + 1, src.width - 1), min(2 * y + 1, src.height - 1)
-				corners := [4]int{y0 * src.width + x0, y0 * src.width + x1, y1 * src.width + x0, y1 * src.width + x1}
-				sum: [4]f32
-				for c in corners {
-					p := src.pixels[c * 4:]
-					sum += {to_linear[p[0]], to_linear[p[1]], to_linear[p[2]], f32(p[3]) / 255}
+				a, b, c, d := upper[x * 8:], upper[x * 8 + right:], lower[x * 8:], lower[x * 8 + right:]
+				texel := out[x * 4:]
+				if srgb {
+					for k in 0 ..< 3 {
+						sum := tables.to_linear[a[k]] + tables.to_linear[b[k]] + tables.to_linear[c[k]] + tables.to_linear[d[k]]
+						texel[k] = srgb8_from_linear(&tables, sum / 4)
+					}
+				} else {
+					for k in 0 ..< 3 {
+						texel[k] = byte((int(a[k]) + int(b[k]) + int(c[k]) + int(d[k]) + 2) / 4)
+					}
 				}
-				avg := sum / 4
-				out := dst.pixels[(y * w + x) * 4:]
-				for k in 0 ..< 3 {
-					out[k] = unorm8(linear_to_srgb(avg[k]) if srgb else avg[k])
-				}
-				out[3] = unorm8(avg[3])
+				texel[3] = byte((int(a[3]) + int(b[3]) + int(c[3]) + int(d[3]) + 2) / 4)
 			}
 		}
 		tex.levels[i] = dst
@@ -222,12 +286,27 @@ srgb_to_linear :: proc(c: f32) -> f32 {
 	return c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
 }
 
-linear_to_srgb :: proc(c: f32) -> f32 {
-	return c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1 / 2.4) - 0.055
+srgb_tables_init :: proc(t: ^Srgb_Tables) {
+	for &v, i in t.to_linear {
+		v = srgb_to_linear(f32(i) / 255)
+	}
+	for i in 1 ..< 256 {
+		t.starts[i] = srgb_to_linear((f32(i) - 0.5) / 255)
+	}
+	t.starts[256] = math.INF_F32
+	value := 0
+	for &v, i in t.buckets {
+		for t.starts[value + 1] <= f32(i) / SRGB_BUCKETS {
+			value += 1
+		}
+		v = byte(value)
+	}
 }
 
-unorm8 :: proc(c: f32) -> byte {
-	return byte(math.round(clamp(c, 0, 1) * 255))
+// The nearest sRGB byte for a linear value of 0 to 1.
+srgb8_from_linear :: #force_inline proc(t: ^Srgb_Tables, c: f32) -> byte {
+	value := t.buckets[int(c * SRGB_BUCKETS)]
+	return value + 1 if c >= t.starts[int(value) + 1] else value
 }
 
 // Adjust only completed mips, so each box filter reads unscaled alpha.

@@ -6,6 +6,7 @@ import sg "../sokol-odin/sokol/gfx"
 import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -19,6 +20,10 @@ Fake_Platform_Calls :: struct {
 	submits:                int,
 	first_frames:           int,
 	commits_at_first_frame: int,
+	// The text of each Copy that reached the platform, in the temp allocator.
+	copied:                 [dynamic]string,
+	// Makes the platform refuse each Copy.
+	refuses_copies:         bool,
 }
 
 // Guarded by the Roc heap test lock, as g_fake is.
@@ -26,12 +31,12 @@ g_fake_platform: Fake_Platform_Calls
 
 // The host owns launch. Holds g_clay_lock until fake_host_destroy, because
 // the render lays out the UI.
-fake_host_init :: proc(s: ^State, exit_after_frames := 0, mode := Run_Mode.Real_Clock, colliders: []Collider = nil, queries: []Query = nil, launch: Maybe(Launch) = nil, ui: []Element = nil, assets_dir := NO_ASSETS_DIR, init_commands: []Command = nil, submits: Maybe(Frame_Render_Submits) = nil) {
+fake_host_init :: proc(s: ^State, exit_after_frames := 0, mode := Run_Mode.Real_Clock, colliders: []Collider = nil, queries: []Query = nil, launch: Maybe(Launch) = nil, ui: []Element = nil, assets_dir := NO_ASSETS_DIR, init_commands: []Command = nil, submits: Maybe(Frame_Render_Submits) = nil, store := Store_Place{}) {
 	g_fake_platform = {}
 	g_fake = {colliders = colliders, queries = queries, init_commands = init_commands, ui = ui, launch_in = launch, environment = ENVIRONMENT_DEFAULT}
 	err := memory_init(&s.mem)
 	assert(err == nil)
-	field, rule, ok := host_build(s, {mode = mode, exit_after_frames = exit_after_frames, assets_dir = assets_dir}, FAKE_GAME, fake_run_command)
+	field, rule, ok := host_build(s, {mode = mode, exit_after_frames = exit_after_frames, assets_dir = assets_dir, store = store}, FAKE_GAME, fake_run_command)
 	fmt.assertf(ok, "Launch.%v %v", field, rule)
 	sync.mutex_lock(&g_clay_lock)
 	ui_err := host_open_headless(s, submits.? or_else fake_submits())
@@ -62,6 +67,14 @@ fake_platform :: proc(frame_duration: f64) -> Frame_Platform {
 			g_fake_platform.commits_at_first_frame = g_fake_platform.commits
 		},
 		request_quit = proc() {g_fake_platform.quits += 1},
+		folder_dialog = {open = fake_dialog_open, take = fake_dialog_take, close = fake_dialog_close},
+		put_clipboard = proc(text: string) -> bool {
+			if g_fake_platform.copied == nil {
+				g_fake_platform.copied = make([dynamic]string, context.temp_allocator)
+			}
+			append(&g_fake_platform.copied, strings.clone(text, context.temp_allocator))
+			return !g_fake_platform.refuses_copies
+		},
 	}
 }
 

@@ -14,7 +14,7 @@ test_texture_key_digest_is_the_sha_256_of_the_png_bytes :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_texture_key_is_equal_only_for_equal_bytes_role_mip_flag_and_cutoff :: proc(t: ^testing.T) {
+test_texture_key_is_equal_only_for_equal_bytes_role_mip_flag_filter_and_cutoff :: proc(t: ^testing.T) {
 	png := png_make(2, 1, PNG_RGB, {10, 20, 30, 40, 50, 60})
 	base := texture_key(png, .Srgb, mipmaps = true, alpha_cutoff = 0.5)
 	testing.expect_value(t, texture_key(png, .Srgb, mipmaps = true, alpha_cutoff = 0.5), base)
@@ -26,6 +26,7 @@ test_texture_key_is_equal_only_for_equal_bytes_role_mip_flag_and_cutoff :: proc(
 		texture_key(png, .Srgb, mipmaps = false, alpha_cutoff = 0.5),
 		texture_key(png, .Srgb, mipmaps = true, alpha_cutoff = 0.25),
 		texture_key(png, .Srgb, mipmaps = true),
+		texture_key(png, .Srgb, mipmaps = true, alpha_cutoff = 0.5, nearest = true),
 		texture_key_cube({png, png, png, png, png, png}, .Srgb),
 	}
 	for variant, i in variants {

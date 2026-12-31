@@ -52,14 +52,18 @@ Ui_Quad_Kind :: enum u8 {
 	Rect,
 	Glyph,
 	Image,
+	Border,
+	Small_Scene,
 }
 
 // rect is x, y, width, height in window pixels. uv is u0, v0, u1, v1 in the
 // font atlas for a glyph, and in the Image for an Image quad. A rect quad
 // rounds its corners by radius. An Image quad draws only inside panel with
 // its corners rounded by radius, and Fit leaves rect smaller than panel.
-// image is an Image id, and 0 draws the checker. A clipped quad draws only
-// inside clip, in window pixels.
+// A Border quad draws a line border pixels wide inside the rounded rect.
+// image is an Image id, and 0 draws the checker. For a Small_Scene quad it is
+// the slot of the picture. A clipped quad draws only inside clip, in window
+// pixels.
 Ui_Quad :: struct {
 	rect:    [4]f32,
 	uv:      [4]f32,
@@ -67,6 +71,7 @@ Ui_Quad :: struct {
 	clip:    [4]f32,
 	panel:   [4]f32,
 	radius:  f32,
+	border:  f32,
 	image:   u32,
 	filter:  Image_Filter,
 	kind:    Ui_Quad_Kind,
@@ -75,8 +80,9 @@ Ui_Quad :: struct {
 
 // What the second texture slot holds for a run of quads.
 Ui_Texture :: struct {
-	image:  u32,
-	filter: Image_Filter,
+	image:   u32,
+	filter:  Image_Filter,
+	picture: bool,
 }
 
 Ui_Repair :: enum {
@@ -88,7 +94,7 @@ Ui_Repair :: enum {
 }
 
 // local is the offset from the centre of the rounded rect. shape is its half
-// size and corner radius, and w is the Ui_Quad_Kind.
+// size and corner radius, and w is the Ui_Quad_Kind. A Border has its width in uv.
 Ui_Vertex :: struct {
 	pos:   [2]f32,
 	uv:    [2]f32,
@@ -122,6 +128,12 @@ Ui_Scroll_Panel :: struct {
 	clay_id: clay.ElementId,
 }
 
+// A Panel that shows a Small Scene. quad is its place in the quads.
+Ui_Small_Panel :: struct {
+	id:   u64,
+	quad: int,
+}
+
 Ui :: struct {
 	memory:         []u8,
 	ctx:            ^clay.Context,
@@ -134,9 +146,15 @@ Ui :: struct {
 	layers:         u32,
 	// The game ids under the pointer, innermost first. ui_hit_test fills it.
 	over:           [dynamic]u64,
+	// The top-left corner of over[0] in logical pixels.
+	corner:         [2]f32,
 	// The tagged Scroll Panels of the last layout, and their sizes after it.
 	scroll_panels:  [dynamic]Ui_Scroll_Panel,
 	scrolls:        [dynamic]Scroll_Size,
+	// The visible Panels with a Small Scene in the last layout, in draw order.
+	small_panels:   [dynamic]Ui_Small_Panel,
+	// The Small Scenes whose picture is up to date. small_scenes_frame fills it.
+	drawn:          [dynamic]u64,
 	// The scissor stack while ui_frame reads the commands.
 	clips:          [dynamic][4]f32,
 	allocator:      mem.Allocator,
@@ -161,6 +179,8 @@ ui_init :: proc(ui: ^Ui, size: [2]f32, quad_capacity: int, allocator: mem.Alloca
 	ui.scroll_panels = make([dynamic]Ui_Scroll_Panel, 0, UI_CLIP_CAPACITY, allocator) or_return
 	ui.scrolls = make([dynamic]Scroll_Size, 0, UI_CLIP_CAPACITY, allocator) or_return
 	ui.clips = make([dynamic][4]f32, 0, UI_CLIP_CAPACITY, allocator) or_return
+	ui.small_panels = make([dynamic]Ui_Small_Panel, 0, SMALL_SCENE_LIMIT, allocator) or_return
+	ui.drawn = make([dynamic]u64, 0, SMALL_SCENE_LIMIT, allocator) or_return
 	arena := clay.CreateArenaWithCapacityAndMemory(uint(capacity), raw_data(ui.memory))
 	ui.ctx = clay.Initialize(arena, {size.x, size.y}, {handler = ui_error_cb, userData = ui})
 	clay.SetMeasureTextFunction(ui_measure_cb, nil)
@@ -178,6 +198,8 @@ ui_destroy :: proc(ui: ^Ui) {
 	delete(ui.scroll_panels)
 	delete(ui.scrolls)
 	delete(ui.clips)
+	delete(ui.small_panels)
+	delete(ui.drawn)
 	ui^ = {}
 }
 
@@ -187,6 +209,7 @@ ui_frame :: proc(ui: ^Ui, roots: []Element, window: Ui_Window, images: ^Image_Ta
 	commands := ui_layout(ui, roots, window)
 	ui.quad_count = 0
 	clear(&ui.clips)
+	clear(&ui.small_panels)
 	// An image Panel gives Clay its tint as the background, so Clay's
 	// Rectangle for that Panel follows the Image and is dropped.
 	tinted: u32
@@ -208,10 +231,19 @@ ui_frame :: proc(ui: ^Ui, roots: []Element, window: Ui_Window, images: ^Image_Ta
 			if config.background.a > 0 {
 				ui_push(ui, {rect = rect, color = ui_color(config.background), radius = radius})
 			}
+			if config.image.tag == .SmallScene {
+				ui_push_small_scene(ui, rect, radius, config.image.payload.small_scene, window)
+				continue
+			}
 			ui_push_image(ui, rect, radius, r.backgroundColor, &config.image.payload.show, images)
 			tinted, has_tinted = command.id, true
 		case .Text:
 			ui_push_text(ui, rect, command.renderData.text)
+		case .Border:
+			r := command.renderData.border
+			if r.color.a > 0 {
+				ui_push(ui, {rect = rect, color = r.color, radius = r.cornerRadius.topLeft, border = f32(r.width.left), kind = .Border})
+			}
 		case .ScissorStart:
 			outer := [4]f32{0, 0, window.size.x, window.size.y}
 			if len(ui.clips) > 0 {
@@ -235,8 +267,8 @@ ui_rect_intersect :: proc(a, b: [4]f32) -> [4]f32 {
 }
 
 // The end of the run of quads that share clipped and clip with quads[start]
-// and bind one texture. Rect and glyph quads bind no Image, so they join any
-// run. textured is false for a run with no Image quad.
+// and bind one texture. Only an Image or a Small_Scene quad binds one, so the
+// others join any run. textured is false for a run with neither.
 ui_run_end :: proc(quads: []Ui_Quad, start: int) -> (end: int, texture: Ui_Texture, textured: bool) {
 	first := quads[start]
 	for end = start; end < len(quads); end += 1 {
@@ -244,8 +276,8 @@ ui_run_end :: proc(quads: []Ui_Quad, start: int) -> (end: int, texture: Ui_Textu
 		if q.clipped != first.clipped || q.clip != first.clip {
 			break
 		}
-		if q.kind == .Image {
-			key := Ui_Texture{image = q.image, filter = q.filter}
+		if q.kind == .Image || q.kind == .Small_Scene {
+			key := Ui_Texture{image = q.image, filter = q.filter, picture = q.kind == .Small_Scene}
 			if textured && key != texture {
 				break
 			}
@@ -303,9 +335,14 @@ ui_layout_element :: proc(ui: ^Ui, e: ^Element, dpi: f32, layer: u32) {
 			}
 		}
 		d := ui_declaration(config, dpi)
-		if config.image.tag == .Show {
+		switch config.image.tag {
+		case .NoImage:
+		case .Show:
 			d.image = {imageData = &e.payload.panel._0}
 			d.backgroundColor = ui_color(config.image.payload.show._0.tint)
+		case .SmallScene:
+			d.image = {imageData = &e.payload.panel._0}
+			d.backgroundColor = {}
 		}
 		if config.floating.tag == .Float {
 			// Clay reads the mode when the Panel opens, before its children.
@@ -318,7 +355,7 @@ ui_layout_element :: proc(ui: ^Ui, e: ^Element, dpi: f32, layer: u32) {
 		clay._CloseElement()
 	case .Text:
 		text := &e.payload.text
-		clay.TextDynamic(roc_str_string(&text.str), {textColor = ui_color(text.color), fontSize = ui_px(text.size, dpi), wrapMode = .Words if text.wrap == .Words else .None})
+		clay.TextDynamic(roc_str_string(&text.str), {textColor = ui_color(text.color), fontId = u16(text.font), fontSize = ui_px(text.size, dpi), wrapMode = .Words if text.wrap == .Words else .None})
 	}
 }
 
@@ -372,6 +409,7 @@ ui_has_hit_id :: proc(e: ^Element) -> bool {
 // root under the pointer. Reversing each layer's run gives innermost first.
 ui_hit_test :: proc(ui: ^Ui, pointer: Ui_Pointer, window: Ui_Window) {
 	clear(&ui.over)
+	ui.corner = 0
 	if !pointer.inside {
 		return
 	}
@@ -380,6 +418,7 @@ ui_hit_test :: proc(ui: ^Ui, pointer: Ui_Pointer, window: Ui_Window) {
 	ids := clay.GetPointerOverIds()
 	run_start := 0
 	run_layer: u32
+	innermost: clay.ElementId
 	for clay_id in ids.internalArray[:ids.length] {
 		hit, ok := ui.hits[clay_id.id]
 		if !ok {
@@ -391,13 +430,20 @@ ui_hit_test :: proc(ui: ^Ui, pointer: Ui_Pointer, window: Ui_Window) {
 		}
 		run_layer = hit.layer
 		append(&ui.over, hit.id)
+		if run_start == 0 {
+			innermost = clay_id
+		}
 	}
 	slice.reverse(ui.over[run_start:])
+	if len(ui.over) > 0 {
+		box := clay.GetElementData(innermost).boundingBox
+		ui.corner = [2]f32{box.x, box.y} / window.dpi
+	}
 }
 
 // Empty lists allocate nothing.
 ui_results :: proc(ui: ^Ui) -> Ui_Results {
-	return {over = roc_list_from_slice(ui.over[:]), scroll = roc_list_from_slice(ui.scrolls[:])}
+	return {over = roc_list_from_slice(ui.over[:]), scroll = roc_list_from_slice(ui.scrolls[:]), drawn = roc_list_from_slice(ui.drawn[:]), corner = {ui.corner.x, ui.corner.y}}
 }
 
 ui_declaration :: proc(config: Panel_Config, dpi: f32) -> clay.ElementDeclaration {
@@ -411,6 +457,7 @@ ui_declaration :: proc(config: Panel_Config, dpi: f32) -> clay.ElementDeclaratio
 		},
 		backgroundColor = ui_color(config.background),
 		cornerRadius = clay.CornerRadiusAll(config.radius * dpi),
+		border = {color = ui_color(config.border.color), width = clay.BorderOutside(ui_px(config.border.width, dpi))},
 	}
 	switch config.overflow.tag {
 	case .Visible:
@@ -460,11 +507,12 @@ ui_color :: proc(c: Rgba) -> clay.Color {
 // rect is one line of text. Clay has already split the lines.
 ui_push_text :: proc(ui: ^Ui, rect: [4]f32, text: clay.TextRenderData) {
 	str := string(text.stringContents.chars[:text.stringContents.length])
+	font := Text_Font(text.fontId)
 	scale := f32(text.fontSize) / FONT_BAKE_SIZE
 	// A whole-pixel origin puts a glyph at the bake size on the atlas texel grid.
 	origin_x := math.round(rect.x)
-	baseline := math.round(rect.y + FONT_ASCENT * scale)
-	pen := Font_Pen{text = str}
+	baseline := math.round(rect.y + FONT_FACES[font].ascent * scale)
+	pen := Font_Pen{font = font, text = str}
 	for g, pen_x, replaced in font_pen_next(&pen) {
 		if replaced {
 			ui_repair(ui, .Bad_Char)
@@ -531,6 +579,30 @@ ui_push_image :: proc(ui: ^Ui, rect: [4]f32, radius: f32, tint: clay.Color, show
 	ui_push(ui, quad)
 }
 
+// The quad draws nothing until small_scenes_frame gives it a picture. A Panel
+// out of sight gets none, so its Small Scene costs no draw.
+@(private = "file")
+ui_push_small_scene :: proc(ui: ^Ui, rect: [4]f32, radius: f32, id: u64, window: Ui_Window) {
+	seen := ui_rect_intersect(rect, {0, 0, window.size.x, window.size.y})
+	if len(ui.clips) > 0 {
+		seen = ui_rect_intersect(seen, ui.clips[len(ui.clips) - 1])
+	}
+	if ui_clip_is_empty(seen) {
+		return
+	}
+	quad := ui.quad_count
+	ui_push(ui, {rect = rect, uv = {0, 0, 1, 1}, color = {1, 1, 1, 1}, panel = rect, radius = radius, kind = .Small_Scene})
+	if ui.quad_count > quad {
+		append(&ui.small_panels, Ui_Small_Panel{id = id, quad = quad})
+	}
+}
+
+// sokol raises an empty scissor rect to 1 pixel, and drops part pixels first.
+@(private = "file")
+ui_clip_is_empty :: proc(clip: [4]f32) -> bool {
+	return clip.z < 1 || clip.w < 1
+}
+
 // Corners go clockwise from the top left. UI_QUAD_INDICES draws them as two triangles.
 ui_quad_vertices :: proc(q: Ui_Quad) -> [4]Ui_Vertex {
 	x0, y0 := q.rect.x, q.rect.y
@@ -540,16 +612,17 @@ ui_quad_vertices :: proc(q: Ui_Quad) -> [4]Ui_Vertex {
 	case .Glyph:
 		uv = q.uv
 		shape = {0, 0, 0, f32(Ui_Quad_Kind.Glyph)}
-	case .Rect:
+	case .Rect, .Border:
 		half := q.rect.zw / 2
+		uv = q.border
 		local = {-half.x, -half.y, half.x, half.y}
-		shape = {half.x, half.y, q.radius, f32(Ui_Quad_Kind.Rect)}
-	case .Image:
+		shape = {half.x, half.y, q.radius, f32(q.kind)}
+	case .Image, .Small_Scene:
 		uv = q.uv
 		half := q.panel.zw / 2
 		centre := q.panel.xy + half
 		local = {x0 - centre.x, y0 - centre.y, x1 - centre.x, y1 - centre.y}
-		shape = {half.x, half.y, q.radius, f32(Ui_Quad_Kind.Image)}
+		shape = {half.x, half.y, q.radius, f32(q.kind)}
 	}
 	return {
 		{pos = {x0, y0}, uv = {uv[0], uv[1]}, local = {local[0], local[1]}, color = q.color, shape = shape},
@@ -568,7 +641,7 @@ ui_repair :: proc(ui: ^Ui, repair: Ui_Repair) {
 	case .Bad_Char:
 		system.eprintfln("a Text has a character outside ASCII %v to %v; the host draws ?", FONT_FIRST, FONT_LAST)
 	case .Quad_Cap:
-		system.eprintfln("a Scene's ui needs more than %v quads; the host drops the rest", len(ui.quads))
+		system.eprintfln("a Scene's ui and debug text need more than %v quads; the host drops the rest", len(ui.quads))
 	case .Duplicate_Id:
 		system.eprintln("two Panels in a Scene's ui share an id; the host hit tests only the first")
 	case .Scroll_Without_Id:
@@ -580,11 +653,14 @@ ui_repair :: proc(ui: ^Ui, repair: Ui_Repair) {
 
 ui_measure_cb :: proc "c" (text: clay.StringSlice, config: ^clay.TextElementConfig, user_data: rawptr) -> clay.Dimensions {
 	context = runtime.default_context()
-	size := font_measure(string(text.chars[:text.length]), f32(config.fontSize))
+	size := font_measure(Text_Font(config.fontId), string(text.chars[:text.length]), f32(config.fontSize))
 	return {size.x, size.y}
 }
 
 ui_push :: proc(ui: ^Ui, quad: Ui_Quad) {
+	if len(ui.clips) > 0 && ui_clip_is_empty(ui.clips[len(ui.clips) - 1]) {
+		return
+	}
 	if ui.quad_count == len(ui.quads) {
 		ui_repair(ui, .Quad_Cap)
 		return

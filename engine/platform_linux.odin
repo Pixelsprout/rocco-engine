@@ -2,10 +2,13 @@
 package engine
 
 import "core:os"
+import sapp "../sokol-odin/sokol/app"
 import sg "../sokol-odin/sokol/gfx"
 
 // sokol links libGL directly, so these names need only the libGL stub.
 foreign import gl "system:GL"
+// sokol links libX11 and uses both names, so they need only its stub.
+foreign import x11 "system:X11"
 
 EXPECTED_BACKEND :: sg.Backend.GLCORE
 
@@ -25,12 +28,28 @@ platform_command_line :: proc(allocator := context.allocator) -> []string {
 	return os.args
 }
 
+platform_clipboard_owned :: proc() -> bool {
+	display := sapp.x11_get_display()
+	if display == nil {
+		return false
+	}
+	return XGetSelectionOwner(display, XInternAtom(display, "CLIPBOARD", 0)) == uint(uintptr(sapp.x11_get_window()))
+}
+
+platform_clipboard_open :: proc() {}
+
 // Only the web host tells its page about the first frame.
 platform_first_frame :: proc() {}
 
 // sokol's own colour attachment can already be read back on this backend.
 platform_readable_color_texture :: proc(width, height: i32) -> rawptr {
 	return nil
+}
+
+@(default_calling_convention = "c")
+foreign x11 {
+	XInternAtom :: proc(display: rawptr, name: cstring, only_if_exists: i32) -> uint ---
+	XGetSelectionOwner :: proc(display: rawptr, selection: uint) -> uint ---
 }
 
 @(default_calling_convention = "c")

@@ -56,6 +56,8 @@ Pass :: enum {
 	Scene_Depth,
 	Selection,
 	Post,
+	// The Main pass of a Small Scene. Its view is the slot of the picture.
+	Small_Scene,
 }
 
 // Bloom and game-effect callbacks own their intermediate passes.
@@ -101,6 +103,15 @@ Frame_Render_Submits :: struct {
 	submit_ui:       Submit_Ui,
 	upload_particles: proc(ctx: rawptr, instances: []Particle_Instance, view: Frame_View),
 	submit_particles: proc(ctx: rawptr, batch: Particle_Batch),
+	// The first tested lines test depth, and the rest draw on top.
+	submit_debug_lines: proc(ctx: rawptr, lines: []Debug_Line_Instance, tested: int, window: Ui_Window),
+	// Runs before the first Small Scene of a Frame, with a size that holds each.
+	fit_small_scenes: proc(ctx: rawptr, size: [2]i32),
+	// Runs before the uploads of a Small Scene, and submit_picture ends it with a
+	// pass that tone maps the colour into the picture.
+	begin_small_scene: proc(ctx: rawptr, slot: int, size: [2]i32),
+	submit_picture: proc(ctx: rawptr, slot: int, params: Tone_Map_Params),
+	drop_picture: proc(ctx: rawptr, slot: int),
 	ctx:             rawptr,
 }
 
@@ -142,6 +153,8 @@ Frame_Render :: struct {
 	scatter_transient: Instance_Slot,
  scatter_values: []Shader_Values,
 	packs: ^Packs,
+	// nil in a test that draws none.
+	small_scenes: ^Small_Scenes,
  lod_meshes: ^Mesh_Table,
  scene_values: []Shader_Values,
  camera_view_proj: Mat4,
@@ -162,8 +175,10 @@ Frame_Render :: struct {
 	environment_logged: bit_set[Environment_Clamp],
 	shadow_logged:      bit_set[Shadow_Field],
 	draws_logged:       bool,
+	debug_logged:       bool,
 	skinned_logged:     bool,
 	attach_logged:      map[Joint_Log_Key]struct {},
+	attach_zero_logged: bool,
 	shadow_map:         u32,
 	cascades:           int,
 	allocator:          mem.Allocator,
@@ -224,17 +239,17 @@ Draw_Params :: struct {
 }
 
 // The distance is to the centre of the Draw's world box.
-@(private = "file")
 Blend_Draw :: struct {
 	params:      Draw_Params,
 	distance_sq: f32,
 	emitter: ^Particle_Batch,
 }
 
-// What the Frame's walk of the current Scene gathers.
-@(private = "file")
+// What the Frame's walk of the current Scene gathers. The walk of a Small Scene
+// skips the Scatters.
 Frame_Walk :: struct {
  view: Frame_View,
+	small: bool,
 	fr:           ^Frame_Render,
 	meshes:       ^Mesh_Table,
 	scene_values: []Shader_Values,
@@ -313,7 +328,11 @@ sky_fs_params :: proc(sky: Sky_View, env: Environment) -> Sky_Fs_Params {
 
 // An up along the view, or a zero up, has no right vector.
 frame_render_camera :: proc(fr: ^Frame_Render, prev, curr: Scene, alpha, aspect: f32) -> Frame_View {
-	pose := camera_lerp(prev.camera, curr.camera, alpha)
+	return frame_render_view(fr, camera_lerp(prev.camera, curr.camera, alpha), aspect)
+}
+
+frame_render_view :: proc(fr: ^Frame_Render, camera: Camera_Pose, aspect: f32) -> Frame_View {
+	pose := camera
 	if v3_length(v3_cross(pose.target - pose.eye, pose.up)) < UP_EPSILON {
 		if !fr.up_fallback_logged {
 			fr.up_fallback_logged = true
@@ -353,51 +372,17 @@ frame_render_draw :: proc(
  fr.scatter_batches=make([dynamic]Scatter_Batch,context.temp_allocator)
  fr.scatter_values=curr.shader_values.elements[:curr.shader_values.length]
  fr.camera_view_proj=view.view_proj
- fr.lod_meshes = meshes
  fr.scene_values = curr.shader_values.elements[:curr.shader_values.length]
- tier_count := 0
- for m in meshes.meshes[:meshes.count] { if m.live { tier_count = max(tier_count, len(m.lod.tiers)) } }
- resize(&fr.lod_stats, tier_count)
- for &count in fr.lod_stats { count = {} }
- fr.stats.lod = fr.lod_stats[:]
+	frame_render_reset(fr, meshes)
 	span := span_open()
 	if submit && fr.packs != nil {
 		shader_table_frame(&fr.packs.shaders)
 		packs_shader_reload_poll(fr.packs)
 	}
 	pairing_build(&fr.pairing, prev.nodes.elements[:prev.nodes.length])
-	clear(&fr.placed)
-	frame_walk := Frame_Walk {
- view = view,
-		fr = fr,
-		meshes = meshes,
-		scene_values = curr.shader_values.elements[:curr.shader_values.length],
-		lights = {
-			directionals = make([dynamic]Packed_Light, 0, 16, context.temp_allocator),
-			points = make([dynamic]Packed_Light, 0, 16, context.temp_allocator),
-		},
-	}
-	walk := Tree_Walk {
-		visit   = frame_render_visit,
-		pairing = &fr.pairing,
-		alpha   = alpha,
-		data    = &frame_walk,
-		joint_pose = frame_attach_joint,
-	}
-	root := WALK_ROOT
 	nodes := curr.nodes.elements[:curr.nodes.length]
-	for &node, i in nodes {
-		if node.tag != .Draw {
-			tree_walk(&walk, nodes[i:i + 1], &root)
-			continue
-		}
-		d := &node.payload.draw
-		if room, fits := frame_room(&frame_walk, d); fits {
-			frame_place(&frame_walk, d, room, draw_place_root(&fr.pairing, d, alpha))
-		}
-	}
-	tree_walk_attached(&walk)
- scatter_camera_prepare(fr, view)
+	frame_walk := frame_render_walk(fr, meshes, nodes, view, alpha)
+	scatter_camera_prepare(fr, view)
 	if frame_walk.part_draws_seen > fr.draw_capacity && !fr.draws_logged {
 		fr.draws_logged = true
 		system.eprintfln("a Scene's Draws need %v mesh part draws; the host draws the first %v", frame_walk.part_draws_seen, fr.draw_capacity)
@@ -407,16 +392,7 @@ frame_render_draw :: proc(
 		system.eprintfln("a Scene has %v skinned draws, which need %v skin blocks; the host draws the ones that fit in %v", frame_walk.skinned_seen, frame_walk.skin_blocks_seen, len(fr.skins))
 	}
 	gathered := &frame_walk.lights
-	lights := gathered.frame
-	eye := view.camera.eye
-	lights.camera_pos = {eye.x, eye.y, eye.z, 0}
-	forward := v3_normalize(view.camera.target - eye)
-	lights.view_dir = {forward.x, forward.y, forward.z, 0}
-	lights.ambient.w = f32(len(gathered.directionals))
-	for d, i in gathered.directionals {
-		lights.directional_pos[i] = d.pos
-		lights.directional_color[i] = d.color
-	}
+	lights := frame_render_lights(gathered, view)
 	if submit {
 		frame_render_pose(fr, meshes)
 	}
@@ -429,14 +405,23 @@ frame_render_draw :: proc(
 	}
 	env := environment_clamp(curr.environment, &fr.environment_logged)
 	shadow := shadow_clamp(curr.shadow, &fr.shadow_logged)
+	small_scenes := curr.small_scenes.elements[:curr.small_scenes.length]
 	if !submit {
+		if ui != nil { small_scenes_headless(ui, small_scenes) }
 		return
+	}
+	if ui != nil && curr.debug.texts.length > 0 {
+		quads = debug_text_frame(ui, curr.debug.texts.elements[:curr.debug.texts.length], view.view_proj, window)
 	}
 	clusters := cluster_build(gathered.points[:], view, window.size * window.dpi)
 	lights.cluster_grid = clusters.grid
 	if clusters.overflow { light_drop(fr, .Cluster_Over_Limit) }
 	if fr.submits.upload_clusters != nil { fr.pending_clusters = clusters }
 	span = span_close(spans, .Cluster_Build, span)
+	if ui != nil && fr.small_scenes != nil {
+		left := Small_Scene_Room{draws = fr.draw_capacity - frame_walk.part_draws_placed, skins = len(fr.skins) - frame_walk.skin_blocks}
+		small_scenes_frame(fr.small_scenes, fr, small_scenes, left, meshes, skies, ui, window, &span)
+	}
 	lights.fog_color, lights.fog_ramp = fog_uniform(env.fog)
 	lights.fog_color.w = shadow_filter_radius(shadow.filter)
 	lights.camera_pos.w = shadow.depth_bias
@@ -454,33 +439,9 @@ frame_render_draw :: proc(
 	frame_render_begin_pass(fr, .Main, 0, env.clear, &span)
 	scatter_camera_upload(fr)
 	fr.submits.submit_lights(fr.submits.ctx, lights, clusters)
-	camera_frustum := frustum_from_matrix(view.view_proj)
-	draw_params := make([]Draw_Params, len(fr.placed), context.temp_allocator)
-	for &p, i in fr.placed {
-		p.camera_visible = !p.lod_hidden && (p.skin != nil || frustum_contains_box(camera_frustum, box_transform(placed_box(&p), p.model)))
-		if p.camera_visible {
-			fr.stats.counts[.Draws_Visible] += 1
- if p.lod != nil { fr.stats.lod[p.lod_tier].draws += 1 }
-		} else if !p.lod_hidden {
-			fr.stats.counts[.Draws_Culled_Frustum] += 1
-		}
-		draw_params[i] = frame_render_draw_params(&p, view)
-	}
+	draw_params := frame_render_camera_draws(fr, view)
 	when ODIN_OS == .Darwin { render_diagnostics_visible(draw_params) }
-	for skinned in ([2]bool{false, true}) {
-		for pipeline in SCENE_ORDER_PIPELINES {
-			if !skinned && fr.submits.submit_instances != nil {
-				frame_render_instances(fr, .Colour, pipeline, view.view_proj, draw_params = draw_params)
-				continue
-			}
-			for d in draw_params {
-				if d.p.camera_visible && (d.p.skin != nil) == skinned {
-					frame_render_submit_parts(fr, d, pipeline)
-				}
-			}
-		}
-	}
-	frame_render_impostors(fr,draw_params,view.view_proj,.Main)
+	frame_render_solid(fr, draw_params, view)
  frame_render_far_ground(fr, view.view_proj, .Colour)
  frame_render_scatters(fr,view.view_proj,.Colour)
 	if has_sky {
@@ -495,6 +456,11 @@ frame_render_draw :: proc(
 	}
 	if fr.submits.submit_particles != nil {
 		for batch in batches { if batch.blend == .Add { fr.submits.submit_particles(fr.submits.ctx, batch) } }
+	}
+	if fr.submits.submit_debug_lines != nil {
+		debug_colliders := scene_colliders(nodes, meshes, context.temp_allocator) if curr.debug.colliders else nil
+		lines, tested := debug_lines_frame(fr, curr.debug, debug_colliders, view.view_proj)
+		if len(lines) > 0 { fr.submits.submit_debug_lines(fr.submits.ctx, lines, tested, window) }
 	}
 	fr.submits.end_pass(fr.submits.ctx)
 
@@ -527,6 +493,101 @@ frame_render_draw :: proc(
 	span_close(spans, .Render_Submit, span)
 }
 
+frame_render_reset :: proc(fr: ^Frame_Render, meshes: ^Mesh_Table) {
+	clear(&fr.placed)
+	fr.lod_meshes = meshes
+	tier_count := 0
+	for m in meshes.meshes[:meshes.count] { if m.live { tier_count = max(tier_count, len(m.lod.tiers)) } }
+	resize(&fr.lod_stats, tier_count)
+	for &count in fr.lod_stats { count = {} }
+	fr.stats.lod = fr.lod_stats[:]
+}
+
+// Places the Draws of nodes in fr.placed and gathers the Lights.
+frame_render_walk :: proc(fr: ^Frame_Render, meshes: ^Mesh_Table, nodes: []Node, view: Frame_View, alpha: f32, small := false) -> Frame_Walk {
+	frame_walk := Frame_Walk {
+		view = view,
+		small = small,
+		fr = fr,
+		meshes = meshes,
+		scene_values = fr.scene_values,
+		lights = {
+			directionals = make([dynamic]Packed_Light, 0, 16, context.temp_allocator),
+			points = make([dynamic]Packed_Light, 0, 16, context.temp_allocator),
+		},
+	}
+	walk := Tree_Walk {
+		visit   = frame_render_visit,
+		pairing = &fr.pairing,
+		alpha   = alpha,
+		data    = &frame_walk,
+		joint_pose = frame_attach_joint,
+	}
+	root := WALK_ROOT
+	for &node, i in nodes {
+		if node.tag != .Draw {
+			tree_walk(&walk, nodes[i:i + 1], &root)
+			continue
+		}
+		d := &node.payload.draw
+		key := draw_key(d, &root)
+		if room, fits := frame_room(&frame_walk, d); fits {
+			frame_place(&frame_walk, d, room, draw_place_root(&fr.pairing, d, key, alpha))
+		}
+	}
+	tree_walk_attached(&walk)
+	return frame_walk
+}
+
+frame_render_lights :: proc(gathered: ^Light_Gather, view: Frame_View) -> Fs_Lights {
+	lights := gathered.frame
+	eye := view.camera.eye
+	lights.camera_pos = {eye.x, eye.y, eye.z, 0}
+	forward := v3_normalize(view.camera.target - eye)
+	lights.view_dir = {forward.x, forward.y, forward.z, 0}
+	lights.ambient.w = f32(len(gathered.directionals))
+	for d, i in gathered.directionals {
+		lights.directional_pos[i] = d.pos
+		lights.directional_color[i] = d.color
+	}
+	return lights
+}
+
+// Marks each placed Draw that the camera sees and makes its uniform blocks.
+frame_render_camera_draws :: proc(fr: ^Frame_Render, view: Frame_View) -> []Draw_Params {
+	camera_frustum := frustum_from_matrix(view.view_proj)
+	draw_params := make([]Draw_Params, len(fr.placed), context.temp_allocator)
+	for &p, i in fr.placed {
+		p.camera_visible = !p.lod_hidden && (p.skin != nil || frustum_contains_box(camera_frustum, box_transform(placed_box(&p), p.model)))
+		if p.camera_visible {
+			fr.stats.counts[.Draws_Visible] += 1
+			if p.lod != nil { fr.stats.lod[p.lod_tier].draws += 1 }
+		} else if !p.lod_hidden {
+			fr.stats.counts[.Draws_Culled_Frustum] += 1
+		}
+		draw_params[i] = frame_render_draw_params(&p, view)
+	}
+	return draw_params
+}
+
+// The parts that draw before the sky.
+frame_render_solid :: proc(fr: ^Frame_Render, draw_params: []Draw_Params, view: Frame_View) {
+	for skinned in ([2]bool{false, true}) {
+		for pipeline in SCENE_ORDER_PIPELINES {
+			if !skinned && fr.submits.submit_instances != nil {
+				frame_render_instances(fr, .Colour, pipeline, view.view_proj, draw_params = draw_params)
+				continue
+			}
+			for d in draw_params {
+				if d.p.camera_visible && (d.p.skin != nil) == skinned {
+					frame_render_submit_parts(fr, d, pipeline)
+				}
+			}
+		}
+	}
+	frame_render_impostors(fr, draw_params, view.view_proj, .Main)
+}
+
 @(private = "file")
 frame_render_draw_params :: proc(p: ^Placed, view: Frame_View) -> Draw_Params {
  vs, fs := placed_draw_params(p, view.view_proj)
@@ -554,7 +615,6 @@ frame_render_part_params :: proc(base: Fs_Params, part: ^Mesh_Part, resolved_alp
 }
 
 // Equal distances keep Draw order, then retained source slot order.
-@(private = "file")
 frame_render_sort_blend_draws :: proc(draw_params: []Draw_Params, eye: [3]f32, batches: []Particle_Batch = nil) -> []Blend_Draw {
 	blend := make([dynamic]Blend_Draw, 0, len(draw_params) + len(batches), context.temp_allocator)
 	for d in draw_params {
@@ -599,7 +659,6 @@ frame_render_submit_parts :: proc(fr: ^Frame_Render, d: Draw_Params, pipeline: M
 }
 
 // The Blend parts of a Draw keep their file order.
-@(private = "file")
 frame_render_submit_blend_parts :: proc(fr: ^Frame_Render, d: Draw_Params) {
  if d.p.impostor!=nil {return}
 
@@ -678,14 +737,20 @@ frame_render_visit :: proc(walk: ^Tree_Walk, node: ^Node, parent: ^Walk_Parent) 
 	switch node.tag {
 	case .Draw:
 		d := &node.payload.draw
+		key := draw_key(d, parent)
 		if room, fits := frame_room(fw, d); fits {
-			frame_place(fw, d, room, draw_place(walk.pairing, d, parent, walk.alpha), parent.selected)
+			frame_place(fw, d, room, draw_place(walk.pairing, d, key, parent, walk.alpha), parent.selected)
 		}
 	case .Light:
 		light_gather(fw.fr, &fw.lights, light_under(node.payload.light, parent))
 	case .Scatter:
-  scatter_visit(fw.fr,&node.payload.scatter,parent)
- case .Group, .Attach, .Collider, .Speaker, .Emitter, .Prefab:
+  if !fw.small { scatter_visit(fw.fr,&node.payload.scatter,parent) }
+	case .Attach:
+		if node.payload.attach._0.draw == 0 && !fw.fr.attach_zero_logged {
+			fw.fr.attach_zero_logged = true
+			system.eprintln("an Attach names draw id 0, which names no Draw; it places no children")
+		}
+ case .Group, .Collider, .Speaker, .Emitter, .Prefab:
 	}
 }
 
@@ -966,7 +1031,6 @@ placed_next :: proc(order: ^Placed_Order) -> (p: ^Placed, ok: bool) {
 // On Metal, the first begin_pass of a Frame waits for a free in-flight frame,
 // and the Main pass waits for the swapchain drawable. These waits pace the
 // Frames, so the render Span leaves every begin_pass out.
-@(private = "file")
 frame_render_begin_pass :: proc(fr: ^Frame_Render, pass: Pass, view: int, clear_colour: Rgb, span: ^Span_Tick) {
 	waited := span_open()
 	fr.submits.begin_pass(fr.submits.ctx, pass, view, clear_colour)
@@ -1084,21 +1148,21 @@ scene_view_proj :: proc(camera: Camera_Pose, aspect: f32) -> Mat4 {
 
 // A root Pose is a world Pose. So a root Draw whose partner was also a root
 // Draw interpolates its own Pose, with no parent to compose.
-draw_place_root :: #force_inline proc(p: ^Pairing, d: ^Draw, alpha: f32) -> Draw_Transform {
-	index, found := p.draws[d.id]
+draw_place_root :: #force_inline proc(p: ^Pairing, d: ^Draw, key: u64, alpha: f32) -> Draw_Transform {
+	index, found := p.draws[key]
 	if !found {
 		return draw_transform(d, d, pose_of(d.pos, d.rot), alpha)
 	}
 	from := p.prev_draws[index]
 	if from.parent.grouped {
 		root := WALK_ROOT
-		return draw_place(p, d, &root, alpha)
+		return draw_place(p, d, key, &root, alpha)
 	}
 	return draw_transform(from.draw, d, pose_lerp(pose_of(from.draw.pos, from.draw.rot), pose_of(d.pos, d.rot), alpha), alpha)
 }
 
-draw_place :: proc(p: ^Pairing, d: ^Draw, parent: ^Walk_Parent, alpha: f32) -> Draw_Transform {
-	from, prev, paired := pairing_draw(p, d.id, parent.id)
+draw_place :: proc(p: ^Pairing, d: ^Draw, key: u64, parent: ^Walk_Parent, alpha: f32) -> Draw_Transform {
+	from, prev, paired := pairing_draw(p, key, parent.id)
 	world := node_world(&prev if paired else nil, parent, pose_of(d.pos, d.rot), alpha)
 	return draw_transform(from if paired else d, d, world, alpha)
 }

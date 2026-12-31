@@ -1,18 +1,30 @@
 #+test
 package engine
 
+import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
 
+// An empty directory that no other test of this run has. Each test starts with
+// the same random seed, so the random part alone gives two tests one name. On
+// Windows, a directory that one test removes then refuses the other test.
+// Remove it with os.remove_all.
+test_temp_dir :: proc(t: ^testing.T, name: string, loc := #caller_location) -> string {
+	@(static) count: int
+	pattern := fmt.tprintf("%v-%v-*", name, intrinsics.atomic_add(&count, 1))
+	dir, err := os.make_directory_temp("", pattern, context.temp_allocator)
+	if err != nil {
+		testing.fail_now(t, fmt.tprintf("the temp directory %v: %v", pattern, err), loc)
+	}
+	return dir
+}
+
 // Each file path is relative to the new directory. Remove it with os.remove_all.
 temp_assets_dir :: proc(t: ^testing.T, files: map[string][]byte, loc := #caller_location) -> string {
-	dir, err := os.make_directory_temp("", "rocco-assets-*", context.temp_allocator)
-	if err != nil {
-		testing.fail_now(t, fmt.tprintf("temp_assets_dir: the temp directory: %v", err), loc)
-	}
+	dir := test_temp_dir(t, "rocco-assets", loc)
 	for path, bytes in files {
 		parts := strings.split(path, "/", context.temp_allocator)
 		// Not make_directory_all: it starts at the root, and some sandboxes

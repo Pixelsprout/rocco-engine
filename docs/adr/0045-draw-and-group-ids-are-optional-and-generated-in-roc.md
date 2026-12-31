@@ -27,7 +27,9 @@ ids.
 - Draw and Group ids are optional. Id 0 means no id.
 - A Draw or Group with id 0 pairs by its position under its anchor: the
   nearest ancestor Group with a non-zero id, or the Scene root. The
-  position counts only siblings of the same kind that also have id 0.
+  position counts only siblings of the same kind that also have id 0. Under
+  an id-0 Group, the key starts from that Group's own key, so a Node added
+  in one id-0 Group does not shift the Nodes of the next.
 - A placed Prefab node has its hash id, so it never pairs by position.
 - Collider, Speaker, Emitter and Panel ids stay explicit (ADR 0047 lets an
   id-0 Emitter pair by Position key), because the game

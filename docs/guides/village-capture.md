@@ -3,7 +3,7 @@
 Status: implementation requires native operation validation.
 Hardware performance and human scene acceptance remain open.
 
-The capture uses the complete village, Group 20, all effects, and full density.
+The capture uses the complete village, HouseB selected, all effects, and full density.
 The full route requires 1920 by 1080 physical pixels.
 It uses X4 MSAA, 2048 shadow maps, and two cascades.
 It preserves the source tour, 75-degree lens, speed, hold, and all six waypoints.
@@ -155,7 +155,8 @@ The CSV also records previous scene steps, interpolation alpha, physical size, D
 Final metadata separates source, field, supplement, and other Draws.
 Source IDs range from 100 through 11435.
 The metadata counts the 1,219 source Draws that the game sends.
-Five Prefab Nodes hold the other 217 source records, and the metadata does not count them.
+Five Prefab Nodes hold the other 217 source records.
+The host expands them, and the metadata counts them in `other_draws`, because their IDs are above every range.
 Field IDs range from 100000 through 121999.
 Supplement IDs range from 200000 through 200159.
 The summary checks the supplement against the frozen source manifest.

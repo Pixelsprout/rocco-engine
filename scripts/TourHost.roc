@@ -300,7 +300,7 @@ abi_sizes = |abi| {
 	}
 }
 
-# The sizes in lines such as ROC_TYPE(Roc_View, 200);
+# The sizes in lines such as ROC_TYPE(Roc_View, 228);
 glue_types : Str -> List(SizedType)
 glue_types = |glue| {
 	var $types = []
@@ -338,10 +338,10 @@ expect check_glue_abi({ glue: tour_glue, abi: platform_abi }) == Ok({})
 
 ## A glue type with another size fails.
 expect {
-	changed = tour_glue.replace_first("ROC_TYPE(Roc_View, 200)", "ROC_TYPE(Roc_View, 216)")
+	changed = tour_glue.replace_first("ROC_TYPE(Roc_View, 240)", "ROC_TYPE(Roc_View, 200)")
 	actual = [
-		tour_glue.contains("ROC_TYPE(Roc_View, 200)"),
-		check_glue_abi({ glue: changed, abi: platform_abi }) == Err(WrongSize({ name: "Roc_View", glue_size: "216", abi_size: "200" })),
+		tour_glue.contains("ROC_TYPE(Roc_View, 240)"),
+		check_glue_abi({ glue: changed, abi: platform_abi }) == Err(WrongSize({ name: "Roc_View", glue_size: "200", abi_size: "240" })),
 		check_glue_abi({ glue: "int x;\n", abi: platform_abi }) == Err(NoRocType),
 		check_glue_abi({ glue: "ROC_TYPE(Roc_Nope, 4);\n", abi: platform_abi }) == Err(NoAbiSize("Roc_Nope")),
 	]

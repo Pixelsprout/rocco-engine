@@ -153,16 +153,15 @@ sunlight = Light.directional({ x: -0.4, y: -0.8, z: -0.45 }, { r: 4.0, g: 4.0, b
 
 view : Model -> Vocabulary.Scene
 view = |model| {
-	cube = { ..Draw.default, id: 1, mesh: model.cube, tint: { r: 0.9, g: 0.22, b: 0.03 } }
+	cube = { ..Draw.default, mesh: model.cube, tint: { r: 0.9, g: 0.22, b: 0.03 } }
 	camera = Cam.look_at({ x: 2.0, y: 2.0, z: 4.0 }, { x: 0.0, y: 0.0, z: 0.0 })
 	{ ..Scene.empty, camera, nodes: [Light(sky_light), Light(sunlight), Draw(cube)] }
 }
 ```
 <!-- endregion -->
 
-- The cube is a Draw. You start it from `Draw.default` and set its `id`,
-  its `mesh` and its `tint`. The cube is 1 unit wide and sits at the
-  origin.
+- The cube is a Draw. You start it from `Draw.default` and set its `mesh`
+  and its `tint`. The cube is 1 unit wide and sits at the origin.
 - `Cam.look_at` puts the eye at (2, 2, 4) and points it at the origin.
   `+y` is up.
 - The host has no light of its own, so with no lights the cube would be

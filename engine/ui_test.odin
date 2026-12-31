@@ -191,11 +191,11 @@ test_ui_text_draws_one_glyph_quad_per_visible_character_from_the_baseline :: pro
 	baseline := f32(45)
 	testing.expect_value(t, a.kind, Ui_Quad_Kind.Glyph)
 	expect_rect_near(t, a.rect, {10 - 5, baseline - 23, 26, 28})
-	expect_rect_near(t, a.uv, {230.0 / 256, 64.0 / 287, 1, 92.0 / 287})
+	expect_rect_near(t, a.uv, {230.0 / 256, 64.0 / FONT_ATLAS_HEIGHT, 1, 92.0 / FONT_ATLAS_HEIGHT})
 	testing.expect_value(t, a.color, [4]f32{1, 0, 0, 1})
 	space := f32(7.225806)
 	expect_rect_near(t, b.rect, {10 + 16.154839 + space - 4, baseline - 23, 24, 28})
-	expect_rect_near(t, b.uv, {0, 94.0 / 287, 24.0 / 256, 122.0 / 287})
+	expect_rect_near(t, b.uv, {0, 94.0 / FONT_ATLAS_HEIGHT, 24.0 / 256, 122.0 / FONT_ATLAS_HEIGHT})
 }
 
 @(test)
@@ -214,6 +214,101 @@ test_ui_text_size_scales_by_the_dpi :: proc(t: ^testing.T) {
 		return
 	}
 	expect_rect_near(t, f.rec.ui_quads[0].rect, {-5, 25 - 23, 26, 28})
+}
+
+@(test)
+test_ui_text_measures_and_draws_in_its_font :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	mono := ui_text("iW", 32)
+	mono.payload.text.font = .JetBrainsMono
+	panel := ui_default_panel()
+	panel.background = RED
+	elements := []Element{ui_panel_of(panel, mono)}
+	scene := scene_ui(elements)
+	frame_fixture_draw(&f, scene, scene, 0)
+
+	if !testing.expect_value(t, len(f.rec.ui_quads), 3) {
+		return
+	}
+	expect_rect_near(t, f.rec.ui_quads[0].rect, {0, 0, 2 * 14.545455, 32})
+	w := FONT_GLYPHS[.JetBrainsMono]['W' - FONT_FIRST]
+	expect_rect_near(t, f.rec.ui_quads[2].rect, {14.545455 + f32(w.bearing.x), 25 + f32(w.bearing.y), f32(w.rect.z), f32(w.rect.w)})
+	testing.expect_value(t, f.rec.ui_quads[2].uv.y, f32(w.rect.y) / FONT_ATLAS_HEIGHT)
+}
+
+@(test)
+test_ui_border_draws_over_the_children_inside_the_panel :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	f.window = {size = {1920, 1080}, dpi = 2}
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	card := ui_rect(100, 50)
+	card.radius = 14
+	card.border = {width = 1, color = {g = 1, a = 0.5}}
+	elements := []Element{ui_panel_of(card, ui_panel_of(ui_rect(10, 10)))}
+	scene := scene_ui(elements)
+	frame_fixture_draw(&f, scene, scene, 0)
+
+	if !testing.expect_value(t, len(f.rec.ui_quads), 3) {
+		return
+	}
+	// The border takes no room, so the child stays in the corner.
+	testing.expect_value(t, f.rec.ui_quads[1].rect, [4]f32{0, 0, 20, 20})
+	border := f.rec.ui_quads[2]
+	testing.expect_value(t, border.kind, Ui_Quad_Kind.Border)
+	testing.expect_value(t, border.rect, [4]f32{0, 0, 200, 100})
+	testing.expect_value(t, border.radius, 28)
+	testing.expect_value(t, border.border, 2)
+	testing.expect_value(t, border.color, [4]f32{0, 1, 0, 0.5})
+	corner := ui_quad_vertices(border)[0]
+	testing.expect_value(t, corner.local, [2]f32{-100, -50})
+	testing.expect_value(t, corner.shape, [4]f32{100, 50, 28, f32(Ui_Quad_Kind.Border)})
+	testing.expect_value(t, corner.uv, [2]f32{2, 2})
+}
+
+@(test)
+test_ui_border_with_no_width_or_no_alpha_draws_nothing :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	flat, unseen := ui_rect(10, 10), ui_rect(10, 10)
+	flat.border = {color = RED}
+	unseen.border = {width = 2}
+	elements := []Element{ui_panel_of(flat), ui_panel_of(unseen)}
+	quads := ui_frame(f.ui, elements, f.window)
+	testing.expect_value(t, len(quads), 2)
+	for quad in quads {
+		testing.expect_value(t, quad.kind, Ui_Quad_Kind.Rect)
+	}
+}
+
+@(test)
+test_ui_border_of_a_clipped_child_is_cut_with_it :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+
+	child := ui_rect(100, 100)
+	child.border = {width = 1, color = RED}
+	elements := []Element{ui_panel_of(ui_clip(ui_rect(40, 30)), ui_panel_of(child))}
+	quads := ui_frame(f.ui, elements, f.window)
+	border := quads[len(quads) - 1]
+	testing.expect_value(t, border.kind, Ui_Quad_Kind.Border)
+	testing.expect(t, border.clipped)
+	testing.expect_value(t, border.clip, [4]f32{0, 0, 40, 30})
 }
 
 // The expected metrics are the A, B and space entries of engine/font_baked.odin at the bake size.
@@ -299,7 +394,7 @@ test_ui_draws_a_character_outside_ascii_as_a_question_mark_and_logs_it_once :: p
 	if !testing.expect_value(t, len(f.rec.ui_quads), 1) {
 		return
 	}
-	expect_rect_near(t, f.rec.ui_quads[0].uv, {178.0 / 256, 64.0 / 287, 200.0 / 256, 93.0 / 287})
+	expect_rect_near(t, f.rec.ui_quads[0].uv, {178.0 / 256, 64.0 / FONT_ATLAS_HEIGHT, 200.0 / 256, 93.0 / FONT_ATLAS_HEIGHT})
 	testing.expect_value(t, f.ui.repairs_logged, bit_set[Ui_Repair]{.Bad_Char})
 }
 
@@ -459,8 +554,30 @@ test_ui_hit_a_tagged_floating_panel_blocks_the_panels_under_it :: proc(t: ^testi
 	}
 
 	expect_over(t, ui_test_over(&f, roots, {65, 65}), {5})
+	testing.expect_value(t, f.ui.corner, [2]f32{60, 60})
 	expect_over(t, ui_test_over(&f, roots, {55, 55}), {4, 3})
 	expect_over(t, ui_test_over(&f, roots, {180, 180}), {1})
+}
+
+@(test)
+test_ui_corner_is_the_corner_of_the_innermost_tagged_panel :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	f.window.dpi = 2
+	outer := ui_tagged(1, 200, 200)
+	outer.pad = {left = 30, top = 20}
+	roots := []Element{ui_panel_of(outer, ui_panel_of(ui_tagged(2, 100, 100), ui_panel_of(ui_rect(50, 50))))}
+
+	cases := []struct {
+		pos, want: [2]f32,
+	}{{{40, 40}, {30, 20}}, {{10, 10}, {0, 0}}, {{100, 90}, {30, 20}}, {{300, 300}, {0, 0}}}
+	for c in cases {
+		ui_test_over(&f, roots, c.pos)
+		testing.expect_value(t, f.ui.corner, c.want)
+	}
 }
 
 @(test)
@@ -623,6 +740,73 @@ test_ui_nested_clips_intersect :: proc(t: ^testing.T) {
 	testing.expect_value(t, quads[2].clip, [4]f32{0, 0, 100, 40})
 }
 
+// sokol raises an empty scissor rect to 1 pixel, so a quad in one would leave
+// a thin line.
+@(test)
+test_ui_quad_outside_its_clip_is_not_drawn :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	for offset in ([]f32{-50, -49.5}) {
+		row := ui_panel_of(ui_clip(ui_rect(100, 50)), ui_panel_of(ui_rect(100, 40)))
+		roots := []Element{ui_panel_of(ui_scroll(ui_tagged(9, 100, 100), {0, offset}), row)}
+
+		// Only the outer Panel. The clip of the row cuts its own background too.
+		quads := ui_frame(f.ui, roots, f.window)
+
+		testing.expect_value(t, len(quads), 1)
+	}
+}
+
+@(test)
+test_ui_small_scene_panel_draws_its_background_then_its_picture_then_its_children :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	f.window = {size = {1920, 1080}, dpi = 2}
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	picture := ui_rect(100, 50)
+	picture.radius = 6
+	picture.image = {tag = .SmallScene, payload = {small_scene = 8}}
+	roots := []Element{ui_panel_of(picture, ui_text("A", 16))}
+
+	quads := ui_frame(f.ui, roots, f.window)
+
+	if !testing.expect_value(t, len(quads), 3) || !testing.expect_value(t, len(f.ui.small_panels), 1) {
+		return
+	}
+	testing.expect_value(t, quads[0].kind, Ui_Quad_Kind.Rect)
+	testing.expect_value(t, quads[1].kind, Ui_Quad_Kind.Small_Scene)
+	testing.expect_value(t, quads[1].panel, [4]f32{0, 0, 200, 100})
+	testing.expect_value(t, quads[1].radius, 12)
+	testing.expect_value(t, quads[2].kind, Ui_Quad_Kind.Glyph)
+	testing.expect_value(t, f.ui.small_panels[0], Ui_Small_Panel{id = 8, quad = 1})
+	testing.expect_value(t, ui_quad_vertices(quads[1])[2], Ui_Vertex{pos = {200, 100}, uv = {1, 1}, local = {100, 50}, color = {1, 1, 1, 1}, shape = {100, 50, 12, 4}})
+}
+
+@(test)
+test_ui_small_scene_panel_out_of_sight_is_not_in_the_layout_list :: proc(t: ^testing.T) {
+	f: Frame_Fixture
+	frame_fixture_init(&f)
+	defer frame_fixture_destroy(&f)
+	frame_fixture_init_ui(&f)
+	defer frame_fixture_destroy_ui(&f)
+	picture := ui_rect(100, 50)
+	picture.image = {tag = .SmallScene, payload = {small_scene = 8}}
+	below := ui_floating(.LeftTop)
+	below.payload.float.offset = {0, f.window.size.y}
+	outside := picture
+	outside.floating = below
+	roots := []Element{ui_panel_of(ui_scroll(ui_tagged(9, 100, 100), {0, -50}), ui_panel_of(picture)), ui_panel_of(outside)}
+
+	_ = ui_frame(f.ui, roots, f.window)
+
+	testing.expect_value(t, len(f.ui.small_panels), 0)
+}
+
 @(test)
 test_ui_run_end_splits_on_a_clip_change :: proc(t: ^testing.T) {
 	small := Ui_Quad{clipped = true, clip = {0, 0, 10, 10}}
@@ -645,7 +829,9 @@ test_ui_run_end_splits_only_where_the_image_or_the_filter_changes :: proc(t: ^te
 	a := Ui_Quad{kind = .Image, image = 1}
 	a_nearest := Ui_Quad{kind = .Image, image = 1, filter = .Nearest}
 	b := Ui_Quad{kind = .Image, image = 65538}
-	quads := []Ui_Quad{rect, a, glyph, a, rect, b, rect, glyph, a_nearest, a_nearest}
+	// The picture of a Small Scene can have the number of an Image.
+	picture := Ui_Quad{kind = .Small_Scene, image = 1}
+	quads := []Ui_Quad{rect, a, glyph, a, rect, b, rect, glyph, a_nearest, a_nearest, picture}
 
 	runs: [dynamic]Ui_Texture
 	defer delete(runs)
@@ -655,11 +841,12 @@ test_ui_run_end_splits_only_where_the_image_or_the_filter_changes :: proc(t: ^te
 		append(&runs, texture)
 		start = end
 	}
-	testing.expect_value(t, len(runs), 3)
-	if len(runs) == 3 {
+	testing.expect_value(t, len(runs), 4)
+	if len(runs) == 4 {
 		testing.expect_value(t, runs[0], Ui_Texture{image = 1})
 		testing.expect_value(t, runs[1], Ui_Texture{image = 65538})
 		testing.expect_value(t, runs[2], Ui_Texture{image = 1, filter = .Nearest})
+		testing.expect_value(t, runs[3], Ui_Texture{image = 1, picture = true})
 	}
 }
 

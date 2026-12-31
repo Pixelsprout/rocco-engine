@@ -42,6 +42,9 @@ The `lighting` port accepts `all`, `none`, `sun`, `sky`, `exposure`, `bloom`, `h
 `none` disables every switch.
 Each individual name toggles only its switch.
 The lamps switch controls six lights and warm window properties together.
+HouseA's two lights are `Lamp 1` and `Lamp 2` in `prefab/house_a`, so they move with the house and a second HouseA has its own.
+With the lamps off, the game sends a Change that hides each of them.
+`Lighting.roc` places the other four.
 The sun switch removes the direct light when disabled.
 The sky switch removes both the background and surface environment lighting.
 No additive Ambient light compensates for the disabled sky.
@@ -125,7 +128,7 @@ The surface fog path does not fog sky or particle sprites.
 Height fog and contact occlusion remain deferred until combined fixed-view comparisons show a need.
 No custom sky renderer or speculative GI method was added.
 Clustered lamp stability still needs complete-layout route verification after integration.
-The six source light positions remain independent of lantern mesh roots.
+The six lights keep their source positions, which do not come from the lantern mesh roots.
 
 ## Credits
 

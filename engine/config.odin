@@ -76,8 +76,25 @@ args_from :: proc(command_line: []string) -> []string {
 }
 
 // Every string and list is a fresh roc_alloc at refcount 1; the game init call consumes them.
-config_make :: proc(seed: u64, assets: []string, args: []string = nil) -> Config {
-	return {seed = seed, assets = roc_str_list_make(assets), args = roc_str_list_make(args)}
+config_make :: proc(seed: u64, assets: []string, args: []string = nil, person := Person_System.Other, saved: []Saved_Value = nil, started: Start_Time = {}, folder: string = "") -> Config {
+	entries := make([]Config_Saved, len(saved), context.temp_allocator)
+	for value, i in saved {
+		entries[i] = {key = roc_str_from_slice(value.key), value = roc_str_from_slice(value.value)}
+	}
+	return {seed = seed, assets = roc_str_list_make(assets), args = roc_str_list_make(args), system = person, saved = roc_list_from_slice(entries), started = started, folder = roc_str_from_slice(folder)}
+}
+
+// A web page runs on the person's system, so the page asks the browser.
+person_system :: proc() -> Person_System {
+	when ODIN_OS == .Freestanding {
+		return platform_person_system()
+	} else when ODIN_OS == .Darwin {
+		return .MacOS
+	} else when ODIN_OS == .Windows {
+		return .Windows
+	} else {
+		return .Other
+	}
 }
 
 roc_str_list_make :: proc(words: []string) -> Roc_List(Roc_Str) {

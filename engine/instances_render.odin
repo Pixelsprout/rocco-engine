@@ -56,9 +56,7 @@ renderer_instance_bindings :: proc(r: ^Renderer, bindings: ^sg.Bindings) {
 // that use it.
 renderer_upload_instances :: proc(ctx: rawptr, instances: []Surface_Instance) {
 	r := (^Renderer)(ctx)
-	assert(r.instance_slots_used < r.instance_slot_count)
-	slot := &r.instance_slots[r.instance_slots_used]
-	r.instance_slots_used += 1
+	slot := renderer_instance_slot(r)
 	capacity := instance_slot_capacity(slot.capacity, len(instances))
 	if capacity != slot.capacity {
 		if slot.capacity > 0 { sg.destroy_buffer(slot.buffer) }
@@ -67,6 +65,18 @@ renderer_upload_instances :: proc(ctx: rawptr, instances: []Surface_Instance) {
 	buffer_write(slot.buffer, instances)
 	r.instance_buffer = slot.buffer
 	r.instance_offset = 0
+}
+
+@(private = "file")
+renderer_instance_slot :: proc(r: ^Renderer) -> ^Instance_Slot {
+	if r.small_scenes.drawing {
+		set := &r.small_scenes.sets[r.small_scenes.used - 1]
+		set.instances_used += 1
+		return &set.instance_slots[set.instances_used - 1]
+	}
+	assert(r.instance_slots_used < r.instance_slot_count)
+	r.instance_slots_used += 1
+	return &r.instance_slots[r.instance_slots_used - 1]
 }
 
 renderer_instances :: proc(ctx: rawptr, pass: Surface_Pass, mesh: ^Mesh, part: ^Mesh_Part, pipeline: Mesh_Pipeline, view_proj: Mat4, fs: Fs_Params, instances: []Surface_Instance) {

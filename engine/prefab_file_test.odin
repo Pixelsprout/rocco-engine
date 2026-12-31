@@ -179,6 +179,32 @@ test_prefab_file_rejects_a_bad_id :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_prefab_file_rejects_an_asset_of_another_kind :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	rejects :: proc(t: ^testing.T, kind, field, name: string, loc := #caller_location) {
+		text := strings.concatenate({`{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Odd", `, kind, ` } ] }`}, context.temp_allocator)
+		for mention in ([]string{`node "Odd"`, field, name}) {
+			expect_prefab_file_error(t, text, mention, loc)
+		}
+	}
+	rejects(t, `"draw": { "mesh": "sound/hum" }`, "draw.mesh", "sound/hum")
+	rejects(t, `"draw": { "mesh": "scatter/grass" }`, "draw.mesh", "scatter/grass")
+	rejects(t, `"speaker": { "sound": "mesh/rock", "gain": 1, "pitch": 1, "range": 8, "repeat": "loop" }`, "speaker.sound", "mesh/rock")
+	rejects(t, `"prefab": "mesh/tree"`, "prefab", "mesh/tree")
+}
+
+@(test)
+test_prefab_file_draws_each_kind_of_mesh :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	for name in ([]string{"mesh/rock", "primitive/cube", "lod/tree"}) {
+		text := strings.concatenate({`{ "rocco_prefab": 1, "nodes": [ { "id": "0000000000000001", "name": "Rock", "draw": { "mesh": "`, name, `" } } ] }`}, context.temp_allocator)
+		asset, err := prefab_file_parse(text)
+		defer prefab_asset_destroy(asset)
+		testing.expect_value(t, err, "")
+	}
+}
+
+@(test)
 test_prefab_file_rejects_other_errors :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	expect_prefab_file_error(t, `{ "rocco_prefab": 2, "nodes": [] }`, "rocco_prefab")
@@ -234,8 +260,8 @@ expect_prefab_file_error :: proc(t: ^testing.T, text: string, mention: string, l
 	testing.expect_value(t, len(asset.nodes), 0, loc = loc)
 }
 
-// The village Prefabs from examples/village/source/prefab_from_manifest.py.
-// They hold all 1,436 source placements and the six source boxes.
+// The author edits these files with the Editor, so the test counts the nodes in
+// the text and does not pin a number.
 @(test)
 test_prefab_file_reads_the_village :: proc(t: ^testing.T) {
 	files := [?]string{
@@ -246,27 +272,31 @@ test_prefab_file_reads_the_village :: proc(t: ^testing.T) {
 		#load("../examples/village/assets/prefabs/house_c.json", string),
 		#load("../examples/village/assets/prefabs/house_d.json", string),
 	}
-	draws, boxes, groups, placed, mesh_info := 0, 0, 0, 0, 0
-	for text in files {
+	for text, index in files {
 		asset, err := prefab_file_parse(text)
 		defer prefab_asset_destroy(asset)
 		if !testing.expect_value(t, err, "") { return }
+		draws, boxes, groups, placed, markers, lights := 0, 0, 0, 0, 0, 0
 		for node in asset.nodes {
 			switch kind in node.kind {
 			case Prefab_File_Draw: draws += 1
 			case Prefab_File_Collider: boxes += 1
 			case Prefab_File_Group: groups += 1
 			case Prefab_File_Instance: placed += 1
-			case Prefab_File_Marker: if len(node.tags) == 1 && node.tags[0] == "mesh_info" { mesh_info += 1 }
-			case Prefab_File_Scatter, Prefab_File_Light, Prefab_File_Speaker:
+			case Prefab_File_Marker: markers += 1
+			case Prefab_File_Light: lights += 1
+			case Prefab_File_Scatter, Prefab_File_Speaker:
 			}
 		}
+		testing.expectf(t, draws > 0, "village file %d has no Draw", index)
+		testing.expect_value(t, len(asset.nodes), strings.count(text, `"id":`))
+		testing.expect_value(t, draws, strings.count(text, `"draw":`))
+		testing.expect_value(t, boxes, strings.count(text, `"collider":`))
+		testing.expect_value(t, groups, strings.count(text, `"group":`))
+		testing.expect_value(t, placed, strings.count(text, `"prefab":`))
+		testing.expect_value(t, markers, strings.count(text, `"marker":`))
+		testing.expect_value(t, lights, strings.count(text, `"light":`))
 	}
-	testing.expect_value(t, draws, 1436)
-	testing.expect_value(t, boxes, 6)
-	testing.expect_value(t, groups, 4)
-	testing.expect_value(t, placed, 5)
-	testing.expect_value(t, mesh_info, 93)
 }
 
 @(test)

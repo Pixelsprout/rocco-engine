@@ -64,7 +64,7 @@ output = "platform/targets/x64glibc"
 
 crt_objects = ["Scrt1", "crti", "crtn"]
 
-audited = ["libhost.a", "sokol_app.a", "sokol_gfx.a", "sokol_glue.a", "sokol_log.a", "clay.a", "miniaudio.a"]
+audited = ["libhost.a", "sokol_app.a", "sokol_gfx.a", "sokol_glue.a", "sokol_log.a", "clay.a", "miniaudio.a", "bc7.a"]
 
 target = "x86_64-linux-gnu"
 

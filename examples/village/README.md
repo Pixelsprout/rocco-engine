@@ -98,7 +98,7 @@ Their module documents list exact messages.
 Walking uses all six rotated source collision boxes with a 0.3-metre margin.
 The free camera ignores these boxes.
 Selection sets one house Group and preserves its imported Draw colours.
-The outline uses the full selected Group union.
+The outline goes around the whole selected house, with its lanterns and ivy.
 
 ## Current settings and gates
 
@@ -132,6 +132,23 @@ The complete converter requires Pillow only for the two source JPEG images.
 Read [the preparation instructions](source/README-FOLIAGE.md) before regenerating assets.
 The converter preserves original PNG payloads, decoded JPEG pixels, mesh units, material names, colours, and tangents.
 It keeps placement outside the mesh vertices.
+
+The Prefab files in `assets/prefabs` belong to the author.
+Add, delete, move or rename any node there, in the Editor or by hand.
+The converter writes only a Prefab file that is missing, so it keeps every edit.
+[The preparation instructions](source/README-FOLIAGE.md#village-prefabs) say how to reset the Prefabs.
+The game takes each Group with a `group` property as a house, so keep that property. The number can repeat.
+Each HouseA Group has its own walls, lamps, smoke and highlight. Its smoke rises from the node `HouseA/Prop_Chimney2`, so keep that name.
+`prefab/house_a` holds HouseA's two wall lanterns, their Lights and its ivy, so they move with HouseA.
+The [comparison of 2026-12-30](../../docs/evidence/village-house-a-fittings-2026-12-30.md) shows that the village looks the same with them there.
+The barrels and crates beside HouseA are in `prefab/village_static`.
+The `mesh_info` Markers in `village.json` come from the meshes. If you change a mesh, update its Marker by hand.
+Run `python3 examples/village/source/validate.py` after an edit. It checks that each Draw names a prepared mesh.
+Run `roc examples/village/checks/saved_edit.roc /tmp/saved-edit` to check that a saved edit moves HouseA, its lanterns, its ivy, its windows and its walls in the game.
+The [saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md) records a run on macOS.
+Run `roc examples/village/checks/scene_pane.roc /tmp/scene-pane` to check the clicks and the camera of the Editor's Scene pane with the village open.
+Run `roc examples/village/checks/arrange.roc /tmp/arrange` to check that the Editor places, duplicates and deletes nodes in a copy of the village.
+Run `python3 examples/village/source/test_prefabs.py` after a change to the converter.
 
 ## Credits and terms
 

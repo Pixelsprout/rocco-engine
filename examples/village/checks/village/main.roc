@@ -1,5 +1,5 @@
 package
-	[Village]
+	[Hands, Village]
 	{
 		io: "../../../../scripts/io/main.roc",
 		lib: "../../../../scripts/lib/main.roc",

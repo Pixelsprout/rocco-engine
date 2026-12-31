@@ -11,6 +11,7 @@ import pf.Query
 import pf.Vocabulary exposing [Command, Config, Draw, Element, Input, Manifest, Rgba, Scene, Vec3]
 import pf.QueryResults
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 import pf.Material
@@ -168,10 +169,13 @@ view = |m| {
 	camera: Cam.look_at({ x: 0.0, y: m.half * 2.0, z: m.half * 1.5 }, { x: 0.0, y: 0.0, z: 0.0 }),
 	nodes: nodes_of(m),
 	cursor: Free,
+	holds_close: False,
 	environment: Environment.default,
 	shadow: Shadow.default,
+	debug: Debug.off,
 	post: [],
 	shader_values: [],
+	small_scenes: [],
 	ui: elements(m),
 	queries: queries(m.half),
 }
@@ -291,12 +295,13 @@ ui_element_count = |ui| match ui {
 	_ => 0
 }
 
-query_kinds : List(Vocabulary.Query) -> List([Ray, Overlap, Contacts, Listen])
+query_kinds : List(Vocabulary.Query) -> List([Ray, Overlap, Contacts, DrawRay, Listen])
 query_kinds = |qs| qs.map(
 	|q| match q {
 		Raycast(_) => Ray
 		Overlap(_) => Overlap
 		ContactsOf(_) => Contacts
+		DrawRay(_) => DrawRay
 		Listen(_) => Listen
 	},
 )

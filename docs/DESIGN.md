@@ -46,8 +46,10 @@ view : Model -> Scene
 ```
 
 `launch` returns the Launch: the window, the fixed step rate, the shadow map
-size, the shadow cascade count and the table capacities. The host calls it once, with the same Config
-that `init` gets. The host checks the Launch and sizes its tables from it.
+size, the shadow cascade count and the table capacities. It can also
+name a second assets folder and a Store. The host calls it once, with the same
+Config that `init` gets, but without the names in that folder and without the
+values of the Store. ADR 0073 and ADR 0074 record the Store and `Restart`. The host checks the Launch and sizes its tables from it.
 Then the host calls `init`. If a numeric field is zero, or a capacity is
 outside its bounds, the host prints the field's name and exits with code 1.
 Hot reload does not call `launch` again. ADR 0007 records the decision.
@@ -103,7 +105,15 @@ a capsule Collider and logs one line. If two Overlaps share an owner and a
 slot, the host logs once and answers the first. A Raycast and an Overlap can
 use the same owner and slot.
 
-The host answers the Queries in `engine/collision.odin`. Once per step it
+The host tests each DrawRay against the Draws of the Scene and needs no
+Collider. A sphere around each Draw comes first, then its box, then its
+triangles, nearest box first. It hits what the Scene shows, at the Poses of the
+current Scene with no interpolation. `engine/draw_ray.odin` holds the search and
+`engine/mesh_triangles.odin` the triangles, which a mesh keeps only after a
+DrawRay. ADR 0083 records what a skinned Draw, a Scatter, a LOD set and a cut-out
+texture do. Decision.
+
+The host answers the other Queries in `engine/collision.odin`. Once per step it
 composes each Collider's world Pose down the tree of the current Scene. It
 skips that walk when the Scene has no Queries. Then it builds the Shapes and
 a uniform grid over them on the ground plane. ADR 0005 records the grid. The
@@ -160,13 +170,13 @@ purpose.
 
 | Type | Carries | Does not carry |
 |---|---|---|
-| `Config` | a seed; the asset names found on disk, with no ids; the Args | how many pickups a round has; an id |
-| `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities | anything that changes after the window opens |
+| `Config` | a seed; the asset names found on disk, with no ids; the Args; the values of the Store; the time of the start and the offset of the time zone; the folder of the start | how many pickups a round has; an id |
+| `Launch` | the window size, title, fullscreen, `high_dpi`, MSAA and vsync; the fixed step rate; the shadow map size; the shadow cascade count; the table capacities; the names of a second assets folder and of the Store | anything that changes after the window opens |
 | `Manifest` | each name one `Load` asked for, then each asset and Prefab that its Prefabs reach, once each, with its id or 0, a Sound's length in seconds and an Image's size in pixels; for a Prefab, its nodes in pre-order with their Paths, names, tags, properties, local Poses and kinds; for a heightfield, its grid size, cell, scale, origin and 16-bit values; for a World, its nodes and the column and row of each square with content | a name outside the closure of the `Load`; a nested Prefab's nodes inside its parent's entry; a world Pose; a heightfield's heights in metres |
-| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel | a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
-| `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
-| `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
-| `List(Command)` | what the host does once after this step: `Quit`, `Load`, `Unload`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
+| `Input` | sokol key codes held (levels) and pressed (edges); mouse delta; one `Gamepad` for each connected pad, at most 4: its slot, the GamepadButton codes held and pressed, the sticks and the triggers after the host's dead zones; the window size in logical pixels; the Pointer: position, inside, buttons, wheel; the text typed since the last step; the text of each paste; the result of each `SavePrefab`, `Copy`, `SaveValue` and `RemoveValue` of the last step; why a `Restart` did not start; the answer to each `CheckFolder`; the result of each `MakeProject`; the answer to each `ChooseFolder`; if the person tried to close the window while the Scene held it | the clipboard, unless the person pastes; a movement vector; a jump flag; a pad's brand or button labels; a dead zone setting |
+| `QueryResults` | one list for each kind of Query in the last `Scene`. `contacts` holds each overlapping pair that involves an asking owner, once. Each pair has `a < b`, the normal from a to b and the depth. The list is sorted by `(a, b)`. `rays` holds one RayHit for each Raycast that hits, for the nearest Collider, in Query order. `overlaps` holds one OverlapHit for each Collider that an Overlap touches, in Query order and then id order. `draw_rays` holds one RayHit for each DrawRay that hits, for the nearest Draw, in Query order. `ports` holds the messages for each port that a Listen names, in arrival order. `ui` holds the tagged Panels under the Pointer and the Scroll sizes, with no Query | what the Contact means; a time of impact; a Contact that no Query asked for |
+| `Scene` | a camera eye, target, up and field of view; the 3D tree of Nodes as a list of roots: Groups by a stable Group id, Draws by mesh id with a stable draw id, the Lights, the Colliders that can touch and the Speakers by a stable Speaker id; placed Prefabs by a placement id, with their Changes; the cursor mode; if the game holds a close of the window; a sky id; a clear colour; the UI as a list of root Elements, each a tree; the Queries | an entity kind; a score; a mesh catalogue; quit; a physics body; the window size |
+| `List(Command)` | what the host does once after this step: `Quit`, `Restart`, `Load`, `Unload`, `SavePrefab`, `SaveValue`, `RemoveValue`, `CheckFolder`, `ChooseFolder`, `MakeProject`, `Copy`, `Play`, `Burst`; `Tell`, which only a Driver reads; and `Log`, which goes to stderr and the step reply | anything that should exist every step |
 
 Key codes are sokol's: `SPACE = 32`, `A = 65`, `W = 87`. Games name them with
 `pf.Key`, for example `Key.held(input, W)`. `Input` still carries `U16` codes.
@@ -180,6 +190,10 @@ The cursor is a state, so it is a field in `Scene` and not a command. Once
 per render frame the host reads `cursor` from the current `Scene`. It locks
 or frees the mouse only when the state changes. The debug camera forces
 `Locked` and ignores `Scene.cursor`. Decision.
+
+A held close is a state too: `Scene.holds_close`. The host reads it when the
+person closes the window. [ADR 0080](adr/0080-a-game-can-hold-a-window-close.md)
+gives the rules.
 
 A Collider has the id of the entity it belongs to. An entity with no
 Collider touches nothing, so a game opts in per entity. A Collider is a leaf
@@ -201,7 +215,8 @@ max_distance)`. `Query.ray` uses slot 0, and `Query.ray_slot` takes a slot.
 `QueryResults.ray_slot` takes a slot. `Query.overlap(owner, shape, pos)`
 uses slot 0, and `Query.overlap_slot` takes a slot.
 `QueryResults.overlaps(results, owner, slot)` gives the ids that Overlap
-touched. A game with no Queries gets empty
+touched. `Query.draw_ray` and `QueryResults.draw_ray` do the same for a DrawRay.
+A game with no Queries gets empty
 QueryResults. `QueryResults.empty` gives empty QueryResults for tests.
 
 The host latches input between fixed steps. A key press waits in a pending
@@ -397,9 +412,9 @@ only a nominal recursive union crosses the host boundary. The tree crosses
 the seam as it is, with no flattening. An Element has no id. Its place in
 the tree is its identity. Games write the tags directly, for example
 `Panel(config, [Text(text)])`. The UI package in `packages/ui/` gives the
-defaults, `default_panel` and `default_text`, and small helpers, such as
-`float_at`, `panel` and `label`. Its widget modules, `Button`, `Focus`,
-`Dropdown`, `Accordion` and `Scroll`, keep widget state in the Model, read
+defaults, `default_panel` and `label`, and small helpers, such as
+`float_at` and `panel`. Its widget modules, such as
+`Button`, `Focus`, `MenuBar` and `TreeView`, keep widget state in the Model, read
 the pointer and `QueryResults.ui` through open records, and return a
 `Ui.Node`. A package cannot name the nominal Element, so the game turns a
 Node into an Element with `Node.build`. The widgets are not Vocabulary, and
@@ -422,9 +437,10 @@ such as `Row` for `LEFT_TO_RIGHT`:
 | `child_align` | `{ x, y }`, each `Start`, `Center` or `End` | `Start`, `Start` |
 | `background` | an `Rgba` | alpha 0, so nothing draws |
 | `radius` | one corner radius for all four corners | 0 |
+| `border` | `{ width, color }`, a line inside the edges | width 0, so nothing draws |
 | `overflow` | `Visible`, `Clip`, or `Scroll({ x, y })` | `Visible` |
 | `floating` | `NoFloat`, or `Float({ to, attach, on, offset })` | `NoFloat` |
-| `image` | `NoImage`, or `Show(Image, [Stretch, Fit])` | `NoImage` |
+| `image` | `NoImage`, `Show(Image, [Stretch, Fit])`, or `SmallScene(U64)` | `NoImage` |
 
 An empty config means the same in Roc and in Clay, except that the glue
 orders tags by name, so an Odin literal must set `overflow` and `to`. A
@@ -492,13 +508,18 @@ interpolate. It changes once per fixed step. Text strings
 point into the current Scene, which lives for the frame, so the host copies
 no string. Decision.
 
-The host measures text with its one baked font, in a plain procedure that
-Clay calls back. The font id is always 0. The font is an SDF atlas of ASCII
-32 to 126 from Atkinson Hyperlegible (OFL). A Font step in
-`scripts/build.roc` runs an Odin bake tool that uses `vendor:stb/truetype`.
+The host measures text with its baked fonts, in a plain procedure that
+Clay calls back. Clay's font id is the tag of the Text's `font`. One SDF
+atlas holds ASCII 32 to 126 of three OFL fonts: Atkinson Hyperlegible
+Regular, the default, JetBrains Mono Medium and Space Grotesk Medium. One
+atlas keeps text in two fonts in one draw. The bake scales each font so that
+its ascent and descent fill the bake size, so a `size` is a line height in
+every font. Space Grotesk and JetBrains Mono each have one weight. At 11 to
+13 CSS pixels, their Medium in the SDF shader looks like the Regular of a
+browser on macOS. A Font step in `scripts/build.roc` runs an Odin bake tool that uses `vendor:stb/truetype`.
 The tool writes `engine/font_baked.odin`, which is committed. If the tool
 cannot run, the committed file stays, as for `engine/shader_basic.odin`.
-The `font-table` step copies the advances and the kern pairs into
+The `font-table` step copies each font's advances and the kern pairs into
 `packages/ui/Font.roc`, so Roc measures with the same numbers. `Ui.wrap`
 copies Clay's `Words` rule. An Odin test and `packages/ui/TextCorpus.roc`
 check both sides against one corpus.
@@ -506,16 +527,16 @@ check both sides against one corpus.
 The host draws Clay's render commands inside the Main pass, after the sky.
 The UI pipeline has no depth test and no depth write. It blends by alpha
 and uses sample count 4. Every rectangle and glyph goes into one dynamic
-vertex buffer per frame, sized at init for 16384 quads. Rectangles, glyphs
-and Images share one program. The font atlas binds in the first texture
+vertex buffer per frame, sized at init for 16384 quads. Rectangles, borders,
+glyphs and Images share one program. The font atlas binds in the first texture
 slot for the whole UI, and an Image binds in the second, with the Linear or
 Nearest sampler of its `filter`. Each quad carries its kind and, for an
 Image, its id and filter. The UI makes one draw for each run of quads with
-one scissor rect and one Image. Rectangles and glyphs bind no Image, so
-they join any run. A UI with no clip and one Image, or none, is one draw
+one scissor rect and one Image. The other quads bind no Image, so they
+join any run. A UI with no clip and one Image, or none, is one draw
 call. Each scissor change, and each change of Image or filter, adds one
 draw. A `ui` program in `engine/shaders/basic.glsl` draws rounded
-rectangles, SDF glyphs and Images with `smoothstep`. An Image texel is
+rectangles and their borders, SDF glyphs and Images with `smoothstep`. An Image texel is
 sRGB, so the sample is linear, and the tint multiplies it. The glyph edge is `0.7071`
 times the length of the screen-space gradient of the distance, so it covers
 about one pixel. `ui_push_text` rounds each line origin to whole physical
@@ -622,7 +643,11 @@ The game sends `Unload(pack)` when it is done with a pack. Packs are
 independent. Any number can be loaded at once, and each unloads by name in
 any order. An asset named by two loaded packs loads once and keeps one id.
 Each asset counts the packs that hold it and unloads when the count is zero.
-A pack keeps only its name and its asset list.
+A pack keeps only its name, the names its `Load` asked for and its asset list.
+
+A `SavePrefab` changes, adds, deletes and moves nodes in a Prefab file. The host
+puts the new Prefab in the slot of the old one, so its id stays, and loads
+each pack that holds it again. See ADRs 0067 and 0081.
 
 A swap is `Load(new)`, then `loaded`, then `Unload(old)` from a later step.
 The new ids exist before the old ones go, so no frame draws a stale id.
@@ -737,7 +762,8 @@ Assets are `.glb` files in `assets/meshes/`, in the directory of the
 program path (`argv[0]`). `roc run` sets `argv[0]` to the game's `main.roc`,
 and a built game has its binary in the game directory, so both find the
 game's assets from any working directory. `ROCCO_ASSETS` replaces the
-`assets` path. At startup the engine lists the files directly in
+`assets` path. `Launch.assets` can add a second folder, which the host lists
+after `launch` (ADR 0069). At startup the engine lists the files directly in
 `assets/meshes/` and loads none of them. `Config.assets` holds each name,
 such as `mesh/sprout`, in sorted order. Names are case-sensitive. A `Load` reads
 each named file that is not loaded yet. Ids follow the order of the Loads,
@@ -852,7 +878,9 @@ applies to it. A replacement Draw, Collider or Speaker with id 0 takes the
 hash id. A path that the Prefab does not hold logs once.
 
 The host keeps an expansion cache keyed on the placed id, the Prefab id
-with its generation, and the scale. The cache is derived from the asset
+with its generation, the scale and a revision. The revision changes when a
+Pack loads or unloads and when a save replaces a Prefab, so an entry never
+keeps an id from before. The cache is derived from the asset
 and the placement, not from a Scene, so the host still builds no Scene
 from the last one. With no Changes, the Group's children are the cached
 list. With Changes, the host copies the cached leaves into reused
@@ -916,7 +944,7 @@ platform ""
         loaded : Model, Str, Vocabulary.Manifest -> Model,
         view : Model -> Vocabulary.Scene,
     }
-    exposes [Collider, Config, Draw, GamepadButton, Id, Input, Key, Launch, Light, MouseButton, Port, Pose, Query, QueryResults, Scene, Sound, Speaker, Vocabulary]
+    exposes [Collider, Config, Debug, Draw, Emitter, Environment, GamepadButton, Heightfield, Id, Image, Input, Key, Launch, Light, Material, MouseButton, Port, Pose, Post, Prefab, Query, QueryResults, Scatter, Scene, Shader, Shadow, Sound, Speaker, Vocabulary]
 ```
 
 The clause appears on one entry. It declares the alias `Model` for the rest
@@ -1240,7 +1268,7 @@ spheres, and finds 191 Contacts.
 
 | Build | Mean per step, microseconds |
 |---|---|
-| `-debug`, as `scripts/build.roc` builds the debug host | about 1,300 |
+| `-debug`, as `scripts/build.roc host --debug` builds the host | about 1,300 |
 | `-o:speed` | about 230 |
 
 The cost does not come from the pairs. The same Colliders spread apart cost

@@ -1,3 +1,4 @@
+import Drag
 import Focus
 import Seam
 import Ui
@@ -9,11 +10,11 @@ import Widget
 ## focus. With `StickToBottom`, the view stays at the bottom as content grows,
 ## until the person scrolls up. Keep one Scroll in your Model for each
 ## scrolling Panel.
-Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content : F32, stick : [NoStick, Stuck, Loose], drag : [Idle, Dragging({ y : F32, offset : F32 })] }.{
+Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, width : F32, seen : F32, content : F32, stick : [NoStick, Stuck, Loose], drag : Drag }.{
 
 	## A Scroll at the top, with no sizes yet. `id` tags the Scroll Panel and
 	## `thumb` tags the scrollbar thumb. `line` is the pixels per wheel step:
-	## give the height of one row. With the engine's one font, a Text's line
+	## give the height of one row. In every font, a Text's line
 	## height is its size. `StickToBottom` starts at the bottom.
 	new : { id : U64, thumb : U64, line : F32, stick : [StickToBottom, NoStick] } -> Scroll
 	new = |{ id, thumb, line, stick }| {
@@ -21,13 +22,14 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content
 		thumb,
 		line,
 		offset: 0.0,
+		width: 0.0,
 		seen: 0.0,
 		content: 0.0,
 		stick: match stick {
 			StickToBottom => Stuck
 			NoStick => NoStick
 		},
-		drag: Idle,
+		drag: Drag.idle,
 	}
 
 	## Reads the sizes of the Scroll Panel from `results.ui.scroll`, then the
@@ -37,7 +39,7 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content
 	update : Scroll, { input : Widget.Input(_, _), results : Widget.Results(_, _), focus : Focus } -> Scroll
 	update = |scroll, { input, results, focus }| {
 		sized = match results.ui.scroll.find_first(|row| row.id == scroll.id) {
-			Ok(row) => { ..scroll, seen: row.view.height, content: row.content.height }
+			Ok(row) => { ..scroll, width: row.view.width, seen: row.view.height, content: row.content.height }
 			Err(_) => scroll
 		}
 		{ max, travel, .. } = bar(sized)
@@ -46,24 +48,13 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content
 			NoStick => sized.offset
 			Loose => sized.offset
 		}
-		is_held = Seam.is_button_held(input, Left)
-		dragged = match sized.drag {
-			Dragging({ y, offset: start }) =>
-				if is_held and travel > 0.0 {
-					start + (input.pointer.y - y) * max / travel
-				} else {
-					stuck
-				}
-			Idle => stuck
+		at = input.pointer.y
+		dragged = match sized.drag.moved({ input, at }) {
+			Moved({ start, by }) if travel > 0.0 => start + by * max / travel
+			_ => stuck
 		}
-		drag =
-			if Seam.is_button_pressed(input, Left) and Widget.hit(results) == Over(sized.thumb) {
-				Dragging({ y: input.pointer.y, offset: dragged })
-			} else if is_held {
-				sized.drag
-			} else {
-				Idle
-			}
+		is_grabbed = Seam.is_button_pressed(input, Left) and Widget.hit(results) == Over(sized.thumb)
+		drag = sized.drag.next({ input, at, start: dragged, is_grabbed })
 		under = results.ui.over.find_first(|id| results.ui.scroll.any(|row| row.id == id))
 		wheeled = if (under == Ok(sized.id)) dragged - input.pointer.wheel.dy * sized.line else dragged
 		keyed =
@@ -93,25 +84,56 @@ Scroll :: { id : U64, thumb : U64, line : F32, offset : F32, seen : F32, content
 	offset : Scroll -> F32
 	offset = |scroll| scroll.offset
 
+	## The size of the Scroll Panel in the frame before, in pixels. It is 0
+	## until the first one arrives.
+	view_size : Scroll -> { width : F32, height : F32 }
+	view_size = |scroll| { width: scroll.width, height: scroll.seen }
+
+	## True when the content is higher than the Panel. Before that, a Panel that
+	## seldom scrolls can leave out its `track`.
+	is_long : Scroll -> Bool
+	is_long = |scroll| scroll.content > scroll.seen
+
+	## The height of the content that the next view draws. Give it before a `reveal`
+	## of a part that no view had yet. It changes nothing before the first size arrives.
+	with_content : Scroll, F32 -> Scroll
+	with_content = |scroll, content| if (scroll.seen == 0.0) scroll else { ..scroll, content }
+
+	## Scrolls just far enough to show the part of the content from `top` to
+	## `top + height`. A part that shows already moves nothing.
+	reveal : Scroll, { top : F32, height : F32 } -> Scroll
+	reveal = |scroll, { top, height }| {
+		{ max, .. } = bar(scroll)
+		{ ..scroll, offset: scroll.offset.max(top + height - scroll.seen).min(top).max(0.0).min(max) }
+	}
+
+	## Scrolls down by `pixels`, or up for a number below 0, and stops at the ends
+	## of the content.
+	moved_by : Scroll, F32 -> Scroll
+	moved_by = |scroll, pixels| { ..scroll, offset: (scroll.offset + pixels).max(0.0).min(bar(scroll).max) }
+
 	## True while the view sticks to the bottom.
 	is_stuck : Scroll -> Bool
 	is_stuck = |scroll| scroll.stick == Stuck
 
-	## A Row of `width` and `height`: the Scroll Panel that holds `rows`, then a
-	## track 8 pixels wide that holds the thumb. The thumb is `look.down`
-	## while dragged, else `look.idle`, and never less than 16 pixels high.
-	view : Scroll, { rows : List(Ui.Node), width : Ui.Sizing, height : Ui.Sizing, look : Widget.Look } -> Ui.Node
-	view = |scroll, { rows, width, height, look }| {
-		sizes = bar(scroll)
-		grow = Grow({ min: 0.0, max: 0.0 })
-		thumb_color = match scroll.drag {
-			Dragging(_) => look.down
-			Idle => look.idle
-		}
-		thumb = Panel({ ..Ui.default_panel, id: scroll.thumb, width: Fixed(8.0), height: Fixed(sizes.height), radius: 4.0, background: thumb_color }, [])
-		track = Panel({ ..Ui.default_panel, width: Fixed(8.0), height: grow, direction: Col, pad: { left: 0.0, right: 0.0, top: sizes.top, bottom: 0.0 }, background: look.panel }, [thumb])
-		rows_panel = Panel({ ..Ui.default_panel, id: scroll.id, width: grow, height: grow, direction: Col, background: look.panel, overflow: Scroll({ x: 0.0, y: -scroll.offset }) }, rows)
-		Panel({ ..Ui.default_panel, width, height }, [rows_panel, track])
+	## A Row of `width` and `height`: the Scroll Panel that holds `rows`, then
+	## the `track`.
+	view : Scroll, { rows : List(Ui.Node), width : Ui.Sizing, height : Ui.Sizing, theme : Ui.Theme } -> Ui.Node
+	view = |scroll, { rows, width, height, theme }| {
+		rows_panel = Panel({ ..Ui.default_panel, id: scroll.id, width: Ui.grow, height: Ui.grow, direction: Col, background: theme.surface, overflow: Scroll({ x: 0.0, y: -scroll.offset }) }, rows)
+		Panel({ ..Ui.default_panel, width, height }, [rows_panel, scroll.track(theme)])
+	}
+
+	## A track 8 pixels wide that holds the scrollbar thumb, for a Scroll Panel
+	## that you build yourself. Put it beside the Panel. The thumb is
+	## `theme.detail_text` while dragged, else the colour of `theme.border`, and
+	## never less than 16 pixels high.
+	track : Scroll, Ui.Theme -> Ui.Node
+	track = |scroll, theme| {
+		{ top, height, .. } = bar(scroll)
+		thumb_color = if (scroll.drag.is_dragging()) theme.detail_text else theme.border.color
+		thumb = Panel({ ..Ui.default_panel, id: scroll.thumb, width: Fixed(8.0), height: Fixed(height), radius: 4.0, background: thumb_color }, [])
+		Panel({ ..Ui.default_panel, width: Fixed(8.0), height: Ui.grow, direction: Col, pad: { left: 0.0, right: 0.0, top, bottom: 0.0 }, background: theme.surface }, [thumb])
 	}
 
 	## Two Scrolls are equal when their states are equal.
@@ -127,21 +149,9 @@ bar = |scroll| {
 	{ height, top, travel, max }
 }
 
-look : Widget.Look
-look = {
-	idle: { r: 0.2, g: 0.2, b: 0.2, a: 1.0 },
-	hover: { r: 0.3, g: 0.3, b: 0.3, a: 1.0 },
-	down: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-	focus: { r: 0.2, g: 0.2, b: 0.5, a: 1.0 },
-	panel: { r: 0.05, g: 0.05, b: 0.05, a: 1.0 },
-	text: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-	size: 18.0,
-	pad: 7.0,
-}
-
 thumb_height : Scroll -> Ui.Sizing
 thumb_height = |scroll|
-	match scroll.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), look }) {
+	match scroll.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), theme: Ui.dark }) {
 		Panel(_, [_, Panel(_, [Panel(thumb, [])])]) => thumb.height
 		_ => crash "thumb_height: the view has no thumb"
 	}
@@ -199,14 +209,27 @@ expect {
 	actual == [0.0, 108.0, 0.0, 108.0, 108.0]
 }
 
-## The thumb drag moves the offset by max / travel per pixel, and stops on release.
+# A step with the pointer at `y` and the Panels under it.
+thumb_step : Scroll, { y : F32, left : [Press, Hold, Release, Tap, LostFocus], over : List(U64) } -> Scroll
+thumb_step = |scroll, { y, left, over }| settle(scroll, Drag.input_at({ x: 0.0, y }, left), sized(216.0, over))
+
+## The thumb drag moves the offset by max / travel per pixel, also in the step of the release, and then stops.
 expect {
-	at = |y, held, pressed| { ..Seam.input, pointer: { ..Seam.input.pointer, y, held: held.map(Seam.button_code), pressed: pressed.map(Seam.button_code) } }
-	grabbed = settle(bottom, at(177.0, [Left], [Left]), sized(216.0, [6]))
-	moved = settle(grabbed, at(150.0, [Left], []), sized(216.0, []))
-	let_go = settle(moved, at(150.0, [], []), sized(216.0, []))
-	(moved.offset(), settle(let_go, at(100.0, [], []), sized(216.0, [])).offset()) == (54.0, 54.0)
+	grabbed = thumb_step(bottom, { y: 177.0, left: Press, over: [6] })
+	moved = thumb_step(grabbed, { y: 150.0, left: Hold, over: [] })
+	let_go = thumb_step(grabbed, { y: 150.0, left: Release, over: [] })
+	[moved, let_go, thumb_step(let_go, { y: 100.0, left: LostFocus, over: [] })].map(|scroll| scroll.offset()) == [54.0, 54.0, 54.0]
 }
+
+## A tap on the thumb drags nothing, also when the next step presses elsewhere.
+expect {
+	tapped = thumb_step(bottom, { y: 177.0, left: Tap, over: [6] })
+	pressed = thumb_step(tapped, { y: 100.0, left: Press, over: [5] })
+	[tapped, pressed, thumb_step(pressed, { y: 50.0, left: Hold, over: [] })].map(|scroll| scroll.offset()) == [108.0, 108.0, 108.0]
+}
+
+## Only content that is higher than the Panel is long. Before the first sizes it is not.
+expect [log, settle(log, Seam.input, sized(108.0, [])), settle(log, Seam.input, sized(109.0, []))].map(|scroll| scroll.is_long()) == [False, False, True]
 
 ## Content shorter than the view: no scroll, a full thumb, and still stuck.
 expect {
@@ -223,8 +246,18 @@ expect settle(bottom, Seam.input, Seam.results).offset() == 108.0
 ## The view: the Scroll offset, the track padding and the tagged thumb.
 expect {
 	half = settle(bottom, wheel(3.0), sized(216.0, [5]))
-	match half.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), look }) {
+	match half.view({ rows: [], width: Fixed(420.0), height: Fixed(108.0), theme: Ui.dark }) {
 		Panel(_, [Panel(rows_panel, []), Panel(track, [Panel(thumb, [])])]) => (rows_panel.id, rows_panel.overflow, track.pad.top, thumb.id) == (5, Scroll({ x: 0.0, y: -54.0 }), 27.0, 6)
 		_ => Bool.False
 	}
 }
+
+## reveal scrolls the least that shows the part, and stays inside the content.
+expect {
+	at = |scroll, top| scroll.reveal({ top, height: 18.0 }).offset()
+	top = settle(bottom, wheel(100.0), sized(216.0, [5]))
+	[at(top, 90.0), at(top, 108.0), at(bottom, 36.0), at(bottom, 150.0), at(top, 900.0)] == [0.0, 18.0, 36.0, 108.0, 108.0]
+}
+
+## view_size is 0 until the first size arrives.
+expect (log.view_size(), bottom.view_size()) == ({ width: 0.0, height: 0.0 }, { width: 412.0, height: 108.0 })

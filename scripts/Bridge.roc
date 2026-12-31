@@ -25,11 +25,14 @@ Bridge := [].{
 		\\       [--left-trigger <v>] [--right-trigger <v>]
 		\\       [--gamepads <json>]
 		\\       [--pointer <x,y> [--held-mouse <b>]... [--tap-mouse <b>]... [--wheel <dx,dy>] [--outside]]
+		\\       [--text <text>] [--paste <text>]
+		\\       [--chosen <path> | --cancelled | --not-available <reason>]
 		\\  scene
 		\\  stats
 		\\  tell <port> <message>
 		\\  tell <port> --file <path>
 		\\  screenshot <path>
+		\\  close                close the window as the person does
 		\\  quit
 		\\  free-port            print a free localhost port for ROCCO_BRIDGE
 		\\  relay [--port <port>]
@@ -45,6 +48,8 @@ Bridge := [].{
 		\\list as JSON, such as '[{"slot":1,"held":["Start"]}]', in place of the pad
 		\\flags. The pointer is in logical window pixels. Without --pointer it is
 		\\outside the window, and the other pointer flags need --pointer.
+		\\--chosen, --cancelled and --not-available answer the folder dialog that the
+		\\game asked for with ChooseFolder.
 		\\
 		\\Exit status: 0 on an "ok": true reply, 1 on an "ok": false reply, 2
 		\\when it cannot talk to the host.
@@ -85,6 +90,7 @@ Bridge := [].{
 			["tell", port, "--file", path] => Tell({ port, text: File(path) })
 			["tell", port, message] if !message.starts_with("--") => Tell({ port, text: Message(message) })
 			["screenshot", path] => Screenshot(path)
+			["close"] => Close
 			["quit"] => Quit
 			["free-port"] => FreePort
 			["relay"] => Relay
@@ -127,7 +133,7 @@ Bridge := [].{
 	}
 }
 
-Action : [Hello, Step(Driver.Step), Scene, Stats, Tell({ port : Str, text : [Message(Str), File(Str)] }), Screenshot(Str), Quit, FreePort, Relay]
+Action : [Hello, Step(Driver.Step), Scene, Stats, Tell({ port : Str, text : [Message(Str), File(Str)] }), Screenshot(Str), Close, Quit, FreePort, Relay]
 
 # --name=value is the same as --name value, as argparse reads it.
 split_equals : List(Str) -> List(Str)
@@ -156,6 +162,9 @@ parse_step = |flags| {
 	var $gamepads = PadFlags
 	var $pointer = NoPointer
 	var $pointer_extra = []
+	var $text = ""
+	var $paste = NoPaste
+	var $choice = NoChoice
 	var $rest = flags
 	while !$rest.is_empty() {
 		match $rest {
@@ -228,6 +237,26 @@ parse_step = |flags| {
 				$pointer_extra = $pointer_extra.append({ key: "wheel", value: JsonValue.Array([JsonValue.Float(dx), JsonValue.Float(dy)]) })
 				$rest = more
 			}
+			["--text", value, .. as more] => {
+				$text = value
+				$rest = more
+			}
+			["--paste", value, .. as more] => {
+				$paste = Paste(value)
+				$rest = more
+			}
+			["--chosen", path, .. as more] if $choice == NoChoice => {
+				$choice = Chosen(path)
+				$rest = more
+			}
+			["--cancelled", .. as more] if $choice == NoChoice => {
+				$choice = Cancelled
+				$rest = more
+			}
+			["--not-available", why, .. as more] if $choice == NoChoice => {
+				$choice = NotAvailable(why)
+				$rest = more
+			}
 			[word, .. as more] if $count == Unset and !word.starts_with("-") => {
 				$count = Count(U64.from_str(word) ? |_| Usage)
 				$rest = more
@@ -247,7 +276,7 @@ parse_step = |flags| {
 		Count(number) => number
 		Unset => 1
 	}
-	Ok({ count, held: $held, tap: $tap, mouse: $mouse, gamepads, pointer })
+	Ok({ count, held: $held, tap: $tap, mouse: $mouse, gamepads, pointer, text: $text, paste: $paste, choice: $choice })
 }
 
 Member : { key : Str, value : JsonValue }
@@ -300,6 +329,7 @@ ops! = |options| {
 		Step(step) => Step(step)
 		Scene => Scene
 		Stats => Stats
+		Close => Close
 		Quit => Quit
 		Tell({ port, text: Message(message) }) => Tell({ port, message })
 		Tell({ port, text: File(path) }) => {
@@ -393,6 +423,7 @@ requests = |args| {
 		Step(step) => Step(step)
 		Scene => Scene
 		Stats => Stats
+		Close => Close
 		Quit => Quit
 		Tell({ port, text: Message(message) }) => Tell({ port, message })
 		other => return Ok([Str.inspect(other)])
@@ -412,6 +443,15 @@ expect {
 
 ## --gamepads sends the whole list as it is, in place of the pad flags.
 expect requests(["step", "--gamepads", "[{\"held\":[\"East\"]},{\"slot\":3}]", "--slot", "1"]) == Ok(["{\"op\":\"step\",\"n\":1,\"gamepads\":[{\"held\":[\"East\"]},{\"slot\":3}]}"])
+
+## One flag answers the folder dialog.
+expect requests(["step", "--chosen", "/a b"]) == Ok(["{\"op\":\"step\",\"n\":1,\"choice\":{\"Chosen\":\"/a b\"}}"])
+expect requests(["step", "--cancelled"]) == Ok(["{\"op\":\"step\",\"n\":1,\"choice\":\"Cancelled\"}"])
+expect requests(["step", "--not-available", "no portal"]) == Ok(["{\"op\":\"step\",\"n\":1,\"choice\":{\"NotAvailable\":\"no portal\"}}"])
+expect requests(["step", "--cancelled", "--chosen", "/a"]) == Err(Usage)
+
+## --text and --paste take any text, spaces included.
+expect requests(["step", "--text", "a b", "--paste=c=d"]) == Ok(["{\"op\":\"step\",\"n\":1,\"text\":\"a b\",\"paste\":\"c=d\"}"])
 
 ## A step with no pad flag sends no gamepads.
 expect requests(["step", "--held", "W"]) == Ok(["{\"op\":\"step\",\"n\":1,\"held\":[\"W\"]}"])
@@ -446,3 +486,6 @@ expect {
 }
 
 expect requests(["stats"]) == Ok(["{\"op\":\"stats\"}"])
+
+## `close` asks the window to close, as its button does.
+expect requests(["close"]) == Ok(["{\"op\":\"close\"}"])

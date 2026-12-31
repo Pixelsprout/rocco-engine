@@ -245,10 +245,18 @@ def main():
     parser.add_argument("--contract", type=Path, default=TOOLS / "contract-v1")
     parser.add_argument("--shdc", type=Path)
     parser.add_argument("--install", action="store_true")
+    parser.add_argument("--print-compiler", action="store_true", help="print the path of the pinned compiler and build nothing")
     parser.add_argument("--if-present", action="store_true")
     parser.add_argument("--watch", action="store_true", help="watch the declaration and declared shader hooks by content")
     parser.add_argument("--engine-impostor", type=Path)
     args = parser.parse_args()
+    if args.print_compiler:
+        try:
+            print(compiler_path(args.shdc, args.contract, args.install)[0])
+        except (BuildError, OSError) as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(1) from error
+        return
     if args.engine_impostor:
         # Windows dependency paths must share the contract's drive.
         with tempfile.TemporaryDirectory(dir=args.contract.resolve().parent) as directory:

@@ -7,18 +7,20 @@ engine.bin
 /main
 build/
 
-# Roc platform link inputs. Built from engine/ or copied from sokol-odin/sokol/, clay/ and build/miniaudio/.
+# Roc platform link inputs. Built from engine/ or copied from sokol-odin/sokol/, clay/, build/miniaudio/ and build/basisu/.
 platform/targets/*/libhost.a
 platform/targets/*/sokol_*.a
 platform/targets/*/clay.a
 platform/targets/*/miniaudio.a
+platform/targets/*/bc7.a
+platform/targets/*/bc7-*.txt
 platform/targets/*/libclang_rt*.a
 # roc scripts/tools.roc make-linux-stubs writes the committed x64glibc CRT objects and stubs.
 platform/targets/*/*.o
 platform/targets/*/*.so*
 !platform/targets/x64glibc/*.o
 !platform/targets/x64glibc/*.so.*
-# Host library, sokol libraries, Clay and miniaudio on Windows.
+# Host library, sokol libraries, Clay, miniaudio and bc7 on Windows.
 platform/targets/*/*.lib
 # roc scripts/tools.roc make-windows-import-libs writes the committed x64win import libraries.
 !platform/targets/x64win/ucrtbase.lib
@@ -35,6 +37,10 @@ platform/targets/wasm32/
 examples/*/*.bin
 examples/*/*.exe
 examples/*/*.pdb
+editor/app/*.bin
+editor/app/*.exe
+editor/app/*.pdb
+editor/app/*.lib
 # lld-link writes an import library beside an exe that exports symbols.
 examples/*/*.lib
 examples/tutorial/*/*.bin
@@ -54,6 +60,7 @@ bench/out/
 
 # Shader packages and reflection are rebuilt from game declarations.
 examples/*/assets/shaders/
+editor/app/assets/shaders/
 
 # Forest assets come from the pinned release or deterministic generator.
 /examples/forest/assets/heightfields/forest.json

@@ -2,6 +2,7 @@ package engine
 
 import "core:encoding/endian"
 import "core:hash"
+import "core:mem"
 
 PNG_GRAY :: 0
 PNG_RGB :: 2
@@ -22,7 +23,11 @@ png_encode :: proc(width, height: int, pixels: []byte, color_type := PNG_RGBA, d
 		raw[y * (row + 1)] = 0
 		copy(raw[y * (row + 1) + 1:][:row], pixels[y * row:][:row])
 	}
+	return png_encode_filtered(width, height, raw, color_type, depth, allocator)
+}
 
+// raw holds each row after its filter byte.
+png_encode_filtered :: proc(width, height: int, raw: []byte, color_type, depth: int, allocator: mem.Allocator) -> []byte {
 	blocks := max(1, (len(raw) + PNG_STORED_BLOCK - 1) / PNG_STORED_BLOCK)
 	zlib_size := 2 + len(raw) + 5 * blocks + 4
 	out := make([dynamic]byte, 0, len(PNG_SIGNATURE) + 25 + 12 + zlib_size + 12, allocator)

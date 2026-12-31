@@ -6,6 +6,7 @@ import ui.Ui
 import pf.Vocabulary exposing [Command, Config, Element, Input, Manifest, Rgba, Scene]
 import pf.QueryResults
 import pf.Environment
+import pf.Debug
 import pf.Shadow
 import pf.Launch
 
@@ -69,10 +70,13 @@ view = |m| {
 	camera: Cam.look_at({ x: 0.0, y: 10.0, z: 10.0 }, { x: 0.0, y: 0.0, z: 0.0 }),
 	nodes: [],
 	cursor: Free,
+	holds_close: False,
 	environment: Environment.default,
 	shadow: Shadow.default,
+	debug: Debug.off,
 	post: [],
 	shader_values: [],
+	small_scenes: [],
 	ui: elements(m),
 	queries: [],
 }

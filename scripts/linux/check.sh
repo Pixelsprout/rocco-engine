@@ -4,7 +4,7 @@
 # the shader tools tests, every game built for x64glibc, the docs check, the
 # Roc tests, a run of each game, the Bridge check, the host check and the
 # bench games.
-# Needs Docker. Pass --release to check the release build.
+# Needs Docker. Pass --release to check the release build instead of the local one.
 set -eu
 cd "$(dirname "$0")/../.."
 start=$(date +%s)
