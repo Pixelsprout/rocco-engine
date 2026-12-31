@@ -8,7 +8,7 @@ keeps RGBA8 on the web.
 ## Context
 
 A page decoded each PNG on its main thread and gave the GPU RGBA8. The village showed after
-5.2 s, one Frame took up to 1.8 s, and the GPU process of Chrome used 2.2 GB. The
+5.3 s, one Frame took up to 1.8 s, and the GPU process of Chrome used 2.2 GB. The
 [web report](../evidence/village-web-textures-2026-12-31.md) has the measurements.
 
 BC7 is in 99.99% of the Windows devices that report to web3dsurvey.com, 93.5% of the Macs, 83%
@@ -28,21 +28,25 @@ special headers. A job goes out as the bytes of one PNG and comes back as texels
 does not have. Reads, Images and skies stay on the main thread.
 
 **A page has one worker less than the browser's processor count, from 1 to 8.** They start with
-the first job and stop 1 second after the last result, because the memory of a wasm instance
-never gets smaller.
+the first job and stop 1 second after the last texture is saved, because the memory of a wasm
+instance never gets smaller.
 
 **The rules of ADR 0085 choose BC7 or RGBA8.** A device with no BC7 gets RGBA8 from the workers.
 
 **The browser keeps the copies.** A worker saves each BC7 texture in IndexedDB under the name that
-ADR 0085 gives a copy. Above 500 MB it deletes the copies with the oldest last use. Games on one
-site share the copies.
+ADR 0085 gives a copy. Above 500 MB it deletes the copies with the oldest last use. Pages on one
+origin share the copies.
+
+**Every run of a page keeps copies, also under the Bridge.** ADR 0085 keeps a Driver away from the
+folder of the person. A Driver reaches only a page on its own computer, and Chrome runs of the tools
+start with an empty profile, so a page needs no such rule.
 
 **A page works without any of this.** If the browser refuses workers, the main thread converts the
 textures. If it refuses the storage, the next visit converts them again. Each case logs one
 warning.
 
-**A blocking pass waits for the workers as it waits for a fetch.** The Frame runs no step, so a
-Driver sees the same Scenes as in a native run.
+**On a page, a blocking pass waits for the workers as it waits for a fetch.** The Frame runs no
+step, so a Driver sees the same Scenes as in a native run. A native pass still waits in the pass.
 
 ## Considered options
 
@@ -57,7 +61,7 @@ Driver sees the same Scenes as in a native run.
 
 ## Consequences
 
-- The page's storage can hold up to 500 MB for a site.
+- The page's storage can hold up to 500 MB for an origin.
 - The renderer process needs more memory during a Load, and the GPU process needs less all the time.
 - `rocco.js` starts index.wasm itself, so that it can keep the compiled module.
 - A content security policy needs `worker-src blob:` for the workers.

@@ -357,17 +357,22 @@ pack_load_wait_delete :: proc(p: ^Packs, load: ^Pending_Load) {
 @(private = "file")
 pack_job_queue :: proc(p: ^Packs, job: ^Load_Job) {
 	append(&p.uploads.jobs, job)
-	if load_pool_takes(&p.uploads.pool, job) {
+	if load_pool_accepts(&p.uploads.pool, job) {
 		load_pool_send(&p.uploads.pool, job)
 	}
 }
 
-// True on a page while a Web Worker has a job. A blocking pass takes every
-// result, so natively it is false after one.
+// True for a job that a pass must leave to a Web Worker. A native pass can wait
+// for its workers instead, so there it is always false.
+@(private = "file")
+pack_job_is_out :: proc(p: ^Packs, job: ^Load_Job) -> bool {
+	return !LOAD_POOL_BLOCKS && load_pool_accepts(&p.uploads.pool, job) && !job.done
+}
+
 @(private = "file")
 pack_worker_waiting :: proc(p: ^Packs) -> bool {
 	for job in p.uploads.jobs {
-		if load_pool_takes(&p.uploads.pool, job) && !job.done { return true }
+		if pack_job_is_out(p, job) { return true }
 	}
 	return false
 }
@@ -443,7 +448,7 @@ pack_take_results :: proc(p: ^Packs, wait: bool) {
 @(private = "file")
 pack_job_next :: proc(p: ^Packs, block: bool) -> int {
 	for job, i in p.uploads.jobs {
-		if load_pool_takes(&p.uploads.pool, job) && !job.done {
+		if pack_job_is_out(p, job) {
 			if block {
 				return -1
 			}

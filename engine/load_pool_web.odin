@@ -20,7 +20,7 @@ LOAD_POOL_BLOCKS :: false
 // PNG bytes. rocco.js has the code of a worker.
 Load_Pool :: struct {
 	workers:   int,
-	// The job that each worker has.
+	// By worker.
 	out:       [LOAD_POOL_WEB_MAX]^Load_Job,
 	requests:  Load_Queue,
 	results:   Load_Queue,
@@ -36,6 +36,7 @@ Web_Texture_Choices :: struct {
 	gpu_bc7:      bool,
 }
 
+// rocco.js reads the five fields in this order, each as an i32.
 Web_Texture_Result :: struct {
 	pixels:        [^]byte,
 	size:          i32,
@@ -51,9 +52,9 @@ g_web_job: ^Load_Job
 @(default_calling_convention = "c")
 foreign env {
 	rocco_web_workers :: proc() -> i32 ---
-	// The page takes the texture from its storage when copy names one there of
+	// The page takes the texture from its storage when copy_name is one there of
 	// copy_size bytes, and keeps the result under that name.
-	rocco_web_worker_send :: proc(worker: i32, choices: rawptr, choices_size: i32, png: rawptr, png_size: i32, copy: rawptr, copy_name_size, copy_size: i32) ---
+	rocco_web_worker_send :: proc(worker: i32, choices: rawptr, choices_size: i32, png: rawptr, png_size: i32, copy_name: rawptr, copy_name_size, copy_size: i32) ---
 	rocco_web_workers_stop :: proc() ---
 }
 
@@ -71,7 +72,7 @@ load_pool_workers :: proc(pool: ^Load_Pool) -> int {
 	return pool.workers
 }
 
-load_pool_takes :: proc(pool: ^Load_Pool, job: ^Load_Job) -> bool {
+load_pool_accepts :: proc(pool: ^Load_Pool, job: ^Load_Job) -> bool {
 	return pool.workers > 0 && job.kind == .Decode_Texture
 }
 
@@ -84,6 +85,10 @@ load_pool_cancel :: proc(pool: ^Load_Pool, job: ^Load_Job) -> bool {
 	for each in pool.out {
 		if each == job { return false }
 	}
+	for each := pool.results.head; each != nil; each = each.next {
+		if each == job { return false }
+	}
+	// Most kinds of job never enter the pool.
 	load_queue_remove(&pool.requests, job)
 	return true
 }
@@ -196,7 +201,7 @@ web_workers_failed :: proc "c" () {
 	}
 }
 
-// A worker calls this and the next two on its own instance.
+// A Web Worker calls this on its own instance, then run and free for each PNG.
 @(export, link_name = "rocco_web_worker_start")
 web_worker_start :: proc "c" () {
 	context = web_context()

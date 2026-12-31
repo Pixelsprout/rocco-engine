@@ -46,6 +46,8 @@
 			};
 			request.onsuccess = function () { resolve(request.result); };
 			request.onerror = function () { warn(request.error); resolve(null); };
+			// A browser can leave the request open, and the game waits for the texture.
+			setTimeout(function () { resolve(null); }, 2000);
 		}).catch(function (error) { warn(error); return null; });
 
 		function warn(error) {
@@ -80,11 +82,13 @@
 		}
 
 		// Saves a copy, then deletes the ones with the oldest last use above LIMIT.
-		function save(db, name, copy) {
+		// Calls done when the browser has it, or refused it.
+		function save(db, name, copy, done) {
 			var change = db.transaction(["copies", "uses"], "readwrite");
 			var pixels = change.objectStore("copies");
 			var uses = change.objectStore("uses");
-			change.onabort = function () { warn(change.error); };
+			change.oncomplete = done;
+			change.onabort = function () { warn(change.error); done(); };
 			pixels.put(copy, name);
 			uses.put({ size: copy.pixels.length, time: Date.now() }, name);
 			var names = uses.getAllKeys();
@@ -165,12 +169,16 @@
 			var db = job.copy ? await copies : null;
 			var texture = await read(db, job.copy, job.copy_size);
 			var copied = texture !== null;
+			// The page can end this worker after the message, so it follows the save.
+			var done = function () { postMessage({ saved: true }); };
+			var saves = false;
 			if (!copied) {
 				texture = build(job);
 				// put copies the pixels, so the message can take them after it.
 				if (db && texture.width > 0) {
 					try {
-						save(db, job.copy, texture);
+						save(db, job.copy, texture, done);
+						saves = true;
 					} catch (error) {
 						warn(error);
 					}
@@ -182,6 +190,9 @@
 			// This frees the PNG now, not when the browser collects it.
 			if (job.png.buffer.transfer) {
 				job.png.buffer.transfer(0);
+			}
+			if (!saves) {
+				done();
 			}
 		}
 

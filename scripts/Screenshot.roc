@@ -123,7 +123,7 @@ native! = |game, shot| {
 }
 
 web! : Str, { shot : Shot, window : [Windowed, Headless] } => Try(Str, [NotBuilt(Str), Failed(Str)])
-web! = |game, { shot, window }| WebPage.run!({ game, port: shot.port, folder: shot.folder, window, site: NewSite, drive!: |bridge| take!(bridge, shot) })
+web! = |game, { shot, window }| WebPage.run!({ game, port: shot.port, folder: shot.folder, window, origin: NewOrigin, drive!: |bridge| take!(bridge, shot) })
 
 # Runs the steps, saves the frame, quits the game and gives the screenshot
 # reply line.

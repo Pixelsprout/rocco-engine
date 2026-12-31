@@ -967,7 +967,7 @@ _Avoid_: bake, compile, cook, convert
 
 **Import cache**:
 The folder of the person that keeps the result of each Import, for all
-Projects. For a page it is the browser's storage for the site. Its content
+Projects. For a page it is the browser's storage for the page's origin. Its content
 can be deleted at any time. See ADR 0085 and ADR 0086.
 _Avoid_: Store, build folder, .godot, texture cache (the host's textures in
 memory)

@@ -49,8 +49,7 @@ load_pool_workers :: proc(pool: ^Load_Pool) -> int {
 	return len(pool.threads)
 }
 
-// A thread runs any job.
-load_pool_takes :: proc(pool: ^Load_Pool, job: ^Load_Job) -> bool {
+load_pool_accepts :: proc(pool: ^Load_Pool, job: ^Load_Job) -> bool {
 	return len(pool.threads) > 0
 }
 

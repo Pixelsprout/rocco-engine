@@ -87,4 +87,8 @@ echo "== wasm-ld: relocatable host.o"
 cp "$work/index.js" "$target/index.js"
 cp "$work/index.wasm" "$target/reference.wasm"
 cp "$root/scripts/web/index.html" "$root/scripts/web/rocco.js" "$target/"
+# Each target ships the licence of the bc7 encoder, as scripts/build.roc does.
+for name in LICENSE NOTICE; do
+	cp "$root/basis_universal/$name" "$target/bc7-$name.txt"
+done
 echo "== ready: $target"

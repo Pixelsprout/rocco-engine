@@ -152,13 +152,13 @@ drive_field_page! = |{ shot, folder, window }| {
 		port,
 		folder,
 		window,
-		site: NewSite,
+		origin: NewOrigin,
 		drive!: |bridge| drive_field!(bridge).map_err(|problem| Failed(Checks.failure_text(problem))),
-	}).map_err(page_failure)
-}
-
-page_failure = |problem| match problem {
-	NotBuilt(why) | Failed(why) => CheckFailed(why)
+	}).map_err(
+		|problem| match problem {
+			NotBuilt(why) | Failed(why) => CheckFailed(why)
+		},
+	)
 }
 
 # Visits the glow page twice as one person. The browser keeps the copies for a
@@ -175,13 +175,17 @@ check_page_copies! = |{ shot, folder, tmp, window }| {
 			port,
 			folder,
 			window,
-			site: Site({ profile, http_port }),
+			origin: Origin({ profile, http_port }),
 			drive!: |bridge| count_imports!(bridge, beside(shot, "-imports-${tag}")).map_err(|problem| Failed(Checks.failure_text(problem))),
-		}).map_err(page_failure)
+		}).map_err(
+			|problem| match problem {
+				NotBuilt(why) | Failed(why) => CheckFailed(why)
+			},
+		)
 	}
 	first = visit!("first")?
 	second = visit!("second")?
-	check_copies_read!(first, second)
+	check_copies_read!({ first, second })
 }
 
 drive_games! = |{ shot, tmp }| {
@@ -2301,7 +2305,7 @@ check_import_cache! = |{ io, suffix, log_dir }, shot| {
 	}
 	first = start!("first")?
 	second = start!("second")?
-	check_copies_read!(first, second)
+	check_copies_read!({ first, second })
 }
 
 count_imports! = |bridge, out| {
@@ -2310,10 +2314,14 @@ count_imports! = |bridge, out| {
 	_ = send!(bridge, Screenshot(out))?
 	counts = Checks.field(send!(bridge, Stats)?, ["imports"])?
 	_ = send!(bridge, Quit)?
-	Ok({ read: Checks.number_at(counts, ["read"])?, made: Checks.number_at(counts, ["made"])?, image: read_image!(out)? })
+	Ok({
+		read: Checks.number_at(counts, ["read"])?,
+		made: Checks.number_at(counts, ["made"])?,
+		image: read_image!(out)?,
+	})
 }
 
-check_copies_read! = |first, second| {
+check_copies_read! = |{ first, second }| {
 	check!(first.made > 0 and first.read == 0, "imports: the first start converts ${first.made.to_str()} textures and reads ${first.read.to_str()} copies")?
 	check!(second.read == first.made and second.made == 0, "imports: the second start reads ${second.read.to_str()} copies and converts ${second.made.to_str()} textures")?
 	changed = Driver.changed_pixels(first.image, second.image)?

@@ -5,8 +5,8 @@ when Web Workers convert its textures to BC7? For ticket ymhy58cc and
 [ADR 0086](../adr/0086-a-page-imports-textures-in-web-workers.md).
 
 Machine: Apple M5, 10 cores, 16 GB, macOS 27.2. Chrome in a 1920 x 1080 window, release web host,
-page from a server on the same Mac. Before: commit 461b4b1c. After: that commit with the change of
-this ticket.
+page from a server on the same Mac. Before: commit 461b4b1c. After: commit 8fbf264e. Four
+visits with the fixes of the review gave 3,599 ms for the first and 2,923 to 3,058 ms for the others.
 
 ## Result
 
