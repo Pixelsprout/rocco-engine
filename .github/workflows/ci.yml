@@ -389,8 +389,6 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: odin test engine -debug -vet -strict-style -linker:msvc -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_NAMES=test_capture_requires_explicit_bounded_real_clock_options,test_capture_without_a_path_allocates_nothing,test_capture_copies_commands_before_builder_reuse_and_bounds_storage,test_capture_builder_detects_failed_growth_without_allocating,test_capture_records_zero_multiple_steps_and_skips_after_the_frame_limit,test_capture_frame_overflow_preserves_existing_rows,test_capture_counts_source_field_and_supplement_ranges_separately
 
-  # Builds the web host and games for the web, and screenshots pong in
-  # headless Chrome.
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -437,6 +435,8 @@ jobs:
           sh scripts/toolchain.sh run roc scripts/build.roc web surface
           sh scripts/toolchain.sh run roc scripts/build.roc web pong
           sh scripts/toolchain.sh run roc scripts/build.roc web streaming
+          sh scripts/toolchain.sh run roc scripts/tools.roc forest-assets
+          sh scripts/toolchain.sh run roc scripts/build.roc web forest
           sh scripts/toolchain.sh run roc scripts/build.roc web widgets
           sh scripts/toolchain.sh run roc scripts/build.roc web glow
 
@@ -501,6 +501,19 @@ jobs:
 
       - name: Type in widgets and visit glow twice on the web
         run: sh scripts/toolchain.sh run roc scripts/tools.roc bridge-check --web --headless build/web-check/widgets/widgets-web.png
+
+      - name: Screenshot forest on the web
+        run: |
+          sh scripts/toolchain.sh run roc scripts/tools.roc screenshot --web --headless forest build/web-check/forest/forest-web.png
+          log=build/web-check/forest/chrome.log
+          grep -Fq 'The game is ready.' "$log" || {
+            echo "The forest page never logged 'The game is ready.'"
+            exit 1
+          }
+          if grep -F -e 'could not fetch' -e 'its id is 0' "$log"; then
+            echo "The forest page did not load every asset."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()

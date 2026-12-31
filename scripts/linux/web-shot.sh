@@ -34,8 +34,9 @@ rel=${dir#"$root"}/$(basename "$out")
 rel=${rel#/}
 rm -f "$rel"
 
-roc_release=$(sed -n 's/^ARG ROC_RELEASE=//p' scripts/linux/Dockerfile)
-docker build --platform linux/amd64 --build-arg ROC_RELEASE="$roc_release" -t rocco-web-shot -f scripts/linux/web.Dockerfile scripts/linux
+# Use the host's certificate store for GitHub release downloads.
+roc_dir=$(sh scripts/toolchain.sh install-linux-roc)
+docker build --platform linux/amd64 -t rocco-web-shot -f scripts/linux/web.Dockerfile "$roc_dir"
 docker run --rm --platform linux/amd64 -v "$root":/work rocco-web-shot roc scripts/tools.roc screenshot --web --headless "$game" "$rel" "$@"
 if [ ! -s "$rel" ]; then
 	echo "web-shot.sh: the run ended but wrote no $rel." >&2

@@ -5,6 +5,7 @@
 #
 #   sh scripts/toolchain.sh check          Compare odin, roc and emcc on PATH with the pins.
 #   sh scripts/toolchain.sh install        Download the pinned Odin and Roc into ~/tools.
+#   sh scripts/toolchain.sh install-linux-roc  Prepare the web screenshot image context and print its path.
 #   sh scripts/toolchain.sh install-emsdk  Install the pinned emscripten into ~/tools/emsdk.
 #   sh scripts/toolchain.sh path           Print the pinned directories, PATH style.
 #   sh scripts/toolchain.sh run <cmd...>   Run a command with the pinned compilers first on PATH.
@@ -24,6 +25,29 @@ pin() {
 odin_release=$(pin ODIN_RELEASE)
 roc_release=$(pin ROC_RELEASE)
 emsdk_version=$(pin EMSDK_VERSION)
+
+download() {
+	url=$1
+	dir=$2
+	tmp=$dir.partial
+	rm -rf "$tmp"
+	mkdir -p "$tmp"
+	echo "== $url"
+	curl -fsSL "$url" -o "$tmp/archive.tar.gz"
+	tar xzf "$tmp/archive.tar.gz" -C "$tmp" --strip-components=1
+	rm "$tmp/archive.tar.gz"
+	mv "$tmp" "$dir"
+}
+
+# Docker can run the Linux image on hosts without native compiler pins.
+if [ "${1:-}" = install-linux-roc ]; then
+	asset=roc-linux_x86_64-$roc_release
+	dir=$root/build/web-shot/$asset
+	[ -x "$dir/roc" ] ||
+		download "https://github.com/roc-lang/roc/releases/download/$roc_release/$asset.tar.gz" "$dir" >&2
+	echo "$dir"
+	exit 0
+fi
 
 case "$(uname -s)-$(uname -m)" in
 Darwin-arm64)
@@ -50,17 +74,6 @@ emcc_dir=$emsdk_dir/upstream/emscripten
 # The release archive is the only place the pinned Odin commit is written down.
 odin_commit() {
 	"$odin_dir/odin" version | sed -n 's/.*:\([0-9a-f]*\)$/\1/p'
-}
-
-download() {
-	url=$1
-	dir=$2
-	tmp=$dir.partial
-	rm -rf "$tmp"
-	mkdir -p "$tmp"
-	echo "== $url"
-	curl -fsSL "$url" | tar xz -C "$tmp" --strip-components=1
-	mv "$tmp" "$dir"
 }
 
 install() {
@@ -140,7 +153,7 @@ run)
 	exec "$@"
 	;;
 *)
-	echo "usage: sh scripts/toolchain.sh [check|install|install-emsdk|path|run <command...>]" >&2
+	echo "usage: sh scripts/toolchain.sh [check|install|install-linux-roc|install-emsdk|path|run <command...>]" >&2
 	exit 2
 	;;
 esac

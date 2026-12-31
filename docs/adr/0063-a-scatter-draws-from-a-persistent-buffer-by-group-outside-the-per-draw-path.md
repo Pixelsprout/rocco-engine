@@ -51,9 +51,10 @@ share their species meshes (ADR 0059).
   frustum-culls each point by its sphere, and writes the point's instance
   to a per-Frame transient buffer, grouped by tier and weight level.
 - **One transient buffer.** The host writes the per-point instances once
-  per Frame, after the pick and before the first pass, into one
-  `write_transient` buffer that every pass shares. The Shadow passes draw
-  the Camera-picked tier, so they reuse those instances.
+  per Frame, after the Main pass begins. On Metal the first pass waits
+  for the GPU to release the oldest frame. An earlier write can replace
+  instances that the GPU still reads. Scene_Depth reuses the Main buffer.
+  Shadow passes use the persistent buffer (ADR 0064).
 - **Scatter batches.** After the pick the host builds one list of
   batches: tier mesh or impostor, pipeline, weight level, buffer, offset,
   count and box. Each instanced pass walks it after its `Placed` walk. The
