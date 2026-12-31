@@ -1,0 +1,205 @@
+import clock.Clock
+import farming.Farming
+import inventory.Inventory
+import pf.Vocabulary exposing [Vec3]
+
+## The parent of the Mods. Only Village knows how one Mod affects another.
+Village := {
+	clock : Clock,
+	inventory : Inventory(Crop),
+	plots : List(Plot),
+	notice : Notice,
+}.{
+	Crop : [Wheat, Pumpkin]
+
+	Plot : { farming : Farming(Crop), pos : Vec3, is_irrigated : Bool }
+
+	## What the person can ask for in a step. A plot is its index in `plots`.
+	Request : [Choose(Crop), Plant(U64), Harvest(U64)]
+
+	Refusal : [Occupied, NoSeeds, NotRipe, Full, OutOfBounds]
+
+	Notice : [NoNotice, Refused({ refusal : Refusal, seconds_left : F32 })]
+
+	## The seeds that the person starts with. `id` is the Panel id in the seed bar.
+	seed_kinds : List(Inventory.Slot(Crop))
+	seed_kinds = [
+		{ item: Wheat, name: "Wheat", id: 101, count: 3 },
+		{ item: Pumpkin, name: "Pumpkin", id: 102, count: 1 },
+	]
+
+	init : Village
+	init = {
+		clock: Clock.init({ day_seconds: 60.0, hour: 7.0 }),
+		inventory: Inventory.init({
+			slots: seed_kinds,
+			chosen: Wheat,
+		}),
+		plots: [0, 1, 2].join_map(|row| [0, 1, 2].map(|column| plot_at(row, column))),
+		notice: NoNotice,
+	}
+
+	step : Village, { requests : List(Request), dt : F32 } -> Village
+	step = |village, { requests, dt }| {
+		# 1. Read the facts from the start of the step.
+		is_daylight = village.clock.is_daylight()
+
+		# 2. Answer the person.
+		asked = requests.fold(village, answer)
+
+		# 3. Step each Mod with those facts.
+		{ clock, .. } = asked.clock.step(dt)
+		plots = asked.plots.map(|plot| { ..plot, farming: plot.farming.step({ context: { is_watered: plot.is_irrigated, is_daylight }, dt }) })
+
+		{ ..asked, clock, plots, notice: fade(asked.notice, dt) }
+	}
+
+	## The hour as text, such as `07:00`.
+	day_text : Village -> Str
+	day_text = |village| {
+		minutes = (village.clock.hour() * 60.0).to_u64_wrap()
+		"${two_digits(minutes // 60)}:${two_digits(minutes % 60)}"
+	}
+
+	is_eq : _
+}
+
+two_digits : U64 -> Str
+two_digits = |number| if (number < 10) "0${number.to_str()}" else number.to_str()
+
+answer : Village, Village.Request -> Village
+answer = |village, request| {
+	answered = match request {
+		Choose(crop) => Ok({ ..village, inventory: village.inventory.choose(crop) })
+		Plant(index) => plant(village, index)
+		Harvest(index) => harvest(village, index)
+	}
+	match answered {
+		Ok(next) => next
+		Err(refusal) => { ..village, notice: Refused({ refusal, seconds_left: 2.0 }) }
+	}
+}
+
+# A `?` leaves before anything changes, so a refusal by either Mod keeps both
+# old Models.
+plant : Village, U64 -> Try(Village, Village.Refusal)
+plant = |village, index| {
+	plot = village.plots.get(index)?
+	crop = village.inventory.chosen()
+	farming = plot.farming.plant({ crop, growth_time: growth_time(crop) })?
+	inventory = village.inventory.take(crop)?
+	plots = village.plots.set(index, { ..plot, farming })?
+	Ok({ ..village, plots, inventory })
+}
+
+harvest : Village, U64 -> Try(Village, Village.Refusal)
+harvest = |village, index| {
+	plot = village.plots.get(index)?
+	{ farming, crop } = plot.farming.harvest()?
+	inventory = village.inventory.add({ item: crop, count: 2 })?
+	plots = village.plots.set(index, { ..plot, farming })?
+	Ok({ ..village, plots, inventory })
+}
+
+# Seconds of water and daylight.
+growth_time : Village.Crop -> F32
+growth_time = |crop| match crop {
+	Wheat => 8.0
+	Pumpkin => 20.0
+}
+
+fade : Village.Notice, F32 -> Village.Notice
+fade = |notice, dt| match notice {
+	Refused({ refusal, seconds_left }) if seconds_left > dt => Refused({ refusal, seconds_left: seconds_left - dt })
+	_ => NoNotice
+}
+
+plot_at : U64, U64 -> Village.Plot
+plot_at = |row, column| {
+	farming: Farming.empty({}),
+	pos: { x: column.to_f32() * 2.4 - 2.4, y: 0.0, z: row.to_f32() * 2.4 - 2.4 },
+	is_irrigated: row == 0,
+}
+
+# Plot 0 is irrigated and plot 4 is not.
+ask : Village, List(Village.Request) -> Village
+ask = |village, requests| village.step({ requests, dt: 0.0 })
+
+wait : Village, F32 -> Village
+wait = |village, seconds| village.step({ requests: [], dt: seconds })
+
+seeds : Village -> { wheat : U64, pumpkin : U64 }
+seeds = |village| { wheat: village.inventory.count(Wheat), pumpkin: village.inventory.count(Pumpkin) }
+
+views : Village -> List(Farming.View(Village.Crop))
+views = |village| village.plots.map(|plot| plot.farming.view())
+
+is_refused : { before : Village, request : Village.Request, refusal : Village.Refusal } -> Bool
+is_refused = |{ before, request, refusal }| {
+	after = ask(before, [request])
+	after == { ..before, notice: Refused({ refusal, seconds_left: 2.0 }) }
+}
+
+ripe : Village
+ripe = wait(ask(Village.init, [Plant(0)]), 8.0)
+
+## The field has nine bare plots, three of them irrigated.
+expect views(Village.init) == List.repeat(Soil, 9) and Village.init.plots.count_if(|plot| plot.is_irrigated) == 3
+
+## Planting puts the chosen crop in its own plot and spends one seed of its kind.
+expect {
+	after = ask(Village.init, [Choose(Pumpkin), Plant(4)])
+	views(after) == (List.repeat(Soil, 9).set(4, Growing({ crop: Pumpkin, growth: 0.0 })) ?? []) and seeds(after) == { wheat: 3, pumpkin: 0 }
+}
+
+## A harvest clears its own plot and adds two seeds.
+expect {
+	after = ask(ripe, [Harvest(0)])
+	views(ripe).first() == Ok(Ripe(Wheat)) and views(after) == views(Village.init) and seeds(after) == { wheat: 4, pumpkin: 1 }
+}
+
+## A refusal changes neither the plots nor the Inventory.
+expect is_refused({ before: ask(Village.init, [Plant(4)]), request: Plant(4), refusal: Occupied })
+expect is_refused({ before: ask(Village.init, [Choose(Pumpkin), Plant(4)]), request: Plant(5), refusal: NoSeeds })
+expect is_refused({ before: ask(Village.init, [Plant(4)]), request: Harvest(4), refusal: NotRipe })
+expect is_refused({ before: Village.init, request: Harvest(4), refusal: NotRipe })
+expect is_refused({ before: Village.init, request: Plant(9), refusal: OutOfBounds })
+
+## Eight seeds leave no room for two more, so the crop stays in the plot.
+expect {
+	eight = match ripe.inventory.add({ item: Wheat, count: 6 }) {
+		Ok(inventory) => { ..ripe, inventory }
+		Err(Full) => ripe
+	}
+	seeds(eight).wheat == 8 and is_refused({ before: eight, request: Harvest(0), refusal: Full })
+}
+
+## With no seeds and a full plot, the plot refuses first.
+expect is_refused({ before: ask(Village.init, [Choose(Pumpkin), Plant(4)]), request: Plant(4), refusal: Occupied })
+
+## Two requests in one step with one seed left plant one crop.
+expect {
+	after = ask(Village.init, [Choose(Pumpkin), Plant(4), Plant(5)])
+	seeds(after).pumpkin == 0 and views(after).count_if(|plot| plot != Soil) == 1 and after.notice == Refused({ refusal: NoSeeds, seconds_left: 2.0 })
+}
+
+## The reason for a refusal shows for two seconds.
+expect {
+	refused = ask(Village.init, [Harvest(4)])
+	wait(refused, 1.5).notice == Refused({ refusal: NotRipe, seconds_left: 0.5 }) and wait(refused, 2.0).notice == NoNotice
+}
+
+## In daylight, only an irrigated crop grows without rain.
+expect {
+	after = wait(ask(Village.init, [Plant(0), Plant(4)]), 4.0)
+	(views(after).get(0), views(after).get(4)) == (Ok(Growing({ crop: Wheat, growth: 0.5 })), Ok(Growing({ crop: Wheat, growth: 0.0 })))
+}
+
+## Wheat grows faster than a pumpkin.
+expect {
+	after = wait(ask(Village.init, [Plant(0), Choose(Pumpkin), Plant(1)]), 8.0)
+	views(after).take_first(2) == [Ripe(Wheat), Growing({ crop: Pumpkin, growth: 0.4 })]
+}
+
+## The text shows the hour and the minute with two digits each.
+expect [Village.init, wait(Village.init, 7.6)].map(|village| village.day_text()) == ["07:00", "10:02"]

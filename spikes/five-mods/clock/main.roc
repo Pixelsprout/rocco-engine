@@ -1,0 +1,3 @@
+package [Clock] {}
+
+import Clock
