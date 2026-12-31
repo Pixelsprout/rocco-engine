@@ -7,6 +7,9 @@ import "core:os"
 import "core:sync"
 import "system"
 
+// A pass can wait for a worker's result.
+LOAD_POOL_BLOCKS :: true
+
 // The workers run read and decode jobs (ADR 0053). Requests and results each
 // have their own mutex. Only the main thread sends, cancels and takes.
 Load_Pool :: struct {
@@ -44,6 +47,11 @@ load_pool_start :: proc(pool: ^Load_Pool, workers: int, allocator: mem.Allocator
 
 load_pool_workers :: proc(pool: ^Load_Pool) -> int {
 	return len(pool.threads)
+}
+
+// A thread runs any job.
+load_pool_takes :: proc(pool: ^Load_Pool, job: ^Load_Job) -> bool {
+	return len(pool.threads) > 0
 }
 
 load_pool_send :: proc(pool: ^Load_Pool, job: ^Load_Job) {

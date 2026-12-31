@@ -390,8 +390,11 @@ Last it drives pong and checks that the `scene` reply holds a
 Panel nested in a Panel.
 
 `bridge-check --web [<out.png>]` checks the text field of the widgets page in
-Chrome: it types, pastes, holds Backspace and cuts. Run
-`roc scripts/build.roc web widgets` first. The CI web job adds `--headless`.
+Chrome: it types, pastes, holds Backspace and cuts. Then it visits the glow
+page twice with one Chrome profile. The second visit must read the textures that
+the first one left in the browser and show the same picture. Run
+`roc scripts/build.roc web widgets` and `roc scripts/build.roc web glow` first.
+The CI web job adds `--headless`.
 The Bridge sends the Input itself, so the check does not cover the browser's
 own keyboard and paste events.
 

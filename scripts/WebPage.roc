@@ -16,6 +16,11 @@ import lib.Text
 WebPage := [].{
 	Deadline : [NoDeadline, Deadline(U64)]
 
+	## A browser keeps a page's storage for its profile and its address, port
+	## included. `NewSite` starts with none. Two runs with one `Site` share it,
+	## and the caller deletes the profile.
+	Site : [NewSite, Site({ profile : Path, http_port : U16 })]
+
 	## Opens the page of `game`, gives its Bridge to `drive!` and closes Chrome.
 	## `drive!` must quit the game before it returns. Chrome's output goes to
 	## chrome.log in `folder`, and a failed run prints its console lines. A
@@ -23,8 +28,8 @@ WebPage := [].{
 	##
 	## The children end when their last reference goes, so an early return stops
 	## them too. manage_tree also stops the app that roc runs as its own child.
-	run! : { game : Str, port : U16, folder : Path, window : [Windowed, Headless], drive! : Driver.Bridge(Tcp.Connection) => Try(answer, [Failed(Str)]) } => Try(answer, [NotBuilt(Str), Failed(Str)])
-	run! = |{ game, port, folder, window, drive! }| {
+	run! : { game : Str, port : U16, folder : Path, window : [Windowed, Headless], site : Site, drive! : Driver.Bridge(Tcp.Connection) => Try(answer, [Failed(Str)]) } => Try(answer, [NotBuilt(Str), Failed(Str)])
+	run! = |{ game, port, folder, window, site, drive! }| {
 		headless = window == Headless
 		page = page_dir(game)
 		if !WebPage.is_file!(path_of("${page}/index.wasm")) {
@@ -36,9 +41,12 @@ WebPage := [].{
 		}
 		deadline = if (headless) Deadline(now_millis!() + headless_limit_millis) else NoDeadline
 		relay = tool!(["bridge", "relay", "--port", port.to_str()]).spawn!() ? |problem| Failed("cannot start the Relay: ${Str.inspect(problem)}")
-		server = tool!(["serve", "--port", "0", page]).stdout(Pipe).spawn!() ? |problem| Failed("cannot start the server: ${Str.inspect(problem)}")
+		server = tool!(["serve", "--port", site_port(site), page]).stdout(Pipe).spawn!() ? |problem| Failed("cannot start the server: ${Str.inspect(problem)}")
 		http_port = read_serve_port!(server, deadline)?
-		profile = Env.create_temp_dir!() ? |problem| Failed("cannot create a Chrome profile: ${Str.inspect(problem)}")
+		profile = match site {
+			NewSite => Env.create_temp_dir!() ? |problem| Failed("cannot create a Chrome profile: ${Str.inspect(problem)}")
+			Site(kept) => kept.profile
+		}
 		log = folder.join("chrome.log")
 		size = env_or!("CHROME_WINDOW", if (headless) "960,683" else "960,540")
 		args = chrome_args({
@@ -73,7 +81,9 @@ WebPage := [].{
 		_ = relay.close!()
 		# Chrome's helper processes can still write to the profile after the main
 		# one exits, so a failed removal does not fail the run.
-		_ = Path.delete_all!(profile)
+		if site == NewSite {
+			_ = Path.delete_all!(profile)
+		}
 		match finished {
 			Ok((answer, Ok(_))) => Ok(answer)
 			Ok((_, Err(problem))) => Err(Failed("cannot wait for the Relay: ${Str.inspect(problem)}"))
@@ -106,6 +116,12 @@ WebPage := [].{
 		Ok(answer) => answer
 		Err(_) => Bool.False
 	}
+}
+
+site_port : WebPage.Site -> Str
+site_port = |site| match site {
+	NewSite => "0"
+	Site({ http_port, .. }) => http_port.to_str()
 }
 
 headless_limit_millis : U64

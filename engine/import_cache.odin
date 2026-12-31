@@ -27,6 +27,9 @@ IMPORT_PERSON_DIR :: Person_Dir{"LOCALAPPDATA", "Library/Caches", ".cache", "XDG
 // Where a run keeps its copies. With no dir it keeps none.
 Import_Place :: struct {
 	dir:     string,
+	// The Web Workers of a page read, write and delete the copies in the storage of
+	// the browser. dir is then only the front of each name.
+	page:    bool,
 	// Why a run that wants copies has no dir.
 	problem: string,
 }
@@ -84,10 +87,10 @@ import_place :: proc(folder: string, mode: Run_Mode, exit_after_frames: int, sys
 
 import_cache_init :: proc(c: ^Import_Cache, place: Import_Place, allocator: mem.Allocator) {
 	c^ = {
-		place     = {dir = strings.clone(place.dir, allocator)},
+		place     = {dir = strings.clone(place.dir, allocator), page = place.page},
 		version   = IMPORT_VERSION,
 		limit     = IMPORT_CACHE_LIMIT,
-		check     = place.dir != "",
+		check     = place.dir != "" && !place.page,
 		allocator = allocator,
 	}
 	if place.problem != "" {
@@ -145,7 +148,7 @@ import_copy_read :: proc(from: Import_Copy, png: []byte, want: Texture, allocato
 	tex = want
 	tex.format = .Bc7
 	tex.pixels = blocks
-	tex.levels = texture_bc7_levels(width, height, want.sampler.mipmaps, blocks, allocator) or_return
+	tex.levels = texture_levels(.Bc7, width, height, want.sampler.mipmaps, blocks, allocator) or_return
 	// The last use, for the limit. A folder that refuses this still gives copies.
 	_ = system.mark_file_used(from.path, header[:1])
 	return tex, true
@@ -207,7 +210,7 @@ import_cache_uploaded :: proc(c: ^Import_Cache, job: ^Load_Job) -> (taken: bool)
 		return false
 	}
 	c.counts.made += 1
-	if job.copy.path == "" {
+	if job.copy.path == "" || c.place.page {
 		return false
 	}
 	job.kind = .Save_Import
