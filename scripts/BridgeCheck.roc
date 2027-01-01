@@ -142,6 +142,14 @@ drive_pages! = |{ shot, folder, tmp, window }| {
 drive_field_page! = |{ shot, folder, window }| {
 	port = (BridgeIo.checks.free_port!)()?
 	drive_field! = |bridge| {
+		match Driver.send!(bridge, Hello({ on_leave: RunEnds })) {
+			Err(Refused(reply)) => {
+				error = text_at(reply.value, ["error"]) ?? ""
+				check!(error == "a web run cannot see its Driver leave", "a page refuses ends_with_driver: ${error}")?
+			}
+			Ok(_) => check!(Bool.False, "a page must refuse ends_with_driver")?
+			Err(other) => return Err(other)
+		}
 		_ = send!(bridge, Hello({}))?
 		_ = send!(bridge, Step({ count: 3 }))?
 		_ = tap_at!(bridge, values_point)?
@@ -764,8 +772,16 @@ check_ends_with_driver! = |{ io, suffix, log_dir }| {
 		},
 	)
 	headless = [{ name: "ROCCO_HEADLESS", value: "1" }]
-	run!({ name: "in Lockstep", env: no_env, drive!: |_| Ok({}) })?
-	run!({ name: "while it plays", env: no_env, drive!: |bridge| send!(bridge, Play).map_ok(|_| {}) })?
+	run!({
+		name: "in Lockstep",
+		env: no_env,
+		drive!: |_| Ok({}),
+	})?
+	run!({
+		name: "while it plays",
+		env: no_env,
+		drive!: |bridge| send!(bridge, Play).map_ok(|_| {}),
+	})?
 	run!({
 		name: "in a pause",
 		env: no_env,
@@ -775,8 +791,16 @@ check_ends_with_driver! = |{ io, suffix, log_dir }| {
 			Ok({})
 		},
 	})?
-	run!({ name: "during a step request", env: no_env, drive!: start_long_step! })?
-	run!({ name: "during a step request in Headless", env: headless, drive!: start_long_step! })
+	run!({
+		name: "during a step request",
+		env: no_env,
+		drive!: start_long_step!,
+	})?
+	run!({
+		name: "during a step request in Headless",
+		env: headless,
+		drive!: start_long_step!,
+	})
 }
 
 # Reads no reply, so the check leaves while the steps still run.

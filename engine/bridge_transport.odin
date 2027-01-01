@@ -100,7 +100,6 @@ bridge_transport_driver :: proc(t: ^Bridge_Transport) -> ^Bridge_Peer {
 	return t.driver
 }
 
-// True after a Driver with ends_run has left.
 bridge_transport_ended :: proc(t: ^Bridge_Transport) -> bool {
 	return t.ended
 }
@@ -271,15 +270,14 @@ bridge_transport_can_answer :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection)
 	return false
 }
 
-// A process that waits to drive gets no answer, and neither does a Driver during
-// its steps. The host still reads their bytes, because that is how it learns that
-// the process has left. Only a Driver with ends_run is read during its steps: any
-// other one can send its requests, close its side and read the replies.
+// The host reads the bytes of a process that gets no answer now, because that is
+// how it learns that the process has left. A Driver without ends_run is not read
+// during its steps, because it can close its sending side and still read replies.
 @(private = "file")
 bridge_transport_can_keep :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection) -> bool {
-	waits := c.waiting && t.driver != nil
-	steps := c == t.driver && t.holding && c.ends_run
-	return !c.gone && (waits || steps) && len(c.lines.buf) - c.lines.start <= BRIDGE_MAX_LINE
+	waits_to_drive := c.waiting && t.driver != nil
+	waits_for_steps := c == t.driver && t.holding && c.ends_run
+	return !c.gone && (waits_to_drive || waits_for_steps) && len(c.lines.buf) - c.lines.start <= BRIDGE_MAX_LINE
 }
 
 @(private = "file")

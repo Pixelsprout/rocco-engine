@@ -195,19 +195,12 @@ bridge_op_hello :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, rep
 @(private = "file")
 bridge_read_hello :: proc(request: json.Object, role: Bridge_Role) -> (hello: Bridge_Hello, error: string) {
 	hello = {name = BRIDGE_UNNAMED, role = role}
-	if value, has_devices := request["devices"]; has_devices {
-		on, is_bool := value.(json.Boolean)
-		if !is_bool {
-			return hello, `"devices" must be true or false`
-		}
-		hello.devices = on
+	hello.devices, error = bridge_read_flag(request, "devices")
+	if error == "" {
+		hello.ends_with_driver, error = bridge_read_flag(request, "ends_with_driver")
 	}
-	if value, has_ends := request["ends_with_driver"]; has_ends {
-		ends, is_bool := value.(json.Boolean)
-		if !is_bool {
-			return hello, `"ends_with_driver" must be true or false`
-		}
-		hello.ends_with_driver = ends
+	if error != "" {
+		return
 	}
 	if value, has_name := request["name"]; has_name {
 		name, is_string := value.(json.String)
@@ -231,6 +224,21 @@ bridge_read_hello :: proc(request: json.Object, role: Bridge_Role) -> (hello: Br
 		}
 	}
 	return
+}
+
+// False when the request leaves the field out.
+@(private = "file")
+bridge_read_flag :: proc(request: json.Object, key: string) -> (on: bool, error: string) {
+	value, has_value := request[key]
+	if !has_value {
+		return false, ""
+	}
+	is_bool: bool
+	on, is_bool = value.(json.Boolean)
+	if !is_bool {
+		return false, fmt.tprintf(`"%v" must be true or false`, key)
+	}
+	return on, ""
 }
 
 @(private = "file")

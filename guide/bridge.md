@@ -194,8 +194,8 @@ off. Leave it off in a test, so the run does not depend on the person.
 ### End the run with its Driver
 
 A run normally goes on when its Driver leaves. A program that starts a game can
-ask for the opposite, so that the game never outlives it. Send `ends_with_driver`
-as `true`:
+ask for the opposite, so that the game does not stay open without it. Send
+`ends_with_driver` as `true`:
 
 ```
 {"op":"hello","name":"runner","ends_with_driver":true}
@@ -210,8 +210,8 @@ because the system closes its connection. It works in a pause, while the run
 has not saved is lost.
 
 The host looks at the connection once in each frame, also during the steps of a
-long `step`. So the game can take one more step after you leave, and a frame that
-waits for a Load ends first. Three things follow from how the host looks:
+long `step`. So the frame that runs when you leave still ends, with its steps and
+with any Load that it waits for. Three things follow from how the host looks:
 
 - Closing only your sending side counts as leaving. Keep it open until you have
   read your last reply.
@@ -220,7 +220,9 @@ waits for a Load ends first. Three things follow from how the host looks:
   reading and sees that you left only after the last step.
 
 A later `hello` without `ends_with_driver` turns it off, as for `devices`. The
-next Driver starts with it off too. An Observer cannot send it, but its own
+next Driver starts with it off too. After a
+[`Restart`](#saved-values-and-restart), the new run has no Driver, so connect again
+and send it again. Until then, that run stays open if you leave. An Observer cannot send it, but its own
 `hello` reply shows the setting of the Driver. From Roc, use
 `Driver.send!(bridge, Hello({ on_leave: RunEnds }))`.
 

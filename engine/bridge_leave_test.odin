@@ -41,22 +41,21 @@ test_a_run_ends_when_the_driver_that_asked_for_it_leaves :: proc(t: ^testing.T) 
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
-	// A run that waits in Lockstep, one that plays and one that pauses.
-	for clock in ([]string{"", `{"op":"play"}`, `{"op":"pause"}`}) {
+	play, pause :: `{"op":"play"}`, `{"op":"pause"}`
+	for requests in ([][]string{{}, {play}, {play, pause}}) {
 		r: Step_Run
 		step_run_open(t, &r)
 		defer step_run_close(&r)
 		expect_ends_with_driver(t, step_run_request(t, &r, `{"op":"hello","ends_with_driver":true}`), true)
-		if clock != "" {
-			step_run_request(t, &r, `{"op":"play"}`)
-			step_run_request(t, &r, clock)
+		for request in requests {
+			step_run_request(t, &r, request)
 		}
 		steps := r.s.steps
 		bridge_poll(&r.s, wait = false)
 		testing.expect(t, !r.s.bridge.quit)
 
 		driver_leaves(t, &r)
-		testing.expectf(t, poll_until_end(&r), "the run goes on after %q", clock)
+		testing.expectf(t, poll_until_end(&r), "the run goes on after %v", requests)
 
 		// frame_cb runs one more Frame after the end.
 		frame_run(&r.s, fake_platform(r.s.clock.fixed_dt * 3))
