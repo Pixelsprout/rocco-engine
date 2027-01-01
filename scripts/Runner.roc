@@ -428,19 +428,26 @@ find_project! = |folder| match Path.absolute!(Path.utf8(folder)) {
 
 plan! : Target, Str => Try(RunnerState.Plan, Str)
 plan! = |target, folder| {
-	steps = GameBuild.plan!(target, game_in(folder)) ? |Failed(why)| why
+	steps = GameBuild.plan!(target, game_in(target, folder)) ? |Failed(why)| why
 	source = Path.utf8(folder).join("main.roc").read_utf8!() ? |problem| "main.roc cannot be read: ${Str.inspect(problem)}"
 	Ok({ needs: RocVersion.needed(source), installed: RocVersion.ask!(), steps })
 }
 
-game_in : Str -> GameBuild.Game
-game_in = |folder| { dir: folder, name: Path.utf8(folder).filename().map_ok(Path.display) ?? "game" }
+game_in : Target, Str -> GameBuild.Game
+game_in = |target, folder| {
+	# Path splits a path from a Str only on "/".
+	path = match target.extra_inputs {
+		WindowsImportLibs => folder.replace_each("\\", "/")
+		_ => folder
+	}
+	{ dir: folder, name: path.split_on("/").drop_if(Str.is_empty).last() ?? "game" }
+}
 
 start_game! : Target, Str => Try({ child : Cmd.Child, port : U16 }, Str)
 start_game! = |target, folder| {
 	port = (BridgeIo.checks.free_port!)() ? |NoFreePort(why)| why
 	path = Path.utf8(folder)
-	command = Cmd.new(path.join("${game_in(folder).name}${target.exe}").to_os_str()).cwd(path)
+	command = Cmd.new(path.join("${game_in(target, folder).name}${target.exe}").to_os_str()).cwd(path)
 	child = spawn!(command, [(OsStr.from_str(bridge_variable), OsStr.from_str(port.to_str()))])?
 	Ok({ child, port })
 }
@@ -482,6 +489,12 @@ write_lines! = |socket, lines| match socket {
 
 ## The Runner takes a Project and a Prefab for the Editor, or no Editor.
 expect [[], ["examples/village"], ["examples/village", "prefab/village"], ["--no-editor"], ["--headless"], ["a", "b", "c"]].map(Runner.parse) == [Ok(WithEditor([])), Ok(WithEditor(["examples/village"])), Ok(WithEditor(["examples/village", "prefab/village"])), Ok(NoEditor), Err(Usage), Err(Usage)]
+
+## Only Windows separates folders with a backslash too.
+expect {
+	names = [(MacOS, Arm64, "/g/pong"), (MacOS, Arm64, "/g/pong/"), (Linux, X64, "/g/a\\b"), (Windows, X64, "D:\\g\\pong"), (Windows, X64, "D:\\g/pong\\")].map(|(os, arch, folder)| Target.for_machine({ arch, os }).map_ok(|target| game_in(target, folder).name))
+	names == [Ok("pong"), Ok("pong"), Ok("a\\b"), Ok("pong"), Ok("pong")]
+}
 
 ## A game cannot reach the Runner that started it, and does not take the Bridge
 ## port of an Editor that someone drives.
