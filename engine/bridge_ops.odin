@@ -5,6 +5,7 @@ import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
+import "system"
 
 // A Driver reads this from hello. Raise it when a reply changes shape.
 // 2: results gained ports, for the tell op.
@@ -31,7 +32,9 @@ import "core:strings"
 // 23: SavePrefab gained AddNode, DeleteNode and MoveNode.
 // 24: no request or reply changed. The Manifest that loaded gets gained bounds.
 // 25: the stats reply gained imports.
-BRIDGE_PROTOCOL :: 25
+// 26: hello takes a name and a role, and its reply gained name, role, driver,
+// pid and capabilities. Observers, and the hear op.
+BRIDGE_PROTOCOL :: 26
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -40,17 +43,18 @@ BRIDGE_SCREENSHOT_LATER :: ODIN_OS == .Freestanding
 // ask and listen are kept for Ports (ADR 0009).
 @(rodata)
 BRIDGE_OPS := [?]Bridge_Op_Entry {
-	{"hello", bridge_op_hello},
-	{"quit", bridge_op_quit},
-	{"step", bridge_op_step},
-	{"scene", bridge_op_scene},
-	{"stats", bridge_op_stats},
-	{"screenshot", bridge_op_screenshot},
-	{"tell", bridge_op_tell},
-	{"inject", bridge_op_inject},
-	{"close", bridge_op_close},
-	{"ask", bridge_op_not_yet},
-	{"listen", bridge_op_not_yet},
+	{"hello", bridge_op_hello, .Reads},
+	{"quit", bridge_op_quit, .Drives},
+	{"step", bridge_op_step, .Drives},
+	{"scene", bridge_op_scene, .Reads},
+	{"stats", bridge_op_stats, .Reads},
+	{"hear", bridge_op_hear, .Reads},
+	{"screenshot", bridge_op_screenshot, .Reads},
+	{"tell", bridge_op_tell, .Drives},
+	{"inject", bridge_op_inject, .Drives},
+	{"close", bridge_op_close, .Drives},
+	{"ask", bridge_op_not_yet, .Drives},
+	{"listen", bridge_op_not_yet, .Drives},
 }
 
 // One event of the inject op. sokol has no event that holds a whole text, and
@@ -64,47 +68,79 @@ Bridge_Event :: union {
 Bridge_Typed :: distinct string
 Bridge_Pasted :: distinct string
 
+// The fields that a process sends in hello.
+Bridge_Hello :: struct {
+	name:    string,
+	role:    Bridge_Role,
+	devices: bool,
+}
+
 // Writes its reply fields with bridge_reply_field, or returns an error.
 // bridge_reply_op writes the ok and closes the object.
-Bridge_Op :: #type proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string)
+Bridge_Op :: #type proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string)
+
+// An Observer can send only the ops that read the run.
+Bridge_Op_Kind :: enum {
+	Drives,
+	Reads,
+}
 
 Bridge_Op_Entry :: struct {
 	name: string,
 	op:   Bridge_Op,
+	kind: Bridge_Op_Kind,
 }
 
 // The Bridge_Handler for the transport. ctx is the ^State.
-bridge_handle :: proc(ctx: rawptr, line: string, reply: ^strings.Builder) -> Bridge_Next {
+bridge_handle :: proc(ctx: rawptr, peer: ^Bridge_Peer, line: string, reply: ^strings.Builder) -> Bridge_Next {
 	s := (^State)(ctx)
-	value, parse_err := json.parse_string(line, spec = .JSON, parse_integers = true, allocator = context.temp_allocator)
-	if parse_err != nil {
-		bridge_reply_error(reply, fmt.tprintf("the request is not JSON: %v", parse_err))
-		return .Read
+	request, name, problem := bridge_read_request(line)
+	// A process that names no role drives, so a Driver from before Observers
+	// works unchanged. It waits for the Driver before it to leave.
+	names_role := name == "hello" && "role" in request
+	if peer.role == .Undecided && !names_role && !bridge_transport_claim(&s.bridge.transport, peer) {
+		return .Wait
 	}
-	request, is_object := value.(json.Object)
-	if !is_object {
-		bridge_reply_error(reply, "the request is not a JSON object")
-		return .Read
-	}
-	name, has_op := request["op"].(json.String)
-	if !has_op {
-		bridge_reply_error(reply, `the request has no "op" string`)
+	if problem != "" {
+		bridge_reply_error(reply, problem)
 		return .Read
 	}
 	for entry in BRIDGE_OPS {
 		if entry.name != name {
 			continue
 		}
-		return bridge_reply_op(s, request, reply, entry.op)
+		if peer.role == .Observer && entry.kind == .Drives {
+			bridge_reply_error(reply, fmt.tprintf("an Observer cannot send %q", name))
+			return .Read
+		}
+		return bridge_reply_op(s, peer, request, reply, entry.op)
 	}
 	bridge_reply_error(reply, fmt.tprintf("unknown op %q", name))
 	return .Read
 }
 
+@(private = "file")
+bridge_read_request :: proc(line: string) -> (request: json.Object, op, problem: string) {
+	value, parse_err := json.parse_string(line, spec = .JSON, parse_integers = true, allocator = context.temp_allocator)
+	if parse_err != nil {
+		return nil, "", fmt.tprintf("the request is not JSON: %v", parse_err)
+	}
+	is_object, has_op: bool
+	request, is_object = value.(json.Object)
+	if !is_object {
+		return nil, "", "the request is not a JSON object"
+	}
+	op, has_op = request["op"].(json.String)
+	if !has_op {
+		return request, "", `the request has no "op" string`
+	}
+	return request, op, ""
+}
+
 // Every op's reply is ok and its fields, or the error that it returns.
-bridge_reply_op :: proc(s: ^State, request: json.Object, reply: ^strings.Builder, op: Bridge_Op) -> Bridge_Next {
+bridge_reply_op :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder, op: Bridge_Op) -> Bridge_Next {
 	strings.write_string(reply, `{"ok":true`)
-	next, error := op(s, request, reply)
+	next, error := op(s, peer, request, reply)
 	if error != "" {
 		bridge_reply_error(reply, error)
 	} else {
@@ -113,37 +149,131 @@ bridge_reply_op :: proc(s: ^State, request: json.Object, reply: ^strings.Builder
 	return next
 }
 
-// devices is for the Driver that sends it. An absent devices turns it off.
-bridge_op_hello :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
-	devices := false
-	if value, has_devices := request["devices"]; has_devices {
-		on, is_bool := value.(json.Boolean)
-		if !is_bool {
-			return .Read, `"devices" must be true or false`
-		}
-		devices = on
+// name, role and devices are for the process that sends them. An absent name
+// or devices sets the default again. An absent role keeps the one it has.
+bridge_op_hello :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	t := &s.bridge.transport
+	hello: Bridge_Hello
+	hello, error = bridge_read_hello(request, peer.role)
+	if error == "" {
+		error = bridge_take_role(t, peer, hello.role)
 	}
-	s.bridge.devices = devices
-	s.bridge.devices_driver = s.bridge.transport.drivers
+	if error != "" {
+		return .Read, error
+	}
+	bridge_name_set(&peer.name, hello.name)
+	bridge_session_sync(&s.bridge)
+	if peer.role == .Driver {
+		s.bridge.devices = hello.devices
+		s.bridge.devices_driver = t.drivers
+	}
 	bridge_reply_field(reply, "protocol", BRIDGE_PROTOCOL)
 	bridge_reply_field(reply, "step_hz", s.launch.step_hz)
 	bridge_reply_field(reply, "steps", s.steps)
 	bridge_reply_field(reply, "headless", s.mode == .Headless)
-	bridge_reply_field(reply, "devices", devices)
+	bridge_reply_field(reply, "devices", hello.devices if peer.role == .Driver else bridge_devices_on(&s.bridge))
 	bridge_reply_field(reply, "web", ODIN_OS == .Freestanding)
+	bridge_reply_field(reply, "name", bridge_name_string(&peer.name))
+	bridge_reply_field(reply, "role", "observer" if peer.role == .Observer else "driver")
+	bridge_write_driver(reply, t)
+	bridge_reply_field(reply, "pid", system.process_id())
+	bridge_reply_field(reply, "capabilities", bridge_capabilities(s.mode))
 	return .Read, ""
+}
+
+// role is the one that the connection has, for a hello that names none.
+@(private = "file")
+bridge_read_hello :: proc(request: json.Object, role: Bridge_Role) -> (hello: Bridge_Hello, error: string) {
+	hello = {name = BRIDGE_UNNAMED, role = role}
+	if value, has_devices := request["devices"]; has_devices {
+		on, is_bool := value.(json.Boolean)
+		if !is_bool {
+			return hello, `"devices" must be true or false`
+		}
+		hello.devices = on
+	}
+	if value, has_name := request["name"]; has_name {
+		name, is_string := value.(json.String)
+		if !is_string || name == "" || len(name) > BRIDGE_NAME_MAX {
+			return hello, fmt.tprintf(`"name" must be a string of 1 to %v bytes`, BRIDGE_NAME_MAX)
+		}
+		hello.name = name
+	}
+	if value, has_role := request["role"]; has_role {
+		hello.role, error = bridge_read_role(value)
+	}
+	if error == "" && hello.role == .Observer && hello.devices {
+		error = "an Observer cannot turn devices on"
+	}
+	return
+}
+
+@(private = "file")
+bridge_take_role :: proc(t: ^Bridge_Transport, peer: ^Bridge_Peer, role: Bridge_Role) -> (error: string) {
+	if role == peer.role {
+		return ""
+	}
+	if peer.role != .Undecided {
+		return "a connection keeps its first role"
+	}
+	if role == .Driver {
+		if !bridge_transport_claim(t, peer) {
+			return fmt.tprintf("%q drives this run", bridge_name_string(&bridge_transport_driver(t).name))
+		}
+		return ""
+	}
+	when ODIN_OS == .Freestanding {
+		return "a web run has no Observers"
+	} else {
+		peer.role = role
+		return ""
+	}
+}
+
+@(private = "file")
+bridge_read_role :: proc(value: json.Value) -> (role: Bridge_Role, error: string) {
+	text, _ := value.(json.String)
+	switch text {
+	case "driver": return .Driver, ""
+	case "observer": return .Observer, ""
+	}
+	return .Undecided, `"role" must be "driver" or "observer"`
+}
+
+// Writes ,"driver": and the Driver's name, or null while no process drives.
+bridge_write_driver :: proc(reply: ^strings.Builder, t: ^Bridge_Transport) {
+	if driver := bridge_transport_driver(t); driver != nil {
+		bridge_reply_field(reply, "driver", bridge_name_string(&driver.name))
+	} else {
+		strings.write_string(reply, `,"driver":null`)
+	}
+}
+
+// What a run can do beyond the ops that every run has. A Headless run draws
+// nothing to screenshot. A page takes one Driver, from its Relay, and has no
+// window to close.
+@(private = "file")
+bridge_capabilities :: proc(mode: Run_Mode) -> []string {
+	names := make([dynamic]string, context.temp_allocator)
+	when ODIN_OS != .Freestanding {
+		append(&names, "observers", "hear", "close")
+	}
+	if mode != .Headless {
+		append(&names, "screenshot")
+	}
+	return names[:]
 }
 
 // The host ends the run after the reply, as Quit does. Lines after quit are
 // not answered.
-bridge_op_quit :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_quit :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	s.bridge.quit = true
 	return .Stop, ""
 }
 
 // Owes the steps and holds the reply. bridge_step_taken sends it after the
 // last step. A bad field fails the request before any step runs.
-bridge_op_step :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_step :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	n := i64(1)
 	if value, has_n := request["n"]; has_n {
 		count, is_integer := value.(json.Integer)
@@ -205,7 +335,7 @@ bridge_op_step :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 
 // The step op's held reply, which bridge_step_taken sends after the last
 // step. alloc has the fields of the last step's alloc line.
-bridge_step_reply :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_step_reply :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	bridge_reply_field(reply, "steps", s.steps)
 	strings.write_string(reply, `,"commands":[`)
 	strings.write_string(reply, strings.to_string(s.bridge.commands))
@@ -219,7 +349,7 @@ bridge_step_reply :: proc(s: ^State, request: json.Object, reply: ^strings.Build
 
 // The Scene that a paused window shows, and the QueryResults that the next
 // step gets.
-bridge_op_scene :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_scene :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	bridge_reply_field(reply, "steps", s.steps)
 	strings.write_string(reply, `,"scene":`)
 	json_write_scene(reply, &s.seam.curr)
@@ -228,9 +358,19 @@ bridge_op_scene :: proc(s: ^State, request: json.Object, reply: ^strings.Builder
 	return .Read, ""
 }
 
+// The event lines start with the next step. The Driver reads its Commands in
+// the step reply, and lines between its replies would break it.
+bridge_op_hear :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	if peer.role != .Observer {
+		return .Read, "only an Observer can hear a run"
+	}
+	bridge_transport_start_hearing(&s.bridge.transport, peer)
+	return .Read, ""
+}
+
 // Saves the target that the last Frame drew. A bad path fails the request,
 // and the run goes on.
-bridge_op_screenshot :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_screenshot :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	path, has_path := request["path"].(json.String)
 	if !has_path || path == "" {
 		return .Read, `"path" must be a file path`
@@ -297,7 +437,7 @@ bridge_screenshot_on_read :: proc "c" (user: rawptr, rgba: [^]u8, width, height:
 
 // Queues msg for the next step whose Scene Listens on port. queued is the
 // count on that port.
-bridge_op_tell :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_tell :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	port, has_port := request["port"].(json.String)
 	if !has_port || port == "" {
 		return .Read, `"port" must be a non-empty string`
@@ -317,7 +457,7 @@ bridge_op_tell :: proc(s: ^State, request: json.Object, reply: ^strings.Builder)
 
 // Feeds events to the real devices, as the window does. Tests use it, so a
 // check needs no OS input. A bad event fails the request before any is fed.
-bridge_op_inject :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_inject :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	if !bridge_devices_on(&s.bridge) {
 		return .Read, "inject needs devices on in hello"
 	}
@@ -348,7 +488,7 @@ bridge_op_inject :: proc(s: ^State, request: json.Object, reply: ^strings.Builde
 
 // Closes the window as the person does, also in a Headless run. held is false
 // when the game does not hold the close, and the run then ends as after quit.
-bridge_op_close :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_close :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	when ODIN_OS == .Freestanding {
 		return .Read, "a web page has no window to close"
 	} else {
@@ -363,7 +503,7 @@ bridge_op_close :: proc(s: ^State, request: json.Object, reply: ^strings.Builder
 	}
 }
 
-bridge_op_not_yet :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_not_yet :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	return .Read, BRIDGE_NOT_YET
 }
 
@@ -724,7 +864,7 @@ bridge_number :: proc(value: json.Value) -> (number: f32, ok: bool) {
 	return 0, false
 }
 
-bridge_op_stats :: proc(s: ^State, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+bridge_op_stats :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	bridge_reply_field(reply, "frame", s.frame_count)
 	strings.write_string(reply, `,"stats":`)
 	frame_stats_json(reply, s.frame_render.stats)

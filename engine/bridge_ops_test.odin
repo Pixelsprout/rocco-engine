@@ -139,7 +139,7 @@ test_bridge_step_owes_n_steps_and_holds_the_reply :: proc(t: ^testing.T) {
 	s: State
 	b := strings.builder_make(context.temp_allocator)
 
-	next := bridge_handle(&s, `{"op":"step","n":5,"held":["W"]}`, &b)
+	next := driver_handle(&s, `{"op":"step","n":5,"held":["W"]}`, &b)
 
 	testing.expect_value(t, next, Bridge_Next.Hold)
 	testing.expect_value(t, s.bridge.owed_steps, 5)
@@ -152,7 +152,7 @@ test_bridge_step_without_n_owes_one_step :: proc(t: ^testing.T) {
 	s: State
 	b := strings.builder_make(context.temp_allocator)
 
-	bridge_handle(&s, `{"op":"step"}`, &b)
+	driver_handle(&s, `{"op":"step"}`, &b)
 
 	testing.expect_value(t, s.bridge.owed_steps, 1)
 }

@@ -34,6 +34,7 @@ lookup_env :: os.lookup_env
 lstat :: os.lstat
 make_directory :: os.make_directory
 open :: os.open
+process_id :: os.get_pid
 read :: os.read
 remove :: os.remove
 split_path :: os.split_path

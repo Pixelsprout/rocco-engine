@@ -48,6 +48,9 @@ Bridge :: struct {
 	// The step op's Commands so far, as JSON array elements. They must
 	// outlive the Frame arena, because the reply waits for the last step.
 	commands:     strings.Builder,
+	// Where each Command of the last step starts in commands. Empty while no
+	// Observer hears.
+	command_starts: [dynamic]int,
 	// The pack of each loaded call since the last step reply, as JSON array
 	// elements.
 	loaded:       strings.Builder,
@@ -55,6 +58,7 @@ Bridge :: struct {
 	alloc:        Alloc_Report,
 	// The tell op's messages for the next step.
 	ports:        Bridge_Ports,
+	session:      Bridge_Session,
 	// The path of a screenshot whose reply waits for the read-back.
 	shot_path:    strings.Builder,
 }
@@ -116,6 +120,7 @@ bridge_port_parse :: proc(value: string) -> (port: int, ok: bool) {
 bridge_open :: proc(b: ^Bridge, port: int, allocator: mem.Allocator) -> Bridge_Open_Error {
 	bridge_transport_open(&b.transport, port, allocator) or_return
 	b.commands = strings.builder_make(allocator)
+	b.command_starts = make([dynamic]int, allocator)
 	b.loaded = strings.builder_make(allocator)
 	b.shot_path = strings.builder_make(allocator)
 	bridge_ports_init(&b.ports, allocator)
@@ -139,8 +144,11 @@ bridge_close :: proc(b: ^Bridge) {
 	if !b.on {
 		return
 	}
+	// A process that sees its connection close must find no file.
+	bridge_session_close(b)
 	bridge_transport_close(&b.transport)
 	strings.builder_destroy(&b.commands)
+	delete(b.command_starts)
 	strings.builder_destroy(&b.loaded)
 	strings.builder_destroy(&b.shot_path)
 	bridge_ports_destroy(&b.ports)
@@ -148,17 +156,20 @@ bridge_close :: proc(b: ^Bridge) {
 	b.on = false
 }
 
-// Answers the Driver's requests. With wait, it blocks until it has answered
-// one.
+// Answers the requests of the Driver and the Observers. With wait, it blocks
+// until it has answered one.
 bridge_poll :: proc(s: ^State, wait: bool) {
 	if s.bridge.on && !s.bridge.quit {
 		bridge_transport_poll(&s.bridge.transport, wait, bridge_handle, s)
 	}
 }
 
-// Headless has no Frames to pace it, so it blocks on the socket until the
+// Headless has no Frames to pace it, so it blocks on the sockets until the
 // Driver is owed a step or asks to quit.
 bridge_wait_for_steps :: proc(s: ^State) {
+	if s.bridge.owed_steps > 0 {
+		bridge_poll(s, wait = false)
+	}
 	for s.bridge.on && s.bridge.owed_steps == 0 && !s.bridge.quit {
 		bridge_poll(s, wait = true)
 	}
@@ -266,11 +277,36 @@ bridge_input_take :: proc(b: ^Bridge, real: ^Input_Latch, buf: ^Input_Buffers, w
 	return step_input
 }
 
+// Where the next step writes the starts of its Commands, or nil while no
+// Observer hears.
+bridge_command_starts :: proc(b: ^Bridge) -> ^[dynamic]int {
+	clear(&b.command_starts)
+	return &b.command_starts if bridge_transport_hears(&b.transport) else nil
+}
+
+// Gives the Observers each Command of the step just taken, on its own line.
+@(private = "file")
+bridge_hear_commands :: proc(s: ^State) {
+	b := &s.bridge
+	if len(b.command_starts) == 0 {
+		return
+	}
+	json := strings.to_string(b.commands)
+	for start, i in b.command_starts {
+		// A comma comes before each start but the first.
+		end := b.command_starts[i + 1] - 1 if i + 1 < len(b.command_starts) else len(json)
+		line := fmt.tprintf(`{{"event":"command","steps":%v,"command":%v}}`, s.steps, json[start:end])
+		bridge_transport_hear(&b.transport, line)
+	}
+	bridge_transport_send_heard(&b.transport)
+}
+
 // Called after each step under the Bridge. After the step op's last step, or
 // a Quit from the game, it sends the step op's reply.
 bridge_step_taken :: proc(s: ^State, alloc: Alloc_Report, quit: bool) {
 	b := &s.bridge
 	b.alloc = alloc
+	bridge_hear_commands(s)
 	if quit {
 		b.owed_steps = 0
 		b.quit = true
@@ -297,7 +333,7 @@ bridge_frame_limit_reached :: proc(s: ^State) {
 @(private = "file")
 bridge_send_step_reply :: proc(s: ^State) {
 	reply := strings.builder_make(context.temp_allocator)
-	bridge_reply_op(s, nil, &reply, bridge_step_reply)
+	bridge_reply_op(s, nil, nil, &reply, bridge_step_reply)
 	strings.builder_reset(&s.bridge.commands)
 	strings.builder_reset(&s.bridge.loaded)
 	bridge_transport_send_held(&s.bridge.transport, strings.to_string(reply))

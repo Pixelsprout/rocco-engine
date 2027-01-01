@@ -52,6 +52,14 @@ assets_dir_from_env :: proc() -> string {
 	return assets_dir_from(system.get_env(ASSETS_ENV, context.temp_allocator), program, context.temp_allocator)
 }
 
+// Where the program is, or "" for the working directory. It is beside the
+// assets, as assets_dir_from says.
+game_folder_from_env :: proc() -> string {
+	command_line := platform_command_line(context.temp_allocator)
+	folder, _ := system.split_path(command_line[0] if len(command_line) > 0 else "")
+	return folder
+}
+
 // ROCCO_ASSETS wins; otherwise the assets sit beside the program. roc run sets
 // argv[0] to the game's main.roc, so a game finds its assets from any directory.
 // A forward slash works on all three targets.

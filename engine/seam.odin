@@ -127,9 +127,10 @@ seam_upload_pass :: proc(s: ^Seam, loaded_json: ^strings.Builder = nil, spans: ^
 // The Spans split the work finer than step_time and view_time, which the
 // alloc report keeps. With commands_json, it appends the step's Commands
 // there, because the host frees them after it runs them. With hide_private,
-// private text there gives its size only. quit is true when the game returned
+// private text there gives its size only. command_starts gets where each
+// Command starts in commands_json. quit is true when the game returned
 // Quit, or a Restart that can start.
-seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil, hide_private := false) -> (step_time, view_time: time.Duration, quit: bool) {
+seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink = nil, commands_json: ^strings.Builder = nil, hide_private := false, command_starts: ^[dynamic]int = nil) -> (step_time, view_time: time.Duration, quit: bool) {
 	start := time.tick_now()
 	span := span_open()
 
@@ -172,7 +173,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 	span = span_close(spans, .Step, span)
 	stepped := time.tick_now()
 	if commands_json != nil {
-		json_write_commands(commands_json, result.commands, hide_private)
+		json_write_commands(commands_json, result.commands, hide_private, command_starts)
 	}
 	plays: []Play_Command
 	quit, plays = seam_run_commands(s, result.commands)

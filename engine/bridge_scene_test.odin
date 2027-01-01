@@ -152,7 +152,7 @@ test_bridge_scene_after_a_step_that_delivered_shows_no_ports :: proc(t: ^testing
 	defer bridge_close(&s.bridge)
 	bridge_ports_push(&s.bridge.ports, "town", "hello")
 	step_request := strings.builder_make(context.temp_allocator)
-	testing.expect_value(t, bridge_handle(&s, `{"op":"step"}`, &step_request), Bridge_Next.Hold)
+	testing.expect_value(t, driver_handle(&s, `{"op":"step"}`, &step_request), Bridge_Next.Hold)
 
 	frame_run(&s, fake_platform(s.clock.fixed_dt))
 
@@ -177,7 +177,7 @@ test_bridge_paused_render_draws_the_scene_that_scene_replies :: proc(t: ^testing
 	// The init view has Draw 1 at the origin. Every later view has it at x = 2.
 	g_fake.draws = []Draw{{id = 1, pos = {2, 0, 0}, scale = {1, 1, 1}, rot = {w = 1}, scale_rot = {w = 1}}}
 	step_request := strings.builder_make(context.temp_allocator)
-	testing.expect_value(t, bridge_handle(&s, `{"op":"step"}`, &step_request), Bridge_Next.Hold)
+	testing.expect_value(t, driver_handle(&s, `{"op":"step"}`, &step_request), Bridge_Next.Hold)
 
 	for _ in 0 ..< 2 {
 		frame_run(&s, fake_platform(s.clock.fixed_dt))

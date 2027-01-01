@@ -25,6 +25,7 @@ GetCommandLineW
 GetConsoleMode
 GetConsoleOutputCP
 GetCurrentDirectoryW
+GetCurrentProcessId
 GetEnvironmentVariableW
 GetFileAttributesExW
 GetFileAttributesW

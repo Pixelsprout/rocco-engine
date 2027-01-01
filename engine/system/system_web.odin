@@ -114,6 +114,11 @@ error_string :: proc(err: Error) -> string {
 	return ""
 }
 
+// A page has no process of its own.
+process_id :: proc() -> int {
+	return 0
+}
+
 exit :: proc "contextless" (code: int) -> ! {
 	libc_exit(i32(code))
 }

@@ -2605,6 +2605,18 @@
           ]
         },
         {
+          "name": "_poll",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/poll.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2026-12-31T19:49:07+00:00",
+              "response_sha256": "11bbb57fbd64d2987c2587aee6ea8c75fa4d9034ba4a6955b0fb98d8be134a24"
+            }
+          ]
+        },
+        {
           "name": "_pow",
           "sources": [
             {

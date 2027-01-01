@@ -359,11 +359,14 @@ json_write_save_vec3 :: proc(b: ^strings.Builder, field: Save_Prefab_Vec3) {
 }
 
 // b holds the elements of a JSON array with no brackets, so the Commands of
-// many steps join into one array.
-json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_private := false) {
+// many steps join into one array. starts gets the offset of each Command in b.
+json_write_commands :: proc(b: ^strings.Builder, commands: Roc_List(Command), hide_private := false, starts: ^[dynamic]int = nil) {
 	for &command in commands.elements[:commands.length] {
 		if strings.builder_len(b^) > 0 {
 			strings.write_byte(b, ',')
+		}
+		if starts != nil {
+			append(starts, strings.builder_len(b^))
 		}
 		json_write_command(b, &command, hide_private)
 	}

@@ -67,12 +67,14 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		// turns devices on in hello. The debug camera always reads the latch.
 		step_input: Step_Input
 		commands_json: ^strings.Builder
+		command_starts: ^[dynamic]int
 		if s.bridge.on {
 			// curr is the Scene the window shows, whose QueryResults this
 			// step gets, so a tell followed by a step is delivered in it.
 			seam_set_ports(&s.seam, bridge_ports_deliver(&s.bridge.ports, s.seam.curr.queries.elements[:s.seam.curr.queries.length]))
 			step_input = bridge_input_take(&s.bridge, &s.input, &s.input_buffers, platform.window)
 			commands_json = &s.bridge.commands
+			command_starts = bridge_command_starts(&s.bridge)
 		} else {
 			// input_take drops the pointer's presses, so the pointer goes first.
 			pointer := pointer_take(&s.input.pointer, &s.input_buffers.pointer, platform.window)
@@ -85,7 +87,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		step_input.pointer.inside &&= pointer_in_window(step_input.pointer.pos, step_input.window)
 		s.pointer = {pos = step_input.pointer.pos, inside = step_input.pointer.inside}
 		s.seam.put_clipboard = frame_clipboard(&s.bridge, platform.put_clipboard)
-		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_private = s.capture.on)
+		step_time, view_time, quit := seam_step(&s.seam, step_input, dt, &s.spans, commands_json, hide_private = s.capture.on, command_starts = command_starts)
 		audio_advance(&s.audio, dt)
 		steps += 1
 		s.steps += 1

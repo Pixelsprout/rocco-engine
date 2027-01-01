@@ -48,6 +48,9 @@ examples/tutorial/*/*.exe
 examples/tutorial/*/*.pdb
 examples/tutorial/*/*.lib
 
+# A run with the Bridge writes session.json here.
+.rocco/
+
 .DS_Store
 __pycache__/
 

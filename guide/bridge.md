@@ -16,7 +16,8 @@ The Bridge gives them a way in. The host listens on a localhost socket,
 and one outside process, the Driver, sends it requests. The Driver gives
 `step` its Input, asks for fixed steps, reads the Scene as JSON and saves a
 screenshot. Between requests the run pauses, so the same requests always
-give the same Scenes.
+give the same Scenes. Any number of other processes, the
+[Observers](#observers), can watch the same run without changing it.
 
 The game does not know that the Bridge exists. It gets the same calls with
 the same kind of values, and nothing in the Vocabulary names the Bridge.
@@ -40,7 +41,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":25,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -147,14 +148,31 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":25,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false}
+{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
 reply changes shape, so a Driver can check it first. `step_hz` is the step
 rate from the game's [Launch](launch.md), and `steps` is the count of fixed
 steps the run has taken. `headless` is `true` in a Headless run, and
-`web` is `true` in a [web run](#web-runs).
+`web` is `true` in a [web run](#web-runs). `pid` is the process id of the
+game, and 0 in a web run.
+
+`hello` takes a `name` for your process, a string of 1 to 64 bytes. The reply
+gives it back, and `driver` is the name of the process that drives the run now.
+It is `null` while nothing drives. A process that gives no name is `unnamed`.
+`role` is `"driver"` or `"observer"`, as [Observers](#observers) explains. When
+you leave it out, you are a Driver.
+
+`capabilities` lists what this run can do beyond the ops that every run has.
+Ignore a name that you do not know, because a later version can add one:
+
+| Capability | Means |
+|---|---|
+| `observers` | The run takes Observers. A web run does not. |
+| `hear` | An Observer can send `hear`. |
+| `close` | The run has a window to `close`, or acts as if it has one in Headless. A web run does not. |
+| `screenshot` | The run draws, so `screenshot` works. A Headless run does not. |
 
 `hello` also takes `devices`, `true` or `false`. With `devices` on, the
 person's real keyboard, mouse, pointer and gamepads reach the game together
@@ -163,12 +181,82 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":25,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false}
+{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
 Driver stays connected, so a Driver that connects again starts with it
 off. Leave it off in a test, so the run does not depend on the person.
+
+## Observers
+
+An Observer watches a run that another process drives. An editor can stay
+attached while a person or an agent plays, and a logger can print what the game
+does. To become one, send `role` in the first request of the connection:
+
+```
+{"op":"hello","role":"observer","name":"editor"}
+{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+```
+
+A connection keeps its first role. An Observer can send `hello`, `scene`,
+`stats`, `screenshot` and `hear`. The ops that change the run get an error:
+
+```
+{"op":"step"}
+{"ok":false,"error":"an Observer cannot send \"step\""}
+```
+
+The host answers an Observer between frames, also while a `step` of the Driver
+runs. It answers one request of each Observer in a frame. The run gives the
+same Scenes with and without an Observer. A `scene` or a `screenshot` does take
+some of the frame, because the host makes the reply there.
+
+### hear
+
+After `hear`, an Observer gets each Command that the game returns, in a line of
+its own when the step ends. A Log and a Tell are Commands too:
+
+```
+{"op":"hear"}
+{"ok":true}
+{"event":"command","steps":31,"command":{"Log":"ready"}}
+{"event":"command","steps":31,"command":{"Tell":{"port":"door","msg":"open"}}}
+```
+
+`steps` is the step that returned the Command, and `command` has the form that
+the `step` reply uses. These lines have an `event` and no `ok`, so you can tell
+them from a reply. They can come before or after the reply to a request that
+you sent meanwhile. The first ones are from the next step.
+
+A Frame never waits for an Observer. The host keeps the newest 1 MiB of event
+lines, and an Observer that reads too slowly loses the oldest ones. It then gets
+the number that it lost, in the place where they were:
+
+```
+{"event":"lost","count":212}
+```
+
+An Observer that reads none of its lines also gets no replies until it does.
+Only an Observer can `hear`. The Driver reads its Commands in the `step` reply.
+
+### Find a run
+
+A run with the Bridge on writes `.rocco/session.json` in the game's folder,
+beside its assets. An editor or an agent can read the port there:
+
+```json
+{"port":7878,"pid":37559,"driver":"agent"}
+```
+
+`driver` has the name from `hello`, and it is `null` while nothing drives. The
+host writes the file again when the Driver changes, and removes it when the run
+ends. If two runs share a folder, the file is for the newest one.
+
+A game that crashes, or that you stop with Ctrl+C, leaves its file behind. To know if a file is stale, connect
+to the port and compare `pid` in the `hello` reply with the file. If nothing
+answers, or the numbers differ, ignore the file. The next run replaces it. Keep
+`.rocco/` out of git.
 
 ## step
 
@@ -787,7 +875,16 @@ The real devices reach the game during those 600 steps.
    game exits with code 0.
 
 The host talks to one Driver at a time. A second Driver can connect, but
-the host answers it only after the first one has gone.
+the host answers it only after the first one has gone. If it gives up and
+closes its connection before that, its requests do nothing. If you do not want
+to wait, send `"role":"driver"` in your first `hello`. You then get an error at
+once when another process drives, and you can still become an
+[Observer](#observers) on the same connection:
+
+```
+{"op":"hello","role":"driver","name":"bot"}
+{"ok":false,"error":"\"agent\" drives this run"}
+```
 
 In Headless the host blocks on the socket while no steps are owed, so it
 needs no `ROCCO_EXIT_AFTER_FRAMES`:
@@ -853,18 +950,20 @@ headless Chrome stops drawing after the first frame, so the window must
 stay open. CI adds `--headless` on Linux, as [Web builds](web.md#the-bridge)
 shows.
 
-Two things differ from a native run:
+Three things differ from a native run:
 
 - `devices` stays on until the page connects again, because the page
   cannot see a Driver come and go behind the Relay. Send `hello` without
   `devices` to turn it off.
 - `ROCCO_EXIT_AFTER_FRAMES` and the other switches do nothing, because a
   page has no environment.
+- It takes no [Observers](#observers) and writes no `session.json`, because the
+  Relay serves one Driver at a time.
 
 ## Limits
 
-- The host listens on `127.0.0.1` only. A Driver on another machine cannot
-  connect.
+- The host listens on `127.0.0.1` only. A Driver or an Observer on another
+  machine cannot connect.
 - The Driver sends the game a message only with `tell`, on a port that
   the game Listens on. The game sends one back only as a `Tell` Command,
   which the Driver reads in the `step` reply.
@@ -896,20 +995,29 @@ Two things differ from a native run:
 
 | Op | Fields | Reply fields |
 |---|---|---|
-| `hello` | `devices`, optional | `protocol`, `step_hz`, `steps`, `headless`, `devices`, `web` |
+| `hello` | `name`, `role`, `devices`, each optional | `protocol`, `step_hz`, `steps`, `headless`, `devices`, `web`, `name`, `role`, `driver`, `pid`, `capabilities` |
 | `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, `text`, `paste`, `choice`, each optional | `steps`, `commands`, `alloc` |
 | `scene` | none | `steps`, `scene`, `results` |
 | `screenshot` | `path` | `path`, `physical`, `logical` |
 | `tell` | `port`, `msg` | `queued` |
 | `close` | none | `held` |
 | `inject` | `events` | `events` |
+| `hear` | none | none. Event lines follow. |
 | `quit` | none | none |
 
 ### Fields
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 25. |
+| `protocol` | The version of the requests and replies. Today it is 26. |
+| `name` | The name of your process, a string of 1 to 64 bytes. The default is `unnamed`. |
+| `role` | `"driver"` or `"observer"`. The first request of a connection decides it, and the default is `"driver"`. |
+| `driver` | The name of the process that drives the run now, or `null`. |
+| `pid` | The process id of the game, or 0 in a web run. |
+| `capabilities` | A list of what this run can do, as [hello](#hello) shows. |
+| `event` | In an event line: `command` or `lost`. |
+| `command` | In a `command` event: one Command, in the form of `commands`. |
+| `count` | In a `lost` event: how many event lines the Observer lost. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
 | `headless` | `true` in a Headless run, `false` with a window. |
@@ -1001,6 +1109,14 @@ Two things differ from a native run:
 | `"port" must be a non-empty string` | A `tell` has no `port`, or it is empty or not a string. |
 | `"msg" must be a string` | A `tell` has no `msg`, or it is not a string. |
 | `the port queue is full` | The queued messages and this one would be over 4 MiB. |
+| `"name" must be a string of 1 to 64 bytes` | A `hello` has a `name` that is empty, too long or not a string. |
+| `"role" must be "driver" or "observer"` | A `hello` has another `role`. |
+| `"<name>" drives this run` | A `hello` with the role `driver`, while another process drives. |
+| `a connection keeps its first role` | A `hello` with another role than the connection has. |
+| `an Observer cannot send "<op>"` | An Observer sends an op that changes the run. |
+| `an Observer cannot turn devices on` | An Observer sends `devices` as `true`. |
+| `only an Observer can hear a run` | A Driver sends `hear`. |
+| `a web run has no Observers` | A `hello` with the role `observer` in a web run. |
 | `"devices" must be true or false` | A `hello` has a `devices` that is not a boolean. |
 | `inject needs devices on in hello` | An `inject` while devices are off. |
 | `"events" must be a list of objects` | `events` is not a list, or an event is not an object. |

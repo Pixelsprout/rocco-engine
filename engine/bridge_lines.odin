@@ -8,13 +8,41 @@ import "core:strings"
 // A longer request gets an error reply, so a Driver bug cannot fill memory.
 BRIDGE_MAX_LINE :: 1 * mem.Megabyte
 BRIDGE_READ_SIZE :: 16 * mem.Kilobyte
+// In bytes, so a name always fits where the host keeps it.
+BRIDGE_NAME_MAX :: 64
+BRIDGE_UNNAMED :: "unnamed"
 
 // What the transport does after a handler returns. Hold sends no reply and
-// reads no request until bridge_transport_send_held sends the reply.
+// reads no request of the Driver until bridge_transport_send_held sends the
+// reply. Wait sends no reply, and gives the same line again when no process
+// drives.
 Bridge_Next :: enum {
 	Read,
 	Stop,
 	Hold,
+	Wait,
+}
+
+// A connection has no role until its first request.
+Bridge_Role :: enum {
+	Undecided,
+	Driver,
+	Observer,
+}
+
+// A copy with no allocation, because it outlives the request.
+Bridge_Name :: struct {
+	buf: [BRIDGE_NAME_MAX]u8,
+	len: int,
+}
+
+// The process at the other end of a connection. name is from its last hello.
+Bridge_Peer :: struct {
+	role:       Bridge_Role,
+	name:       Bridge_Name,
+	// Set by hear. next_heard is the number of the next event line it gets.
+	hears:      bool,
+	next_heard: u64,
 }
 
 Json_Line_Status :: enum {
@@ -33,7 +61,7 @@ Json_Lines :: struct {
 
 // Answers one request line. The transport knows no op. It frees the
 // context.temp_allocator after each request, and sends reply with a newline.
-Bridge_Handler :: #type proc(ctx: rawptr, line: string, reply: ^strings.Builder) -> Bridge_Next
+Bridge_Handler :: #type proc(ctx: rawptr, peer: ^Bridge_Peer, line: string, reply: ^strings.Builder) -> Bridge_Next
 
 json_lines_init :: proc(f: ^Json_Lines, allocator: mem.Allocator) {
 	f.buf = make([dynamic]u8, allocator)
@@ -41,6 +69,11 @@ json_lines_init :: proc(f: ^Json_Lines, allocator: mem.Allocator) {
 
 json_lines_destroy :: proc(f: ^Json_Lines) {
 	delete(f.buf)
+}
+
+// True if json_lines_next has something to give before the next push.
+json_lines_has_next :: proc(f: ^Json_Lines) -> bool {
+	return bytes.index_byte(f.buf[f.start:], '\n') >= 0
 }
 
 json_lines_push :: proc(f: ^Json_Lines, data: []u8) {
@@ -73,6 +106,21 @@ json_lines_next :: proc(f: ^Json_Lines) -> (line: string, status: Json_Line_Stat
 			return line, .Line
 		}
 	}
+}
+
+bridge_name_string :: proc(name: ^Bridge_Name) -> string {
+	return string(name.buf[:name.len])
+}
+
+// text has at most BRIDGE_NAME_MAX bytes.
+bridge_name_set :: proc(name: ^Bridge_Name, text: string) {
+	name.len = copy(name.buf[:], text)
+}
+
+// Gives the last line of json_lines_next again. start is lines.start from
+// before that call.
+json_lines_unread :: proc(f: ^Json_Lines, start: int) {
+	f.start = start
 }
 
 // Every reply is one object with ok. A failed one also has error.

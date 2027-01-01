@@ -907,6 +907,11 @@ _Avoid_: client, viewer, spectator, listener
 An Observer's standing request for the run's Scenes, at a rate it chooses.
 _Avoid_: subscription, subscribe, stream, feed
 
+**Hear**:
+An Observer's standing request for each Command of the run, such as a Log or
+a Tell. A slow Observer loses the oldest ones and gets their count.
+_Avoid_: listen (a Query of the game), subscribe, tail
+
 **Relay**:
 The outside process that carries Bridge traffic between a Driver and a Web
 build page.

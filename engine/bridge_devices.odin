@@ -3,7 +3,7 @@ package engine
 // The real devices reach the step only for the Driver that turned them on in
 // hello. A Driver that reconnects, or says hello without devices, gets none.
 bridge_devices_on :: proc(b: ^Bridge) -> bool {
-	return b.on && b.devices && b.transport.connected && b.devices_driver == b.transport.drivers
+	return b.on && b.devices && bridge_transport_driver(&b.transport) != nil && b.devices_driver == b.transport.drivers
 }
 
 // Merges the request's mouse buttons with the real ones, as the keys merge.

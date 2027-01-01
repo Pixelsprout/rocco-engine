@@ -48,10 +48,16 @@ driver_parse :: proc(t: ^testing.T, reply: string, parse_integers := true) -> js
 	return object
 }
 
-// Answers line as the transport would, and parses the reply.
+// Answers a line of the Driver as the transport would.
+driver_handle :: proc(s: ^State, line: string, reply: ^strings.Builder) -> Bridge_Next {
+	peer := Bridge_Peer{role = .Driver}
+	return bridge_handle(s, &peer, line, reply)
+}
+
+// As driver_handle, and parses the reply.
 driver_answer :: proc(t: ^testing.T, s: ^State, line: string, parse_integers := true) -> (reply: json.Object, next: Bridge_Next) {
 	b := strings.builder_make(context.temp_allocator)
-	next = bridge_handle(s, line, &b)
+	next = driver_handle(s, line, &b)
 	reply = driver_parse(t, strings.to_string(b), parse_integers)
 	return
 }

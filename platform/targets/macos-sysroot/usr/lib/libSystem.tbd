@@ -104,6 +104,7 @@ exports:
       - '_os_unfair_lock_lock'
       - '_os_unfair_lock_trylock'
       - '_os_unfair_lock_unlock'
+      - '_poll'
       - '_pow'
       - '_powf'
       - '_pread'

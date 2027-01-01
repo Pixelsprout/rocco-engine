@@ -81,6 +81,7 @@ app_run :: proc(calls: Game_Calls) -> (err: mem.Allocator_Error) {
 
 	if g_state.mode == .Headless {
 		host_open_headless(&g_state, FRAME_RENDER_SUBMITS_NONE) or_return
+		app_session_open()
 		headless_run(&g_state)
 		app_shutdown()
 		restart_run(&g_state.restart)
@@ -208,6 +209,15 @@ init_cb :: proc "c" () {
 	err := host_open_window(&g_state, {f32(sapp.width()), f32(sapp.height())})
 	fmt.assertf(err == nil, "the UI did not allocate: %v", err)
 	fmt.assertf(g_state.ui.ctx != nil, "Clay did not initialise")
+	app_session_open()
+}
+
+// Comes last in the start, because an exit before app_shutdown would leave
+// the file behind.
+app_session_open :: proc() {
+	if g_state.bridge.on {
+		bridge_session_open(&g_state, game_folder_from_env(), bridge_port_from_env())
+	}
 }
 
 frame_cb :: proc "c" () {
