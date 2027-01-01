@@ -21,6 +21,7 @@ RunnerState :: State.{
 	Event : [
 		Accepted(U64),
 		Said({ id : U64, line : Str }),
+		SaidBytes({ id : U64, bytes : List(U8) }),
 		Left(U64),
 		Opened(Try(Str, Str)),
 		Planned(Try(Plan, Str)),
@@ -42,6 +43,7 @@ RunnerState :: State.{
 	## start the one child, and Kill ends it with its Bridge connections.
 	Action : [
 		Send({ id : U64, lines : List(Str) }),
+		SendBytes({ id : U64, bytes : List(U8) }),
 		Close(U64),
 		Open(Str),
 		Plan(Str),
@@ -148,6 +150,14 @@ on_event = |state, event| match event {
 			answer(state, line)
 		} else if state.greeting.contains(id) {
 			greet(state, { id, line })
+		} else {
+			quiet(state)
+		}
+	SaidBytes({ id, .. }) =>
+		if state.client == Client(id) {
+			refuse(state, "no request of the Runner takes bytes")
+		} else if state.greeting.contains(id) {
+			greet(state, { id, line: "" })
 		} else {
 			quiet(state)
 		}
@@ -282,7 +292,7 @@ greet = |state, { id, line }| {
 text_of : JsonValue, Str -> Str
 text_of = |value, key| value.get(key).map_ok(|found| found.text() ?? "") ?? ""
 
-Request : [OpenProject(Str), StartBuild, StartRun, Stop, Want([Play, Pause]), StepRun(U64), ReadLog]
+Request : [OpenProject(Str), StartBuild, StartRun, Stop, Want([Play, Pause]), StepRun(U64), ReadLog, Echo(Str)]
 
 request_in : Str -> Try(Request, Str)
 request_in = |line| {
@@ -305,6 +315,7 @@ request_in = |line| {
 				Ok(_) => Err("\"n\" must be a whole number over 0")
 			}
 		"log" => Ok(ReadLog)
+		"echo" => Ok(Echo(text_of(request, "text")))
 		"" => Err("the request has no \"op\"")
 		other => Err("the Runner has no op \"${other}\"")
 	}
@@ -317,6 +328,13 @@ answer = |state, line| match (request_in(line), state.project) {
 	(Ok(ReadLog), _) => {
 		{ lines, lost } = state.log.read()
 		to_client(state, [ok_line([member("count", Int(lines.len().to_i64_wrap())), member("lost", Int(lost.to_i64_wrap()))])].concat(lines))
+	}
+	(Ok(Echo(text)), _) => {
+		replied = to_client(state, [ok_line([])])
+		match state.client {
+			Client(id) => then(replied, |after| { state: after, actions: [SendBytes({ id, bytes: text.to_utf8() })] })
+			NoClient => replied
+		}
 	}
 	(Ok(_), NoProject) => refuse(state, "open a Project first")
 	(Ok(StartBuild), Project(folder)) =>
@@ -611,6 +629,7 @@ replay_from = |options, events| events.fold(
 describe : RunnerState.Action -> List(Str)
 describe = |action| match action {
 	Send({ id, lines }) => lines.map(|line| "${id.to_str()} ${line}")
+	SendBytes({ id, bytes }) => ["${id.to_str()} bytes ${Str.inspect(bytes)}"]
 	Close(id) => ["close ${id.to_str()}"]
 	Open(folder) => ["open ${folder}"]
 	Plan(folder) => ["plan ${folder}"]
@@ -668,6 +687,12 @@ expect {
 	refused = ["1 {\"ok\":false,\"error\":\"the first line must be a hello with the token of this Runner\"}", "close 1"]
 	first_lines.all(|line| replay([Accepted(1), ask_runner(line), ask_runner("{\"op\":\"build\"}")]) == refused)
 }
+
+## Bytes are no hello.
+expect replay([Accepted(1), SaidBytes({ id: 1, bytes: [0] })]) == ["1 {\"ok\":false,\"error\":\"the first line must be a hello with the token of this Runner\"}", "close 1"]
+
+## echo gives the text back as one byte message. No request takes bytes yet.
+expect after_events(joined_client, [ask_runner("{\"op\":\"echo\",\"text\":\"h\\n\"}"), SaidBytes({ id: 1, bytes: [0, 255] })]) == ["1 {\"ok\":true}", "1 bytes [104, 10]", "1 {\"ok\":false,\"error\":\"no request of the Runner takes bytes\"}"]
 
 ## The hello reply gives the Project and the state.
 expect {

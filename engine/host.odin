@@ -22,6 +22,7 @@ Host_Options :: struct {
 	audio_device:      bool,
 	// The Load workers start here, not from the Launch (ADR 0053).
 	load_workers:      int,
+	runner:            Runner_Place,
 }
 
 // Runs before the window opens, so init's Loads wait in the tables for the
@@ -78,6 +79,7 @@ host_build :: proc(s: ^State, options: Host_Options, calls: Game_Calls, run_comm
 	small_scenes_init(&s.small_scenes, context.allocator)
 	s.frame_render.small_scenes = &s.small_scenes
 	clock_init(&s.clock, s.launch.step_hz)
+	link_init(&s.seam.link, options.runner, context.allocator)
 	saved := store_read(&s.store, context.allocator)
 	defer store_values_destroy(saved, context.allocator)
 	seam_init(&s.seam, run_command, host_config(s, options, saved), &s.packs, &s.audio)

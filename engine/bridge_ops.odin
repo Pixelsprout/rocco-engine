@@ -37,7 +37,9 @@ import "system"
 // 27: the SetFields of SavePrefab gained fields and properties.
 // 28: the play and pause ops, and hello gained playing.
 // 29: hello takes and echoes ends_with_driver.
-BRIDGE_PROTOCOL :: 29
+// 30: step takes link, and its reply has link when something came over the Link.
+// Commands gained OpenLink and TellBytes, and the results port_bytes.
+BRIDGE_PROTOCOL :: 30
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -353,6 +355,17 @@ bridge_op_step :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, repl
 			error = "no folder dialog is open"
 		}
 	}
+	from_link: Link_Delivery
+	link_field, has_link := request["link"]
+	if error == "" && has_link {
+		ok: bool
+		from_link, ok = bridge_link_read(link_field)
+		if !ok { error = BRIDGE_LINK_SHAPE }
+	}
+	// Last, because it changes the Link.
+	if error == "" && has_link && !link_drive(&s.seam.link, from_link) {
+		error = "the Link of this run has a Runner already"
+	}
 	if error != "" {
 		return .Read, error
 	}
@@ -418,6 +431,7 @@ bridge_drop_step :: proc(b: ^Bridge) {
 	b.pointer = {}
 	text_drop(&b.text)
 	strings.builder_reset(&b.commands)
+	strings.builder_reset(&b.link)
 	strings.builder_reset(&b.loaded)
 }
 
@@ -429,7 +443,13 @@ bridge_step_reply :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, r
 	strings.write_string(reply, strings.to_string(s.bridge.commands))
 	strings.write_string(reply, `],"loaded":[`)
 	strings.write_string(reply, strings.to_string(s.bridge.loaded))
-	strings.write_string(reply, `],"alloc":{`)
+	strings.write_byte(reply, ']')
+	if strings.builder_len(s.bridge.link) > 0 {
+		strings.write_string(reply, `,"link":[`)
+		strings.write_string(reply, strings.to_string(s.bridge.link))
+		strings.write_byte(reply, ']')
+	}
+	strings.write_string(reply, `,"alloc":{`)
 	alloc_report_write(reply, s.bridge.alloc, `"%v":%v`, ",")
 	strings.write_byte(reply, '}')
 	return .Read, ""

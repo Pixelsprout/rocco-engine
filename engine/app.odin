@@ -126,6 +126,7 @@ host_options_from_env :: proc(bridge: bool) -> Host_Options {
 		read_gamepads = !no_gamepads_from_env(),
 		audio_device = mode != .Headless,
 		load_workers = load_workers_from_env(),
+		runner = {address = system.get_env(RUNNER_ENV, context.temp_allocator), token = system.get_env(RUNNER_TOKEN_ENV, context.temp_allocator)},
 	}
 }
 

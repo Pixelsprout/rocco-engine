@@ -3,8 +3,9 @@
 The Runner builds, starts and stops the game of a Project for the Editor. No
 Rocco app can start a program, so the Editor asks this program beside it.
 [ADR 0087](../adr/0087-a-runner-builds-and-starts-the-game-for-the-editor.md)
-gives the reasons. The Editor has no Play button yet, so for now only a script can
-use the requests on this page.
+gives the reasons. The Editor has no Play button yet, so for now only a script, or an
+app that opens [a Link](../../guide/calls.md#a-link-to-the-runner), can use the
+requests on this page.
 
 Start the Editor with its Runner from the repository root:
 
@@ -25,6 +26,9 @@ The Runner listens on a free port of 127.0.0.1. The Editor gets two variables:
 | --- | --- |
 | `ROCCO_RUNNER` | The address, such as `127.0.0.1:50123` |
 | `ROCCO_RUNNER_TOKEN` | The token, which is new for each Runner |
+
+The host of the Editor reads both when the Editor opens a Link, and sends the `hello`
+below itself.
 
 The Runner takes both out of the environment of each build and each game. It also
 takes out `ROCCO_BRIDGE`, so a game does not use the port of an Editor that
@@ -53,6 +57,20 @@ game and keeps the Project and the log for the next one. A client that reads
 nothing for 10 seconds while lines wait for it loses its connection. The Runner
 does nothing else while it waits.
 
+### Bytes
+
+Either side can also send bytes between two lines. A line with `#` and a count comes
+first, and then exactly that many bytes with no line end:
+
+```
+#3
+abc{"ok":true}
+```
+
+One message has at most 4 MiB, as text or as bytes. A count over that, or a `#` line
+with no count, ends the connection. No request takes bytes yet, so the Runner answers
+them with an error.
+
 ## Requests
 
 Each request gets one reply, in order. `{"ok":true}` means that the job starts. A
@@ -69,6 +87,7 @@ line with a `state` then tells how it went. A job that cannot start gets
 | `play` | Lets the game go on. |
 | `step` | Runs `n` steps of a paused game. The default is 1. |
 | `log` | Replies with `count` and `lost`, and then sends the `count` lines of the log again. |
+| `echo` | Sends `text` back as bytes, after the reply. It tests a connection, and needs no Project. |
 
 Only one build or game runs at a time. The game gets the keyboard, the mouse and
 the gamepads of the person, as

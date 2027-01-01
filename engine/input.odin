@@ -34,6 +34,7 @@ Step_Input :: struct {
 	gamepads: []Step_Gamepad,
 	window:   [2]f32,
 	close_asked: bool,
+	links:    []Link_Event,
 	pointer:  Step_Pointer,
 	// In the Frame allocator.
 	text:     string,

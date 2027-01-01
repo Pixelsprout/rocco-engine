@@ -16,8 +16,8 @@ Game_Calls :: struct {
 
 // Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
 // change the Packs that the upload pass reads. It also runs Copy, SaveValue,
-// RemoveValue, Restart, CheckFolder, ChooseFolder and MakeProject, because a
-// later step gets the result of each. A Restart that can start gives the runner a Quit.
+// RemoveValue, Restart, CheckFolder, ChooseFolder, MakeProject and the
+// Commands of a Link, because a later step gets the result of each. A Restart that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
 
 Clipboard_Put :: #type proc(text: string) -> bool
@@ -61,6 +61,7 @@ Seam :: struct {
 	restart: ^Restart,
 	folders: Folder_Checks,
 	dialog:  Folder_Dialog,
+	link:    Link,
 	// The next step takes these, one for each MakeProject of the last step.
 	projects: Roc_List(Project_Entry),
 	// The app's own assets folder, which holds its Template.
@@ -150,6 +151,7 @@ seam_step :: proc(s: ^Seam, step_input: Step_Input, dt: f32, spans: ^Span_Sink =
 		gamepads = seam_gamepads(step_input.gamepads),
 		window   = {width = step_input.window.x, height = step_input.window.y},
 		close_asked = step_input.close_asked,
+		links    = seam_links(step_input.links),
 		pointer  = {
 			x = step_input.pointer.pos.x,
 			y = step_input.pointer.pos.y,
@@ -271,11 +273,14 @@ seam_set_ui :: proc(s: ^Seam, ui: Ui_Results) {
 	s.results.ui = ui
 }
 
-seam_set_ports :: proc(s: ^Seam, ports: Roc_List(Port_Message)) {
+seam_set_ports :: proc(s: ^Seam, ports: Roc_List(Port_Message), port_bytes: Roc_List(Port_Bytes) = {}) {
 	if s.results.ports.length > 0 {
 		roc_list_decref(s.results.ports)
 	}
-	s.results.ports = ports
+	if s.results.port_bytes.length > 0 {
+		roc_list_decref(s.results.port_bytes)
+	}
+	s.results.ports, s.results.port_bytes = ports, port_bytes
 }
 
 // The answers and the world-space Colliders live in the Frame allocator
@@ -344,8 +349,15 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 			append(&pending, command.payload.play)
 		case .Burst:
 			particles_burst(s.particles, command.payload.burst)
-		case .Tell, .Log:
-			// A Driver reads each from the step reply.
+		case .Tell:
+			// A Driver reads each Tell and Log from the step reply.
+			link_tell(&s.link, roc_str_string(&command.payload.tell.port), roc_str_string(&command.payload.tell.msg))
+		case .TellBytes:
+			tell := &command.payload.tell_bytes
+			link_tell_bytes(&s.link, roc_str_string(&tell.port), tell.bytes.elements[:tell.bytes.length])
+		case .OpenLink:
+			link_ask(&s.link, roc_str_string(&command.payload.open_link))
+		case .Log:
 		}
 	}
 	for line in game_log_lines(commands.elements[:commands.length]) {
@@ -451,6 +463,39 @@ seam_choices :: proc(choices: []Folder_Choice) -> Roc_List(Choice_Entry) {
 		}
 	}
 	return roc_list_from_slice(entries)
+}
+
+@(private = "file")
+seam_links :: proc(events: []Link_Event) -> Roc_List(Link_Entry) {
+	entries := make([]Link_Entry, len(events), context.temp_allocator)
+	for event, i in events {
+		entries[i] = seam_link_entry(event)
+	}
+	return roc_list_from_slice(entries)
+}
+
+seam_link_entry :: proc(event: Link_Event) -> (entry: Link_Entry) {
+	entry.tag = .Failed
+	failed := &entry.payload.failed
+	switch event.kind {
+	case .Opened:
+		entry.tag = .Opened
+	case .Closed:
+		entry.tag = .Closed
+	case .Lost:
+		entry = {tag = .Lost, payload = {lost = {sent = event.sent, received = event.received}}}
+	case .Already_Open:
+		failed.tag = .AlreadyOpen
+	case .No_Runner:
+		failed.tag = .NoRunner
+	case .Not_Supported:
+		failed.tag = .NotSupported
+	case .Not_Reached:
+		failed^ = {tag = .NotReached, payload = {not_reached = roc_str_from_slice(event.why)}}
+	case .Refused:
+		failed^ = {tag = .Refused, payload = {refused = roc_str_from_slice(event.why)}}
+	}
+	return
 }
 
 @(private = "file")
@@ -725,6 +770,7 @@ seam_shutdown :: proc(s: ^Seam) {
 	roc_list_decref(s.projects)
 	folder_checks_close(&s.folders)
 	folder_dialog_destroy(&s.dialog)
+	link_destroy(&s.link)
 	s.calls.drop_model(s.model)
 	query_search_destroy(&s.search)
 	prefab_cache_destroy(&s.prefabs)

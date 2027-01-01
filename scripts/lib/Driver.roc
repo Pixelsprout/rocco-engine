@@ -56,6 +56,8 @@ Driver := [].{
 	## them. With no gamepads, no pad is connected. OutsideWindow sends no
 	## pointer, so the pointer is outside the window. The first step gets the
 	## text, the paste and the choice, which answers a ChooseFolder of the game.
+	## It also gets FromRunner, an entry of the link list of a step reply, in a
+	## run with no Runner.
 	Step := {
 		count : U64 ?? 1,
 		held : List(Str) ?? [],
@@ -66,6 +68,7 @@ Driver := [].{
 		text : Str ?? "",
 		paste : [NoPaste, Paste(Str)] ?? NoPaste,
 		choice : [NoChoice, Chosen(Str), Cancelled, NotAvailable(Str), NotUtf8] ?? NoChoice,
+		link : [NoLink, FromRunner(JsonValue)] ?? NoLink,
 	}.{
 		is_eq : _
 	}
@@ -182,6 +185,10 @@ Driver := [].{
 							NotAvailable(why) => [member("choice", JsonValue.Object([member("NotAvailable", JsonValue.String(why))]))]
 							NotUtf8 => [member("choice", JsonValue.String("NotUtf8"))]
 							NoChoice => []
+						},
+						match step.link {
+							FromRunner(entry) => [member("link", entry)]
+							NoLink => []
 						},
 					])
 
@@ -433,6 +440,12 @@ expect {
 	steps = [Step({ choice: Chosen("/a b") }), Step({ choice: Cancelled }), Step({ choice: NotAvailable("no portal") }), Step({ choice: NotUtf8 })]
 	want = ["{\"Chosen\":\"/a b\"}", "\"Cancelled\"", "{\"NotAvailable\":\"no portal\"}", "\"NotUtf8\""].map(|choice| "{\"op\":\"step\",\"n\":1,\"choice\":${choice}}")
 	steps.map(request_text) == want
+}
+
+## A link entry goes back as the step reply gave it.
+expect {
+	entry = JsonValue.parse("{\"step\":2,\"links\":[\"Opened\"]}") ?? JsonValue.Null
+	request_text(Step({ link: FromRunner(entry) })) == "{\"op\":\"step\",\"n\":1,\"link\":{\"step\":2,\"links\":[\"Opened\"]}}"
 }
 
 ## hello sends devices and ends_with_driver only when they are on.

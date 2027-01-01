@@ -1,4 +1,4 @@
-; The ws2_32.dll functions that core:net and the Bridge call for its sockets.
+; The ws2_32.dll functions that core:net, the Bridge and the Link call for their sockets.
 LIBRARY "ws2_32.dll"
 EXPORTS
 WSAGetLastError
@@ -7,6 +7,7 @@ WSAStartup
 accept
 bind
 closesocket
+connect
 ioctlsocket
 listen
 recv

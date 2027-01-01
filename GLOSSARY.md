@@ -936,7 +936,7 @@ The Query that asks for the messages sent to a Port since the last step.
 _Avoid_: subscription, subscribe, topic
 
 **Link**:
-A Port whose far end is the Runner. See ADR 0087.
+A Port whose far end is the Runner. An app opens it with OpenLink, and has at most one. It carries lines of text and byte messages. See ADR 0087 and ADR 0088.
 _Avoid_: connection, socket, client
 
 ## The Editor

@@ -84,6 +84,10 @@ idle_wait = Duration.millis(20)
 client_timeout : Duration
 client_timeout = Duration.seconds(10)
 
+# The most bytes of one message of a client, as the host of the Editor has it.
+message_limit : U64
+message_limit = 4 * 1024 * 1024
+
 # The most lines of one socket and chunks of the child in one turn, so a game
 # that prints all the time does not hold up a request. A chunk is often one line.
 turn_limit : U64
@@ -101,7 +105,7 @@ Session : {
 	state : RunnerState,
 	target : Target,
 	listener : Tcp.Listener,
-	clients : Dict(U64, Tcp.Connection),
+	clients : Dict(U64, Client),
 	next_id : U64,
 	child : [NoChild, Child(Cmd.Child)],
 	bridge : { driver : Socket, observer : Socket, port : U16 },
@@ -110,6 +114,10 @@ Session : {
 }
 
 Socket : [Closed, Open(Tcp.Connection)]
+
+# next is what the client sends now: a line, or the bytes that a line with #
+# and their count said.
+Client : { socket : Tcp.Connection, next : [Line, Bytes(U64)] }
 
 serve! : Runner.Options => Try({}, _)
 serve! = |options| {
@@ -204,15 +212,8 @@ tell! = |session, event| {
 
 act! : Session, RunnerState.Action => Session
 act! = |session, action| match action {
-	Send({ id, lines }) =>
-		match session.clients.get(id) {
-			Ok(client) =>
-				match client.write_utf8!("${Str.join_with(lines, "\n")}\n") {
-					Ok({}) => session
-					Err(_) => leave!(session, id)
-				}
-			Err(KeyNotFound) => session
-		}
+	Send({ id, lines }) => send!(session, { id, bytes: "${Str.join_with(lines, "\n")}\n".to_utf8() })
+	SendBytes({ id, bytes }) => send!(session, { id, bytes: "#${bytes.len().to_str()}\n".to_utf8().concat(bytes) })
 	Close(id) => { ..session, clients: session.clients.remove(id) }
 	Open(folder) => tell!(session, Opened(find_project!(folder)))
 	Plan(folder) => tell!(session, Planned(plan!(session.target, folder)))
@@ -253,6 +254,16 @@ act! = |session, action| match action {
 	Finish => { ..session, phase: Finished(Exited(0)) }
 }
 
+send! : Session, { id : U64, bytes : List(U8) } => Session
+send! = |session, { id, bytes }| match session.clients.get(id) {
+	Ok({ socket, .. }) =>
+		match socket.write_bytes!(bytes) {
+			Ok({}) => session
+			Err(_) => leave!(session, id)
+		}
+	Err(KeyNotFound) => session
+}
+
 no_bridge : { driver : Socket, observer : Socket, port : U16 }
 no_bridge = { driver: Closed, observer: Closed, port: 0 }
 
@@ -278,7 +289,9 @@ accept_client! = |session| {
 	match session.listener.accept!({ accept_timeout: After(wait), io_timeout: client_timeout }) {
 		Ok(client) => {
 			id = session.next_id
-			tell!({ ..session, clients: session.clients.insert(id, client), next_id: id + 1 }, Accepted(id))
+			# One more byte for the line end.
+			socket = client.with_line_limit(message_limit + 1)
+			tell!({ ..session, clients: session.clients.insert(id, { socket, next: Line }), next_id: id + 1 }, Accepted(id))
 		}
 		Err(_) => session
 	}
@@ -307,11 +320,51 @@ read_lines! = |socket| {
 read_client! : Session, U64 => Session
 read_client! = |session, id| match session.clients.get(id) {
 	Ok(client) => {
-		{ lines, far_end } = read_lines!(client)
-		after = tell_each!(session, lines.map(|line| Said({ id, line })))
+		{ events, next, far_end } = read_messages!(id, client)
+		after = tell_each!({ ..session, clients: session.clients.insert(id, { ..client, next }) }, events)
 		if (far_end == Gone and after.clients.contains(id)) leave!(after, id) else after
 	}
 	Err(KeyNotFound) => session
+}
+
+# A read that runs out of time takes no bytes, so the next turn goes on with next.
+read_messages! : U64, Client => { events : List(RunnerState.Event), next : [Line, Bytes(U64)], far_end : [Here, Gone] }
+read_messages! = |id, client| {
+	socket = client.socket.with_timeout(poll_wait)
+	var $events = []
+	var $next = client.next
+	while $events.len() < turn_limit {
+		heard = match $next {
+			Bytes(count) => socket.read_exactly!(count).map_ok(|bytes| Message(SaidBytes({ id, bytes })))
+			Line => socket.read_line!().map_ok(|line| line_event(id, line))
+		}
+		match heard {
+			Ok(Message(event)) => {
+				$events = $events.append(event)
+				$next = Line
+			}
+			Ok(BytesFollow(count)) => {
+				$next = Bytes(count)
+			}
+			Err(TcpErr(TimedOut)) | Err(Interrupted) => break
+			Ok(Garbled) | Err(_) => {
+				return { events: $events, next: Line, far_end: Gone }
+			}
+		}
+	}
+	{ events: $events, next: $next, far_end: Here }
+}
+
+# Garbled is a # line with no count that fits, after which no byte has a known
+# meaning.
+line_event : U64, Str -> [Message(RunnerState.Event), BytesFollow(U64), Garbled]
+line_event = |id, line| if line.starts_with("#") {
+	match U64.from_str(line.drop_prefix("#")) {
+		Ok(count) if count <= message_limit => BytesFollow(count)
+		_ => Garbled
+	}
+} else {
+	Message(Said({ id, line }))
 }
 
 read_bridge! : Session => Session
@@ -489,6 +542,9 @@ write_lines! = |socket, lines| match socket {
 
 ## The Runner takes a Project and a Prefab for the Editor, or no Editor.
 expect [[], ["examples/village"], ["examples/village", "prefab/village"], ["--no-editor"], ["--headless"], ["a", "b", "c"]].map(Runner.parse) == [Ok(WithEditor([])), Ok(WithEditor(["examples/village"])), Ok(WithEditor(["examples/village", "prefab/village"])), Ok(NoEditor), Err(Usage), Err(Usage)]
+
+## A line with # says how many bytes follow. A count over the limit ends the connection.
+expect ["{}", "#0", "#4194304", "#4194305", "#", "#x"].map(|line| line_event(1, line)) == [Message(Said({ id: 1, line: "{}" })), BytesFollow(0), BytesFollow(4194304), Garbled, Garbled, Garbled]
 
 ## Only Windows separates folders with a backslash too.
 expect {

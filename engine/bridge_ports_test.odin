@@ -15,8 +15,16 @@ expect_row :: proc(t: ^testing.T, row: ^Port_Message, port, msg: string, loc := 
 	testing.expect_value(t, roc_str_string(&row.msg), msg, loc = loc)
 }
 
+@(private = "file")
+ports_take_list :: proc(p: ^Bridge_Ports, queries: []Query) -> Roc_List(Port_Message) {
+	rows: [dynamic]Port_Message
+	defer delete(rows)
+	bridge_ports_take(p, queries, &rows)
+	return roc_list_from_slice(rows[:])
+}
+
 @(test)
-test_bridge_ports_deliver_gives_the_messages_of_a_listened_port_in_order :: proc(t: ^testing.T) {
+test_bridge_ports_take_gives_the_messages_of_a_listened_port_in_order :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	p: Bridge_Ports
@@ -28,7 +36,7 @@ test_bridge_ports_deliver_gives_the_messages_of_a_listened_port_in_order :: proc
 	bridge_ports_push(&p, "town", "1")
 	bridge_ports_push(&p, "town", "")
 	bridge_ports_push(&p, "other", "x")
-	list := bridge_ports_deliver(&p, {query})
+	list := ports_take_list(&p, {query})
 	defer roc_list_decref(list)
 
 	testing.expect_value(t, list.length, 2)
@@ -41,7 +49,7 @@ test_bridge_ports_deliver_gives_the_messages_of_a_listened_port_in_order :: proc
 }
 
 @(test)
-test_bridge_ports_deliver_drops_a_port_nobody_listens_to_and_logs_once :: proc(t: ^testing.T) {
+test_bridge_ports_take_drops_a_port_nobody_listens_to_and_logs_once :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	p: Bridge_Ports
@@ -49,18 +57,18 @@ test_bridge_ports_deliver_drops_a_port_nobody_listens_to_and_logs_once :: proc(t
 	defer bridge_ports_destroy(&p)
 
 	bridge_ports_push(&p, "ghost", "a")
-	list := bridge_ports_deliver(&p, nil)
+	list := ports_take_list(&p, nil)
 	testing.expect_value(t, list.length, 0)
 	testing.expect(t, p.dropped["ghost"])
 
 	bridge_ports_push(&p, "ghost", "b")
-	list = bridge_ports_deliver(&p, nil)
+	list = ports_take_list(&p, nil)
 	testing.expect_value(t, list.length, 0)
 	testing.expect_value(t, len(p.dropped), 1)
 }
 
 @(test)
-test_bridge_ports_deliver_with_an_empty_queue_allocates_nothing :: proc(t: ^testing.T) {
+test_bridge_ports_take_with_an_empty_queue_allocates_nothing :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	p: Bridge_Ports
@@ -70,7 +78,7 @@ test_bridge_ports_deliver_with_an_empty_queue_allocates_nothing :: proc(t: ^test
 	defer roc_decref(query)
 
 	before := roc_heap_counters()
-	list := bridge_ports_deliver(&p, {query})
+	list := ports_take_list(&p, {query})
 	testing.expect_value(t, roc_heap_counters(), before)
 	testing.expect_value(t, list.length, 0)
 }
@@ -96,7 +104,7 @@ test_bridge_ports_push_refuses_a_full_queue_and_keeps_what_it_has :: proc(t: ^te
 	testing.expect_value(t, queued, 0)
 	testing.expect_value(t, len(p.queue), 1)
 
-	list := bridge_ports_deliver(&p, {query})
+	list := ports_take_list(&p, {query})
 	testing.expect_value(t, list.length, 1)
 	roc_list_decref(list)
 	queued, error = bridge_ports_push(&p, "town", "12345")

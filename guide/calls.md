@@ -130,9 +130,56 @@ assets:
 - `MakeProject` makes a new game from a Template. See
   [Make a new project](saving.md#make-a-new-project).
 
+A tool can also send `OpenLink`, `Tell` and `TellBytes`. See
+[A Link to the Runner](#a-link-to-the-runner).
+
 Use a Command only for something that happens once. For something that
 must stay true at each step, such as the mouse lock, use a field of the
 Scene.
+
+## A Link to the Runner
+
+No Rocco app can start another program. The Editor still has to build and start
+your game, so it asks the [Runner](../docs/guides/runner.md), a program that runs
+beside it. A Link is how an app talks to the Runner. It is for tools such as the
+Editor. **A game that you ship has no Runner**, so its Link never opens and no
+part of the game can depend on one.
+
+A Link is a port, so you use it with the functions of `pf.Port`. Open it once, and
+Listen on it in each `view`:
+
+```roc
+Port.open_link("runner")
+```
+
+`Input.links` of a later step says what happened:
+
+- `Opened`: the Runner took the connection. Its answer is the first message.
+- `Failed(NoRunner)`: no Runner started this app. A shipped game gets this.
+- `Failed(NotSupported)`: a web page has no Link.
+- `Failed(NotReached(why))` or `Failed(Refused(why))`: the Runner did not answer, or
+  it said no.
+- `Failed(AlreadyOpen)`: the app has a Link, and it stays as it is.
+- `Closed`: the Runner left. The host does not try again, so send `OpenLink` again if
+  you want to.
+- `Lost({ sent, received })`: the host dropped this many messages.
+
+After that, `Port.tell("runner", line)` sends one line to the Runner and
+`Port.messages(results, "runner")` gives its lines. `Port.tell_bytes` and
+`Port.byte_messages` do the same for bytes. The messages and the events of a step
+come in two lists of their own, so nothing says if a line came before a byte
+message.
+
+The host finds the Runner through [two variables](running.md#the-rocco_-variables)
+and proves with a token that the Runner started it. The app sees neither.
+
+A slow Runner never holds up a frame. The host keeps at most 16 MiB in each
+direction, and at most 4 MiB in one message. Past that it drops the newest message
+that you send, or the oldest one that you get. It also drops a line with a line break
+in it or with `#` at its start, and a message on a port that you do not Listen on.
+`Lost` counts each of them.
+
+To test an app with a Link, [play the Runner from a Driver](bridge.md#the-link).
 
 ## Test the calls
 

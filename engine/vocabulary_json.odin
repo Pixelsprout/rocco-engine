@@ -1,5 +1,6 @@
 package engine
 
+import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
@@ -142,6 +143,22 @@ json_write_command :: proc(b: ^strings.Builder, command: ^Command, hide_private 
 		json_key(b, "count")
 		strings.write_u64(b, u64(command.payload.burst.count))
 		strings.write_string(b, "}}")
+	case .TellBytes:
+		tell := &command.payload.tell_bytes
+		json_key(b, "TellBytes", first = true)
+		json_key(b, "port", first = true)
+		json_write_roc_str(b, &tell.port)
+		json_key(b, "bytes")
+		if hide_private {
+			strings.write_int(b, int(tell.bytes.length))
+		} else {
+			json_write_bytes(b, tell.bytes.elements[:tell.bytes.length])
+		}
+		strings.write_string(b, "}}")
+	case .OpenLink:
+		json_key(b, "OpenLink", first = true)
+		json_write_roc_str(b, &command.payload.open_link)
+		strings.write_byte(b, '}')
 	case .Tell:
 		tell := &command.payload.tell
 		json_key(b, "Tell", first = true)
@@ -530,6 +547,8 @@ json_write_query_results :: proc(b: ^strings.Builder, results: ^Query_Results) {
 	json_write_list(b, results.draw_rays, json_write_ray_hit)
 	json_key(b, "ports")
 	json_write_list(b, results.ports, json_write_port_message)
+	json_key(b, "port_bytes")
+	json_write_list(b, results.port_bytes, json_write_port_bytes)
 	json_key(b, "ui")
 	json_write_ui_results(b, &results.ui)
 	strings.write_byte(b, '}')
@@ -786,6 +805,21 @@ json_write_port_message :: proc(b: ^strings.Builder, m: ^Port_Message) {
 	json_key(b, "msg")
 	json_write_roc_str(b, &m.msg)
 	strings.write_byte(b, '}')
+}
+
+json_write_port_bytes :: proc(b: ^strings.Builder, m: ^Port_Bytes) {
+	json_key(b, "port", first = true)
+	json_write_roc_str(b, &m.port)
+	json_key(b, "bytes")
+	json_write_bytes(b, m.bytes.elements[:m.bytes.length])
+	strings.write_byte(b, '}')
+}
+
+// A list of numbers would be about three times as long.
+json_write_bytes :: proc(b: ^strings.Builder, bytes: []u8) {
+	strings.write_byte(b, '"')
+	base64.encode_into(strings.to_writer(b), bytes)
+	strings.write_byte(b, '"')
 }
 
 json_write_query :: proc(b: ^strings.Builder, query: ^Query) {
@@ -1160,7 +1194,6 @@ json_write_tag :: proc(b: ^strings.Builder, tag: $E) {
 
 // The first key opens the object. A tag with a payload is an object with one
 // key, so it starts with this too.
-@(private = "file")
 json_key :: proc(b: ^strings.Builder, key: string, first := false) {
 	strings.write_byte(b, '{' if first else ',')
 	strings.write_byte(b, '"')

@@ -398,7 +398,7 @@ test_json_write_query_results_writes_every_row_with_the_vocabulary_names :: proc
 		`{"contacts":[{"a":1,"b":2,"normal":{"x":1,"y":0,"z":0},"depth":0.5}],` +
 		`"rays":[{"owner":1,"slot":2,"id":3,"point":{"x":1,"y":2,"z":3},"normal":{"x":0,"y":1,"z":0},"distance":4}],` +
 		`"overlaps":[{"owner":1,"slot":3,"id":2}],` +
-		`"draw_rays":[{"owner":1,"slot":4,"id":9,"point":{"x":0,"y":0,"z":1},"normal":{"x":0,"y":0,"z":1},"distance":2}],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
+		`"draw_rays":[{"owner":1,"slot":4,"id":9,"point":{"x":0,"y":0,"z":1},"normal":{"x":0,"y":0,"z":1},"distance":2}],"ports":[],"port_bytes":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`,
 	)
 }
 
@@ -414,15 +414,20 @@ test_json_writes_the_ports_of_query_results :: proc(t: ^testing.T) {
 	defer for row in ports {
 		roc_decref(row)
 	}
+	port_bytes := []Port_Bytes{{port = roc_str_from_slice("town"), bytes = roc_list_from_slice([]u8{0, 255})}}
+	defer for row in port_bytes {
+		roc_decref(row)
+	}
 	results := Query_Results {
-		ports = json_test_list(ports),
+		ports      = json_test_list(ports),
+		port_bytes = json_test_list(port_bytes),
 	}
 	b := strings.builder_make(context.temp_allocator)
 
 	json_write_query_results(&b, &results)
 
 	got := strings.to_string(b)
-	testing.expectf(t, strings.has_suffix(got, `,"ports":[{"port":"town","msg":"1"},{"port":"town","msg":""}],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`), "got %s", got)
+	testing.expectf(t, strings.has_suffix(got, `,"ports":[{"port":"town","msg":"1"},{"port":"town","msg":""}],"port_bytes":[{"port":"town","bytes":"AP8="}],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}`), "got %s", got)
 	_, err := json.parse_string(strings.concatenate({"[", got, "]"}, context.temp_allocator), allocator = context.temp_allocator)
 	testing.expect_value(t, err, nil)
 }

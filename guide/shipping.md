@@ -84,6 +84,9 @@ When the player starts the binary by a path, such as `./my-game`, it finds
 The first start converts the textures and keeps them in the player's cache
 folder. See [The Import cache](assets.md#the-import-cache).
 
+The player has no Runner, so an `OpenLink` gives `Failed(NoRunner)`. See
+[A Link to the Runner](calls.md#a-link-to-the-runner).
+
 The binary loads some libraries of the OS when it starts:
 
 | OS | Libraries |

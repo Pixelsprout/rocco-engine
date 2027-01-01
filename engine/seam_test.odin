@@ -216,6 +216,10 @@ Fake_Game :: struct {
 	folders:          []Fake_Folder_Answer,
 	projects:         []Fake_Project_Answer,
 	choices:          []Fake_Choice,
+	// Each Link event as JSON, and each port message as its port and its text.
+	links:            []string,
+	port_texts:       []string,
+	port_bytes:       []string,
 	meshes:           Mesh_Table,
 	skies:            Sky_Table,
 	images:           Image_Table,
@@ -323,6 +327,32 @@ fake_init :: proc(config: Config) -> Init_Result {
 	return {model = g_fake.init_box, commands = roc_list_from_slice(g_fake.init_commands)}
 }
 
+fake_link_event :: proc(entry: ^Link_Entry) -> (event: Link_Event) {
+	switch entry.tag {
+	case .Opened:
+		event.kind = .Opened
+	case .Closed:
+		event.kind = .Closed
+	case .Lost:
+		event = {kind = .Lost, sent = entry.payload.lost.sent, received = entry.payload.lost.received}
+	case .Failed:
+		failed := &entry.payload.failed
+		switch failed.tag {
+		case .AlreadyOpen:
+			event.kind = .Already_Open
+		case .NoRunner:
+			event.kind = .No_Runner
+		case .NotSupported:
+			event.kind = .Not_Supported
+		case .NotReached:
+			event = {kind = .Not_Reached, why = roc_str_string(&failed.payload.not_reached)}
+		case .Refused:
+			event = {kind = .Refused, why = roc_str_string(&failed.payload.refused)}
+		}
+	}
+	return
+}
+
 fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) -> Step_Result {
 	g_fake.steps += 1
 	g_fake.step_in = model
@@ -412,6 +442,21 @@ fake_step :: proc(model: rawptr, input: Input, results: Query_Results, dt: f32) 
 				fake.left = strings.clone(roc_str_string(&failed.payload.write_failed.left.payload.part), context.temp_allocator)
 			}
 		}
+	}
+	g_fake.links = make([]string, input.links.length, context.temp_allocator)
+	for &event, i in input.links.elements[:input.links.length] {
+		b := strings.builder_make(context.temp_allocator)
+		json_write_link_event(&b, fake_link_event(&event))
+		g_fake.links[i] = strings.to_string(b)
+	}
+	results := results
+	g_fake.port_texts = make([]string, results.ports.length, context.temp_allocator)
+	for &row, i in results.ports.elements[:results.ports.length] {
+		g_fake.port_texts[i] = strings.concatenate({roc_str_string(&row.port), " ", roc_str_string(&row.msg)}, context.temp_allocator)
+	}
+	g_fake.port_bytes = make([]string, results.port_bytes.length, context.temp_allocator)
+	for &row, i in results.port_bytes.elements[:results.port_bytes.length] {
+		g_fake.port_bytes[i] = strings.concatenate({roc_str_string(&row.port), " ", string(row.bytes.elements[:row.bytes.length])}, context.temp_allocator)
 	}
 	g_fake.choices = make([]Fake_Choice, input.choices.length, context.temp_allocator)
 	for &entry, i in input.choices.elements[:input.choices.length] {
