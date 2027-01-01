@@ -24,6 +24,10 @@ On Linux the program is `editor/app/editor_linux.bin` and on Windows it is
 does not exist, the Editor opens with an empty Tree and an empty Scene pane.
 Choose a Prefab from [the Assets Pane](#the-assets-pane).
 
+`roc scripts/tools.roc runner examples/village prefab/village` starts the Editor with
+a [Runner](../../docs/guides/runner.md) beside it, which can build and play the
+project's game. The Editor has no Play button yet.
+
 A project is a folder with an `assets` folder in it. A relative path starts at
 the folder that you run the Editor from. The Editor reads the project's files
 in place and keeps its own icons and shader in [assets](assets). If a project

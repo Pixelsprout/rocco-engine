@@ -60,8 +60,8 @@ changes and runs `roc scripts/tools.roc basisu-check` when a file under
 `basis_universal/` changes. It runs `roc scripts/tools.roc pre-push --hook`. Without the hook,
 run `roc scripts/tools.roc pre-push` to check the changes since origin/main.
 
-The Roc pin lives in `platform/main.roc`, in every app under `examples/` and
-in `scripts/build.roc`. Each header writes `ROC_PIN` from
+The Roc pin lives in `platform/main.roc`, in every app under `examples/`,
+in `scripts/runner-game/main.roc` and in `scripts/build.roc`. Each header writes `ROC_PIN` from
 `scripts/linux/Dockerfile`. `roc version` prints `ROC_RELEASE`, the release
 tag. From `0.1.0`, `ROC_PIN` and `ROC_RELEASE` are the same string. A
 compiler of another version reports a "roc version mismatch" on the pin. Fix
@@ -209,16 +209,16 @@ generated files with the same ids.
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
 pong, bridge-echo, glow, mask, widgets and each tutorial chapter for one
-frame, runs the Bridge check, `roc scripts/tools.roc project check` and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
+frame, runs the Bridge check, the Runner check, `roc scripts/tools.roc project check` and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
 diff and runs the audit. The Linux job runs
 `scripts/linux/in-container.sh --release` in the Docker image and runs the
 stub audit. The container script also runs `docs --check`,
-`roc scripts/tools.roc test --packages --roc` and the Bridge check under xvfb.
+`roc scripts/tools.roc test --packages --roc`, the Bridge check and the Runner check under xvfb.
 The Windows job
 builds sokol with `scripts\windows\build_sokol.cmd`, miniaudio with
 `scripts\windows\build_miniaudio.cmd` and bc7 with
 `scripts\windows\build_basisu.cmd`, then builds with
-`--release`, runs the same games and the Bridge check, and runs
+`--release`, runs the same games, the Bridge check and the Runner check, and runs
 `roc scripts/tools.roc test --packages --roc` and
 `roc scripts/tools.roc make-windows-import-libs --check`. Only
 the step for these libraries runs `vcvars64.bat`, so the Roc link runs with `LIB` unset. A
@@ -749,7 +749,7 @@ lldb ./pong-debug.bin
 | `scripts/WebData.roc` | Writes a Web page's `index.data.js`, lists the assets, picks the files that go into `index.data`, writes the asset file list and checks itch.io's 1,000 file limit, as `scripts/rocco_web.py` does. The Tour host uses it. |
 | `tour/host/` | The Tour host: `tour_glue.c` (the game calls and the output hooks), `host.html`, the Preview loader `preview.js`, and `test/`, which drives the Preview in headless Chrome. |
 | `scripts/RocPatches.roc` | `roc scripts/tools.roc roc-patches`: downloads the pinned Roc into `build/roc-src/`, copies it and applies every patch in `tour/roc-patches/`. `check` fails if a patch does not apply or if `platform/main.roc` does not pin `ROC_PIN`. |
-| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `basisu-check` compares `basis_universal/` with upstream. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `project` makes a new game from the Editor's Template or checks the Template. `roc-lint` checks the `.roc` files for five rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
+| `scripts/tools.roc` | The tools app. `alloc-check` checks the allocations per fixed step. `basisu-check` compares `basis_universal/` with upstream. `ci-wait` waits for CI. `gpu-timing-check` runs the D3D11 timestamp fixture on Windows and checks its CSV. `gpu-timing-summary` summarises a D3D11 GPU timing CSV. `host-check` checks that linking cards, entity-game and pong does not change the host library or the glue. `macos-sysroot-evidence` adds a symbol and its evidence to the macOS catalog. `make-linux-stubs` writes the Linux stubs. `make-macos-sysroot` writes the macOS link stubs. `make-windows-import-libs` writes the Windows import libraries. `page-shot` opens a web build in a Chrome window, prints its console and the state of its AudioContext before and after a key press, and saves a screenshot. `pre-push` runs the checks of the pre-push hook. `project` makes a new game from the Editor's Template or checks the Template. `roc-lint` checks the `.roc` files for five rules. `release` points an app at the bundle URLs, writes the release notes, and packs and checks the docs. `roc-patches` applies the Tour's Roc patches. `run-games` runs each named game for some frames and checks its exit code and its `Frame Count` line. `runner` starts the Editor with a Runner. `runner-check` drives a Runner with a small game. `sdk` bundles the platform and the packages. `serve` serves a folder, such as a web build, on 127.0.0.1. `tour` builds, packs and checks the Tour artifacts. `tour-content` checks the Tour markers and step sources. `test` runs `roc check` and `roc test` on every entry file in `scripts/TestFiles.roc`, then the portable Odin tests. `web-pixel-check` compares a native and a web screenshot of one frame. `worktree` adds a git worktree or sets one up, on macOS. Each tool is a module, such as `scripts/TestAll.roc`. |
 | `scripts/WebPixelCheck.roc` | `roc scripts/tools.roc web-pixel-check <native png> <web png> [--tolerance N] [--limit N]` counts the pixels with a colour channel that differs by more than the tolerance, and fails above the limit. The `web-pixels` CI job runs it on the native and web pong frames. |
 | `scripts/AllocCheck.roc` | `roc scripts/tools.roc alloc-check`: checks the allocations per fixed step of cards, entity-game, pong and tutorial chapter 10. |
 | `scripts/MakeMacosSysroot.roc` | `roc scripts/tools.roc make-macos-sysroot` writes `platform/targets/macos-sysroot/` from `scripts/macos-sysroot/interfaces.json`. `--check` fails if a committed file differs. `--audit` lists the archive references that the catalog does not cover. |
@@ -773,6 +773,9 @@ lldb ./pong-debug.bin
 | `scripts/macos/build-basisu.sh`, `scripts/linux/build-basisu.sh`, `scripts/windows/build_basisu.cmd` | Build the bc7 archive for each OS into `build/basisu/`. Every host mode takes the same optimised archive. |
 | `scripts/BasisuCheck.roc` | `roc scripts/tools.roc basisu-check` compares the files in `basis_universal/` with the upstream commit that its `README.md` names. Pre-push runs it when one changes. |
 | `scripts/Project.roc` | `roc scripts/tools.roc project new <folder> [--name <name>] [--engine <path>]` makes a new game from `editor/app/assets/template`. `project check` makes one with the release and one with this engine, then checks, tests, builds and runs each one. CI runs it on macOS, Linux and Windows. |
+| `scripts/Target.roc`, `scripts/GameBuild.roc`, `scripts/RocVersion.roc` | What a build is for and the commands that build a game. `scripts/build.roc` and the Runner share them. |
+| `scripts/Runner.roc`, `scripts/RunnerState.roc`, `scripts/RunnerLog.roc` | `roc scripts/tools.roc runner [<project> [<prefab>]]` starts the Editor with a Runner, which builds, starts and stops its game. `docs/guides/runner.md` gives the requests. |
+| `scripts/RunnerCheck.roc`, `scripts/runner-game/` | `roc scripts/tools.roc runner-check` drives the Runner with a small game: a compiler error, play, pause, step, stop, an end, a crash, a Restart, a wrong token, a client that leaves and a killed Runner. Then it closes an Editor. CI runs it on macOS, Linux and Windows. |
 | `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps] [-- <arg>...]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. |
 | `scripts/WebPage.roc` | Runs a web page in Chrome with the Bridge for `screenshot --web` and `bridge-check --web`. It starts `bridge relay` and `serve` as child processes. |
 | `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/io/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. The package `scripts/io/` gives `lib.Driver` the socket and the clock, for tools.roc and the check apps. |

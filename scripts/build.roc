@@ -8,14 +8,15 @@ import pf.Random
 import pf.Sleep
 import pf.Stderr
 import pf.Stdout
-import pf.System
 import pf.Utc
 import DocCheck
 import FontTable
+import GameBuild
 import HostStamp
 import Keys
 import Regions
 import SokolShdc
+import Target
 
 # Local is the host for daily work: the code of a release host, with debug
 # symbols and the checks of a debug host. Debug is for work in a debugger.
@@ -139,73 +140,11 @@ web_mode_name = |mode| match mode {
 	WebRelease => "release"
 }
 
-# extra_inputs names what inputs copies besides the sokol, Clay, miniaudio and bc7 archives.
-# host_flags are the Odin flags that only this target's host build takes.
-# odin_linker names the -linker for every Odin build, or is empty for Odin's default.
-Target : {
-	roc_target : Str,
-	dir : Str,
-	host_lib : Str,
-	host_flags : List(Str),
-	sokol_platform : Str,
-	lib_ext : Str,
-	exe : Str,
-	extra_inputs : [MacSdk, WindowsImportLibs, LinuxStubs],
-	python : Str,
-	odin_linker : Str,
-}
-
-Machine : { arch : [X64, Arm64], os : [Linux, MacOS, Windows] }
-
-# Machine drops System.Target's OS witnesses, which tests cannot construct.
-native_machine : System.Target -> Machine
-native_machine = |native| {
-	os = match native.os() {
-		Linux(_) => Linux
-		MacOS(_) => MacOS
-		Windows(_) => Windows
-	}
-	{ arch: native.arch(), os }
-}
-
-target_for : Machine -> Try(Target, [UnsupportedMachine])
-target_for = |machine| match (machine.os, machine.arch) {
-	(MacOS, Arm64) => Ok(make_target("arm64mac", "libhost.a", [], "macos_arm64_metal", ".a", ".bin", MacSdk))
-	(Linux, X64) => Ok(make_target("x64glibc", "libhost.a", [], "linux_x64_gl", ".a", "_linux.bin", LinuxStubs))
-	# Roc links x64win with /nodefaultlib, so the host takes no CRT either. With
-	# no CRT, nothing writes the TLS directory, so Odin's thread_local variables
-	# must be plain globals.
-	(Windows, X64) => Ok(make_target("x64win", "host.lib", ["-no-crt", "-no-thread-local"], "windows_x64_d3d11", ".lib", ".exe", WindowsImportLibs))
-	_ => Err(UnsupportedMachine)
-}
-
-make_target : Str, Str, List(Str), Str, Str, Str, [MacSdk, WindowsImportLibs, LinuxStubs] -> Target
-make_target = |roc_target, host_lib, host_flags, sokol_platform, lib_ext, exe, extra_inputs| {
-	roc_target,
-	dir: "platform/targets/${roc_target}",
-	host_lib,
-	host_flags,
-	sokol_platform,
-	lib_ext,
-	exe,
-	extra_inputs,
-	# The python.org installer for Windows puts python on PATH, not python3.
-	python: match extra_inputs {
-		WindowsImportLibs => "python"
-		_ => "python3"
-	},
-	# radlink, Odin's default Windows linker and archiver since dev-2026-09, crashes on CI.
-	odin_linker: match extra_inputs {
-		WindowsImportLibs => "msvc"
-		_ => ""
-	},
-}
-
 # The check scripts eval these lines, so they must stay shell-safe.
 target_lines : Target -> Str
 target_lines = |target| "target=${target.roc_target}\nsuffix=${target.exe}\nhost_lib=${target.dir}/${target.host_lib}\nodin_linker=${target.odin_linker}"
 
-Run : { program : Str, args : List(Str), cwd : Str }
+Run : GameBuild.Run
 
 # The glue cache can return the output of an older glue/OdinGlue.roc.
 glue_run : Run
@@ -238,17 +177,6 @@ host_fixups : Target -> List(Run)
 host_fixups = |target| match target.extra_inputs {
 	WindowsImportLibs => [{ program: target.python, args: ["scripts/host_fltused.py", "${target.dir}/${target.host_lib}"], cwd: "." }]
 	_ => []
-}
-
-# The binary takes the name of the last folder, so tutorial/01-window builds 01-window.bin.
-game_binary : Str -> Str
-game_binary = |name| name.split_on("/").last() ?? name
-
-game_run : Target, Str, Str -> Run
-game_run = |target, dir, name| {
-	program: "roc",
-	args: ["build", "--target=${target.roc_target}", "--output=./${name}${target.exe}", "main.roc"],
-	cwd: dir,
 }
 
 # The tool binary goes in build/ so it stays out of the checkout. Each name is a
@@ -415,7 +343,7 @@ bench_meta = |target, meta| {
 		if is_twin(meta.game) {
 			(twin_run(target, meta.game).args, [])
 		} else {
-			(host_run(target, Release, Untracked, Spans).args, game_run(target, "bench/${meta.game}", meta.game).args)
+			(host_run(target, Release, Untracked, Spans).args, GameBuild.link(target, { dir: "bench/${meta.game}", name: meta.game }).args)
 		}
 	odin_debug = if (host_flags.contains("-debug")) "true" else "false"
 	json_list = |words| "[${Str.join_with(words.map(|w| "\"${w}\""), ", ")}]"
@@ -583,7 +511,7 @@ main! = |args| {
 			return Err(Exit(2))
 		}
 	}
-	target = match target_for(native_machine(System.target!())) {
+	target = match Target.find!() {
 		Ok(found) => found
 		Err(UnsupportedMachine) => fail!("This machine has no rocco target. Use macOS arm64, Linux x64 or Windows x64.")?
 	}
@@ -611,9 +539,9 @@ run_step! = |step, target| match step {
 	Inputs(mode) => inputs!(target, mode)
 	Glue => exec!(glue_run)
 	Host(mode, alloc, spans) => host!({ target, mode, run: host_run(target, mode, alloc, spans) })
-	Game(name) => link_game!(target, "examples/${name}", game_binary(name))
-	Editor => link_game!(target, "editor/app", "editor")
-	BenchGame(name) => link_game!(target, "bench/${name}", name)
+	Game(name) => link_game!(target, { dir: "examples/${name}", name: GameBuild.binary_name(name) })
+	Editor => link_game!(target, { dir: "editor/app", name: "editor" })
+	BenchGame(name) => link_game!(target, { dir: "bench/${name}", name })
 	WebHost(mode) => web_host!(mode)
 	Web(name) => web_game!(target, name)
 	BenchTwin(name) => exec!(twin_run(target, name))
@@ -687,18 +615,12 @@ host! = |{ target, mode, run }| {
 	}
 }
 
-# roc build exits 2 when it wrote the binary with warnings and no errors.
-# The dbg in examples/entity-game is such a warning, and roc has no flag to hide it.
-link_game! : Target, Str, Str => Try({}, _)
-link_game! = |target, dir, name| {
-	if !(Path.utf8("${dir}/main.roc").is_file!() ?? Bool.False) {
-		return Err(Failed("${dir}/main.roc does not exist."))
+link_game! : Target, GameBuild.Game => Try({}, _)
+link_game! = |target, game| {
+	for { run, ok_codes } in GameBuild.plan!(target, game)? {
+		exec_allowing!(run, ok_codes)?
 	}
-	if Path.utf8("${dir}/shaders.json").is_file!() ?? Bool.False {
-		root = (Env.cwd!() ? |_| Failed("The working directory is unavailable.")).display()
-		exec!({ program: target.python, args: ["${root}/platform/shader-tools/build.py", "--install"], cwd: dir })?
-	}
-	exec_allowing!(game_run(target, dir, name), [2])
+	Ok({})
 }
 
 web_host_dir : Str
@@ -710,7 +632,7 @@ web_host_run = |mode| { program: "sh", args: ["scripts/web/build-host.sh", web_m
 # The page folder holds index.html, the loader, the game's wasm, its packed
 # assets and the zip for itch.io.
 web_page_dir : Str -> Str
-web_page_dir = |name| "build/web/${game_binary(name)}"
+web_page_dir = |name| "build/web/${GameBuild.binary_name(name)}"
 
 # rocco_web.py builds the shaders and the wasm, then packages the page. It
 # finds the platform through the game's header, which names ../../platform.
@@ -993,9 +915,7 @@ expect parse(["shaders"]) == Ok([Shaders])
 expect parse(["all", "--debug"]) == Ok([Glue, FontTable, Host(Debug, Tracked, NoSpans), Inputs(Debug)].concat((parse(["all"]) ?? []).drop_first(4)))
 expect parse(["all"]) == Ok([Glue, FontTable, Host(Local, Tracked, NoSpans), Inputs(Local), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("inventory"), Game("farm"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation"), Editor])
 expect parse(["all", "--release"]) == Ok([Glue, FontTable, Host(Release, Untracked, NoSpans), Inputs(Release), Game("cards"), Game("entity-game"), Game("pong"), Game("bridge-echo"), Game("glow"), Game("mask"), Game("widgets"), Game("clustered-lights"), Game("particles"), Game("environment-lighting"), Game("village"), Game("attach"), Game("inventory"), Game("farm"), Game("primitives"), Game("debug-draw"), Game("prefabs"), Game("streaming"), Game("animation"), Game("third-person"), Game("tutorial/00-start"), Game("tutorial/01-window"), Game("tutorial/02-character"), Game("tutorial/03-moving"), Game("tutorial/04-lights"), Game("tutorial/05-pickups"), Game("tutorial/06-door"), Game("tutorial/07-hud"), Game("tutorial/08-sound"), Game("tutorial/09-gamepad"), Game("tutorial/10-animation"), Editor])
-expect game_binary("pong") == "pong"
-expect target_for(mac).map_ok(|target| web_package_run(target, "tutorial/08-sound").args) == Ok(["scripts/rocco_web.py", "examples/tutorial/08-sound", "--out", "build/web/08-sound"])
-expect game_binary("tutorial/01-window") == "01-window"
+expect Target.for_machine(mac).map_ok(|target| web_package_run(target, "tutorial/08-sound").args) == Ok(["scripts/rocco_web.py", "examples/tutorial/08-sound", "--out", "build/web/08-sound"])
 expect parse(["web-host"]) == Ok([WebHost(WebDebug)])
 expect parse(["web-host", "--release"]) == Ok([WebHost(WebRelease)])
 expect parse(["web", "tutorial/08-sound"]) == Ok([Web("tutorial/08-sound")])
@@ -1026,110 +946,94 @@ linux = { arch: X64, os: Linux }
 
 windows = { arch: X64, os: Windows }
 
-expect target_for(mac).map_ok(|target| target.roc_target) == Ok("arm64mac")
-expect target_for(linux).map_ok(|target| target.roc_target) == Ok("x64glibc")
-expect target_for(windows).map_ok(|target| target.roc_target) == Ok("x64win")
-expect target_for({ arch: X64, os: MacOS }) == Err(UnsupportedMachine)
-expect target_for({ arch: Arm64, os: Linux }) == Err(UnsupportedMachine)
-
 expect glue_run == { program: "roc", args: ["glue", "--no-cache", "glue/OdinGlue.roc", "./engine", "platform/main.roc"], cwd: "." }
 
 expect {
-	run = target_for(mac).map_ok(|target| host_run(target, Local, Tracked, NoSpans))
+	run = Target.for_machine(mac).map_ok(|target| host_run(target, Local, Tracked, NoSpans))
 	run == Ok({ program: "odin", args: ["build", "engine", "-build-mode:static", "-out:platform/targets/arm64mac/libhost.a", "-debug", "-o:speed", "-define:ROCCO_TRACK_ALLOC=true", "-vet", "-strict-style"], cwd: "." })
 }
 
 expect {
-	run = target_for(mac).map_ok(|target| host_run(target, Debug, Tracked, NoSpans))
+	run = Target.for_machine(mac).map_ok(|target| host_run(target, Debug, Tracked, NoSpans))
 	run == Ok({ program: "odin", args: ["build", "engine", "-build-mode:static", "-out:platform/targets/arm64mac/libhost.a", "-debug", "-define:ROCCO_TRACK_ALLOC=true", "-vet", "-strict-style"], cwd: "." })
 }
 
 expect {
-	run = target_for(mac).map_ok(|target| host_run(target, Release, Untracked, NoSpans))
+	run = Target.for_machine(mac).map_ok(|target| host_run(target, Release, Untracked, NoSpans))
 	run == Ok({ program: "odin", args: ["build", "engine", "-build-mode:static", "-out:platform/targets/arm64mac/libhost.a", "-o:speed", "-vet", "-strict-style"], cwd: "." })
 }
 
 expect {
-	run = target_for(mac).map_ok(|target| host_run(target, Release, Tracked, NoSpans))
+	run = Target.for_machine(mac).map_ok(|target| host_run(target, Release, Tracked, NoSpans))
 	run == Ok({ program: "odin", args: ["build", "engine", "-build-mode:static", "-out:platform/targets/arm64mac/libhost.a", "-o:speed", "-define:ROCCO_TRACK_ALLOC=true", "-vet", "-strict-style"], cwd: "." })
 }
 
 expect {
-	run = target_for(mac).map_ok(|target| host_run(target, Release, Untracked, Spans))
+	run = Target.for_machine(mac).map_ok(|target| host_run(target, Release, Untracked, Spans))
 	run == Ok({ program: "odin", args: ["build", "engine", "-build-mode:static", "-out:platform/targets/arm64mac/libhost.a", "-o:speed", "-define:ROCCO_SPANS=true", "-vet", "-strict-style"], cwd: "." })
 }
 
 expect {
 	# basic-cli names the Windows host host.lib, which is what lld-link looks for.
-	out = target_for(windows).map_ok(|target| host_run(target, Debug, Tracked, NoSpans).args.get(3))
+	out = Target.for_machine(windows).map_ok(|target| host_run(target, Debug, Tracked, NoSpans).args.get(3))
 	out == Ok(Ok("-out:platform/targets/x64win/host.lib"))
 }
 
 expect {
-	run = target_for(windows).map_ok(|target| host_run(target, Release, Untracked, NoSpans))
+	run = Target.for_machine(windows).map_ok(|target| host_run(target, Release, Untracked, NoSpans))
 	run.map_ok(|r| r.args) == Ok(["build", "engine", "-build-mode:static", "-out:platform/targets/x64win/host.lib", "-no-crt", "-no-thread-local", "-o:speed", "-vet", "-strict-style", "-linker:msvc"])
 }
 
-expect target_for(linux).map_ok(|target| target.host_flags) == Ok([])
+expect Target.for_machine(linux).map_ok(|target| target.host_flags) == Ok([])
 
 # The mode, the target and the fixup script are inputs of the host.
 expect {
-	record_of = |machine, mode| target_for(machine).map_ok(|target| host_record(target, host_run(target, mode, Tracked, NoSpans)))
+	record_of = |machine, mode| Target.for_machine(machine).map_ok(|target| host_record(target, host_run(target, mode, Tracked, NoSpans)))
 	commands = [record_of(mac, Local), record_of(mac, Debug), record_of(mac, Release), record_of(windows, Local)].map(|record| record.map_ok(|r| r.command))
 	all_unique(commands) and record_of(windows, Local).map_ok(|record| record.extra_files) == Ok(["scripts/host_fltused.py"])
 }
-expect target_for(linux).map_ok(|target| host_record(target, host_run(target, Local, Tracked, NoSpans)).stamp) == Ok("build/host/x64glibc.stamp")
+expect Target.for_machine(linux).map_ok(|target| host_record(target, host_run(target, Local, Tracked, NoSpans)).stamp) == Ok("build/host/x64glibc.stamp")
 
-expect target_for(mac).map_ok(host_fixups) == Ok([])
-expect target_for(windows).map_ok(host_fixups) == Ok([{ program: "python", args: ["scripts/host_fltused.py", "platform/targets/x64win/host.lib"], cwd: "." }])
-
-expect {
-	run = target_for(mac).map_ok(|target| game_run(target, "examples/cards", "cards"))
-	run == Ok({ program: "roc", args: ["build", "--target=arm64mac", "--output=./cards.bin", "main.roc"], cwd: "examples/cards" })
-}
+expect Target.for_machine(mac).map_ok(host_fixups) == Ok([])
+expect Target.for_machine(windows).map_ok(host_fixups) == Ok([{ program: "python", args: ["scripts/host_fltused.py", "platform/targets/x64win/host.lib"], cwd: "." }])
 
 expect {
-	out = target_for(windows).map_ok(|target| game_run(target, "examples/cards", "cards").args.get(2))
-	out == Ok(Ok("--output=./cards.exe"))
-}
-
-expect {
-	copies = target_for(mac).map_ok(|target| sokol_copies(target, Debug))
+	copies = Target.for_machine(mac).map_ok(|target| sokol_copies(target, Debug))
 	copies.map_ok(|all| all.first()) == Ok(Ok({ from: "sokol-odin/sokol/app/sokol_app_macos_arm64_metal_debug.a", to: "platform/targets/arm64mac/sokol_app.a" }))
 }
 
 expect {
-	copies = target_for(mac).map_ok(|target| sokol_copies(target, Release))
+	copies = Target.for_machine(mac).map_ok(|target| sokol_copies(target, Release))
 	copies.map_ok(|all| all.first()) == Ok(Ok({ from: "sokol-odin/sokol/app/sokol_app_macos_arm64_metal_release.a", to: "platform/targets/arm64mac/sokol_app.a" }))
 }
 
 expect {
-	copies = target_for(linux).map_ok(|target| sokol_copies(target, Release))
+	copies = Target.for_machine(linux).map_ok(|target| sokol_copies(target, Release))
 	copies.map_ok(|all| all.last()) == Ok(Ok({ from: "sokol-odin/sokol/log/sokol_log_linux_x64_gl_release.a", to: "platform/targets/x64glibc/sokol_log.a" }))
 }
 
-expect target_for(mac).map_ok(|target| sokol_copies(target, Debug).len()) == Ok(4)
-expect target_for(mac).map_ok(|target| sokol_copies(target, Local) == sokol_copies(target, Debug)) == Ok(Bool.True)
-expect target_for(mac).map_ok(|target| miniaudio_copy(target, Local) == miniaudio_copy(target, Debug)) == Ok(Bool.True)
+expect Target.for_machine(mac).map_ok(|target| sokol_copies(target, Debug).len()) == Ok(4)
+expect Target.for_machine(mac).map_ok(|target| sokol_copies(target, Local) == sokol_copies(target, Debug)) == Ok(Bool.True)
+expect Target.for_machine(mac).map_ok(|target| miniaudio_copy(target, Local) == miniaudio_copy(target, Debug)) == Ok(Bool.True)
 
-expect target_for(mac).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/macos-arm64/clay.a", to: "platform/targets/arm64mac/clay.a" }])
-expect target_for(linux).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/linux/clay.a", to: "platform/targets/x64glibc/clay.a" }])
-expect target_for(windows).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/windows/clay.lib", to: "platform/targets/x64win/clay.lib" }])
+expect Target.for_machine(mac).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/macos-arm64/clay.a", to: "platform/targets/arm64mac/clay.a" }])
+expect Target.for_machine(linux).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/linux/clay.a", to: "platform/targets/x64glibc/clay.a" }])
+expect Target.for_machine(windows).map_ok(clay_copies) == Ok([{ from: "clay/bindings/odin/clay-odin/windows/clay.lib", to: "platform/targets/x64win/clay.lib" }])
 
-expect target_for(mac).map_ok(|target| miniaudio_copy(target, Debug)) == Ok({ from: "build/miniaudio/miniaudio_macos_arm64_debug.a", to: "platform/targets/arm64mac/miniaudio.a" })
-expect target_for(linux).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_linux_x64_release.a", to: "platform/targets/x64glibc/miniaudio.a" })
-expect target_for(windows).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_windows_x64_release.lib", to: "platform/targets/x64win/miniaudio.lib" })
+expect Target.for_machine(mac).map_ok(|target| miniaudio_copy(target, Debug)) == Ok({ from: "build/miniaudio/miniaudio_macos_arm64_debug.a", to: "platform/targets/arm64mac/miniaudio.a" })
+expect Target.for_machine(linux).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_linux_x64_release.a", to: "platform/targets/x64glibc/miniaudio.a" })
+expect Target.for_machine(windows).map_ok(|target| miniaudio_copy(target, Release)) == Ok({ from: "build/miniaudio/miniaudio_windows_x64_release.lib", to: "platform/targets/x64win/miniaudio.lib" })
 
-expect target_for(mac).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_macos_arm64.a", to: "platform/targets/arm64mac/bc7.a" })
-expect target_for(linux).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_linux_x64.a", to: "platform/targets/x64glibc/bc7.a" })
-expect target_for(windows).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_windows_x64.lib", to: "platform/targets/x64win/bc7.lib" })
+expect Target.for_machine(mac).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_macos_arm64.a", to: "platform/targets/arm64mac/bc7.a" })
+expect Target.for_machine(linux).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_linux_x64.a", to: "platform/targets/x64glibc/bc7.a" })
+expect Target.for_machine(windows).map_ok(bc7_copy) == Ok({ from: "build/basisu/bc7_windows_x64.lib", to: "platform/targets/x64win/bc7.lib" })
 expect {
-	copies = target_for(mac).map_ok(bc7_licence_copies)
+	copies = Target.for_machine(mac).map_ok(bc7_licence_copies)
 	copies == Ok([{ from: "basis_universal/LICENSE", to: "platform/targets/arm64mac/bc7-LICENSE.txt" }, { from: "basis_universal/NOTICE", to: "platform/targets/arm64mac/bc7-NOTICE.txt" }])
 }
 
 expect {
-	names = target_for(windows).map_ok(|target| sokol_copies(target, Debug).map(|file| file.to))
+	names = Target.for_machine(windows).map_ok(|target| sokol_copies(target, Debug).map(|file| file.to))
 	names == Ok([
 		"platform/targets/x64win/sokol_app.lib",
 		"platform/targets/x64win/sokol_gfx.lib",
@@ -1139,7 +1043,7 @@ expect {
 }
 
 expect {
-	copies = target_for(windows).map_ok(|target| sokol_copies(target, Release))
+	copies = Target.for_machine(windows).map_ok(|target| sokol_copies(target, Release))
 	copies.map_ok(|all| all.first()) == Ok(Ok({ from: "sokol-odin/sokol/app/sokol_app_windows_x64_d3d11_release.lib", to: "platform/targets/x64win/sokol_app.lib" }))
 }
 
@@ -1147,30 +1051,24 @@ expect parse(["font"]) == Ok([Font, FontTable])
 expect parse(["font-table"]) == Ok([FontTable])
 expect font_run.args == ["run", "scripts/font_bake", "-out:build/font_bake", "--", "engine/font_baked.odin", "AtkinsonHyperlegible=scripts/fonts/AtkinsonHyperlegible-Regular.ttf", "JetBrainsMono=scripts/fonts/JetBrainsMono-Medium.ttf", "SpaceGrotesk=scripts/fonts/SpaceGrotesk-Medium.ttf"]
 
-expect target_for(mac).map_ok(|target| target.extra_inputs) == Ok(MacSdk)
-expect target_for(linux).map_ok(|target| target.extra_inputs) == Ok(LinuxStubs)
-expect target_for(windows).map_ok(|target| target.extra_inputs) == Ok(WindowsImportLibs)
+expect Target.for_machine(mac).map_ok(|target| target.extra_inputs) == Ok(MacSdk)
+expect Target.for_machine(linux).map_ok(|target| target.extra_inputs) == Ok(LinuxStubs)
+expect Target.for_machine(windows).map_ok(|target| target.extra_inputs) == Ok(WindowsImportLibs)
 
 expect {
-	# The Linux image mounts the checkout, so the Mac binary must survive a Linux build.
-	out = target_for(linux).map_ok(|target| game_run(target, "examples/entity-game", "entity-game").args.get(2))
-	out == Ok(Ok("--output=./entity-game_linux.bin"))
-}
-
-expect {
-	copy = target_for(mac).map_ok(|target| compiler_rt_copy("/Xcode/usr/lib/clang/21", target))
+	copy = Target.for_machine(mac).map_ok(|target| compiler_rt_copy("/Xcode/usr/lib/clang/21", target))
 	copy == Ok({ from: "/Xcode/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a", to: "platform/targets/arm64mac/libclang_rt.osx.a" })
 }
 
 expect parse(["keys"]) == Ok([Keys])
 
 expect parse(["target"]) == Ok([Target])
-expect target_for(mac).map_ok(target_lines) == Ok("target=arm64mac\nsuffix=.bin\nhost_lib=platform/targets/arm64mac/libhost.a\nodin_linker=")
-expect target_for(linux).map_ok(target_lines) == Ok("target=x64glibc\nsuffix=_linux.bin\nhost_lib=platform/targets/x64glibc/libhost.a\nodin_linker=")
-expect target_for(windows).map_ok(target_lines) == Ok("target=x64win\nsuffix=.exe\nhost_lib=platform/targets/x64win/host.lib\nodin_linker=msvc")
+expect Target.for_machine(mac).map_ok(target_lines) == Ok("target=arm64mac\nsuffix=.bin\nhost_lib=platform/targets/arm64mac/libhost.a\nodin_linker=")
+expect Target.for_machine(linux).map_ok(target_lines) == Ok("target=x64glibc\nsuffix=_linux.bin\nhost_lib=platform/targets/x64glibc/libhost.a\nodin_linker=")
+expect Target.for_machine(windows).map_ok(target_lines) == Ok("target=x64win\nsuffix=.exe\nhost_lib=platform/targets/x64win/host.lib\nodin_linker=msvc")
 
 expect {
-	planned = target_for(mac).map_ok(|target| bench_run(target, "model-size", Headless, 64, "model-size-64-p2.csv", "/repo"))
+	planned = Target.for_machine(mac).map_ok(|target| bench_run(target, "model-size", Headless, 64, "model-size-64-p2.csv", "/repo"))
 	planned
 		== Ok({
 			run: { program: "/repo/bench/model-size/model-size.bin", args: ["64"], cwd: "bench/model-size" },
@@ -1179,7 +1077,7 @@ expect {
 }
 
 expect {
-	planned = target_for(mac).map_ok(|target| bench_heap_run(target, "model-size", 64, "/repo").env)
+	planned = Target.for_machine(mac).map_ok(|target| bench_heap_run(target, "model-size", 64, "/repo").env)
 	planned
 		== Ok([
 			("ROCCO_HEADLESS", "1"),
@@ -1193,7 +1091,7 @@ expect {
 expect bench_csv({ game: "model-size", n: 1024, process: 3 }) == "model-size-1024-p3.csv"
 
 expect {
-	meta = target_for(mac).map_ok(|target| bench_meta(target, { game: "model-size", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{\"slug\": \"apple-m5\"}\n" }))
+	meta = Target.for_machine(mac).map_ok(|target| bench_meta(target, { game: "model-size", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{\"slug\": \"apple-m5\"}\n" }))
 	match meta {
 		Ok(text) =>
 			text.contains("\"n\": 64,")
@@ -1212,7 +1110,7 @@ expect {
 }
 
 expect {
-	meta = target_for(mac).map_ok(|target| bench_meta(target, { game: "model-size-twin", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{}" }))
+	meta = Target.for_machine(mac).map_ok(|target| bench_meta(target, { game: "model-size-twin", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{}" }))
 	match meta {
 		Ok(text) =>
 			text.contains("\"host\": [\"build\", \"bench/model-size-twin\"")
@@ -1243,23 +1141,23 @@ expect shuffle([1, 2, 3, 4, 5, 6, 7, 8], 5) != [1, 2, 3, 4, 5, 6, 7, 8]
 expect shuffle([], 5) == []
 
 expect {
-	planned = target_for(mac).map_ok(|target| bench_run(target, "draws", Windowed, 8192, "draws-8192-p1.csv", "/repo").env)
+	planned = Target.for_machine(mac).map_ok(|target| bench_run(target, "draws", Windowed, 8192, "draws-8192-p1.csv", "/repo").env)
 	planned == Ok([("ROCCO_LOCKSTEP", "1"), ("ROCCO_SEED", "0"), ("ROCCO_EXIT_AFTER_FRAMES", "2120"), ("ROCCO_SPANS_CSV", "/repo/bench/out/draws/draws-8192-p1.csv")])
 }
 
 expect {
-	meta = target_for(mac).map_ok(|target| bench_meta(target, { game: "draws", mode: Windowed, n: 8192, git_hash: "abc123", shuffle_seed: 7, machine: "{}" }))
+	meta = Target.for_machine(mac).map_ok(|target| bench_meta(target, { game: "draws", mode: Windowed, n: 8192, git_hash: "abc123", shuffle_seed: 7, machine: "{}" }))
 	meta.map_ok(|text| text.contains("\"mode\": \"lockstep\",")) == Ok(Bool.True)
 }
 
 expect parse(["bench", "ui", "--windowed"]) == Ok([Host(Release, Untracked, Spans), Inputs(Release), BenchGame("ui"), BenchRun({ games: ["ui"], ns: sweep_ns, mode: Windowed })])
 
 # A windowed sweep still takes the Roc heap counters Headless.
-expect target_for(mac).map_ok(|target| bench_heap_run(target, "ui", 64, "/repo").env.first()) == Ok(Ok(("ROCCO_HEADLESS", "1")))
+expect Target.for_machine(mac).map_ok(|target| bench_heap_run(target, "ui", 64, "/repo").env.first()) == Ok(Ok(("ROCCO_HEADLESS", "1")))
 
 # The Seed in the environment of a bench process is the Seed in its run.json.
 expect {
-	checked = target_for(mac).map_ok(
+	checked = Target.for_machine(mac).map_ok(
 		|target| {
 			env = bench_run(target, "model-size", Headless, 64, "model-size-64-p1.csv", "/repo").env
 			meta = bench_meta(target, { game: "model-size", mode: Headless, n: 64, git_hash: "abc123", shuffle_seed: 7, machine: "{}" })
@@ -1290,12 +1188,12 @@ expect parse(["bench", "model-size", "64", "64"]) == Err(Usage)
 expect parse(["bench", "model-size", "--windowed", "64"]) == Err(Usage)
 
 expect {
-	run = target_for(windows).map_ok(|target| twin_run(target, "model-size-twin"))
+	run = Target.for_machine(windows).map_ok(|target| twin_run(target, "model-size-twin"))
 	run.map_ok(|r| r.args) == Ok(["build", "bench/model-size-twin", "-out:bench/model-size-twin/model-size-twin.exe", "-o:speed", "-define:ROCCO_SPANS=true", "-vet", "-strict-style", "-linker:msvc"])
 }
 
 expect {
-	run = target_for(mac).map_ok(|target| twin_run(target, "model-size-twin"))
+	run = Target.for_machine(mac).map_ok(|target| twin_run(target, "model-size-twin"))
 	run.map_ok(|r| r.args) == Ok(["build", "bench/model-size-twin", "-out:bench/model-size-twin/model-size-twin.bin", "-o:speed", "-define:ROCCO_SPANS=true", "-vet", "-strict-style"])
 }
 

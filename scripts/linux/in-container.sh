@@ -51,6 +51,8 @@ check "run games" env RUN_PREFIX="$RUN" roc scripts/tools.roc run-games "$FRAMES
 # CI uploads the screenshots from build/bridge-check.
 check "Bridge check" env RUN_PREFIX="$RUN" roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png
 
+check "Runner check" $RUN roc scripts/tools.roc runner-check
+
 # The web job takes the same frame in Chrome, and the web-pixels job compares them.
 check "pong screenshot" $RUN roc scripts/tools.roc screenshot pong build/bridge-check/pong-native.png 60
 

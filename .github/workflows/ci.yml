@@ -138,6 +138,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: ROCCO_RENDER_DIAGNOSTICS=1 roc examples/village/checks/scene_effects.roc build/bridge-check/village-canopy --hosted-compat --canopy-only
 
+      - name: Run the Runner check
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: roc scripts/tools.roc runner-check
+
       - name: Make a project from the Template and build it
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: roc scripts/tools.roc project check
@@ -364,6 +368,10 @@ jobs:
       - name: Run the Bridge check
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: roc scripts/tools.roc bridge-check build/bridge-check/bridge-check.png
+
+      - name: Run the Runner check
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: roc scripts/tools.roc runner-check
 
       - name: Make a project from the Template and build it
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
