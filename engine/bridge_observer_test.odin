@@ -81,8 +81,8 @@ test_hello_names_the_process_its_role_and_the_driver :: proc(t: ^testing.T) {
 	testing.expect(t, no_driver)
 	testing.expect(t, hello["pid"].(json.Integer) > 0)
 	capabilities := hello["capabilities"].(json.Array)
-	testing.expect_value(t, len(capabilities), 4)
-	for want, i in ([]string{"observers", "hear", "close", "screenshot"}) {
+	testing.expect_value(t, len(capabilities), 5)
+	for want, i in ([]string{"observers", "hear", "close", "screenshot", "play"}) {
 		testing.expect_value(t, capabilities[i].(json.String), want)
 	}
 

@@ -11,13 +11,31 @@ import "system"
 // A Bridge run has vsync off, so a paused window waits this long each Frame
 // instead of drawing as fast as it can.
 BRIDGE_PAUSE_WAIT :: 16 * time.Millisecond
+// The least time from Frame to Frame while the run plays, for the same reason.
+// On macOS the display link paces the Frames, and a wait would miss some.
+BRIDGE_PLAY_WAIT :: 0 when ODIN_OS == .Darwin else 8 * time.Millisecond
 
-// A Bridge run is Lockstep that pauses: a Frame takes one fixed step while
-// the Driver is owed steps, and none otherwise.
+// What moves a Bridge run on. Each run starts in Lockstep.
+Bridge_Clock :: enum {
+	// A Frame takes one fixed step while the Driver is owed steps, and none
+	// otherwise.
+	Lockstep,
+	// The run follows the wall clock, as a run with no Bridge does.
+	Playing,
+	// As Lockstep, but what the real devices do in the pause is lost.
+	Paused,
+}
+
 Bridge :: struct {
 	on:           bool,
 	transport:    Bridge_Transport,
 	owed_steps:   int,
+	// Set by play and pause. Read it with bridge_clock, because Playing ends
+	// with the Driver that asked for it.
+	clock:        Bridge_Clock,
+	clock_driver: u64,
+	// When the last Frame of a playing run began.
+	played_at:    time.Tick,
 	// Set by the quit op, a Quit from the game or the Frame limit. The host
 	// ends the run after the Frame.
 	quit:         bool,
@@ -175,10 +193,23 @@ bridge_wait_for_steps :: proc(s: ^State) {
 	}
 }
 
+// A run whose Driver has gone is paused, so it does not play on with nobody to
+// stop it.
+bridge_clock :: proc(b: ^Bridge) -> Bridge_Clock {
+	if b.clock == .Playing && (bridge_transport_driver(&b.transport) == nil || b.clock_driver != b.transport.drivers) {
+		return .Paused
+	}
+	return b.clock
+}
+
+bridge_playing :: proc(b: ^Bridge) -> bool {
+	return b.on && bridge_clock(b) == .Playing
+}
+
 // The time the clock gets this Frame. Under the Bridge, a Frame with no
-// owed step adds no time, so it runs zero fixed steps.
+// owed step adds no time unless the run plays, so it runs zero fixed steps.
 bridge_clock_time :: proc(b: ^Bridge, frame_time: f64) -> f64 {
-	if !b.on {
+	if !b.on || bridge_playing(b) {
 		return frame_time
 	}
 	if b.owed_steps == 0 {
@@ -194,19 +225,40 @@ bridge_pause_wait :: proc(b: ^Bridge) {
 	when ODIN_OS != .Freestanding {
 		if bridge_paused(b) {
 			time.sleep(BRIDGE_PAUSE_WAIT)
+		} else if bridge_playing(b) {
+			if left := BRIDGE_PLAY_WAIT - time.tick_since(b.played_at); left > 0 {
+				time.sleep(left)
+			}
+			b.played_at = time.tick_now()
 		}
 	}
 }
 
 // A paused Frame runs no step, and draws the Scene that the scene op returns.
 bridge_paused :: proc(b: ^Bridge) -> bool {
-	return b.on && b.owed_steps == 0
+	return b.on && b.owed_steps == 0 && !bridge_playing(b)
+}
+
+// Drops what the real devices did in a pause. A key or a button that is still
+// down counts as held before the next step, so that step does not press it.
+bridge_drop_pause :: proc(b: ^Bridge, real: ^Input_Latch) {
+	input_drop(real)
+	if !bridge_devices_on(b) {
+		return
+	}
+	for k in sapp.Keycode {
+		b.prev_held[k] ||= real.held[k]
+	}
+	b.prev_pointer_held += real.pointer.held
 }
 
 // The Input for one step under the Bridge. It derives Pressed from the held
 // keys of the step before, as the real latch does from key-down events. With
 // devices on, it merges the real devices in and takes their edges.
 bridge_input_take :: proc(b: ^Bridge, real: ^Input_Latch, buf: ^Input_Buffers, window: Ui_Window) -> Step_Input {
+	if bridge_clock(b) == .Paused {
+		bridge_drop_pause(b, real)
+	}
 	on := bridge_devices_on(b)
 	latch := Input_Latch {
 		mouse = b.mouse,
@@ -302,7 +354,8 @@ bridge_hear_commands :: proc(s: ^State) {
 }
 
 // Called after each step under the Bridge. After the step op's last step, or
-// a Quit from the game, it sends the step op's reply.
+// a Quit from the game, it sends the step op's reply. No request waits for the
+// steps of a playing run.
 bridge_step_taken :: proc(s: ^State, alloc: Alloc_Report, quit: bool) {
 	b := &s.bridge
 	b.alloc = alloc
@@ -311,7 +364,9 @@ bridge_step_taken :: proc(s: ^State, alloc: Alloc_Report, quit: bool) {
 		b.owed_steps = 0
 		b.quit = true
 	}
-	if b.owed_steps == 0 {
+	if bridge_playing(b) {
+		strings.builder_reset(&b.commands)
+	} else if b.owed_steps == 0 {
 		bridge_send_step_reply(s)
 	}
 }

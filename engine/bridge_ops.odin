@@ -35,7 +35,8 @@ import "system"
 // 26: hello takes a name and a role, and its reply gained name, role, driver,
 // pid and capabilities. Observers, and the hear op.
 // 27: the SetFields of SavePrefab gained fields and properties.
-BRIDGE_PROTOCOL :: 27
+// 28: the play and pause ops, and hello gained playing.
+BRIDGE_PROTOCOL :: 28
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -47,6 +48,8 @@ BRIDGE_OPS := [?]Bridge_Op_Entry {
 	{"hello", bridge_op_hello, .Reads},
 	{"quit", bridge_op_quit, .Drives},
 	{"step", bridge_op_step, .Drives},
+	{"play", bridge_op_play, .Drives},
+	{"pause", bridge_op_pause, .Drives},
 	{"scene", bridge_op_scene, .Reads},
 	{"stats", bridge_op_stats, .Reads},
 	{"hear", bridge_op_hear, .Reads},
@@ -171,6 +174,7 @@ bridge_op_hello :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, rep
 	bridge_reply_field(reply, "protocol", BRIDGE_PROTOCOL)
 	bridge_reply_field(reply, "step_hz", s.launch.step_hz)
 	bridge_reply_field(reply, "steps", s.steps)
+	bridge_reply_field(reply, "playing", bridge_playing(&s.bridge))
 	bridge_reply_field(reply, "headless", s.mode == .Headless)
 	bridge_reply_field(reply, "devices", hello.devices if peer.role == .Driver else bridge_devices_on(&s.bridge))
 	bridge_reply_field(reply, "web", ODIN_OS == .Freestanding)
@@ -251,8 +255,8 @@ bridge_write_driver :: proc(reply: ^strings.Builder, t: ^Bridge_Transport) {
 }
 
 // What a run can do beyond the ops that every run has. A Headless run draws
-// nothing to screenshot. A page takes one Driver, from its Relay, and has no
-// window to close.
+// nothing to screenshot and has no Real clock. A page takes one Driver, from its
+// Relay, and has no window to close.
 @(private = "file")
 bridge_capabilities :: proc(mode: Run_Mode) -> []string {
 	names := make([dynamic]string, context.temp_allocator)
@@ -261,6 +265,9 @@ bridge_capabilities :: proc(mode: Run_Mode) -> []string {
 	}
 	if mode != .Headless {
 		append(&names, "screenshot")
+		when ODIN_OS != .Freestanding {
+			append(&names, "play")
+		}
 	}
 	return names[:]
 }
@@ -275,6 +282,9 @@ bridge_op_quit :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, repl
 // Owes the steps and holds the reply. bridge_step_taken sends it after the
 // last step. A bad field fails the request before any step runs.
 bridge_op_step :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	if bridge_playing(&s.bridge) {
+		return .Read, "the run plays, so pause it before a step"
+	}
 	n := i64(1)
 	if value, has_n := request["n"]; has_n {
 		count, is_integer := value.(json.Integer)
@@ -331,7 +341,53 @@ bridge_op_step :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, repl
 	bridge_type(&s.bridge.text, text)
 	text_on_paste(&s.bridge.text, paste)
 	s.bridge.owed_steps = int(n)
+	// A playing run leaves a part of a step there.
+	s.clock.accumulator = 0
 	return .Hold, ""
+}
+
+// Puts the run on the Real clock, with the real devices as its only Input.
+bridge_op_play :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	b := &s.bridge
+	when ODIN_OS == .Freestanding {
+		return .Read, "a web run cannot play on the Real clock"
+	} else {
+		if s.mode == .Headless {
+			return .Read, "a Headless run has no Real clock"
+		}
+		if !bridge_playing(b) {
+			if bridge_clock(b) == .Paused {
+				bridge_drop_pause(b, &s.input)
+			}
+			bridge_drop_step(b)
+			b.clock = .Playing
+			b.clock_driver = b.transport.drivers
+			s.clock.accumulator = 0
+		}
+		bridge_reply_field(reply, "steps", s.steps)
+		return .Read, ""
+	}
+}
+
+// A run that never got play stays in Lockstep, and keeps its rule for the real
+// devices.
+bridge_op_pause :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
+	if bridge_playing(&s.bridge) {
+		s.bridge.clock = .Paused
+	}
+	bridge_reply_field(reply, "steps", s.steps)
+	return .Read, ""
+}
+
+// Ends the Input of the last step op, and forgets what its steps gave.
+@(private = "file")
+bridge_drop_step :: proc(b: ^Bridge) {
+	b.held, b.tap, b.mouse = {}, {}, {}
+	b.gamepads = {}
+	b.pointer = {}
+	text_drop(&b.text)
+	strings.builder_reset(&b.commands)
+	strings.builder_reset(&b.loaded)
 }
 
 // The step op's held reply, which bridge_step_taken sends after the last

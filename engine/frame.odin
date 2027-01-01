@@ -36,16 +36,18 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	// Lockstep runs exactly one fixed step per Frame.
 	if s.capture.on { capture_frame_begin(&s.capture, s.frame_count+1, s.steps, platform.frame_duration, platform.window, platform.capture_start) }
 	s.input.pointer.locked = platform.mouse_locked
-	frame_time := platform.frame_duration if s.mode == .Real_Clock else s.clock.fixed_dt
-	s.small_scenes.limited = s.mode == .Real_Clock && !s.bridge.on
+	playing := bridge_playing(&s.bridge)
+	real_clock := s.mode == .Real_Clock || playing
+	frame_time := platform.frame_duration if real_clock else s.clock.fixed_dt
+	s.small_scenes.limited = real_clock
 	// A paused Bridge Frame runs no step, so it runs no upload pass either:
 	// the Model changes only in the steps that a Driver asks for.
 	// A blocking pass cannot wait for a fetch on the web, so the Frame runs no
 	// step, and each loaded still fires before the step after its Load.
 	fetching := false
 	if !bridge_paused(&s.bridge) {
-		block := s.mode != .Real_Clock
-		fetching = seam_upload_pass(&s.seam, &s.bridge.loaded if s.bridge.on else nil, &s.spans, block) && block
+		block := !real_clock
+		fetching = seam_upload_pass(&s.seam, &s.bridge.loaded if s.bridge.on && !playing else nil, &s.spans, block) && block
 	}
 	if !s.bridge.on {
 		folder_dialog_run(&s.seam.dialog, platform.folder_dialog if s.mode == .Real_Clock else {}, &s.input)
@@ -159,8 +161,9 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	frame_end(&s.mem)
 	// Under the Bridge with devices off, no step takes the real latch, so it
 	// drops what a step would take. With devices on, the latch keeps its edges
-	// for the next step, so a tap while the run pauses still reaches it.
-	if s.bridge.on && !bridge_devices_on(&s.bridge) {
+	// for the next step, so a tap while the run pauses still reaches it. After
+	// play, the person sees a pause, and a tap in it does nothing.
+	if s.bridge.on && (!bridge_devices_on(&s.bridge) || bridge_clock(&s.bridge) == .Paused) {
 		input_drop(&s.input)
 	}
 	input_end_frame(&s.input)

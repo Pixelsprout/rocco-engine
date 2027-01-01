@@ -66,10 +66,13 @@ Driver := [].{
 	## One request. Screenshot holds the path the host writes the PNG to.
 	## The host writes it from the game's folder, so the path must be
 	## absolute. Inject is a test op: it feeds events to the real devices, as
-	## the window does, and needs devices on in hello.
+	## the window does, and needs devices on in hello. Play puts the run on the
+	## Real clock while this connection lasts, and Pause stops it for a Step.
 	Op : [
 		Hello(Hello),
 		Step(Step),
+		Play,
+		Pause,
 		Scene,
 		Stats,
 		Tell({ port : Str, message : Str }),
@@ -167,6 +170,8 @@ Driver := [].{
 						},
 					])
 
+				Play => [member("op", JsonValue.String("play"))]
+				Pause => [member("op", JsonValue.String("pause"))]
 				Scene => [member("op", JsonValue.String("scene"))]
 				Stats => [member("op", JsonValue.String("stats"))]
 				Tell({ port, message }) => [member("op", JsonValue.String("tell")), member("port", JsonValue.String(port)), member("msg", JsonValue.String(message))]
@@ -371,6 +376,8 @@ expect {
 	ops = [
 		Hello({}),
 		Step({ count: 30, held: ["W"], tap: ["Space"], mouse: Moved({ dx: 4, dy: -2 }) }),
+		Play,
+		Pause,
 		Scene,
 		Screenshot("/tmp/out.png"),
 		Tell({ port: "town", message: "hi" }),
@@ -380,6 +387,8 @@ expect {
 	expected = [
 		"{\"op\":\"hello\"}",
 		"{\"op\":\"step\",\"n\":30,\"held\":[\"W\"],\"tap\":[\"Space\"],\"mouse\":[4.0,-2.0]}",
+		"{\"op\":\"play\"}",
+		"{\"op\":\"pause\"}",
 		"{\"op\":\"scene\"}",
 		"{\"op\":\"screenshot\",\"path\":\"/tmp/out.png\"}",
 		"{\"op\":\"tell\",\"port\":\"town\",\"msg\":\"hi\"}",

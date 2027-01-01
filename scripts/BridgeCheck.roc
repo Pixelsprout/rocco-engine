@@ -1,6 +1,7 @@
 import pf.Env
 import pf.OsStr
 import pf.Path
+import pf.Sleep
 import pf.Stderr
 import pf.Stdout
 import io.BridgeIo
@@ -216,7 +217,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 27
+protocol = 28
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -633,6 +634,7 @@ drive_echo! = |bridge| {
 
 	drive_echo_text!(bridge)?
 	drive_echo_devices!(bridge)?
+	drive_echo_play!(bridge)?
 	_ = send!(bridge, Quit)?
 	Ok({})
 }
@@ -1255,6 +1257,21 @@ drive_echo_devices! = |bridge| {
 		Ok(_) => check!(Bool.False, "inject with devices off must fail")
 		Err(other) => Err(other)
 	}
+}
+
+# The pointer still points at the button, as the click before this shows.
+drive_echo_play! = |bridge| {
+	steps_of = |reply| Ok(Checks.field(reply, ["steps"])?.number()?)
+	_ = send!(bridge, Hello({ devices: DevicesOn }))?
+	before = steps_of(send!(bridge, Play)?)?
+	Sleep.millis!(500)?
+	after = steps_of(send!(bridge, Pause)?)?
+	check!(after > before, "the run plays with no step request: ${before.to_str()} to ${after.to_str()} steps")?
+
+	click = [json("{\"type\":\"mouse_down\",\"button\":\"Left\"}"), json("{\"type\":\"mouse_up\",\"button\":\"Left\"}")]
+	_ = send!(bridge, Inject(click))?
+	paused = send!(bridge, Step({}))?
+	check!(steps_of(paused)? == after + 1 and commands_of(paused)?.is_empty(), "a step in the pause drops the real click: ${paused.to_compact_str()}")
 }
 
 drive_moving! = |bridge, out| {
