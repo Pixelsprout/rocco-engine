@@ -139,7 +139,8 @@ setup! : Path => Try({}, _)
 setup! = |root| {
 	Stdout.line!("== submodules in ${root.display()}")?
 	Stdout.line!("The clone can use SSH. If it seems stuck, approve the SSH key prompt (1Password).")?
-	call_in!(root, { program: "git", args: ["submodule", "update", "--init"] })?
+	urls = Cmd.new("git").args(["config", "--file", ".gitmodules", "--get-regexp", "^submodule\\..*\\.url$"]).cwd(root).capture!()?
+	call_in!(root, { program: "git", args: List.join([url_args(urls)?, ["submodule", "update", "--init"]]) })?
 	check_submodules!(root)?
 	call_in!(root, { program: "sh", args: ["scripts/macos/build-sokol.sh"] })?
 	call_in!(root, { program: "sh", args: ["scripts/macos/build-miniaudio.sh"] })?
@@ -211,6 +212,20 @@ parse_new = |args, found| match args {
 	}
 }
 
+# Every worktree shares .git/config. A URL there can name a local folder, and git
+# refuses to clone a submodule from one.
+url_args : Str -> Try(List(Str), [UnexpectedUrl(Str)])
+url_args = |urls| {
+	var $args = []
+	for line in Text.lines(urls) {
+		if line != "" {
+			{ before: key, after: url } = line.split_first(" ") ? |_| UnexpectedUrl(line)
+			$args = $args.append("-c").append("${key}=${url}")
+		}
+	}
+	Ok($args)
+}
+
 Submodule : { path : Str, clone : [Cloned, NotCloned] }
 
 submodules_in : Str -> Try(List(Submodule), [UnexpectedStatus(Str)])
@@ -239,6 +254,15 @@ problem_lines = |folders| folders.join_map(
 		Filled => []
 	},
 )
+
+## The clone takes each URL from .gitmodules.
+expect {
+	urls =
+		\\submodule.glue.url https://example.com/glue.git
+		\\submodule.clay.url https://example.com/clay.git
+		\\
+	url_args(urls) == Ok(["-c", "submodule.glue.url=https://example.com/glue.git", "-c", "submodule.clay.url=https://example.com/clay.git"])
+}
 
 ## A leading - marks a submodule that is not cloned. A + or a space marks one that is.
 expect {
