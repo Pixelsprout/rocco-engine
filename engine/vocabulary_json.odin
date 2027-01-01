@@ -800,18 +800,26 @@ json_write_overlap_hit :: proc(b: ^strings.Builder, hit: ^Overlap_Hit) {
 }
 
 json_write_port_message :: proc(b: ^strings.Builder, m: ^Port_Message) {
-	json_key(b, "port", first = true)
-	json_write_roc_str(b, &m.port)
-	json_key(b, "msg")
-	json_write_roc_str(b, &m.msg)
-	strings.write_byte(b, '}')
+	json_write_text_row(b, roc_str_string(&m.port), roc_str_string(&m.msg))
 }
 
 json_write_port_bytes :: proc(b: ^strings.Builder, m: ^Port_Bytes) {
+	json_write_bytes_row(b, roc_str_string(&m.port), m.bytes.elements[:m.bytes.length])
+}
+
+json_write_text_row :: proc(b: ^strings.Builder, port, msg: string) {
 	json_key(b, "port", first = true)
-	json_write_roc_str(b, &m.port)
+	json_write_string(b, port)
+	json_key(b, "msg")
+	json_write_string(b, msg)
+	strings.write_byte(b, '}')
+}
+
+json_write_bytes_row :: proc(b: ^strings.Builder, port: string, bytes: []u8) {
+	json_key(b, "port", first = true)
+	json_write_string(b, port)
 	json_key(b, "bytes")
-	json_write_bytes(b, m.bytes.elements[:m.bytes.length])
+	json_write_bytes(b, bytes)
 	strings.write_byte(b, '}')
 }
 

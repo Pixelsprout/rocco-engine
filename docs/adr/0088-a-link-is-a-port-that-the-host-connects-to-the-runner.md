@@ -52,3 +52,5 @@ does not need.
 - Text and bytes arrive in two lists, so their order is not known. A byte message must
   say what it is.
 - A run that plays on the Real clock records nothing, as it does for its Commands.
+- One step can record 16 MiB, so a Bridge request can now have 128 MiB. That limit
+  was 1 MiB.

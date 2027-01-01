@@ -9,7 +9,7 @@ import "core:unicode/utf8"
 // The most bytes of one message, without its line end or its header.
 LINK_MESSAGE_MAX :: 4 * mem.Megabyte
 // More than a line end or a header, and the size that the queue keeps.
-LINK_FRAME_COST :: 24
+LINK_HEADER_COST :: 24
 // A header with more digits is no size.
 LINK_HEADER_DIGITS :: 12
 // A text is one line of JSON, which never starts with it.
@@ -17,7 +17,7 @@ LINK_BYTES_MARK :: '#'
 
 // Splits what the Runner sends. A text is one line. A byte message is a line with
 // # and its size, and then that many bytes: "#3\nabc".
-Link_Frames :: struct {
+Link_Reader :: struct {
 	buf:       [dynamic]u8,
 	start:     int,
 	// The bytes before it hold no line end.
@@ -30,7 +30,7 @@ Link_Frames :: struct {
 	skip_line: bool,
 }
 
-Link_Frame_Status :: enum {
+Link_Read_Status :: enum {
 	None,
 	Message,
 	// A message that is too long or not UTF-8.
@@ -39,21 +39,21 @@ Link_Frame_Status :: enum {
 	Broken,
 }
 
-link_frames_init :: proc(f: ^Link_Frames, allocator: mem.Allocator) {
+link_reader_init :: proc(f: ^Link_Reader, allocator: mem.Allocator) {
 	f.buf = make([dynamic]u8, allocator)
 	f.size = -1
 }
 
-link_frames_destroy :: proc(f: ^Link_Frames) {
+link_reader_destroy :: proc(f: ^Link_Reader) {
 	delete(f.buf)
 }
 
-link_frames_reset :: proc(f: ^Link_Frames) {
+link_reader_reset :: proc(f: ^Link_Reader) {
 	clear(&f.buf)
 	f^ = {buf = f.buf, size = -1}
 }
 
-link_frames_push :: proc(f: ^Link_Frames, data: []u8) {
+link_reader_push :: proc(f: ^Link_Reader, data: []u8) {
 	remove_range(&f.buf, 0, f.start)
 	f.searched -= f.start
 	f.start = 0
@@ -61,19 +61,19 @@ link_frames_push :: proc(f: ^Link_Frames, data: []u8) {
 }
 
 // The data of a message is valid until the next push.
-link_frames_next :: proc(f: ^Link_Frames) -> (message: Link_Message, status: Link_Frame_Status) {
+link_reader_next :: proc(f: ^Link_Reader) -> (message: Link_Message, status: Link_Read_Status) {
 	for {
 		left := len(f.buf) - f.start
 		if f.skip > 0 {
 			skipped := min(f.skip, left)
-			link_frames_pass(f, skipped)
+			link_reader_pass(f, skipped)
 			f.skip -= skipped
 			return {}, .None if f.skip > 0 else .Dropped
 		}
 		if f.size >= 0 {
 			if left < f.size { return {}, .None }
 			data := string(f.buf[f.start:][:f.size])
-			link_frames_pass(f, f.size)
+			link_reader_pass(f, f.size)
 			f.size = -1
 			return {kind = .Bytes, data = data}, .Message
 		}
@@ -84,12 +84,12 @@ link_frames_next :: proc(f: ^Link_Frames) -> (message: Link_Message, status: Lin
 			// One more for a carriage return.
 			if f.skip_line || left > LINK_MESSAGE_MAX + 1 {
 				f.skip_line = true
-				link_frames_pass(f, left)
+				link_reader_pass(f, left)
 			}
 			return {}, .None
 		}
 		line := string(f.buf[f.start:f.searched + found])
-		link_frames_pass(f, len(line) + 1)
+		link_reader_pass(f, len(line) + 1)
 		if f.skip_line {
 			f.skip_line = false
 			return {}, .Dropped
@@ -114,7 +114,7 @@ link_frames_next :: proc(f: ^Link_Frames) -> (message: Link_Message, status: Lin
 }
 
 @(private = "file")
-link_frames_pass :: proc(f: ^Link_Frames, count: int) {
+link_reader_pass :: proc(f: ^Link_Reader, count: int) {
 	f.start += count
 	f.searched = f.start
 }
@@ -129,13 +129,13 @@ link_header_size :: proc(text: string) -> (size: int, ok: bool) {
 }
 
 // A text that is not one line, or that looks like a header, would break the
-// frames after it.
-link_frame_fits :: proc(m: Link_Message) -> bool {
+// messages after it.
+link_message_fits :: proc(m: Link_Message) -> bool {
 	if len(m.data) > LINK_MESSAGE_MAX { return false }
 	return m.kind == .Bytes || (strings.index_byte(m.data, '\n') < 0 && (m.data == "" || m.data[0] != LINK_BYTES_MARK))
 }
 
-link_frame_write :: proc(out: ^[dynamic]u8, m: Link_Message) {
+link_message_write :: proc(out: ^[dynamic]u8, m: Link_Message) {
 	switch m.kind {
 	case .Text:
 		append(out, m.data)

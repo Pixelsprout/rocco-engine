@@ -85,14 +85,14 @@ Link :: struct {
 	// The name that the app gave the port. Empty while Closed.
 	port:          string,
 	socket:        Link_Socket,
-	// When the host began to connect.
+	// When the host began to connect, and then when it sent the hello.
 	since:         time.Tick,
 	patience:      time.Duration,
-	input:         Link_Frames,
-	// The frames for the Runner, and how much of them the socket took.
+	input:         Link_Reader,
+	// The messages for the Runner as it reads them, and how much of them the socket took.
 	out:           [dynamic]u8,
 	sent:          int,
-	// The size of each frame that the socket did not take whole, and how much
+	// The size of each message in out that the socket did not take whole, and how much
 	// it took of the first one.
 	out_sizes:     queue.Queue(int),
 	head_sent:     int,
@@ -117,7 +117,7 @@ link_init :: proc(l: ^Link, runner: Runner_Place, allocator: mem.Allocator) {
 	l.taken = make([dynamic]Link_Message, allocator)
 	queue.init(&l.out_sizes, allocator = allocator)
 	queue.init(&l.waiting, allocator = allocator)
-	link_frames_init(&l.input, allocator)
+	link_reader_init(&l.input, allocator)
 }
 
 // The Runner gets what its socket can still take.
@@ -136,7 +136,7 @@ link_destroy :: proc(l: ^Link) {
 	delete(l.runner.token, l.allocator)
 	queue.destroy(&l.out_sizes)
 	queue.destroy(&l.waiting)
-	link_frames_destroy(&l.input)
+	link_reader_destroy(&l.input)
 	l^ = {}
 }
 
@@ -174,12 +174,12 @@ link_carries :: proc(l: ^Link, port: string) -> bool {
 @(private = "file")
 link_queue :: proc(l: ^Link, m: Link_Message) {
 	start := len(l.out)
-	cost := start - l.sent + len(m.data) + (queue.len(l.out_sizes) + 1) * LINK_FRAME_COST
-	if !link_frame_fits(m) || cost > LINK_WAITING_MAX {
+	cost := start - l.sent + len(m.data) + (queue.len(l.out_sizes) + 1) * LINK_HEADER_COST
+	if !link_message_fits(m) || cost > LINK_WAITING_MAX {
 		l.lost_sent += 1
 		return
 	}
-	link_frame_write(&l.out, m)
+	link_message_write(&l.out, m)
 	queue.push_back(&l.out_sizes, len(l.out) - start)
 }
 
@@ -238,7 +238,7 @@ link_connect :: proc(l: ^Link) {
 			return
 		}
 		if l.read_buf == nil { l.read_buf = make([]u8, LINK_READ_SIZE, l.allocator) }
-		link_frames_reset(&l.input)
+		link_reader_reset(&l.input)
 		l.since = time.tick_now()
 		l.state = .Connecting
 	}
@@ -256,6 +256,8 @@ link_greet :: proc(l: ^Link) {
 		return
 	}
 	l.state = .Greeting
+	// The time to answer starts with the question, also after a long Frame.
+	l.since = time.tick_now()
 }
 
 // Gives the socket what it can take now.
@@ -288,9 +290,9 @@ link_receive :: proc(l: ^Link) {
 		}
 		if n == 0 { return }
 		taken += n
-		link_frames_push(&l.input, l.read_buf[:n])
+		link_reader_push(&l.input, l.read_buf[:n])
 		for l.state == .Greeting || l.state == .Open {
-			message, status := link_frames_next(&l.input)
+			message, status := link_reader_next(&l.input)
 			if status == .None { break }
 			link_hear(l, message, status)
 		}
@@ -299,7 +301,7 @@ link_receive :: proc(l: ^Link) {
 }
 
 @(private = "file")
-link_hear :: proc(l: ^Link, message: Link_Message, status: Link_Frame_Status) {
+link_hear :: proc(l: ^Link, message: Link_Message, status: Link_Read_Status) {
 	if l.state == .Greeting {
 		why, refused := link_refusal(message, status)
 		if refused {
@@ -314,7 +316,7 @@ link_hear :: proc(l: ^Link, message: Link_Message, status: Link_Frame_Status) {
 	case .Dropped:
 		l.lost_received += 1
 	case .Broken:
-		system.eprintln("the Runner sent a frame that the host cannot read, so the Link closes")
+		system.eprintln("the Runner sent a byte count that the host cannot read, so the Link closes")
 		link_close(l)
 	case .Message:
 		link_keep(l, {kind = message.kind, port = l.port, data = message.data})
@@ -323,7 +325,7 @@ link_hear :: proc(l: ^Link, message: Link_Message, status: Link_Frame_Status) {
 
 // The answer to the hello is an object with "ok", as on the Bridge.
 @(private = "file")
-link_refusal :: proc(message: Link_Message, status: Link_Frame_Status) -> (why: string, refused: bool) {
+link_refusal :: proc(message: Link_Message, status: Link_Read_Status) -> (why: string, refused: bool) {
 	value: json.Value
 	if status == .Message && message.kind == .Text {
 		value, _ = json.parse_string(message.data, allocator = context.temp_allocator)

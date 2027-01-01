@@ -239,6 +239,26 @@ test_a_runner_that_does_not_answer_gives_not_reached :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_a_runner_gets_its_time_to_answer_after_a_long_frame :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Link_Run
+	link_run_open(t, &r)
+	defer link_run_close(&r)
+
+	r.s.seam.link.patience = 200 * time.Millisecond
+	link_run_step(&r, fake_open_link("runner"))
+	link_run_step(&r)
+	time.sleep(250 * time.Millisecond)
+	link_run_step(&r)
+	testing.expect_value(t, link_run_accept(t, &r), LINK_TEST_HELLO)
+	driver_send(t, r.runner, LINK_TEST_READY + "\n")
+	link_run_until(t, &r, &r.links, 1)
+	expect_strings(t, r.links[:], `"Opened"`)
+}
+
+@(test)
 test_a_link_reaches_only_a_port_of_this_machine :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
@@ -398,13 +418,20 @@ test_a_slow_app_gets_the_newest_lines_and_the_count_of_the_lost_ones :: proc(t: 
 	for &line, i in lines { line = fmt.tprintf("%06d%v\n", i, pad) }
 	sender := link_send_apart(r.runner, lines)
 	link := &r.s.seam.link
+	// No time passes on the Real clock, so these Frames run no step.
+	r.s.mode = .Real_Clock
+	steps := r.s.steps
 	start := time.tick_now()
-	for !thread_ended(sender) && time.tick_since(start) < 20 * time.Second {
-		link_run(link, steps = false)
+	for after := 0; after < 10 && time.tick_since(start) < 20 * time.Second; {
+		if thread_ended(sender) { after += 1 }
+		frame_start := time.tick_now()
+		frame_run(&r.s, fake_platform(0))
+		testing.expect(t, time.tick_since(frame_start) < time.Second)
 		testing.expect(t, link.waiting_bytes <= LINK_WAITING_MAX)
 	}
 	thread_end(sender)
-	for _ in 0 ..< 10 { link_run(link, steps = false) }
+	testing.expect_value(t, r.s.steps, steps)
+	r.s.mode = .Lockstep
 
 	link_run_step(&r)
 	count := len(r.texts)

@@ -163,35 +163,35 @@ check_link! = || {
 	address = "127.0.0.1:${runner.port.to_str()}"
 
 	stranger = start_echo!([("ROCCO_RUNNER", address), ("ROCCO_RUNNER_TOKEN", "1-2")])?
-	refused = run_echo!(stranger.bridge, { tell: ("link", ""), want: 1, link: NoLink })?
+	refused = run_echo!(stranger.bridge, { tell: { port: "link", message: "" }, want: 1, link: NoLink })?
 	pass!(refused.tells == ["link Failed(Refused(\"the first line must be a hello with the token of this Runner\"))"], "the Runner refuses the Link of an app with a wrong token: ${Str.inspect(refused.tells)}")?
 	quit_echo!(stranger)?
 
 	player = start_echo!([("ROCCO_RUNNER", address), ("ROCCO_RUNNER_TOKEN", runner.token)])?
-	opened = run_echo!(player.bridge, { tell: ("link", ""), want: 3, link: NoLink })?
+	opened = run_echo!(player.bridge, { tell: { port: "link", message: "" }, want: 3, link: NoLink })?
 	pass!(opened.tells == ["link Opened", "heard {\"ok\":true,\"protocol\":1,\"project\":null}", "heard {\"event\":\"state\",\"state\":\"idle\"}"], "an app that the Runner started opens a Link: ${Str.inspect(opened.tells)}")?
-	echoed = run_echo!(player.bridge, { tell: ("ask", "{\"op\":\"echo\",\"text\":\"a\\nb\"}"), want: 2, link: NoLink })?
+	echoed = run_echo!(player.bridge, { tell: { port: "ask", message: "{\"op\":\"echo\",\"text\":\"a\\nb\"}" }, want: 2, link: NoLink })?
 	pass!(echoed.tells == ["heard {\"ok\":true}", "heard_bytes [97, 10, 98]"], "a request and its bytes cross the Link: ${Str.inspect(echoed.tells)}")?
-	bytes = run_echo!(player.bridge, { tell: ("ask_bytes", "a\nb"), want: 1, link: NoLink })?
+	bytes = run_echo!(player.bridge, { tell: { port: "ask_bytes", message: "a\nb" }, want: 1, link: NoLink })?
 	pass!(bytes.tells == ["heard {\"ok\":false,\"error\":\"no request of the Runner takes bytes\"}"], "the Runner reads the bytes of the app: ${Str.inspect(bytes.tells)}")?
 	runner.child.kill!()?
 	_killed = runner.child.wait!()?
-	closed = run_echo!(player.bridge, { tell: ("echo", "bye"), want: 1, link: NoLink })?
+	closed = run_echo!(player.bridge, { tell: { port: "echo", message: "bye" }, want: 1, link: NoLink })?
 	pass!(closed.tells == ["link Closed"], "the Link closes when the Runner dies: ${Str.inspect(closed.tells)}")?
 	quit_echo!(player)?
 
 	runs = [opened, echoed, bytes, closed]
 	replay = start_echo!([])?
-	_asked = run_echo!(replay.bridge, { tell: ("link", ""), want: 0, link: FromRunner(JsonValue.Object([])) })?
+	_asked = run_echo!(replay.bridge, { tell: { port: "link", message: "" }, want: 0, link: FromRunner(JsonValue.Object([])) })?
 	var $tells = []
 	for entry in runs.join_map(|run| run.record) {
-		$tells = $tells.concat(run_echo!(replay.bridge, { tell: ("echo", ""), want: 0, link: FromRunner(entry) })?.tells)
+		$tells = $tells.concat(run_echo!(replay.bridge, { tell: { port: "echo", message: "" }, want: 0, link: FromRunner(entry) })?.tells)
 	}
 	pass!($tells == runs.join_map(|run| run.tells), "a run with no Runner replays the record of the Link: ${Str.inspect($tells)}")?
 	quit_echo!(replay)?
 
 	alone = start_echo!([])?
-	no_runner = run_echo!(alone.bridge, { tell: ("link", ""), want: 1, link: NoLink })?
+	no_runner = run_echo!(alone.bridge, { tell: { port: "link", message: "" }, want: 1, link: NoLink })?
 	pass!(no_runner.tells == ["link Failed(NoRunner)"], "an app that no Runner started has no Link: ${Str.inspect(no_runner.tells)}")?
 	quit_echo!(alone)
 }
@@ -201,10 +201,10 @@ Echo : { child : Cmd.Child, bridge : Driver.Bridge(Tcp.Connection) }
 start_echo! : List((Str, Str)) => Try(Echo, _)
 start_echo! = |variables| {
 	port = (BridgeIo.checks.free_port!)()?
-	exe = Target.find!().map_ok(|target| target.exe) ?? ""
+	target = Target.find!() ? |UnsupportedMachine| CheckFailed("This machine has no rocco target.")
 	dir = Env.cwd!()?.join("examples").join("bridge-echo")
 	env = [("ROCCO_HEADLESS", "1"), ("ROCCO_BRIDGE", port.to_str())].concat(variables).map(|(name, value)| (OsStr.from_str(name), OsStr.from_str(value)))
-	child = Cmd.new(dir.join("bridge-echo${exe}").to_os_str()).cwd(dir).envs(env).spawn!()?
+	child = Cmd.new(dir.join("bridge-echo${target.exe}").to_os_str()).cwd(dir).envs(env).spawn!()?
 	bridge = Driver.connect!(BridgeIo.io, { port, wait_millis: 60000 })?
 	_hello = Driver.send!(bridge, Hello({ on_leave: RunEnds }))?
 	Ok({ child, bridge })
@@ -220,9 +220,9 @@ quit_echo! = |{ child, bridge }| {
 # Sends one tell, and steps the game until it Told want lines about its Link.
 # record has what came over the Link, as the step replies give it. With want at 0,
 # it runs the step that gets the tell and link.
-run_echo! : Driver.Bridge(Tcp.Connection), { tell : (Str, Str), want : U64, link : [NoLink, FromRunner(JsonValue)] } => Try({ tells : List(Str), record : List(JsonValue) }, _)
-run_echo! = |bridge, { tell: (port, message), want, link }| {
-	_told = Driver.send!(bridge, Tell({ port, message }))?
+run_echo! : Driver.Bridge(Tcp.Connection), { tell : { port : Str, message : Str }, want : U64, link : [NoLink, FromRunner(JsonValue)] } => Try({ tells : List(Str), record : List(JsonValue) }, _)
+run_echo! = |bridge, { tell, want, link }| {
+	_told = Driver.send!(bridge, Tell(tell))?
 	started = Monotonic.now!()
 	first = Driver.send!(bridge, Step({ count: 1, link }))?.value
 	var $tells = link_tells(first)

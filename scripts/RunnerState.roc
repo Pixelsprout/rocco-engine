@@ -157,7 +157,7 @@ on_event = |state, event| match event {
 		if state.client == Client(id) {
 			refuse(state, "no request of the Runner takes bytes")
 		} else if state.greeting.contains(id) {
-			greet(state, { id, line: "" })
+			turn_away(state, { id, why: no_hello })
 		} else {
 			quiet(state)
 		}
@@ -166,7 +166,7 @@ on_event = |state, event| match event {
 			stopped = stop({ ..state, client: NoClient })
 			if (state.ends == WithClient) then(stopped, finish) else stopped
 		} else {
-			quiet({ ..state, greeting: state.greeting.drop_if(|waiting| waiting == id) })
+			quiet(without_greeting(state, id))
 		}
 	EditorEnded => then(stop(state), finish)
 	Opened(Ok(folder)) => open(state, folder)
@@ -272,22 +272,29 @@ accept = |state, id| match state.greeting {
 
 greet : State, { id : U64, line : Str } -> Out
 greet = |state, { id, line }| {
-	left = { ..state, greeting: state.greeting.drop_if(|waiting| waiting == id) }
 	request = JsonValue.parse(line) ?? JsonValue.Null
 	has_token = text_of(request, "op") == "hello" and text_of(request, "token") == state.token
-	close_with = |why| { state: left, actions: [Send({ id, lines: [error_line(why)] }), Close(id)] }
 	match state.client {
-		_ if !has_token => close_with("the first line must be a hello with the token of this Runner")
-		Client(_) => close_with("another client has this Runner")
+		_ if !has_token => turn_away(state, { id, why: no_hello })
+		Client(_) => turn_away(state, { id, why: "another client has this Runner" })
 		NoClient => {
 			project = match state.project {
 				Project(folder) => JsonValue.String(folder)
 				NoProject => JsonValue.Null
 			}
-			{ state: { ..left, client: Client(id) }, actions: [Send({ id, lines: [ok_line([member("protocol", Int(protocol)), member("project", project)]), state.shown] })] }
+			{ state: { ..without_greeting(state, id), client: Client(id) }, actions: [Send({ id, lines: [ok_line([member("protocol", Int(protocol)), member("project", project)]), state.shown] })] }
 		}
 	}
 }
+
+no_hello : Str
+no_hello = "the first line must be a hello with the token of this Runner"
+
+turn_away : State, { id : U64, why : Str } -> Out
+turn_away = |state, { id, why }| { state: without_greeting(state, id), actions: [Send({ id, lines: [error_line(why)] }), Close(id)] }
+
+without_greeting : State, U64 -> State
+without_greeting = |state, id| { ..state, greeting: state.greeting.drop_if(|waiting| waiting == id) }
 
 text_of : JsonValue, Str -> Str
 text_of = |value, key| value.get(key).map_ok(|found| found.text() ?? "") ?? ""
@@ -315,7 +322,11 @@ request_in = |line| {
 				Ok(_) => Err("\"n\" must be a whole number over 0")
 			}
 		"log" => Ok(ReadLog)
-		"echo" => Ok(Echo(text_of(request, "text")))
+		"echo" =>
+			match request.get("text") {
+				Ok(String(text)) => Ok(Echo(text))
+				_ => Err("echo needs a string in \"text\"")
+			}
 		"" => Err("the request has no \"op\"")
 		other => Err("the Runner has no op \"${other}\"")
 	}
@@ -690,6 +701,9 @@ expect {
 
 ## Bytes are no hello.
 expect replay([Accepted(1), SaidBytes({ id: 1, bytes: [0] })]) == ["1 {\"ok\":false,\"error\":\"the first line must be a hello with the token of this Runner\"}", "close 1"]
+
+## An echo with no text is a mistake of the client.
+expect after_events(joined_client, [ask_runner("{\"op\":\"echo\"}")]) == ["1 {\"ok\":false,\"error\":\"echo needs a string in \\\"text\\\"\"}"]
 
 ## echo gives the text back as one byte message. No request takes bytes yet.
 expect after_events(joined_client, [ask_runner("{\"op\":\"echo\",\"text\":\"h\\n\"}"), SaidBytes({ id: 1, bytes: [0, 255] })]) == ["1 {\"ok\":true}", "1 bytes [104, 10]", "1 {\"ok\":false,\"error\":\"no request of the Runner takes bytes\"}"]

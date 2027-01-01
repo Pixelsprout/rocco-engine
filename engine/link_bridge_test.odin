@@ -1,11 +1,14 @@
 #+test
 package engine
 
+import "core:bytes"
+import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:net"
 import "core:strings"
 import "core:testing"
+import "core:thread"
 import "core:time"
 
 // A Lockstep run with a Driver, and a Runner that the test plays.
@@ -166,4 +169,45 @@ test_a_step_refuses_a_bad_link_and_runs_nothing :: proc(t: ^testing.T) {
 	link_driven_request(t, &r, driver, `{"op":"step"}`)
 	reply := link_driven_request(t, &r, driver, `{"op":"step","link":{}}`)
 	expect_field(t, reply, "error", "the Link of this run has a Runner already")
+}
+
+// The record of the largest message is far longer than a socket takes at once.
+@(test)
+test_a_driver_replays_a_message_of_the_largest_size :: proc(t: ^testing.T) {
+	Exchange :: struct {
+		socket:  net.TCP_Socket,
+		request: string,
+		reply:   [dynamic]u8,
+	}
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Link_Run
+	driver := link_driven_open(t, &r, runner = false)
+	defer link_driven_close(&r, driver)
+	data := make([]u8, LINK_MESSAGE_MAX, context.temp_allocator)
+	for &b, i in data { b = u8(i * 7) }
+	text, _ := base64.encode(data, allocator = context.temp_allocator)
+
+	exchange := Exchange{socket = driver, request = strings.concatenate({`{"op":"step","link":{"port_bytes":[{"port":"runner","bytes":"`, text, "\"}]}}\n"}, context.temp_allocator)}
+	defer delete(exchange.reply)
+	worker := thread.create_and_start_with_poly_data(&exchange, proc(e: ^Exchange) {
+		net.send_tcp(e.socket, transmute([]u8)e.request)
+		buf := make([]u8, 256 * 1024)
+		defer delete(buf)
+		for bytes.index_byte(e.reply[:], '\n') < 0 {
+			n, err := net.recv_tcp(e.socket, buf)
+			if err != nil || n == 0 { return }
+			append(&e.reply, ..buf[:n])
+		}
+	})
+	defer thread.destroy(worker)
+	start := time.tick_now()
+	for !thread.is_done(worker) && time.tick_since(start) < 20 * time.Second {
+		bridge_poll(&r.s, wait = false)
+		link_run_step(&r)
+	}
+	testing.expect_value(t, len(r.bytes), 1)
+	if len(r.bytes) == 1 { testing.expect(t, r.bytes[0][len("runner "):] == string(data)) }
+	testing.expect(t, strings.contains(string(exchange.reply[:]), text))
 }

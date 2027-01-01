@@ -6,7 +6,7 @@ import "core:strings"
 
 BRIDGE_LINK_SHAPE :: `"link" must be an object with "links", "ports" or "port_bytes", as in the step reply`
 
-// The Vocabulary's name of each event with no reason and no count.
+// The Vocabulary's name of each reason of a Failed.
 @(rodata)
 BRIDGE_LINK_FAILURES := #partial [Link_Event_Kind]string {
 	.Already_Open  = "AlreadyOpen",
@@ -45,17 +45,12 @@ bridge_link_write_messages :: proc(b: ^strings.Builder, messages: []Link_Message
 		if m.kind != kind { continue }
 		if !first { strings.write_byte(b, ',') }
 		first = false
-		json_key(b, "port", first = true)
-		json_write_string(b, m.port)
 		switch kind {
 		case .Text:
-			json_key(b, "msg")
-			json_write_string(b, m.data)
+			json_write_text_row(b, m.port, m.data)
 		case .Bytes:
-			json_key(b, "bytes")
-			json_write_bytes(b, transmute([]u8)m.data)
+			json_write_bytes_row(b, m.port, transmute([]u8)m.data)
 		}
-		strings.write_byte(b, '}')
 	}
 	strings.write_byte(b, ']')
 }
@@ -93,19 +88,17 @@ bridge_link_read :: proc(value: json.Value) -> (delivery: Link_Delivery, ok: boo
 	events := make([dynamic]Link_Event, context.temp_allocator)
 	messages := make([dynamic]Link_Message, context.temp_allocator)
 	for key, field in fields {
-		if key == "step" { continue }
-		rows := field.(json.Array) or_return
-		for row in rows {
-			switch key {
-			case "links":
-				append(&events, bridge_link_read_event(row) or_return)
-			case "ports", "port_bytes":
-				append(&messages, bridge_link_read_message(row, .Text if key == "ports" else .Bytes) or_return)
-			case:
-				return
-			}
+		switch key {
+		case "step":
+		case "links":
+			for row in field.(json.Array) or_return { append(&events, bridge_link_read_event(row) or_return) }
+		case "ports":
+			for row in field.(json.Array) or_return { append(&messages, bridge_link_read_message(row, .Text) or_return) }
+		case "port_bytes":
+			for row in field.(json.Array) or_return { append(&messages, bridge_link_read_message(row, .Bytes) or_return) }
+		case:
+			return
 		}
-		if key != "links" && key != "ports" && key != "port_bytes" { return }
 	}
 	return {events = events[:], messages = messages[:]}, true
 }

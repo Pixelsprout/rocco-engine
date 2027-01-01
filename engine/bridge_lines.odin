@@ -5,8 +5,14 @@ import "core:encoding/json"
 import "core:mem"
 import "core:strings"
 
-// A longer request gets an error reply, so a Driver bug cannot fill memory.
-BRIDGE_MAX_LINE :: 1 * mem.Megabyte
+// A longer request gets an error reply, so a Driver bug cannot fill memory. One
+// step can record LINK_WAITING_MAX of text, and JSON writes a control character
+// as 6 bytes. A Driver must be able to send that record back.
+BRIDGE_MAX_REQUEST :: 128 * mem.Megabyte
+BRIDGE_REQUEST_TOO_LONG :: "the request is longer than 128 MiB"
+// The most that the host keeps behind a running step, and reads in one Frame
+// from a process that does not drive.
+BRIDGE_KEPT_MAX :: 1 * mem.Megabyte
 BRIDGE_READ_SIZE :: 16 * mem.Kilobyte
 // In bytes, so a name always fits where the host keeps it.
 BRIDGE_NAME_MAX :: 64
@@ -58,6 +64,8 @@ Json_Line_Status :: enum {
 Json_Lines :: struct {
 	buf:      [dynamic]u8,
 	start:    int,
+	// No line ends between start and here.
+	searched: int,
 	too_long: bool,
 }
 
@@ -75,11 +83,12 @@ json_lines_destroy :: proc(f: ^Json_Lines) {
 
 // True if json_lines_next has something to give before the next push.
 json_lines_has_next :: proc(f: ^Json_Lines) -> bool {
-	return bytes.index_byte(f.buf[f.start:], '\n') >= 0
+	return bytes.index_byte(f.buf[f.searched:], '\n') >= 0
 }
 
 json_lines_push :: proc(f: ^Json_Lines, data: []u8) {
 	remove_range(&f.buf, 0, f.start)
+	f.searched -= f.start
 	f.start = 0
 	append(&f.buf, ..data)
 }
@@ -88,17 +97,20 @@ json_lines_push :: proc(f: ^Json_Lines, data: []u8) {
 // Driver on Windows can send CRLF.
 json_lines_next :: proc(f: ^Json_Lines) -> (line: string, status: Json_Line_Status) {
 	for {
-		end := bytes.index_byte(f.buf[f.start:], '\n')
-		if end < 0 {
-			if len(f.buf) - f.start > BRIDGE_MAX_LINE {
+		found := bytes.index_byte(f.buf[f.searched:], '\n')
+		if found < 0 {
+			if len(f.buf) - f.start > BRIDGE_MAX_REQUEST {
 				f.too_long = true
 				clear(&f.buf)
 				f.start = 0
 			}
+			f.searched = len(f.buf)
 			return "", .None
 		}
-		line = string(f.buf[f.start:][:end])
-		f.start += end + 1
+		end := f.searched + found
+		line = string(f.buf[f.start:end])
+		f.start = end + 1
+		f.searched = f.start
 		if f.too_long {
 			f.too_long = false
 			return "", .Too_Long
@@ -122,7 +134,7 @@ bridge_name_set :: proc(name: ^Bridge_Name, text: string) {
 // Gives the last line of json_lines_next again. start is lines.start from
 // before that call.
 json_lines_unread :: proc(f: ^Json_Lines, start: int) {
-	f.start = start
+	f.start, f.searched = start, start
 }
 
 // Every reply is one object with ok. A failed one also has error.

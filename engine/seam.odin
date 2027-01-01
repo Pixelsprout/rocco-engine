@@ -17,7 +17,8 @@ Game_Calls :: struct {
 // Runs Quit. The Seam runs Load, Unload and SavePrefab itself, because they
 // change the Packs that the upload pass reads. It also runs Copy, SaveValue,
 // RemoveValue, Restart, CheckFolder, ChooseFolder, MakeProject and the
-// Commands of a Link, because a later step gets the result of each. A Restart that can start gives the runner a Quit.
+// Commands of a Link, because a later step gets the result of each. A Restart
+// that can start gives the runner a Quit.
 Command_Runner :: #type proc(command: Command)
 
 Clipboard_Put :: #type proc(text: string) -> bool
@@ -350,7 +351,6 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 		case .Burst:
 			particles_burst(s.particles, command.payload.burst)
 		case .Tell:
-			// A Driver reads each Tell and Log from the step reply.
 			link_tell(&s.link, roc_str_string(&command.payload.tell.port), roc_str_string(&command.payload.tell.msg))
 		case .TellBytes:
 			tell := &command.payload.tell_bytes
@@ -358,6 +358,7 @@ seam_run_commands :: proc(s: ^Seam, commands: Roc_List(Command)) -> (quit: bool,
 		case .OpenLink:
 			link_ask(&s.link, roc_str_string(&command.payload.open_link))
 		case .Log:
+			// game_log_lines prints them below.
 		}
 	}
 	for line in game_log_lines(commands.elements[:commands.length]) {

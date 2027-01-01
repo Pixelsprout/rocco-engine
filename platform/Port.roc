@@ -39,10 +39,14 @@ Port := [].{
 }
 
 expect Port.tell("town", "hi") == Tell({ port: "town", msg: "hi" })
+
+## The Link has a Command to open it and one for bytes.
 expect Port.tell_bytes("runner", [0, 255]) == TellBytes({ port: "runner", bytes: [0, 255] })
 expect Port.open_link("runner") == OpenLink("runner")
 expect Port.listen("town") == Listen("town")
 expect Port.messages(QueryResults.empty, "town") == []
 expect Port.messages({ ..QueryResults.empty, ports: [{ port: "a", msg: "1" }, { port: "town", msg: "2" }, { port: "town", msg: "" }] }, "town") == ["2", ""]
+
+## A port gives only its own byte messages, and an empty one counts.
 expect Port.byte_messages(QueryResults.empty, "runner") == []
 expect Port.byte_messages({ ..QueryResults.empty, port_bytes: [{ port: "runner", bytes: [1] }, { port: "a", bytes: [2] }, { port: "runner", bytes: [] }] }, "runner") == [[1], []]

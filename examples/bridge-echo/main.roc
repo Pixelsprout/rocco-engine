@@ -290,7 +290,11 @@ expect host_calls(idle, ports_of("choose", "Open\n/a")) == [ChooseFolder({ title
 expect host_answers({ ..Input.empty, choices: [Chosen("/a"), Cancelled] }) == [Port.tell("choice", "Chosen(\"/a\")"), Port.tell("choice", "Cancelled")]
 expect host_calls(idle, ports_of("restart", "a b\n")) == [Restart(["a b", ""])]
 expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs], folders: [{ path: "/a", result: Missing }] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs"), Port.tell("folder", "/a Missing")]
+
+## link, ask and ask_bytes reach the Runner.
 expect runner_calls(ports_of("link", "")) == [OpenLink("runner")]
 expect runner_calls(ports_of("ask", "hi")) == [Port.tell("runner", "hi")]
 expect runner_calls(ports_of("ask_bytes", "hi")) == [Port.tell_bytes("runner", [104, 105])]
+
+## Each event and each message of the Link gives one Tell.
 expect runner_answers({ ..Input.empty, links: [Opened, Lost({ sent: 1, received: 0 })] }, { ..ports_of("runner", "yes"), port_bytes: [{ port: "runner", bytes: [0, 255] }] }) == [Port.tell("link", "Opened"), Port.tell("link", "Lost({ received: 0, sent: 1 })"), Port.tell("heard", "yes"), Port.tell("heard_bytes", "[0, 255]")]

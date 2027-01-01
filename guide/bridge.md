@@ -730,7 +730,7 @@ fills them only when the step runs.
 The queue holds at most 4 MiB of port names and messages. A `tell` past
 that gets the error `the port queue is full` and queues nothing. A `step`
 empties the queue, so the next `tell` works again. One request is at most
-1 MiB, so it takes several `tell` requests to fill the queue.
+128 MiB, so one `tell` can already be too long for the queue.
 
 `examples/bridge-echo` is the smallest game that uses a port. It Listens on
 `echo` in each `view`, reads the messages in `step` and Tells each one back
@@ -1094,13 +1094,14 @@ Five things differ from a native run:
 
 - The host listens on `127.0.0.1` only. A Driver or an Observer on another
   machine cannot connect.
-- The Driver sends the game a message only with `tell`, on a port that
-  the game Listens on. The game sends one back only as a `Tell` Command,
+- The Driver sends the game a message with `tell`, or with the `link` of a
+  `step`, on a port that the game Listens on. The game sends one back only as a `Tell` Command,
   which the Driver reads in the `step` reply.
 - `step` runs at least one step. To read the Scene without a step, send
   `scene`.
-- A request longer than 1 MiB gets the error
-  `the request is longer than 1 MiB`.
+- A request longer than 128 MiB gets the error
+  `the request is longer than 128 MiB`. Only the record of [a Link](#the-link)
+  comes near that.
 - A screenshot's size depends on the display's scale. Compare `logical`
   with the Launch window size, and the PNG with `physical`.
 - With `ROCCO_EXIT_AFTER_FRAMES`, a windowed Bridge run still stops after
@@ -1217,7 +1218,7 @@ Five things differ from a native run:
 | `the request is not JSON: <reason>` | The line is not JSON. |
 | `the request is not a JSON object` | The line is JSON, but not an object. |
 | `the request has no "op" string` | The object has no `op`, or it is not a string. |
-| `the request is longer than 1 MiB` | The line is too long. |
+| `the request is longer than 128 MiB` | The line is too long. |
 | `the run plays, so pause it before a step` | A `step` after `play`. |
 | `a Headless run has no Real clock` | A `play` in Headless. |
 | `a web run cannot play on the Real clock` | A `play` in a web run. |

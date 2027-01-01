@@ -84,7 +84,7 @@ test_json_lines_drops_an_overlong_line_and_reports_it_at_its_newline :: proc(t: 
 	f: Json_Lines
 	json_lines_init(&f, context.allocator)
 	defer json_lines_destroy(&f)
-	long := make([]u8, BRIDGE_MAX_LINE + 1)
+	long := make([]u8, BRIDGE_MAX_REQUEST + 1)
 	defer delete(long)
 	slice.fill(long, 'x')
 

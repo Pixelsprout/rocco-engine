@@ -277,7 +277,7 @@ bridge_transport_can_answer :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection)
 bridge_transport_can_keep :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection) -> bool {
 	waits_to_drive := c.waiting && t.driver != nil
 	waits_for_steps := c == t.driver && t.holding && c.ends_run
-	return !c.gone && (waits_to_drive || waits_for_steps) && len(c.lines.buf) - c.lines.start <= BRIDGE_MAX_LINE
+	return !c.gone && (waits_to_drive || waits_for_steps) && len(c.lines.buf) - c.lines.start <= BRIDGE_KEPT_MAX
 }
 
 @(private = "file")
@@ -290,7 +290,7 @@ bridge_transport_has_request :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection
 @(private = "file")
 bridge_transport_serve :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection, handle: Bridge_Handler, ctx: rawptr) -> (answered: int, next: Bridge_Next) {
 	taken := 0
-	for c.role == .Driver || (answered == 0 && taken < BRIDGE_MAX_LINE) {
+	for c.role == .Driver || (answered == 0 && taken < BRIDGE_KEPT_MAX) {
 		if !bridge_transport_can_answer(t, c) {
 			if !bridge_transport_can_keep(t, c) || !c.readable {
 				return
@@ -348,7 +348,7 @@ bridge_transport_answer :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection, lin
 		context.temp_allocator = arenas.allocator(&t.scratch)
 		defer arenas.free_all(&t.scratch)
 		if status == .Too_Long {
-			bridge_reply_error(&t.reply, "the request is longer than 1 MiB")
+			bridge_reply_error(&t.reply, BRIDGE_REQUEST_TOO_LONG)
 		} else {
 			next = handle(ctx, c, line, &t.reply)
 		}
