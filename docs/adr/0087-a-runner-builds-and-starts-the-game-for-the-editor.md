@@ -59,6 +59,10 @@ keyboard, mouse and gamepad. Three things are in the way:
 - The Runner is the Driver of a game that it started. It is an Observer of a game
   that another process drives, and the Editor then names that Driver and turns
   Pause and Step off. If nobody drives the game, the Runner becomes its Driver.
+- A game that the Runner started ends when the connection of the Runner closes.
+  The Runner asks for this with a flag in `hello`. On macOS and Linux, a Runner
+  that crashes or gets `kill -9` cannot stop its game itself (cqyq534p). For each
+  other Driver, the run stays when the Driver leaves.
 
 ## Considered options
 
