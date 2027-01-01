@@ -1,6 +1,8 @@
 # 0042: The Editor is a Rocco app that watches over the Bridge
 
-Status: accepted, 2026-11-20. Grilled for Milestone 47.
+Status: accepted, 2026-11-20. Grilled for Milestone 47. Amended by
+[ADR 0087](0087-a-runner-builds-and-starts-the-game-for-the-editor.md): a Runner
+starts the game, and a Link reaches the Runner and not the game's Bridge.
 
 ## Context
 

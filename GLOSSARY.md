@@ -864,6 +864,11 @@ A run mode in which each Frame runs exactly one Fixed step and one render,
 whatever the wall-clock time.
 _Avoid_: fixed mode, deterministic mode, frame lock
 
+**Real clock**:
+The run mode in which the Fixed steps follow the wall-clock time. It is the mode
+of a game that a person starts.
+_Avoid_: play mode (Play is a Command), free run, real time
+
 **Headless**:
 A run with no window and no GPU, always in Lockstep.
 _Avoid_: offscreen, no-render, server mode
@@ -918,8 +923,7 @@ build page.
 _Avoid_: proxy, server, bridge server
 
 **Port**:
-A named channel between the game and a Driver, an extension or another run's
-Bridge. Not the socket port in `ROCCO_BRIDGE`.
+A named channel between the game and a Driver, an extension or the Runner. Not the socket port in `ROCCO_BRIDGE`.
 _Avoid_: channel, topic, event, subscription
 
 **Tell**:
@@ -931,7 +935,7 @@ The Query that asks for the messages sent to a Port since the last step.
 _Avoid_: subscription, subscribe, topic
 
 **Link**:
-A Port whose far end is another run's Bridge.
+A Port whose far end is the Runner. See ADR 0087.
 _Avoid_: connection, socket, client
 
 ## The Editor
@@ -994,6 +998,11 @@ _Avoid_: workspace, repo, game folder
 The screen of the Editor before it has a Project. It shows the recent Projects
 and opens one of them.
 _Avoid_: home, start page, welcome screen, hub
+
+**Runner**:
+The program beside the Editor that builds, starts and stops the Project's game
+and keeps its log. See ADR 0087.
+_Avoid_: host (the engine), server, daemon, launcher (a screen of the Editor)
 
 **Shell**:
 The app that composes the Editor's parts and lays out its Panes.
