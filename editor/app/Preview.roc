@@ -1,6 +1,8 @@
 import Nodes
+import Shapes
 import Unsaved
 import editor.Editor
+import editor.Fields
 import linalg.Quat
 import linalg.Vec3
 import mesh.Mesh
@@ -28,8 +30,8 @@ Preview := [].{
 	##   host still expands every other leaf.
 	## - `added`: what the new nodes show, and the moved ones at their new Paths. The
 	##   host's Prefab has no place for them, so they are nodes of the Scene.
-	## - `missing`: the assets that the new nodes need and `manifest` does not have.
-	##   What needs them does not show yet.
+	## - `missing`: the assets that the new nodes and the Speakers with another sound
+	##   need and `manifest` does not have. What needs them does not show yet.
 	Shown : { changes : List(Change), added : List(Node), missing : List(Str) }
 
 	## `file` has the nodes that the host has now. After a save the host is a step or
@@ -55,6 +57,12 @@ Preview := [].{
 				_ => { from: Err(NotFound), to: Err(NotFound) }
 			},
 		).drop_if(|{ from, to }| from == to)
+		retuned = unsaved.keep_oks(
+			|change| match change {
+				Fields({ id, fields, .. }) if fields.any(|field| Fields.is_same(field, Sound(""))) => path_in(prefab.nodes, id)
+				_ => Err(NotFound)
+			},
+		)
 		new = ways.keep_oks(|{ to, .. }| to)
 		gone = ways.keep_oks(|{ from, .. }| from)
 		holds = |paths, path| paths.any(|each| path.starts_with(each))
@@ -82,7 +90,7 @@ Preview := [].{
 		{
 			changes: gone.map(|path| Hide(path)).concat(seen.drop_if(|each| each.is_new).map(|{ path, node, .. }| Replace(path, node))),
 			added: seen.keep_if(|each| each.is_new).map(|{ node, .. }| node),
-			missing: if (new.is_empty()) [] else prefab.nodes.keep_if(|node| holds(new, node.path) and is_missing(node)).keep_oks(|node| asset_of(node.kind)),
+			missing: if (new.is_empty() and retuned.is_empty()) [] else prefab.nodes.keep_if(|node| (holds(new, node.path) or retuned.contains(node.path)) and is_missing(node)).keep_oks(|node| asset_of(node.kind)),
 		}
 	}
 
@@ -121,9 +129,7 @@ leaf = |manifest, { node, pos, rot, scale, .. }| match node.kind {
 	Light(Ambient(color)) => Ok(Light(Ambient(color)))
 	Light(Directional({ dir, color, shadow })) => Ok(Light(Directional({ dir: Quat.rotate(dir, rot), color, shadow })))
 	Light(Point({ color, range, .. })) => Ok(Light(Point({ pos, color, range })))
-	Collider(Box(half)) => Ok(Collider(Collider.box(0, pos, rot, Vec3.mul(half, scale))))
-	Collider(Sphere(radius)) => Ok(Collider({ id: 0, pos, rot, shape: Sphere(radius * scale.x.max(scale.y).max(scale.z)) }))
-	Collider(Capsule({ radius, half_height })) => Ok(Collider(Collider.capsule(0, pos, rot, radius * scale.x.max(scale.z), half_height * scale.y)))
+	Collider(shape) => Ok(Collider(Shapes.collider(shape, { pos, rot, scale })))
 	Speaker({ sound, gain, pitch, range, repeat }) => Ok(Speaker({ ..Speaker.default, sound: Mesh.resolve(manifest, sound), gain, pitch, at: At({ pos, range }), repeat }))
 	Group | Prefab(_) | Marker => Err(NoLeaf)
 }

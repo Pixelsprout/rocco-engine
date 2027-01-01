@@ -32,6 +32,7 @@ Save_Value_Command :: Roc_Init_Commands_SaveValue
 Save_Prefab_Command :: Roc_Init_Commands_SavePrefab
 Save_Prefab_Edit :: Roc_Init_Commands_SavePrefab_Edits
 Save_Prefab_Fields :: Roc_Init_Commands_SavePrefab_Edits_SetFields
+Save_Prefab_Field :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields
 Save_Prefab_Vec3 :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos
 Save_Prefab_Add :: Roc_Init_Commands_SavePrefab_Edits_AddNode
 Save_Prefab_Node :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node

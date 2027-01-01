@@ -3,6 +3,7 @@ package engine
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
+import "core:reflect"
 import "core:slice"
 import "core:strings"
 
@@ -27,6 +28,10 @@ Text_Edit :: struct {
 Edit_Node :: struct {
 	using file: Prefab_File_Node,
 	set:        Prefab_Placement,
+	// The kind and the properties with the edits in them. file keeps the ones
+	// that the text has.
+	new_kind:   Prefab_File_Kind,
+	new_properties: []Prefab_Property,
 	up:         ^Edit_Node,
 	children:   [dynamic]^Edit_Node,
 	// nil for an added node.
@@ -41,7 +46,8 @@ Edit_Node :: struct {
 // not there has none. after is the end of the last member that a new field
 // follows, and gap is the white space in front of that member's key.
 // group_end and group_gap are the same for the group member. list is the span
-// inside the brackets of the child list, and items has each child.
+// inside the brackets of the child list, and items has each child. kind and
+// properties are the spans of those two values.
 @(private = "file")
 Node_Text :: struct {
 	start, end: int,
@@ -53,6 +59,8 @@ Node_Text :: struct {
 	gap:        string,
 	group_end:  int,
 	group_gap:  string,
+	kind:       [2]int,
+	properties: [2]int,
 	has_list:   bool,
 	list:       [2]int,
 	items:      [dynamic][2]int,
@@ -106,6 +114,15 @@ Prefab_Text :: struct {
 	style: Prefab_Style,
 }
 
+// One member of a JSON object, or one item of a list, which has no key. gap is
+// the white space in front of it.
+@(private = "file")
+Json_Member :: struct {
+	key:   string,
+	gap:   string,
+	value: [2]int,
+}
+
 // Writes a JSON value in the style of the file.
 @(private = "file")
 Json_Layout :: struct {
@@ -121,7 +138,7 @@ Json_Level :: struct {
 }
 
 // The Prefab file with the edits done in list order. Each edit changes only its
-// own text: a name or a number that reads back as another value, a field that
+// own text: a name or a value that reads back as another one, a field that
 // is not the default, or a whole node with the comma beside it. A moved node
 // keeps its text but for the indent. The last value of each field wins. A kind
 // that can have no scale in the file gets none. The result lives in the temp
@@ -161,9 +178,21 @@ prefab_text_set :: proc(t: ^Prefab_Text, p: Prefab_Placement) -> Prefab_Save_Err
 	if !prefab_save_finite(p.pos) || !prefab_save_finite(p.rot) || !prefab_save_finite(p.scale) {
 		return Prefab_Save_Not_Finite(p.id)
 	}
+	for field in p.fields {
+		if !prefab_field_finite(field) { return Prefab_Save_Not_Finite(p.id) }
+	}
+	for property in p.properties {
+		if !prefab_property_finite(property) { return Prefab_Save_Not_Finite(p.id) }
+	}
 	node, found := t.ids[p.id]
 	if !found {
 		return Prefab_Save_Unknown_Node(p.id)
+	}
+	for field in p.fields {
+		prefab_kind_set(&node.new_kind, field)
+	}
+	for property in p.properties {
+		prefab_properties_set(node.new_properties, property)
 	}
 	if node.text == nil {
 		node.name = p.name.? or_else node.name
@@ -180,6 +209,79 @@ prefab_text_set :: proc(t: ^Prefab_Text, p: Prefab_Placement) -> Prefab_Save_Err
 }
 
 @(private = "file")
+prefab_node_hold :: proc(node: ^Edit_Node, file: Prefab_File_Node) {
+	node.file = file
+	node.new_kind = file.kind
+	node.new_properties = slice.clone(file.properties)
+}
+
+@(private = "file")
+prefab_kind_set :: proc(kind: ^Prefab_File_Kind, field: Prefab_Field) {
+	#partial switch &k in kind {
+	case Prefab_File_Draw:
+		prefab_look_set(&k.tint, &k.casts_shadow, field)
+	case Prefab_File_Scatter:
+		prefab_look_set(&k.tint, &k.casts_shadow, field)
+	case Prefab_File_Light:
+		color, is_color := field.(Prefab_Color)
+		switch &light in k {
+		case Prefab_File_Ambient:
+			if is_color { light.color = ([3]f32)(color) }
+		case Prefab_File_Directional:
+			if is_color { light.color = ([3]f32)(color) }
+		case Prefab_File_Point:
+			if is_color { light.color = ([3]f32)(color) }
+			if range, is_range := field.(Prefab_Range); is_range { light.range = f32(range) }
+		}
+	case Prefab_File_Collider:
+		switch &shape in k {
+		case Prefab_File_Box:
+			if half, is_half := field.(Prefab_Half_Size); is_half { shape.half = ([3]f32)(half) }
+		case Prefab_File_Sphere:
+			if radius, is_radius := field.(Prefab_Radius); is_radius { shape.radius = f32(radius) }
+		case Prefab_File_Capsule:
+			#partial switch v in field {
+			case Prefab_Radius:
+				shape.radius = f32(v)
+			case Prefab_Half_Height:
+				shape.half_height = f32(v)
+			}
+		}
+	case Prefab_File_Speaker:
+		#partial switch v in field {
+		case Prefab_Sound:
+			k.sound = string(v)
+		case Prefab_Gain:
+			k.gain = f32(v)
+		case Prefab_Range:
+			k.range = f32(v)
+		}
+	}
+}
+
+@(private = "file")
+prefab_look_set :: proc(tint: ^[3]f32, casts_shadow: ^bool, field: Prefab_Field) {
+	#partial switch v in field {
+	case Prefab_Tint:
+		tint^ = ([3]f32)(v)
+	case Prefab_Casts_Shadow:
+		casts_shadow^ = bool(v)
+	}
+}
+
+// A game reads the first property with a name, so that one gets the value.
+@(private = "file")
+prefab_properties_set :: proc(properties: []Prefab_Property, new: Prefab_Property) {
+	for &property in properties {
+		if property.name != new.name { continue }
+		if reflect.union_variant_typeid(property.value) == reflect.union_variant_typeid(new.value) {
+			property.value = new.value
+		}
+		return
+	}
+}
+
+@(private = "file")
 prefab_text_add :: proc(t: ^Prefab_Text, add: Prefab_Add) -> Prefab_Save_Error {
 	id := add.node.id
 	if !prefab_node_finite(add.node) {
@@ -190,7 +292,7 @@ prefab_text_add :: proc(t: ^Prefab_Text, add: Prefab_Add) -> Prefab_Save_Error {
 	}
 	parent := prefab_text_parent(t, id, add.to) or_return
 	node := new(Edit_Node)
-	node.file = add.node
+	prefab_node_hold(node, add.node)
 	t.ids[id] = node
 	prefab_text_put(node, parent, add.to.place)
 	return nil
@@ -273,20 +375,50 @@ prefab_finite :: proc(numbers: []f32) -> bool {
 }
 
 @(private = "file")
+prefab_property_finite :: proc(property: Prefab_Property) -> bool {
+	value := property.value
+	#partial switch &v in value {
+	case f32:
+		return prefab_finite({v})
+	case [3]f32:
+		return prefab_finite(v[:])
+	case [4]f32:
+		return prefab_finite(v[:])
+	}
+	return true
+}
+
+@(private = "file")
+prefab_field_finite :: proc(field: Prefab_Field) -> bool {
+	field := field
+	switch &v in field {
+	case Prefab_Tint:
+		return prefab_finite(v[:])
+	case Prefab_Color:
+		return prefab_finite(v[:])
+	case Prefab_Half_Size:
+		return prefab_finite(v[:])
+	case Prefab_Range:
+		return prefab_finite({f32(v)})
+	case Prefab_Radius:
+		return prefab_finite({f32(v)})
+	case Prefab_Half_Height:
+		return prefab_finite({f32(v)})
+	case Prefab_Gain:
+		return prefab_finite({f32(v)})
+	case Prefab_Casts_Shadow, Prefab_Sound:
+	}
+	return true
+}
+
+@(private = "file")
 prefab_node_finite :: proc(node: Prefab_File_Node) -> bool {
 	node := node
 	if !prefab_finite(node.pos[:]) || !prefab_finite(node.rot[:]) || !prefab_finite(node.scale[:]) {
 		return false
 	}
-	for &property in node.properties {
-		#partial switch &v in property.value {
-		case f32:
-			prefab_finite({v}) or_return
-		case [3]f32:
-			prefab_finite(v[:]) or_return
-		case [4]f32:
-			prefab_finite(v[:]) or_return
-		}
+	for property in node.properties {
+		prefab_property_finite(property) or_return
 	}
 	#partial switch &kind in node.kind {
 	case Prefab_File_Scatter:
@@ -392,6 +524,8 @@ prefab_write_kept :: proc(t: ^Prefab_Text, b: ^strings.Builder, node: ^Edit_Node
 	if prefab_kind_has_scale(node.kind) {
 		prefab_save_field(&t.style, &edits, at, 2, node.scale, node.set.scale)
 	}
+	prefab_save_kind(t, &edits, node)
+	prefab_save_properties(t, &edits, node)
 	if at.has_list {
 		append(&edits, Text_Edit{start = at.list[0], end = at.list[1], list = node})
 	} else if len(node.children) > 0 {
@@ -437,6 +571,153 @@ prefab_save_field :: proc(style: ^Prefab_Style, edits: ^[dynamic]Text_Edit, at: 
 }
 
 @(private = "file")
+prefab_save_kind :: proc(t: ^Prefab_Text, edits: ^[dynamic]Text_Edit, node: ^Edit_Node) {
+	at := node.text.kind
+	#partial switch old in node.kind {
+	case Prefab_File_Draw:
+		new := node.new_kind.(Prefab_File_Draw)
+		prefab_save_member(t, edits, at, "tint", old.tint, new.tint)
+		prefab_save_member(t, edits, at, "casts_shadow", old.casts_shadow, new.casts_shadow)
+	case Prefab_File_Scatter:
+		new := node.new_kind.(Prefab_File_Scatter)
+		prefab_save_member(t, edits, at, "tint", old.tint, new.tint)
+		prefab_save_member(t, edits, at, "casts_shadow", old.casts_shadow, new.casts_shadow)
+	case Prefab_File_Light:
+		switch light in old {
+		case Prefab_File_Ambient:
+			new := node.new_kind.(Prefab_File_Light).(Prefab_File_Ambient)
+			prefab_save_member(t, edits, at, "ambient", light.color, new.color)
+		case Prefab_File_Directional:
+			new := node.new_kind.(Prefab_File_Light).(Prefab_File_Directional)
+			prefab_save_member(t, edits, prefab_text_only_value(t.text, at), "color", light.color, new.color)
+		case Prefab_File_Point:
+			new := node.new_kind.(Prefab_File_Light).(Prefab_File_Point)
+			point := prefab_text_only_value(t.text, at)
+			prefab_save_member(t, edits, point, "color", light.color, new.color)
+			prefab_save_member(t, edits, point, "range", light.range, new.range)
+		}
+	case Prefab_File_Collider:
+		switch shape in old {
+		case Prefab_File_Box:
+			new := node.new_kind.(Prefab_File_Collider).(Prefab_File_Box)
+			prefab_save_member(t, edits, at, "box", shape.half, new.half)
+		case Prefab_File_Sphere:
+			new := node.new_kind.(Prefab_File_Collider).(Prefab_File_Sphere)
+			prefab_save_member(t, edits, at, "sphere", shape.radius, new.radius)
+		case Prefab_File_Capsule:
+			new := node.new_kind.(Prefab_File_Collider).(Prefab_File_Capsule)
+			capsule := prefab_text_only_value(t.text, at)
+			prefab_save_member(t, edits, capsule, "radius", shape.radius, new.radius)
+			prefab_save_member(t, edits, capsule, "half_height", shape.half_height, new.half_height)
+		}
+	case Prefab_File_Speaker:
+		new := node.new_kind.(Prefab_File_Speaker)
+		prefab_save_member(t, edits, at, "sound", old.sound, new.sound)
+		prefab_save_member(t, edits, at, "gain", old.gain, new.gain)
+		prefab_save_member(t, edits, at, "range", old.range, new.range)
+	}
+}
+
+@(private = "file")
+prefab_save_properties :: proc(t: ^Prefab_Text, edits: ^[dynamic]Text_Edit, node: ^Edit_Node) {
+	if slice.equal(node.properties, node.new_properties) {
+		return
+	}
+	for item, i in prefab_scan_members(t.text, node.text.properties) {
+		// A property has two members: its name and its value.
+		for member in prefab_scan_members(t.text, item.value) {
+			if member.key != "name" {
+				prefab_save_value(t, edits, member.value, node.properties[i].value, node.new_properties[i].value)
+			}
+		}
+	}
+}
+
+// A Light and a Collider hold one member, which says what they are.
+@(private = "file")
+prefab_text_only_value :: proc(text: string, object: [2]int) -> [2]int {
+	return prefab_scan_members(text, object)[0].value
+}
+
+// Gives the member of object another value. Each object here has a member that
+// the parser asks for, so a new one always has one to follow.
+@(private = "file")
+prefab_save_member :: proc(t: ^Prefab_Text, edits: ^[dynamic]Text_Edit, object: [2]int, key: string, old, new: Prefab_Property_Value) {
+	if old == new {
+		return
+	}
+	members := prefab_scan_members(t.text, object)
+	for member in members {
+		if member.key == key {
+			prefab_save_value(t, edits, member.value, old, new)
+			return
+		}
+	}
+	last := members[len(members) - 1]
+	gap := last.gap
+	if len(members) == 1 && !strings.contains(gap, "\n") {
+		gap = " " if strings.has_suffix(t.style.colon, " ") else ""
+	}
+	text := fmt.tprintf(",%s\"%s\"%s%s", gap, key, t.style.colon, prefab_save_new_value(t, new))
+	append(edits, Text_Edit{start = last.value[1], end = last.value[1], new = text})
+}
+
+// old and new have one type. Of a list, only the numbers that differ change.
+@(private = "file")
+prefab_save_value :: proc(t: ^Prefab_Text, edits: ^[dynamic]Text_Edit, span: [2]int, old, new: Prefab_Property_Value) {
+	if old == new {
+		return
+	}
+	old, new := old, new
+	olds, news: []f32
+	#partial switch &v in new {
+	case [3]f32:
+		olds, news = (&old.([3]f32))[:], v[:]
+	case [4]f32:
+		olds, news = (&old.([4]f32))[:], v[:]
+	case:
+		append(edits, Text_Edit{start = span[0], end = span[1], new = prefab_save_new_value(t, new)})
+		return
+	}
+	for item, i in prefab_scan_members(t.text, span) {
+		if olds[i] != news[i] {
+			append(edits, Text_Edit{start = item.value[0], end = item.value[1], new = prefab_save_number(news[i])})
+		}
+	}
+}
+
+@(private = "file")
+prefab_save_new_value :: proc(t: ^Prefab_Text, value: Prefab_Property_Value) -> string {
+	b := strings.builder_make()
+	numbers :: proc(b: ^strings.Builder, comma: string, values: []f32) {
+		strings.write_byte(b, '[')
+		for v, i in values {
+			if i > 0 { strings.write_string(b, comma) }
+			json_write_f32(b, v)
+		}
+		strings.write_byte(b, ']')
+	}
+	value := value
+	switch &v in value {
+	case bool:
+		strings.write_string(&b, "true" if v else "false")
+	case i64:
+		strings.write_i64(&b, v)
+	case f32:
+		json_write_f32(&b, v)
+	case string:
+		json_write_string(&b, v)
+	case Prefab_Asset_Name:
+		json_write_string(&b, string(v))
+	case [3]f32:
+		numbers(&b, t.style.comma, v[:])
+	case [4]f32:
+		numbers(&b, t.style.comma, v[:])
+	}
+	return strings.to_string(b)
+}
+
+@(private = "file")
 prefab_save_number :: proc(v: f32) -> string {
 	b := strings.builder_make()
 	json_write_f32(&b, v)
@@ -462,10 +743,10 @@ prefab_write_added :: proc(t: ^Prefab_Text, b: ^strings.Builder, node: ^Edit_Nod
 		}
 		layout_close(&w, ']')
 	}
-	if len(node.properties) > 0 {
+	if len(node.new_properties) > 0 {
 		layout_key(&w, "properties")
 		layout_open(&w, '[', t.style.values, t.style.unit)
-		for property in node.properties {
+		for property in node.new_properties {
 			layout_item(&w)
 			layout_property(&w, property)
 		}
@@ -474,7 +755,7 @@ prefab_write_added :: proc(t: ^Prefab_Text, b: ^strings.Builder, node: ^Edit_Nod
 	if node.pos != 0 { layout_numbers(&w, "pos", node.pos) }
 	if node.rot != {0, 0, 0, 1} { layout_numbers(&w, "rot", node.rot) }
 	if node.scale != 1 && prefab_kind_has_scale(node.kind) { layout_numbers(&w, "scale", node.scale) }
-	layout_kind(&w, node.kind)
+	layout_kind(&w, node.new_kind)
 	if len(node.children) > 0 {
 		layout_key(&w, "children")
 		strings.write_byte(b, '[')
@@ -667,7 +948,7 @@ prefab_text_read :: proc(text: string, asset: Prefab_Asset) -> Prefab_Text {
 	prefab_scan_root(&s)
 	t := Prefab_Text{text = text, root = s.root, style = prefab_style(&s)}
 	for node, i in s.nodes {
-		node.file = asset.nodes[i]
+		prefab_node_hold(node, asset.nodes[i])
 		t.ids[node.id] = node
 	}
 	return t
@@ -820,6 +1101,11 @@ prefab_scan_node :: proc(s: ^Node_Scan, parent: ^Edit_Node) {
 		if key == "group" {
 			at.group_end, at.group_gap = end, gap
 		}
+		if key == "properties" {
+			at.properties = {start, end}
+		} else if slice.contains(PREFAB_KIND_KEYS[:], key) {
+			at.kind = {start, end}
+		}
 		if s.first_value == "" && end - start > 2 && (s.text[start] == '{' || s.text[start] == '[') && strings.trim_space(s.text[start + 1:end - 1]) != "" {
 			s.first_value = s.text[start:end]
 		}
@@ -839,6 +1125,31 @@ prefab_scan_key :: proc(s: ^Node_Scan) -> string {
 	prefab_scan_next(s)
 	prefab_scan_next(s)
 	return key
+}
+
+// The members of the object, or the items of the list, in text[span[0]:span[1]].
+@(private = "file")
+prefab_scan_members :: proc(text: string, span: [2]int) -> []Json_Member {
+	inside := text[span[0]:span[1]]
+	s := Node_Scan{text = inside, tokens = json.make_tokenizer(inside, .JSON)}
+	prefab_scan_next(&s)
+	is_object := s.token.kind == .Open_Brace
+	previous_end := 1
+	prefab_scan_next(&s)
+	members := make([dynamic]Json_Member)
+	for s.token.kind != .Close_Brace && s.token.kind != .Close_Bracket {
+		member := Json_Member{gap = inside[previous_end:s.token.pos.offset]}
+		if is_object { member.key = prefab_scan_key(&s) }
+		start := s.token.pos.offset
+		end := prefab_scan_value(&s)
+		member.value = {span[0] + start, span[0] + end}
+		append(&members, member)
+		if s.token.kind == .Comma {
+			previous_end = s.token.pos.offset + 1
+			prefab_scan_next(&s)
+		}
+	}
+	return members[:]
 }
 
 // The end of the value in the text. numbers gets the span of each number.

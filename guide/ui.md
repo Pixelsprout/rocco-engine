@@ -585,6 +585,8 @@ in as it is.
 While the text is not a finite number, the field has the error colour and
 nothing applies. Enter and Tab then keep the edit open, and a press elsewhere
 drops it. A field with the limit `AboveZero` refuses zero and less too.
+`NotNegative` takes zero, such as for the colour of a Light, and `ZeroToOne` also
+refuses what is above 1, such as for a tint.
 
 The box shows a number to a thousandth. If the person changes nothing, `update`
 gives no new number, so the digits that do not show are safe.

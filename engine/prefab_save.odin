@@ -4,15 +4,42 @@ import "core:fmt"
 import "core:slice"
 import "system"
 
-// The new name and placement of the node whose local id is id. The file
-// keeps its own value of a nil field.
+// The new values of the node whose local id is id. The file keeps its own
+// value of a nil field, and of each field of the kind and each property that
+// is not in the lists. What the node does not have changes nothing: a field of
+// another kind, and a property with another name or another type.
 Prefab_Placement :: struct {
-	id:    u64,
-	name:  Maybe(string),
-	pos:   Maybe([3]f32),
-	rot:   Maybe([4]f32),
-	scale: Maybe([3]f32),
+	id:         u64,
+	name:       Maybe(string),
+	pos:        Maybe([3]f32),
+	rot:        Maybe([4]f32),
+	scale:      Maybe([3]f32),
+	fields:     []Prefab_Field,
+	properties: []Prefab_Property,
 }
+
+// One field of a kind. Two kinds can share one, such as the range of a Point
+// Light and of a Speaker.
+Prefab_Field :: union {
+	Prefab_Tint,
+	Prefab_Casts_Shadow,
+	Prefab_Color,
+	Prefab_Range,
+	Prefab_Half_Size,
+	Prefab_Radius,
+	Prefab_Half_Height,
+	Prefab_Sound,
+	Prefab_Gain,
+}
+Prefab_Tint :: distinct [3]f32
+Prefab_Casts_Shadow :: distinct bool
+Prefab_Color :: distinct [3]f32
+Prefab_Range :: distinct f32
+Prefab_Half_Size :: distinct [3]f32
+Prefab_Radius :: distinct f32
+Prefab_Half_Height :: distinct f32
+Prefab_Sound :: distinct string
+Prefab_Gain :: distinct f32
 
 // Where an added or a moved node goes. No parent is the top level.
 Prefab_Spot :: struct {

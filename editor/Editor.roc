@@ -17,13 +17,14 @@ Editor := [].{
 		path : Path,
 		name : Str,
 		tags : List(Str),
-		properties : List({ name : Str, value : Property }),
+		properties : List(NamedProperty),
 		pos : Vec3.Vec3,
 		rot : Quat.Quat,
 		scale : Vec3.Vec3,
 		kind : Kind,
 	}
 	Property : [Bool(Bool), I64(I64), F32(F32), Str(Str), Vec3(Vec3.Vec3), Rgba(Rgba), Asset(Str)]
+	NamedProperty : { name : Str, value : Property }
 	Kind : [
 		Scatter({ scatter : Str, tint : Rgb, glow : Rgb, casts_shadow : Bool }),
 		Group,
@@ -35,6 +36,10 @@ Editor := [].{
 		Marker,
 	]
 	Rgb : { r : F32, g : F32, b : F32 }
+
+	## One field of a kind with a value, as `Vocabulary.PrefabField`. The module
+	## `Fields` says which kind has which.
+	Field : [CastsShadow(Bool), Color(Rgb), Gain(F32), HalfHeight(F32), HalfSize(Vec3.Vec3), Radius(F32), Range(F32), Sound(Str), Tint(Rgb)]
 	Rgba : { r : F32, g : F32, b : F32, a : F32 }
 
 	## Every node of the open Prefab, depth-first and in authored order, so a
@@ -129,6 +134,9 @@ Editor := [].{
 	## - `SetName`, `SetPosition`, `SetRotation`: one value of a node of any kind.
 	## - `SetScale`: only for a kind that `has_scale`. The others have no scale, so
 	##   it changes nothing there.
+	## - `SetField`: one field of the kind. It changes nothing in a kind without it.
+	## - `SetProperty`: the value of a game property. It changes nothing if the node
+	##   has no property with this name and this type.
 	## - `SetTheme`: the whole UI theme, so every Mod draws with it from the next
 	##   view on.
 	## - `AddNodes`: a Branch with new ids. It changes nothing if a node has the
@@ -141,7 +149,7 @@ Editor := [].{
 	##   another Prefab of the Project, which takes a Load.
 	## - `PlaceAsset`: changes nothing in the Shell. It asks the app to add a mesh
 	##   or a Prefab in the middle of the view, which can take a Load too.
-	Command : [Select(Selection), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetTheme(Theme), AddNodes(Branch), DeleteNode(Path), MoveNode(Move), OpenPrefab(Str), PlaceAsset(Str)]
+	Command : [Select(Selection), SetName(Path, Str), SetPosition(Path, Vec3.Vec3), SetRotation(Path, Quat.Quat), SetScale(Path, Vec3.Vec3), SetField(Path, Field), SetProperty(Path, NamedProperty), SetTheme(Theme), AddNodes(Branch), DeleteNode(Path), MoveNode(Move), OpenPrefab(Str), PlaceAsset(Str)]
 	Output(model, extra) : {
 		model : model,
 		commands : List(Command),

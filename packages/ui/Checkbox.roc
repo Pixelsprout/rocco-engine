@@ -25,6 +25,10 @@ Checkbox :: { id : U64, mark : [Checked, Unchecked] }.{
 	is_checked : Checkbox -> Bool
 	is_checked = |checkbox| checkbox.mark == Checked
 
+	## The height of a `view` with a label of one line.
+	height : Ui.Theme -> F32
+	height = |theme| theme.pad.button.top + theme.pad.button.bottom + theme.fonts.text.body.max(box_size)
+
 	## A box of 18 pixels and `label` beside it. The checked box has
 	## `theme.accent` with a mark in `theme.on_accent`. The row is as wide as
 	## its label, and shows the pointer and the focus as a `Flat` button does.
@@ -33,8 +37,8 @@ Checkbox :: { id : U64, mark : [Checked, Unchecked] }.{
 		config = buttons.panel({ id: checkbox.id, width: Ui.default_panel.width, theme: Button.themed(theme, Flat), focus })
 		square = {
 			..Ui.default_panel,
-			width: Fixed(18.0),
-			height: Fixed(18.0),
+			width: Fixed(box_size),
+			height: Fixed(box_size),
 			radius: 4.0,
 			child_align: { x: Center, y: Center },
 		}
@@ -48,6 +52,9 @@ Checkbox :: { id : U64, mark : [Checked, Unchecked] }.{
 	## Two Checkboxes are equal when their ids and their marks are equal.
 	is_eq : _
 }
+
+box_size : F32
+box_size = 18.0
 
 snap = Checkbox.new({ id: 7, mark: Unchecked })
 

@@ -10,7 +10,7 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 	## `Degrees` is a rotation as the person types it: degrees about y, then
 	## about the turned x, then about the turned z. A `Name` loses the spaces at
 	## its ends, and a blank one changes nothing.
-	Edit : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Degrees(Vec3.Vec3), Scale(Vec3.Vec3)]
+	Edit : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Degrees(Vec3.Vec3), Scale(Vec3.Vec3), Field(Editor.Field), Property(Editor.NamedProperty)]
 	Input : List(Edit)
 	Step : Editor.Output(Properties, { observed : Editor.Selection })
 
@@ -32,6 +32,8 @@ Properties :: { turned : [NotTurned, Turned({ path : Editor.Path, rot : Quat.Qua
 					Rotation(rot) => [SetRotation(path, rot)]
 					Degrees(degrees) => [SetRotation(path, Degrees.to_quat(degrees))]
 					Scale(scale) => [SetScale(path, scale)]
+					Field(field) => [SetField(path, field)]
+					Property(property) => [SetProperty(path, property)]
 				},
 			)
 			_ => []

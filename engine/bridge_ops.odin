@@ -34,7 +34,8 @@ import "system"
 // 25: the stats reply gained imports.
 // 26: hello takes a name and a role, and its reply gained name, role, driver,
 // pid and capabilities. Observers, and the hear op.
-BRIDGE_PROTOCOL :: 26
+// 27: the SetFields of SavePrefab gained fields and properties.
+BRIDGE_PROTOCOL :: 27
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.

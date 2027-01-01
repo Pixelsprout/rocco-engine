@@ -344,6 +344,35 @@ json_write_save_fields :: proc(b: ^strings.Builder, fields: ^Save_Prefab_Fields)
 	}
 	json_key(b, "scale")
 	json_write_save_vec3(b, fields.scale)
+	json_key(b, "fields")
+	json_write_list(b, fields.fields, json_write_save_field)
+	json_key(b, "properties")
+	json_write_list(b, fields.properties, json_write_prefab_property)
+	strings.write_byte(b, '}')
+}
+
+json_write_save_field :: proc(b: ^strings.Builder, field: ^Save_Prefab_Field) {
+	json_key(b, fmt.tprint(field.tag), first = true)
+	switch field.tag {
+	case .CastsShadow:
+		strings.write_string(b, "true" if field.payload.casts_shadow else "false")
+	case .Color:
+		json_write_rgb(b, field.payload.color)
+	case .Gain:
+		json_write_f32(b, field.payload.gain)
+	case .HalfHeight:
+		json_write_f32(b, field.payload.half_height)
+	case .HalfSize:
+		json_write_vec3(b, field.payload.half_size)
+	case .Radius:
+		json_write_f32(b, field.payload.radius)
+	case .Range:
+		json_write_f32(b, field.payload.range)
+	case .Sound:
+		json_write_roc_str(b, &field.payload.sound)
+	case .Tint:
+		json_write_rgb(b, field.payload.tint)
+	}
 	strings.write_byte(b, '}')
 }
 

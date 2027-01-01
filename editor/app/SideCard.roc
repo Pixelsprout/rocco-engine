@@ -49,6 +49,10 @@ SideCard := [].{
 		)
 	}
 
+	## The height of a field with a number or a text.
+	field_height : Ui.Theme -> F32
+	field_height = |ui| ui.pad.field.top + ui.pad.field.bottom + ui.fonts.code.body
+
 	button_height : F32
 	button_height = 28.0
 

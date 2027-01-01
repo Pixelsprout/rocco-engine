@@ -1,6 +1,7 @@
 import Branch
 import Editor
 import Edits
+import Fields
 import linalg.Quat
 import linalg.Vec3
 
@@ -18,7 +19,7 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 	## Each Path is the one from just before or just after its own edit. An undo comes
 	## to an edit only when the later ones are back, so a move renames nothing here.
 	Old : [Field(OldField), Added(Editor.Path), Deleted(Editor.Branch), Moved(Editor.Move)]
-	OldField : { path : Editor.Path, value : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Scale(Vec3.Vec3)] }
+	OldField : { path : Editor.Path, value : [Name(Str), Position(Vec3.Vec3), Rotation(Quat.Quat), Scale(Vec3.Vec3), OfKind(Editor.Field), Property(Editor.NamedProperty)] }
 
 	## What one undo takes back, in the order in which it changed.
 	Edit : List(Old)
@@ -125,7 +126,7 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 			Field({ path, value }) if path == from.path => Field({
 				path: way.to,
 				value: match value {
-					Name(_) => value
+					Name(_) | OfKind(_) | Property(_) => value
 					Position(pos) => Position(out({ ..from, pos }).pos)
 					Rotation(rot) => Rotation(out({ ..from, rot }).rot)
 					Scale(scale) => Scale(out({ ..from, scale }).scale)
@@ -162,6 +163,7 @@ History :: { past : List(Edit), open : Edit, future : List(Edit) }.{
 				Position(_) => "Move"
 				Rotation(_) => "Rotate"
 				Scale(_) => "Scale"
+				OfKind(_) | Property(_) => "Edit"
 			}
 			Added(_) => if (way == Undo) "Add" else "Delete"
 			Deleted(_) => if (way == Undo) "Delete" else "Add"
@@ -226,6 +228,14 @@ has_place : History.Old, Editor.Prefab -> Bool
 has_place = |old, prefab| match old {
 	Deleted(branch) => Branch.add(prefab, branch).is_ok()
 	Moved(move) => Branch.move(prefab, move).is_ok()
+	Field({ path, value }) => match Editor.resolve(prefab, path) {
+		Ok({ node, .. }) => match value {
+			OfKind(field) => Fields.current(node.kind, field).is_ok()
+			Property(property) => Fields.property(node.properties, property).is_ok()
+			_ => True
+		}
+		Err(NotFound) => False
+	}
 	_ => Editor.resolve(prefab, path_of(old)).is_ok()
 }
 
@@ -258,6 +268,8 @@ is_same_field : History.Old, History.Old -> Bool
 is_same_field = |a, b| match (a, b) {
 	(Field(first), Field(second)) => first.path == second.path and match (first.value, second.value) {
 		(Name(_), Name(_)) | (Position(_), Position(_)) | (Rotation(_), Rotation(_)) | (Scale(_), Scale(_)) => True
+		(OfKind(one), OfKind(other)) => Fields.is_same(one, other)
+		(Property(one), Property(other)) => one.name == other.name
 		_ => False
 	}
 	_ => False
@@ -270,6 +282,8 @@ to_command = |old| match old {
 		Position(pos) => SetPosition(path, pos)
 		Rotation(rot) => SetRotation(path, rot)
 		Scale(scale) => SetScale(path, scale)
+		OfKind(field) => SetField(path, field)
+		Property(property) => SetProperty(path, property)
 	}
 	Added(path) => DeleteNode(path)
 	Deleted(branch) => AddNodes(branch)
@@ -278,7 +292,8 @@ to_command = |old| match old {
 
 # The value now in the field that a Command sets, the Branch that it adds or
 # deletes, or the way back of a move. The other Commands change no part of the Prefab, so they have no undo,
-# and neither has the scale of a kind without one.
+# and neither has the scale of a kind without one, nor a field or a property that
+# the node does not have.
 old_of : Editor.Command, Editor.Prefab -> Try(History.Old, [NoUndo, NotFound])
 old_of = |command, prefab| {
 	old = |path, read| Editor.resolve(prefab, path).map_ok(|{ node, .. }| Field({ path, value: read(node) }))
@@ -289,6 +304,14 @@ old_of = |command, prefab| {
 		SetScale(path, _) => match Editor.resolve(prefab, path) {
 			Ok({ node, .. }) if Editor.has_scale(node.kind) => Ok(Field({ path, value: Scale(node.scale) }))
 			_ => Err(NoUndo)
+		}
+		SetField(path, field) => {
+			{ node, .. } = Editor.resolve(prefab, path)?
+			Ok(Field({ path, value: OfKind(Fields.current(node.kind, field)?) }))
+		}
+		SetProperty(path, property) => {
+			{ node, .. } = Editor.resolve(prefab, path)?
+			Ok(Field({ path, value: Property(Fields.property(node.properties, property)?) }))
 		}
 		AddNodes(branch) => match branch.nodes {
 			[root, ..] if Branch.add(prefab, branch).is_ok() => Ok(Added(root.path))

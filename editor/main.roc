@@ -1,11 +1,12 @@
 package
-	[Assets, Branch, Editor, Edits, Filter, Properties, Shell, Tree]
+	[Assets, Branch, Editor, Edits, Fields, Filter, Properties, Shell, Tree]
 	{
 		linalg: "../packages/linalg/main.roc",
 		ui: "../packages/ui/main.roc",
 	}
 
 import Editor
+import Fields
 import Shell
 import linalg.Quat
 import linalg.Vec3
@@ -323,7 +324,11 @@ kinds = [
 	Group,
 	Draw({ mesh: "mesh/Barrel", tint: white, glow: white, casts_shadow: True }),
 	Light(Point({ pos: Vec3.zero, color: white, range: 6.0 })),
+	Light(Ambient(white)),
+	Light(Directional({ dir: Vec3.one, color: white, shadow: True })),
 	Collider(Box(Vec3.one)),
+	Collider(Sphere(2.0)),
+	Collider(Capsule({ radius: 0.5, half_height: 1.0 })),
 	Speaker({ sound: "sound/creak", gain: 1.0, pitch: 1.0, range: 8.0, repeat: Loop }),
 	Prefab("prefab/house_a"),
 	Marker,
@@ -351,6 +356,41 @@ Law : {
 	expected : Editor.Context,
 	missing : List(Editor.Command),
 }
+
+# Two other values for each field of a kind, and the kind with the second one.
+FieldLaw : { current : Editor.Field, first : Editor.Field, second : Editor.Field, expected : Editor.Kind }
+
+field_laws : Editor.Kind -> List(FieldLaw)
+field_laws = |kind| {
+	color = { r: 0.0, g: 2.5, b: -1.0 }
+	size = { x: 0.25, y: 3.0, z: 1000.5 }
+	shadow = |expected| { current: CastsShadow(True), first: CastsShadow(True), second: CastsShadow(False), expected }
+	tint = |expected| { current: Tint(white), first: Tint({ ..white, g: 0.5 }), second: Tint(color), expected }
+	light = |expected| { current: Color(white), first: Color({ ..white, g: 0.5 }), second: Color(color), expected }
+	match kind {
+		Draw(draw) => [tint(Draw({ ..draw, tint: color })), shadow(Draw({ ..draw, casts_shadow: False }))]
+		Scatter(scatter) => [tint(Scatter({ ..scatter, tint: color })), shadow(Scatter({ ..scatter, casts_shadow: False }))]
+		Light(Ambient(_)) => [light(Light(Ambient(color)))]
+		Light(Directional(sun)) => [light(Light(Directional({ ..sun, color })))]
+		Light(Point(lamp)) => [light(Light(Point({ ..lamp, color }))), { current: Range(6.0), first: Range(1.0), second: Range(0.123), expected: Light(Point({ ..lamp, range: 0.123 })) }]
+		Collider(Box(_)) => [{ current: HalfSize(Vec3.one), first: HalfSize(Vec3.zero), second: HalfSize(size), expected: Collider(Box(size)) }]
+		Collider(Sphere(_)) => [{ current: Radius(2.0), first: Radius(1.0), second: Radius(0.123), expected: Collider(Sphere(0.123)) }]
+		Collider(Capsule(capsule)) => [
+			{ current: Radius(0.5), first: Radius(1.0), second: Radius(0.123), expected: Collider(Capsule({ ..capsule, radius: 0.123 })) },
+			{ current: HalfHeight(1.0), first: HalfHeight(2.0), second: HalfHeight(0.123), expected: Collider(Capsule({ ..capsule, half_height: 0.123 })) },
+		]
+		Speaker(speaker) => [
+			{ current: Sound("sound/creak"), first: Sound("sound/a"), second: Sound("sound/wind"), expected: Speaker({ ..speaker, sound: "sound/wind" }) },
+			{ current: Gain(1.0), first: Gain(2.0), second: Gain(0.0), expected: Speaker({ ..speaker, gain: 0.0 }) },
+			{ current: Range(8.0), first: Range(1.0), second: Range(0.123), expected: Speaker({ ..speaker, range: 0.123 }) },
+		]
+		Group | Prefab(_) | Marker => []
+	}
+}
+
+# A field that each kind but one or two lacks.
+every_field : List(Editor.Field)
+every_field = [Tint(white), CastsShadow(False), Color(white), Range(9.0), HalfSize(Vec3.zero), Radius(9.0), HalfHeight(9.0), Sound("sound/wind"), Gain(9.0)]
 
 # The values are ones that a clamp, a snap or a normalize would change.
 laws_of : Editor.Node -> List(Law)
@@ -415,6 +455,30 @@ laws_of = |node| {
 			},
 		],
 		if (Editor.has_scale(node.kind)) [set_scale] else [],
+		field_laws(node.kind).map(
+			|{ current, first, second, expected }| {
+				name: "SetField ${Str.inspect(second)}",
+				current: SetField(path, current),
+				first: SetField(path, first),
+				second: SetField(path, second),
+				expected: changed_to({ ..node, kind: expected }),
+				missing: [SetField(gone, second)],
+			},
+		),
+		[
+			{
+				name: "SetProperty",
+				current: SetProperty(path, { name: "group", value: I64(10) }),
+				first: SetProperty(path, { name: "group", value: I64(11) }),
+				second: SetProperty(path, { name: "group", value: I64(-3) }),
+				expected: changed_to({ ..node, properties: [{ name: "group", value: I64(-3) }] }),
+				missing: [
+					SetProperty(gone, { name: "group", value: I64(-3) }),
+					SetProperty(path, { name: "lost", value: I64(-3) }),
+					SetProperty(path, { name: "group", value: Str("-3") }),
+				].concat(every_field.drop_if(|field| field_laws(node.kind).any(|law| Fields.is_same(law.current, field))).map(|field| SetField(path, field))),
+			},
+		],
 	])
 }
 
@@ -436,7 +500,7 @@ expect {
 			],
 		),
 	).keep_if(|{ holds, .. }| !holds).map(|{ law, .. }| law)
-	(kinds.len(), broken) == (8, [])
+	(kinds.len(), broken) == (12, [])
 }
 
 ## An undo takes back each edit of a node of each kind. A scale that no kind can show has none.
@@ -451,6 +515,48 @@ expect {
 		},
 	)
 	broken.map(|node| node.name) == []
+}
+
+## An undo takes back each field of each kind and each property. Two writes of one field are one edit, and two fields are two.
+expect {
+	shell = Shell.init({ prefab: laws_start.prefab, theme: laws_start.theme })
+	broken = kinds.map(node_of).join_map(
+		|node| {
+			property = { current: SetProperty(node.path, { name: "group", value: I64(10) }), first: SetProperty(node.path, { name: "group", value: I64(11) }), second: SetProperty(node.path, { name: "group", value: I64(12) }) }
+			field_laws(node.kind).map(|{ current, first, second, .. }| { current: SetField(node.path, current), first: SetField(node.path, first), second: SetField(node.path, second) }).append(property).drop_if(
+				|{ current, first, second }| {
+					after = write(shell, [first, second])
+					after.undo().context() == shell.context() and after.undo().redo().context() == after.context() and after.history().undo == Edit("Edit ${node.name}") and write(shell, [current]).history().undo == Nothing
+				},
+			).map(|{ second, .. }| Str.inspect(second))
+		},
+	)
+	lamp = node_of(Light(Point({ pos: Vec3.zero, color: white, range: 6.0 })))
+	both = write(write(shell, [SetField(lamp.path, Range(2.0))]), [SetField(lamp.path, Color({ ..white, r: 0.0 }))])
+	kind_after = |model| Editor.resolve(model.context().prefab, lamp.path).map_ok(|{ node, .. }| node.kind)
+	(broken, kind_after(both.undo()), kind_after(both.undo().undo())) == ([], Ok(Light(Point({ pos: Vec3.zero, color: white, range: 2.0 }))), Ok(lamp.kind))
+}
+
+## A new copy of the Prefab ends the undo of a field or a property that the node does not have any more.
+expect {
+	lamp = node_of(Light(Point({ pos: Vec3.zero, color: white, range: 6.0 })))
+	shell = Shell.init({ prefab: { ..village, nodes: [lamp] }, theme: paper })
+	ranged = write(shell, [SetField(lamp.path, Range(2.0))])
+	grouped = write(shell, [SetProperty(lamp.path, { name: "group", value: I64(11) })])
+	dropped = |model, node| model.reload({ ..village, nodes: [node] }).dropped
+	(
+		dropped(ranged, { ..lamp, name: "Glow" }),
+		dropped(ranged, { ..lamp, kind: Light(Ambient(white)) }),
+		dropped(grouped, { ..lamp, kind: Marker }),
+		dropped(grouped, { ..lamp, properties: [] }),
+	) == ([], [lamp.name], [], [lamp.name])
+}
+
+## Properties sends a typed field or property of the selected node, and nothing with two nodes selected.
+expect {
+	input = { ..idle, properties: [Field(Gain(0.5)), Property({ name: "group", value: I64(12) })] }
+	both = write(start, [Select([house_a.path, house_b.path])])
+	(start.step(select_a).model.step(input).commands, both.step(input).commands) == ([SetField(house_a.path, Gain(0.5)), SetProperty(house_a.path, { name: "group", value: I64(12) })], [])
 }
 
 ## Properties shows and edits a node only if it is the one that is selected.

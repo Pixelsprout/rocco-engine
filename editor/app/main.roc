@@ -34,6 +34,7 @@ import Recents
 import Saves
 import ScenePane
 import Session
+import Shapes
 import Start
 import Undoing
 import Unsaved
@@ -446,6 +447,7 @@ apply = |model, action| {
 			marks = if (controls.marks.contains(kind)) controls.marks.drop_if(|each| each == kind) else controls.marks.append(kind)
 			{ ..model, controls: { ..controls, marks } }
 		}
+		SwitchColliders => { ..model, controls: { ..controls, colliders: if (controls.colliders == Shown) Hidden else Shown } }
 		Frame(Whole) => {
 			whole = first_camera(model.manifest, { name: model.shell.context().prefab.name, document: model.document })
 			{ ..model, camera: model.camera.go_to(whole), controls: { ..controls, framed: NoNode } }
@@ -562,7 +564,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	is_busy = is_handled or model.widgets.tree.is_dragging()
 	fired = if (is_busy) [] else undoing.fired
 	asked = Undoing.of_keys({ fired, is_shifted: undoing.is_shifted, system: model.system, history: before.history, widgets: model.widgets })
-	{ widgets, events, tree, typed, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_handled, is_saving, dt })
+	{ widgets, events, tree, typed, refused: unread, drop, asked: opens, commands: copies } = Panes.update({ context: before, widgets: asked.widgets, input, results, is_handled, is_saving, dt })
 	# The press that ends the edit of a field can also click a step button or
 	# Snap. That click must start from the typed number.
 	entered = if (typed.is_empty()) model.shell else model.shell.step({ tree: [], properties: typed }).model
@@ -678,7 +680,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	is_new_middle = !handle.is_dragging() and (is_edited or model.handle.is_dragging())
 	shown = if (is_still) model.shown else shown_of({ ..model, shell, saves: received.saves })
 	is_press = !input.pressed.is_empty() or !input.pointer.pressed.is_empty()
-	refused = moved.refused.concat(placed.refused)
+	refused = List.join([unread, moved.refused, placed.refused])
 	updated = {
 		..model,
 		around: { ..model.around, ids: placed.ids, packs: model.around.packs.need(shown.missing.concat(placed.needs)) },
@@ -768,6 +770,10 @@ view = |model| {
 		Node(_) if target != Nothing => model.handle.view({ target, lens: { camera: camera_of(model), window: model.window }, theme })
 		Node({ node, .. }) => ScenePane.axis_lines(Nodes.world(context.shell.preview.prefab, node.path), { theme, space: model.controls.axes })
 	}
+	size_lines = match (model.document, context.shell.properties) {
+		(Root, Node({ node, .. })) => Shapes.lines(node.kind, { pose: Nodes.world(context.shell.preview.prefab, node.path), color: ScenePane.in_scene(theme.nodes.collider) })
+		_ => []
+	}
 	{
 		..Scene.empty,
 		holds_close: has_unsaved(model),
@@ -780,7 +786,7 @@ view = |model| {
 		},
 		post: if (context.shell.preview.selection.is_empty()) [] else [Post.after_tone_map(EditorOutline.draw(own_pack, { outline: display(theme.outline) }))],
 		queries: model.pick.queries(),
-		debug: { ..Debug.off, lines: guide.lines.concat(node_lines) },
+		debug: { ..Debug.off, lines: List.join([guide.lines, node_lines, size_lines]), colliders: model.controls.colliders == Shown },
 		ui: Panes.view(
 			context,
 			{
@@ -1388,7 +1394,7 @@ expect {
 	last = |menu| labels(floats(view(menu).ui).take_last(1), 0).map(|item| item.text)
 	{ prefab: last(click_menu(selected)?).last() == Ok("Open prefab/house_a"), view: last(click(selected, "View")?) } == {
 		prefab: True,
-		view: ["Grid 0.5", "Grid 1", "Grid 2", "Light marks", "Speaker marks", "Marker marks", "Light theme"],
+		view: ["Grid 0.5", "Grid 1", "Grid 2", "Light marks", "Speaker marks", "Marker marks", "Colliders", "Light theme"],
 	}
 }
 
@@ -1739,7 +1745,7 @@ expect {
 	menu = click_menu(moved)?
 	item = labels(view(menu).ui, 0).find_first(|label| label.text == "Save village") ? |_| NotFound
 	saved = tap_with(menu, { input: press, over: [item.id] })
-	sent = [SavePrefab({ prefab: village, edits: [SetFields({ id: 11, name: Keep, pos: Set(moved_a), rot: Keep, scale: Keep })] })]
+	sent = [SavePrefab({ prefab: village, edits: [SetFields({ id: 11, name: Keep, pos: Set(moved_a), rot: Keep, scale: Keep, fields: [], properties: [] })] })]
 	actual =
 		\\Before an edit: ${Str.inspect(has_text(click_menu(selected)?, "Save village"))}
 		\\Mark: ${Str.inspect([selected, moved].map(|model| has_text(model, "Unsaved")))}
@@ -1769,7 +1775,7 @@ expect {
 	actual =
 		\\Saved: ${Str.inspect(has_text(saved, "Saved") and !has_text(saved, "Unsaved"))}
 		\\Edited: ${Str.inspect(has_text(edited, "Unsaved") and !has_text(edited, "Saved"))}
-		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, edits: [SetFields({ id: 11, name: Keep, pos: Set({ ..moved_a, x: 5.0 }), rot: Keep, scale: Keep })] })])}
+		\\Next save: ${Str.inspect(again == [SavePrefab({ prefab: village, edits: [SetFields({ id: 11, name: Keep, pos: Set({ ..moved_a, x: 5.0 }), rot: Keep, scale: Keep, fields: [], properties: [] })] })])}
 	actual ==
 		\\Saved: True
 		\\Edited: True
@@ -1846,7 +1852,7 @@ expect {
 }
 
 saves_of : List({ id : U64, pos : Vec3.Vec3 }) -> List(Command)
-saves_of = |moves| [SavePrefab({ prefab: village, edits: moves.map(|{ id, pos }| SetFields({ id, name: Keep, pos: Set(pos), rot: Keep, scale: Keep })) })]
+saves_of = |moves| [SavePrefab({ prefab: village, edits: moves.map(|{ id, pos }| SetFields({ id, name: Keep, pos: Set(pos), rot: Keep, scale: Keep, fields: [], properties: [] })) })]
 
 fields_of : List(Vocabulary.PrefabEdit) -> List(Unsaved.Edit)
 fields_of = |edits| edits.keep_oks(
@@ -1868,7 +1874,7 @@ without_a = |manifest| manifest.map(
 no_node : Vocabulary.Input
 no_node = answered(still, Failed(UnknownNode(11)))
 
-lost_a = "The edit of HouseA had no node to go to"
+lost_a = "The edit of HouseA had no place in the file"
 
 ## A save goes on without a Group that the file lost. The bar names it, and the Tree shows the file.
 expect {
@@ -2289,7 +2295,7 @@ rename : Model, { from : Str, to : Str } -> Try(Model, [NotFound])
 rename = |model, { from, to }| Ok(send(click_name(click_name(model, from)?, from)?, { ..still, text: to }).model)
 
 set_name : Str -> List(Command)
-set_name = |name| [SavePrefab({ prefab: village, edits: [SetFields({ id: 11, name: Set(name), pos: Keep, rot: Keep, scale: Keep })] })]
+set_name = |name| [SavePrefab({ prefab: village, edits: [SetFields({ id: 11, name: Set(name), pos: Keep, rot: Keep, scale: Keep, fields: [], properties: [] })] })]
 
 ## A typed name shows in the Tree when Enter applies it. The save sends the name alone, and the next start shows it.
 expect {
@@ -2621,6 +2627,204 @@ expect {
 		),
 	)
 	(has_text(snapped, "POSITION x 2.0 y 0.0 z 0.0"), guides) == (True, [[{ x: 6.0, y: 2.0, z: 1.0 }], [{ x: 6.0, y: 2.0, z: 1.0 }]])
+}
+
+# The project has two sounds, and the Lamp has a property of each type.
+with_values : Model
+with_values = {
+	lamp_properties = [
+		{ name: "group", value: I64(10) },
+		{ name: "lit", value: Bool(True) },
+		{ name: "speed", value: F32(1.5) },
+		{ name: "title", value: Str("Old") },
+		{ name: "way", value: Vec3(Vec3.one) },
+		{ name: "sky", value: Rgba({ r: 1.0, g: 1.0, b: 1.0, a: 1.0 }) },
+		{ name: "chime", value: Asset("sound/creak") },
+	]
+	manifest = of_each_kind.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.map(|node| if (node.name == "Lamp") { ..node, properties: lamp_properties } else node)) }
+			_ => entry
+		},
+	)
+	loaded(init({ ..config, assets: config.assets.concat(["sound/creak", "sound/wind"]) }).model, "prefab 1", manifest)
+}
+
+# Clicks a field of the card, types another text and applies it.
+type_value : Model, { part : PanelId.Part, text : Str } -> { model : Model, commands : List(Command) }
+type_value = |model, { part, text }| {
+	path = model.shell.context().selection.first() ?? crash "type_value: nothing is selected"
+	open = press_key(tap(model, [PanelId.of(path, part)]), End)
+	empty = List.repeat({}, 20).fold(open, |each, _| press_key(each, Backspace))
+	send(send(empty, { ..still, text }).model, { ..still, pressed: [Key.code(Enter)] })
+}
+
+# An undo leaves the focus on the field, so only the Scene and the words compare.
+is_undone : Model, Model -> Bool
+is_undone = |changed, before| {
+	undone = send(changed, undo_keys).model
+	words = |model| labels(view(model).ui, 0).map(|{ text, .. }| text)
+	saved_values(undone) == [] and village_changes(view(undone)) == village_changes(view(before)) and words(undone) == words(before)
+}
+
+# The edits that a save of the Model sends, without those that keep everything.
+saved_values : Model -> List({ id : U64, fields : List(Editor.Field), properties : List(Editor.NamedProperty) })
+saved_values = |model| send(model, save_keys).commands.join_map(
+	|command| match command {
+		SavePrefab({ edits, .. }) => fields_of(edits).map(|{ id, fields, properties, .. }| { id, fields, properties })
+		_ => []
+	},
+)
+
+## Each field of each kind changes in the card, shows in the Scene in the same step, and saves alone. An undo takes it back.
+expect {
+	white = { r: 1.0, g: 1.0, b: 1.0 }
+	leaf = |model| village_changes(view(model)).keep_oks(
+		|change| match change {
+			Replace(_, Group(_, [Draw({ tint, casts_shadow, .. })])) => Ok(Str.inspect((tint, casts_shadow)))
+			Replace(_, Scatter({ tint, casts_shadow, .. })) => Ok(Str.inspect((tint, casts_shadow)))
+			Replace(_, Light(Ambient(color))) => Ok(Str.inspect(color))
+			Replace(_, Light(Directional({ color, .. }))) => Ok(Str.inspect(color))
+			Replace(_, Light(Point({ color, range, .. }))) => Ok(Str.inspect((color, range)))
+			Replace(_, Collider({ shape, .. })) => Ok(Str.inspect(shape))
+			Replace(_, Speaker({ gain, at: At({ range, .. }), .. })) => Ok(Str.inspect((gain, range)))
+			_ => Err(Other)
+		},
+	)
+	cases = [
+		("Barrel", Value(Tint, 0), "0.25", [Tint({ ..white, r: 0.25 })], Str.inspect(({ ..white, r: 0.25.F32 }, True))),
+		("Grass", Value(Tint, 2), "0", [Tint({ ..white, b: 0.0 })], Str.inspect(({ ..white, b: 0.0.F32 }, True))),
+		("Lamp", Value(Color, 1), "4.5", [Color({ ..white, g: 4.5 })], Str.inspect(({ ..white, g: 4.5.F32 }, 6.0.F32))),
+		("Lamp", Value(Range, 0), "2.5", [Range(2.5)], Str.inspect((white, 2.5.F32))),
+		("Sun", Value(Color, 0), "3", [Color({ ..white, r: 3.0 })], Str.inspect({ ..white, r: 3.0.F32 })),
+		# The card has the whole size and the file the half.
+		("Fence", Value(HalfSize, 1), "5", [HalfSize({ ..Vec3.one, y: 2.5 })], "Box({ x: 1, y: 2.5, z: 1 })"),
+		("Ball", Value(Radius, 0), "0.75", [Radius(0.75)], "Sphere(0.75)"),
+		("Post", Value(Radius, 0), "0.25", [Radius(0.25)], "Capsule({ half_height: 1, radius: 0.25 })"),
+		("Post", Value(HalfHeight, 0), "3", [HalfHeight(3.0)], "Capsule({ half_height: 3, radius: 0.5 })"),
+		("Creak", Value(Gain, 0), "0", [Gain(0.0)], Str.inspect((0.0.F32, 8.0.F32))),
+		("Creak", Value(Range, 0), "12", [Range(12.0)], Str.inspect((1.0.F32, 12.0.F32))),
+		("Creak", Value(Sound, 0), "sound/wind", [Sound("sound/wind")], Str.inspect((1.0.F32, 8.0.F32))),
+	]
+	broken = cases.keep_oks(
+		|(name, part, text, fields, shown)| {
+			selected = click(with_values, name) ?? crash "no row ${name}"
+			changed = type_value(selected, { part, text }).model
+			id = selected.shell.context().selection.join().last() ?? 0
+			seen = { saved: saved_values(changed), shown: leaf(changed), is_undone: is_undone(changed, selected) }
+			if (seen == { saved: [{ id, fields, properties: [] }], shown: [shown], is_undone: True }) Err(Right) else Ok((name, seen))
+		},
+	)
+	broken == []
+}
+
+## The switch of a Draw and of a Scatter turns its shadow off. So does Space after a Tab onto it.
+expect {
+	off = |name| {
+		selected = click(with_values, name)?
+		path = selected.shell.context().selection.first()?
+		clicked = tap(selected, [PanelId.of(path, Value(CastsShadow, 0))])
+		# Shift-Tab from the shadow goes to the blue of the tint.
+		focused = press_key(tap(selected, [PanelId.of(path, Value(Tint, 2))]), Tab)
+		keyed = press_key(focused, Space)
+		Ok([clicked, keyed].map(saved_values).map(|saved| saved.map(|{ fields, .. }| fields)))
+	}
+	[off("Barrel"), off("Grass")] == List.repeat(Ok([[[CastsShadow(False)]], [[CastsShadow(False)]]]), 2)
+}
+
+## Each property of a node changes in the card with a field for its type, and saves alone. An undo takes it back.
+expect {
+	cases = [
+		("group", 0, "-20", I64(-20)),
+		("speed", 0, "0.25", F32(0.25)),
+		("title", 0, "The \"Inn\"", Str("The \"Inn\"")),
+		("way", 2, "-4", Vec3({ ..Vec3.one, z: -4.0 })),
+		("sky", 3, "0.5", Rgba({ r: 1.0, g: 1.0, b: 1.0, a: 0.5 })),
+		("chime", 0, "sound/wind", Asset("sound/wind")),
+	]
+	selected = click(with_values, "Lamp")?
+	typed = cases.map(|(name, index, text, value)| (name, value, type_value(selected, { part: PropertyValue(name, index), text }).model))
+	all = typed.append(("lit", Bool(False), tap(selected, [PanelId.of([11, 72], PropertyValue("lit", 0))])))
+	broken = all.drop_if(
+		|(name, value, changed)| saved_values(changed) == [{ id: 72, fields: [], properties: [{ name, value }] }] and is_undone(changed, selected),
+	).map(|(name, _, changed)| (name, saved_values(changed)))
+	(broken, has_text(selected, "PROPERTIES group 10")) == ([], True)
+}
+
+## A size of zero, a tint outside 0 to 1, a sound that the project does not have and a number that is not whole do not apply. The bar says what is wrong with a text, until the next press.
+expect {
+	typed = |name, change| type_value(click(with_values, name) ?? crash "no row ${name}", change).model
+	kept = |model| saved_values(model) == []
+	numbers = [
+		typed("Fence", { part: Value(HalfSize, 0), text: "0" }),
+		typed("Lamp", { part: Value(Range, 0), text: "0" }),
+		typed("Lamp", { part: Value(Color, 0), text: "-1" }),
+		typed("Barrel", { part: Value(Tint, 0), text: "-1" }),
+		typed("Barrel", { part: Value(Tint, 0), text: "1.5" }),
+	]
+	sound = typed("Creak", { part: Value(Sound, 0), text: "sound/bang" })
+	other = typed("Creak", { part: Value(Sound, 0), text: "prefab/house_a" })
+	whole = typed("Lamp", { part: PropertyValue("group", 0), text: "1.5" })
+	actual =
+		\\Numbers: ${Str.inspect(numbers.map(kept))}
+		\\Texts: ${Str.inspect([sound, other, whole].map(kept))}
+		\\No sound: ${Str.inspect(has_text(sound, "The project has no sound sound/bang."))}
+		\\Other asset: ${Str.inspect(has_text(other, "The project has no sound prefab/house_a."))}
+		\\Not whole: ${Str.inspect(has_text(whole, "1.5 is no whole number."))}
+		\\After a press: ${Str.inspect(has_text(tap(whole, []), "whole number"))}
+	actual ==
+		\\Numbers: [True, True, True, True, True]
+		\\Texts: [True, True, True]
+		\\No sound: True
+		\\Other asset: True
+		\\Not whole: True
+		\\After a press: False
+}
+
+## A sound that the open Prefab did not have loads, so the Scene can play it before a save.
+expect {
+	changed = type_value(click(with_values, "Creak")?, { part: Value(Sound, 0), text: "sound/wind" }).model
+	send(changed, still).commands.contains(Load({ pack: "extra 1", assets: ["sound/wind"] }))
+}
+
+## The Scene shows the size of the selected Collider and the range of the selected Point Light or Speaker. An edit shows in the same step.
+expect {
+	middle = { x: 5.0, y: 2.0, z: 1.0 }
+	# The axis lines start at the middle, and the snap guide lies on the floor.
+	reach = |model| {
+		points = view(model).debug.lines.drop_if(|line| line.from == middle or line.depth == Tested).map(|line| Vec3.length(Vec3.sub(line.from, middle)))
+		{ count: points.len(), far: points.fold(0.0.F32, |most, each| most.max(each)) }
+	}
+	on = |name| click(with_values, name) ?? crash "no row ${name}"
+	smaller = type_value(on("Ball"), { part: Value(Radius, 0), text: "0.25" }).model
+	nearer = type_value(on("Creak"), { part: Value(Range, 0), text: "3" }).model
+	[
+		(on("Barrel"), 0, 0.0),
+		(on("Fence"), 12, 1.7320508),
+		(on("Ball"), 72, 0.5),
+		(smaller, 72, 0.25),
+		(on("Post"), 100, 1.5),
+		(on("Lamp"), 72, 6.0),
+		(on("Creak"), 72, 8.0),
+		(nearer, 72, 3.0),
+		(on("Sun"), 0, 0.0),
+		(with_values, 0, 0.0),
+	].all(
+		|(model, count, far)| {
+			seen = reach(model)
+			seen.count == count and (seen.far - far).abs() < 0.001
+		},
+	)
+}
+
+## The View menu draws every Collider, also in a source. The switch starts off and stays when another Prefab opens.
+expect {
+	switch = |model| click(click(model, "View")?, "Colliders")
+	shows = |model| view(model).debug.colliders
+	on = switch(each_kind_open)?
+	source = click(click(on, "HouseB")?, "Open source Prefab")?
+	reopened = loaded(open_root(on, village).model, "prefab 2", of_each_kind)
+	[each_kind_open, on, source, reopened, switch(source)?].map(shows) == [False, True, True, True, False]
 }
 
 # The labels of the rows of the Tree, without the word of each kind.

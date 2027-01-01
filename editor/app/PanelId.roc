@@ -57,6 +57,9 @@ PanelId := [].{
 	marks : { light : U64, speaker : U64, marker : U64 }
 	marks = { light: 33, speaker: 34, marker: 35 }
 
+	colliders : U64
+	colliders = 36
+
 	tree : U64
 	tree = 60
 
@@ -106,8 +109,11 @@ PanelId := [].{
 	Axis : [X, Y, Z]
 
 	## What a Panel does for one node. A `Step` button changes a value by a
-	## fixed amount.
-	Part : [Row, OpenSource, MenuOpenSource, Step([Move(Axis), Turn, Size], [Less, More]), Name, Field([Position, Rotation, Scale], Axis)]
+	## fixed amount. A `Value` is one number, text or switch of a field of the kind,
+	## and a `PropertyValue` one of the game property with that name.
+	Part : [Row, OpenSource, MenuOpenSource, Step([Move(Axis), Turn, Size], [Less, More]), Name, Field([Position, Rotation, Scale], Axis), Value(KindField, U64), PropertyValue(Str, U64)]
+
+	KindField : [CastsShadow, Color, Gain, HalfHeight, HalfSize, Radius, Range, Sound, Tint]
 
 	## The id for one node. It follows the Path, so a reordered row keeps its
 	## hit target.
@@ -129,9 +135,28 @@ PanelId := [].{
 			Field(Position, axis) => 20 + index(axis)
 			Field(Rotation, axis) => 23 + index(axis)
 			Field(Scale, axis) => 26 + index(axis)
+			Value(field, place) => {
+				first = match field {
+					CastsShadow => 30
+					Color => 34
+					Gain => 38
+					HalfHeight => 42
+					HalfSize => 46
+					Radius => 50
+					Range => 54
+					Sound => 58
+					Tint => 62
+				}
+				first + place
+			}
+			PropertyValue(_, place) => 66 + place
+		}
+		named = match part {
+			PropertyValue(name, _) => path.concat(name.to_utf8().map(|byte| byte.to_u64()))
+			_ => path
 		}
 		# Bit 63 is only for placed Prefab nodes, so a Panel id leaves it clear.
-		Prefab.node_id(key, path).bitwise_and(0x7FFFFFFFFFFFFFFF)
+		Prefab.node_id(key, named).bitwise_and(0x7FFFFFFFFFFFFFFF)
 	}
 }
 
@@ -179,6 +204,7 @@ expect {
 		PanelId.marks.light,
 		PanelId.marks.speaker,
 		PanelId.marks.marker,
+		PanelId.colliders,
 		PanelId.tree,
 		PanelId.tree_thumb,
 		PanelId.tree_below,
@@ -228,8 +254,11 @@ expect {
 		[Row, OpenSource, MenuOpenSource, Name],
 		kinds.join_map(|kind| [Step(kind, Less), Step(kind, More)]),
 		[Position, Rotation, Scale].join_map(|vec| axes.map(|axis| Field(vec, axis))),
+		[Color, HalfSize, Tint].join_map(|field| [Value(field, 0), Value(field, 1), Value(field, 2)]),
+		[CastsShadow, Gain, HalfHeight, Radius, Range, Sound].map(|field| Value(field, 0)),
+		["group", "on"].join_map(|name| [0, 1, 2, 3].map(|place| PropertyValue(name, place))),
 	])
 	ids = fixed.concat([[11], [44], [11, 22]].join_map(|path| parts.map(|part| PanelId.of(path, part))))
 	repeated = ids.keep_if(|id| id == 0 or ids.keep_if(|other| other == id).len() > 1)
-	(parts.len(), repeated) == (23, [])
+	(parts.len(), repeated) == (46, [])
 }
