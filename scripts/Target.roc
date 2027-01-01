@@ -20,8 +20,8 @@ Target := {
 	Machine : { arch : [X64, Arm64], os : [Linux, MacOS, Windows] }
 
 	## The target of this machine.
-	native! : () => Try(Target, [UnsupportedMachine])
-	native! = || {
+	find! : () => Try(Target, [UnsupportedMachine])
+	find! = || {
 		native = System.target!()
 		# Machine drops System.Target's OS witnesses, which tests cannot construct.
 		os = match native.os() {

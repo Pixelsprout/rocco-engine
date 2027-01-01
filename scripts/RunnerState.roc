@@ -176,7 +176,7 @@ on_event = |state, event| match event {
 	DriverOpened => with_run(
 		state,
 		|run| {
-			state: { ..state, work: Running({ ..run, bridge: Talking({ owed: [Hello], observer: NoObserver, phase: Joining }) }) },
+			state: talking(state, { run, talk: { owed: [Hello], observer: NoObserver, phase: Joining } }),
 			actions: [TellDriver([driver_hello])],
 		},
 	)
@@ -186,12 +186,12 @@ on_event = |state, event| match event {
 	ObserverOpened => with_talk(
 		state,
 		|run, talk| {
-			state: { ..state, work: Running({ ..run, bridge: Talking({ ..talk, observer: Asking(observer_requests.len()) }) }) },
+			state: talking(state, { run, talk: { ..talk, observer: Asking(observer_requests.len()) } }),
 			actions: [TellObserver(observer_requests)],
 		},
 	)
-	ObserverSaid(line) => with_talk(state, |run, talk| hear_observer(state, { run, talk, line }))
-	ObserverLeft => with_talk(state, |run, talk| quiet({ ..state, work: Running({ ..run, bridge: Talking({ ..talk, observer: NoObserver }) }) }))
+	ObserverSaid(line) => hear_observer(state, line)
+	ObserverLeft => with_talk(state, |run, talk| quiet(talking(state, { run, talk: { ..talk, observer: NoObserver } })))
 }
 
 with_run : State, (Run -> Out) -> Out
@@ -210,10 +210,11 @@ with_talk = |state, next| match state.work {
 	_ => quiet(state)
 }
 
+talking : State, { run : Run, talk : Talk } -> State
+talking = |state, { run, talk }| { ..state, work: Running({ ..run, bridge: Talking(talk) }) }
+
 finish : State -> Out
 finish = |state| { state, actions: [Finish] }
-
-# The lines that go out.
 
 Member : { key : Str, value : JsonValue }
 
@@ -252,8 +253,6 @@ keep = |state, lines| to_client({ ..state, log: lines.fold(state.log, RunnerLog.
 
 say : State, Str -> Out
 say = |state, text| keep(state, [log_line({ from: "runner", text })])
-
-# The clients.
 
 accept : State, U64 -> Out
 accept = |state, id| match state.greeting {
@@ -381,12 +380,10 @@ open = |state, folder| {
 	}
 }
 
-# The build and the game.
-
 stop : State -> Out
 stop = |state| match state.work {
 	Idle => quiet(state)
-	_ => then({ state: { ..state, work: Idle, partial: no_partial }, actions: [Kill] }, |after| show(after, state_line("stopped", [])))
+	_ => then(then(print_rest(state), |after| { state: { ..after, work: Idle }, actions: [Kill] }), |after| show(after, state_line("stopped", [])))
 }
 
 build : State, RunnerState.Plan -> Out
@@ -404,6 +401,7 @@ build = |state, { needs, installed, steps }| {
 			)
 		}
 		(Needs(version), Found(found)) if version != found => say(state, "The Project needs Roc ${version}, but the roc on PATH is ${found}.")
+		(Needs(version), NoAnswer) => say(state, "The Project needs Roc ${version}, but roc version gave no version.")
 		_ => quiet(state)
 	}
 	then(warned, |after| build_next(after, steps))
@@ -423,10 +421,10 @@ end : State, RunnerState.Status -> Out
 end = |state, status| match (state.work, status) {
 	(Building({ ok_codes, left }), Exited(code)) if ok_codes.contains(code) => build_next(state, left)
 	(Running(_), Exited(0)) => then(say(state, "The game ended with exit code 0."), |after| show({ ..after, work: Idle }, state_line("ended", [member("code", Int(0))])))
+	(Idle, _) => quiet(state)
 	_ => fail(state, status)
 }
 
-# Ends the build or the run with its reason, in the log and in the state.
 fail : State, RunnerState.Status -> Out
 fail = |state, problem| {
 	(what, name) = match state.work {
@@ -503,10 +501,8 @@ whole_lines = |bytes| {
 	}
 }
 
-# The Bridge of the game.
-
 driver_hello : Str
-driver_hello = Driver.request_of(Hello({ name: "runner", devices: DevicesOn, on_leave: RunEnds })).to_compact_str()
+driver_hello = Driver.request_of(Hello({ name: Named("runner"), devices: DevicesOn, on_leave: RunEnds })).to_compact_str()
 
 observer_requests : List(Str)
 observer_requests = [
@@ -524,7 +520,7 @@ ask = |state, op| with_talk(
 			Step(steps) => (Step, Driver.request_of(Step({ count: steps })))
 		}
 		{
-			state: { ..state, work: Running({ ..run, bridge: Talking({ ..talk, owed: talk.owed.append(owed) }) }) },
+			state: talking(state, { run, talk: { ..talk, owed: talk.owed.append(owed) } }),
 			actions: [TellDriver([request.to_compact_str()])],
 		}
 	},
@@ -534,8 +530,12 @@ hear_driver : State, { run : Run, talk : Talk, line : Str } -> Out
 hear_driver = |state, { run, talk, line }| {
 	reply = JsonValue.parse(line) ?? JsonValue.Null
 	is_ok = has_flag(reply, "ok")
-	after = { ..state, work: Running({ ..run, bridge: Talking({ ..talk, owed: talk.owed.drop_first(1) }) }) }
-	why = text_of(reply, "error")
+	after = talking(state, { run, talk: { ..talk, owed: talk.owed.drop_first(1) } })
+	# A reply that is no JSON shows whole.
+	why = match text_of(reply, "error") {
+		"" => line
+		text => text
+	}
 	give_up = |problem| then({ state: after, actions: [Kill] }, |killed| fail(killed, Problem(problem)))
 	match talk.owed.first() {
 		Ok(Hello) if !is_ok => give_up("the game refused the Runner: ${why}")
@@ -562,17 +562,22 @@ steps_of = |reply| match reply.get("steps") {
 	Err(Missing) => []
 }
 
-hear_observer : State, { run : Run, talk : Talk, line : Str } -> Out
-hear_observer = |state, { run, talk, line }| {
+hear_observer : State, Str -> Out
+hear_observer = |state, line| {
 	heard = JsonValue.parse(line) ?? JsonValue.Null
-	match (text_of(heard, "event"), talk.observer) {
+	match text_of(heard, "event") {
 		# The host prints the text of a Log, so the log has it as a line of the game.
-		("command", _) if is_log(heard) => quiet(state)
-		("command", _) => keep(state, [line_of([member("event", String("log")), member("from", String("command"))].concat(["steps", "command"].keep_oks(|key| heard.get(key).map_ok(|value| member(key, value)))))])
-		("lost", _) => say(state, "The log lost Commands of the game, because there were too many: ${line}")
-		(_, Asking(1)) => join(state, { run, talk })
-		(_, Asking(left)) => quiet({ ..state, work: Running({ ..run, bridge: Talking({ ..talk, observer: Asking(left - 1) }) }) })
-		_ => quiet(state)
+		"command" if is_log(heard) => quiet(state)
+		"command" => keep(state, [line_of([member("event", String("log")), member("from", String("command"))].concat(["steps", "command"].keep_oks(|key| heard.get(key).map_ok(|value| member(key, value)))))])
+		"lost" => say(state, "The log lost Commands of the game, because there were too many: ${line}")
+		_ => with_talk(
+			state,
+			|run, talk| match talk.observer {
+				Asking(1) => join(state, { run, talk })
+				Asking(left) => quiet(talking(state, { run, talk: { ..talk, observer: Asking(left - 1) } }))
+				_ => quiet(state)
+			},
+		)
 	}
 }
 
@@ -582,7 +587,7 @@ is_log = |heard| heard.get("command").map_ok(|command| command.get("Log").is_ok(
 # The Observer hears, so the run can move.
 join : State, { run : Run, talk : Talk } -> Out
 join = |state, { run, talk }| {
-	joined = { ..state, work: Running({ ..run, joins: run.joins + 1, bridge: Talking({ ..talk, observer: Hears, phase: Joined }) }) }
+	joined = talking(state, { run: { ..run, joins: run.joins + 1 }, talk: { ..talk, observer: Hears, phase: Joined } })
 	match (talk.phase, run.want) {
 		(Joined, _) => quiet(joined)
 		(Joining, Play) => ask(joined, Play)
@@ -750,7 +755,8 @@ expect {
 	building = opened_project.concat([ask_runner("{\"op\":\"build\"}")])
 	missing = after_events(building, [Planned(Ok({ ..build_plan, installed: NotOnPath }))])
 	other = after_events(building, [Planned(Ok({ ..build_plan, installed: Found("0.2.0") }))])
-	missing == [
+	unknown = after_events(building, [Planned(Ok({ ..build_plan, installed: NoAnswer }))])
+	unknown.first() == Ok("1 {\"event\":\"log\",\"from\":\"runner\",\"text\":\"The Project needs Roc 0.1.0, but roc version gave no version.\"}") and unknown.last() == Ok("run python3") and missing == [
 		"1 {\"event\":\"log\",\"from\":\"runner\",\"text\":\"The build failed: roc is not on PATH. The Project needs Roc 0.1.0.\"}",
 		"1 {\"event\":\"state\",\"state\":\"build_failed\",\"error\":\"roc is not on PATH. The Project needs Roc 0.1.0.\"}",
 	] and other.first() == Ok("1 {\"event\":\"log\",\"from\":\"runner\",\"text\":\"The Project needs Roc 0.1.0, but the roc on PATH is 0.2.0.\"}") and other.last() == Ok("run python3")
@@ -803,6 +809,9 @@ expect {
 	old.first() == Ok("kill") and refused.first() == Ok("kill") and refused.last() == Ok("1 {\"event\":\"state\",\"state\":\"crashed\",\"error\":\"the game refused the Runner: no\"}")
 }
 
+## The Runner ends a game once, also when the game exits at the same moment.
+expect after_events(started_game, [TurnBegan, DriverOpened, DriverSaid("{\"ok\":false,\"error\":\"no\"}"), Ended(Exited(1))]).keep_if(|line| line.contains("\"state\":")) == ["1 {\"event\":\"state\",\"state\":\"crashed\",\"error\":\"the game refused the Runner: no\"}"]
+
 ## The log has the lines of both streams, whole, and the Commands. The host
 ## prints a Log, so that one comes as a line.
 expect after_events(
@@ -820,6 +829,12 @@ expect after_events(
 	"1 {\"event\":\"log\",\"from\":\"game\",\"text\":\"two\"}",
 	"1 {\"event\":\"log\",\"from\":\"command\",\"steps\":31,\"command\":{\"Tell\":{\"port\":\"door\",\"msg\":\"open\"}}}",
 ]
+
+## The last Commands can arrive after the Driver's connection closed.
+expect after_events(playing_game, [DriverLeft, ObserverSaid("{\"event\":\"command\",\"steps\":9,\"command\":\"Quit\"}")]) == ["1 {\"event\":\"log\",\"from\":\"command\",\"steps\":9,\"command\":\"Quit\"}"]
+
+## A stop keeps the text that has no line end yet.
+expect after_events(playing_game, [Printed({ stream: Out, bytes: "half".to_utf8() }), ask_runner("{\"op\":\"stop\"}")]).contains("1 {\"event\":\"log\",\"from\":\"game\",\"text\":\"half\"}")
 
 ## Exit code 0 is an end. Any other exit is a crash, and a stop is neither.
 expect {

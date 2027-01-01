@@ -68,12 +68,15 @@ address_variable = "ROCCO_RUNNER"
 token_variable : Str
 token_variable = "ROCCO_RUNNER_TOKEN"
 
+bridge_variable : Str
+bridge_variable = "ROCCO_BRIDGE"
+
 # basic-cli has no wait on several sockets, and a zero timeout never returns
 # bytes that are waiting.
 poll_wait : Duration
 poll_wait = Duration.millis(1)
 
-# The wait for a client while nothing builds or runs.
+# Nothing builds or runs, so a slower answer saves work.
 idle_wait : Duration
 idle_wait = Duration.millis(20)
 
@@ -94,7 +97,7 @@ pending_limit = 256 * 1024 * 1024
 bridge_line_limit : U64
 bridge_line_limit = 256 * 1024 * 1024
 
-Host : {
+Session : {
 	state : RunnerState,
 	target : Target,
 	listener : Tcp.Listener,
@@ -110,7 +113,7 @@ Socket : [Closed, Open(Tcp.Connection)]
 
 serve! : Runner.Options => Try({}, _)
 serve! = |options| {
-	target = Target.native!() ? |UnsupportedMachine| Refused("This machine has no rocco target.")
+	target = Target.find!() ? |UnsupportedMachine| Refused("This machine has no rocco target.")
 	if !(Path.utf8("platform/main.roc").is_file!() ?? Bool.False) {
 		return Err(Refused("Run from the repository root."))
 	}
@@ -131,7 +134,7 @@ serve! = |options| {
 			NoEditor
 		}
 	}
-	var $host = {
+	var $session = {
 		state: RunnerState.start({ token, ends: if (options == NoEditor) WithClient else WithEditor }),
 		target,
 		listener,
@@ -142,11 +145,11 @@ serve! = |options| {
 		editor,
 		phase: Serving,
 	}
-	while $host.phase == Serving and Signal.poll!().is_empty() {
-		$host = take_turn!($host)
+	while $session.phase == Serving and Signal.poll!().is_empty() {
+		$session = take_turn!($session)
 	}
-	_ended = end_child!($host)
-	match ($host.editor, $host.phase) {
+	_ended = end_child!($session)
+	match ($session.editor, $session.phase) {
 		(Editor(child), Serving) => {
 			child.close!() ?? {}
 			Ok({})
@@ -170,112 +173,114 @@ start_editor! = |target, { args, port, token }| {
 	# On Windows, a Restart of the Editor goes on in a new process. Only the
 	# pipes that it inherits tell the Runner that it still runs.
 	match target.extra_inputs {
-		WindowsImportLibs => command.stdout(Pipe).stderr(Pipe).spawn!()
+		WindowsImportLibs => command.stdout(Pipe).stderr(Pipe).pending_limit(pending_limit).spawn!()
 		_ => command.spawn!()
 	}
 }
 
-take_turn! : Host => Host
-take_turn! = |host| {
-	var $host = host
-	for id in host.clients.keys() {
-		$host = read_client!($host, id)
+take_turn! : Session => Session
+take_turn! = |session| {
+	var $session = session
+	for id in session.clients.keys() {
+		$session = read_client!($session, id)
 	}
-	$host = read_bridge!($host)
-	$host = read_child!($host)
-	$host = watch_editor!($host)
-	$host = accept_client!($host)
-	tell!($host, TurnBegan)
+	$session = read_bridge!($session)
+	$session = read_child!($session)
+	$session = watch_editor!($session)
+	$session = accept_client!($session)
+	tell!($session, TurnBegan)
 }
 
 # Gives the state one Event, and does its Actions before the next one.
-tell! : Host, RunnerState.Event => Host
-tell! = |host, event| {
-	{ state, actions } = host.state.update(event)
-	var $host = { ..host, state }
+tell! : Session, RunnerState.Event => Session
+tell! = |session, event| {
+	{ state, actions } = session.state.update(event)
+	var $session = { ..session, state }
 	for action in actions {
-		$host = act!($host, action)
+		$session = act!($session, action)
 	}
-	$host
+	$session
 }
 
-act! : Host, RunnerState.Action => Host
-act! = |host, action| match action {
+act! : Session, RunnerState.Action => Session
+act! = |session, action| match action {
 	Send({ id, lines }) =>
-		match host.clients.get(id) {
+		match session.clients.get(id) {
 			Ok(client) =>
 				match client.write_utf8!("${Str.join_with(lines, "\n")}\n") {
-					Ok({}) => host
-					Err(_) => leave!(host, id)
+					Ok({}) => session
+					Err(_) => leave!(session, id)
 				}
-			Err(KeyNotFound) => host
+			Err(KeyNotFound) => session
 		}
-	Close(id) => { ..host, clients: host.clients.remove(id) }
-	Open(folder) => tell!(host, Opened(find_project!(folder)))
-	Plan(folder) => tell!(host, Planned(plan!(host.target, folder)))
+	Close(id) => { ..session, clients: session.clients.remove(id) }
+	Open(folder) => tell!(session, Opened(find_project!(folder)))
+	Plan(folder) => tell!(session, Planned(plan!(session.target, folder)))
 	Build({ run, .. }) => {
 		command = Cmd.new(OsStr.from_str(run.program)).args(run.args.map(OsStr.from_str)).cwd(Path.utf8(run.cwd))
-		match spawn!(command) {
-			Ok(child) => { ..host, child: Child(child) }
-			Err(why) => tell!(host, NotStarted(why))
+		match spawn!(command, []) {
+			Ok(child) => { ..session, child: Child(child) }
+			Err(why) => tell!(session, NotStarted(why))
 		}
 	}
 	StartGame(folder) =>
-		match start_game!(host.target, folder) {
-			Ok({ child, port }) => tell!({ ..host, child: Child(child), bridge: { ..no_bridge, port } }, Started(child.pid()))
-			Err(why) => tell!(host, NotStarted(why))
+		match start_game!(session.target, folder) {
+			Ok({ child, port }) => tell!({ ..session, child: Child(child), bridge: { ..no_bridge, port } }, Started(child.pid()))
+			Err(why) => tell!(session, NotStarted(why))
 		}
-	Kill => end_child!(host)
+	Kill => end_child!(session)
+	# After a Restart, the Observer of the old game first gives its last lines.
+	DialDriver if has_observer(session) => session
 	DialDriver =>
-		match dial!(host.bridge.port) {
-			Open(socket) => tell!({ ..host, bridge: { ..host.bridge, driver: Open(socket), observer: Closed } }, DriverOpened)
-			Closed => host
+		match dial!(session.bridge.port) {
+			Open(socket) => tell!({ ..session, bridge: { ..session.bridge, driver: Open(socket), observer: Closed } }, DriverOpened)
+			Closed => session
 		}
 	DialObserver =>
-		match dial!(host.bridge.port) {
-			Open(socket) => tell!({ ..host, bridge: { ..host.bridge, observer: Open(socket) } }, ObserverOpened)
-			Closed => host
+		match dial!(session.bridge.port) {
+			Open(socket) => tell!({ ..session, bridge: { ..session.bridge, observer: Open(socket) } }, ObserverOpened)
+			Closed => session
 		}
 	# The next read of a closed socket reports it.
 	TellDriver(lines) => {
-		write_lines!(host.bridge.driver, lines)
-		host
+		write_lines!(session.bridge.driver, lines)
+		session
 	}
 	TellObserver(lines) => {
-		write_lines!(host.bridge.observer, lines)
-		host
+		write_lines!(session.bridge.observer, lines)
+		session
 	}
-	Finish => { ..host, phase: Finished(Exited(0)) }
+	Finish => { ..session, phase: Finished(Exited(0)) }
 }
 
 no_bridge : { driver : Socket, observer : Socket, port : U16 }
 no_bridge = { driver: Closed, observer: Closed, port: 0 }
 
 # close! kills the processes that the child started too, and waits for it.
-end_child! : Host => Host
-end_child! = |host| {
-	match host.child {
+end_child! : Session => Session
+end_child! = |session| {
+	match session.child {
 		Child(child) => child.close!() ?? {}
 		NoChild => {}
 	}
-	{ ..host, child: NoChild, bridge: no_bridge }
+	{ ..session, child: NoChild, bridge: no_bridge }
 }
 
-leave! : Host, U64 => Host
-leave! = |host, id| tell!({ ..host, clients: host.clients.remove(id) }, Left(id))
+leave! : Session, U64 => Session
+leave! = |session, id| tell!({ ..session, clients: session.clients.remove(id) }, Left(id))
 
-accept_client! : Host => Host
-accept_client! = |host| {
-	wait = match host.child {
+accept_client! : Session => Session
+accept_client! = |session| {
+	wait = match session.child {
 		NoChild => idle_wait
 		Child(_) => poll_wait
 	}
-	match host.listener.accept!({ accept_timeout: After(wait), io_timeout: client_timeout }) {
+	match session.listener.accept!({ accept_timeout: After(wait), io_timeout: client_timeout }) {
 		Ok(client) => {
-			id = host.next_id
-			tell!({ ..host, clients: host.clients.insert(id, client), next_id: id + 1 }, Accepted(id))
+			id = session.next_id
+			tell!({ ..session, clients: session.clients.insert(id, client), next_id: id + 1 }, Accepted(id))
 		}
-		Err(_) => host
+		Err(_) => session
 	}
 }
 
@@ -299,25 +304,25 @@ read_lines! = |socket| {
 	{ lines: $lines, far_end: Here }
 }
 
-read_client! : Host, U64 => Host
-read_client! = |host, id| match host.clients.get(id) {
+read_client! : Session, U64 => Session
+read_client! = |session, id| match session.clients.get(id) {
 	Ok(client) => {
 		{ lines, far_end } = read_lines!(client)
-		after = tell_each!(host, lines.map(|line| Said({ id, line })))
+		after = tell_each!(session, lines.map(|line| Said({ id, line })))
 		if (far_end == Gone and after.clients.contains(id)) leave!(after, id) else after
 	}
-	Err(KeyNotFound) => host
+	Err(KeyNotFound) => session
 }
 
-read_bridge! : Host => Host
-read_bridge! = |host| {
-	after = match host.bridge.observer {
+read_bridge! : Session => Session
+read_bridge! = |session| {
+	after = match session.bridge.observer {
 		Open(socket) => {
 			{ lines, far_end } = read_lines!(socket)
-			told = tell_each!(host, lines.map(|line| ObserverSaid(line)))
+			told = tell_each!(session, lines.map(|line| ObserverSaid(line)))
 			if (far_end == Gone) tell!({ ..told, bridge: { ..told.bridge, observer: Closed } }, ObserverLeft) else told
 		}
-		Closed => host
+		Closed => session
 	}
 	match after.bridge.driver {
 		Open(socket) => {
@@ -329,40 +334,59 @@ read_bridge! = |host| {
 	}
 }
 
-tell_each! : Host, List(RunnerState.Event) => Host
-tell_each! = |host, events| {
-	var $host = host
+tell_each! : Session, List(RunnerState.Event) => Session
+tell_each! = |session, events| {
+	var $session = session
 	for event in events {
-		$host = tell!($host, event)
+		$session = tell!($session, event)
 	}
-	$host
+	$session
 }
 
-read_child! : Host => Host
-read_child! = |host| match host.child {
-	NoChild => host
+read_child! : Session => Session
+read_child! = |session| match session.child {
+	NoChild => session
 	Child(child) => {
-		var $host = host
+		var $session = session
 		for _chunk in (0.U64).until(turn_limit) {
 			match child.read!(Duration.zero) {
 				Ok(Stdout(bytes)) => {
-					$host = tell!($host, Printed({ stream: Out, bytes }))
+					$session = tell!($session, Printed({ stream: Out, bytes }))
 				}
 				Ok(Stderr(bytes)) => {
-					$host = tell!($host, Printed({ stream: Err, bytes }))
+					$session = tell!($session, Printed({ stream: Err, bytes }))
 				}
 				Err(EndOfInput) => {
 					return match child.poll!() {
-						Ok(Running) => $host
-						Ok(Finished({ status, .. })) => tell!({ ..$host, child: NoChild, bridge: no_bridge }, Ended(status_of(status)))
-						Err(problem) => tell!({ ..$host, child: NoChild, bridge: no_bridge }, Ended(Problem(Str.inspect(problem))))
+						Ok(Running) => $session
+						Ok(Finished({ status, .. })) => end_run!($session, status_of(status))
+						Err(problem) => end_run!($session, Problem(Str.inspect(problem)))
 					}
 				}
 				Err(_) => break
 			}
 		}
-		$host
+		$session
 	}
+}
+
+# The last Commands can still wait in the Observer's socket.
+end_run! : Session, RunnerState.Status => Session
+end_run! = |session, status| {
+	var $session = session
+	for _read in (0.U64).until(turn_limit) {
+		if !has_observer($session) {
+			break
+		}
+		$session = read_bridge!($session)
+	}
+	tell!({ ..$session, child: NoChild, bridge: no_bridge }, Ended(status))
+}
+
+has_observer : Session -> Bool
+has_observer = |session| match session.bridge.observer {
+	Open(_) => True
+	Closed => False
 }
 
 status_of : Cmd.ExitStatus -> RunnerState.Status
@@ -371,25 +395,29 @@ status_of = |status| match status {
 	Signaled(signal) => Signaled(signal)
 }
 
-watch_editor! : Host => Host
-watch_editor! = |host| match host.editor {
-	NoEditor => host
+watch_editor! : Session => Session
+watch_editor! = |session| match session.editor {
+	NoEditor => session
 	Editor(child) => {
 		pass_on!(child)
 		match child.poll!() {
-			Ok(Running) => host
-			Ok(Finished({ status, .. })) => { ..tell!(host, EditorEnded), phase: Finished(status) }
-			Err(_) => { ..tell!(host, EditorEnded), phase: Finished(Exited(1)) }
+			Ok(Running) => session
+			Ok(Finished({ status, .. })) => { ..tell!(session, EditorEnded), phase: Finished(status) }
+			Err(_) => { ..tell!(session, EditorEnded), phase: Finished(Exited(1)) }
 		}
 	}
 }
 
 # Only the Editor on Windows has pipes.
 pass_on! : Cmd.Child => {}
-pass_on! = |child| match child.read!(Duration.zero) {
-	Ok(Stdout(bytes)) => Stdout.write_bytes!(bytes) ?? {}
-	Ok(Stderr(bytes)) => Stderr.write_bytes!(bytes) ?? {}
-	Err(_) => {}
+pass_on! = |child| {
+	for _chunk in (0.U64).until(turn_limit) {
+		match child.read!(Duration.zero) {
+			Ok(Stdout(bytes)) => Stdout.write_bytes!(bytes) ?? {}
+			Ok(Stderr(bytes)) => Stderr.write_bytes!(bytes) ?? {}
+			Err(_) => break
+		}
+	}
 }
 
 find_project! : Str => Try(Str, Str)
@@ -400,9 +428,9 @@ find_project! = |folder| match Path.absolute!(Path.utf8(folder)) {
 
 plan! : Target, Str => Try(RunnerState.Plan, Str)
 plan! = |target, folder| {
-	steps = GameBuild.steps!(target, game_in(folder)) ? |Failed(why)| why
+	steps = GameBuild.plan!(target, game_in(folder)) ? |Failed(why)| why
 	source = Path.utf8(folder).join("main.roc").read_utf8!() ? |problem| "main.roc cannot be read: ${Str.inspect(problem)}"
-	Ok({ needs: RocVersion.needed(source), installed: RocVersion.installed!(), steps })
+	Ok({ needs: RocVersion.needed(source), installed: RocVersion.ask!(), steps })
 }
 
 game_in : Str -> GameBuild.Game
@@ -413,15 +441,17 @@ start_game! = |target, folder| {
 	port = (BridgeIo.checks.free_port!)() ? |NoFreePort(why)| why
 	path = Path.utf8(folder)
 	command = Cmd.new(path.join("${game_in(folder).name}${target.exe}").to_os_str()).cwd(path)
-	child = spawn!(command.env("ROCCO_BRIDGE", OsStr.from_str(port.to_str())))?
+	child = spawn!(command, [(OsStr.from_str(bridge_variable), OsStr.from_str(port.to_str()))])?
 	Ok({ child, port })
 }
 
-spawn! : Cmd.Command => Try(Cmd.Child, Str)
-spawn! = |command|
+# The last value of a variable wins, so variables come after the ones of the
+# Runner.
+spawn! : Cmd.Command, List((OsStr, OsStr)) => Try(Cmd.Child, Str)
+spawn! = |command, variables|
 	command
 		.clear_envs()
-		.envs(without_runner(Env.dict!()))
+		.envs(without_runner(Env.dict!()).concat(variables))
 		.stdin(Null)
 		.stdout(Pipe)
 		.stderr(Pipe)
@@ -436,7 +466,7 @@ spawn! = |command|
 		)
 
 without_runner : List((OsStr, OsStr)) -> List((OsStr, OsStr))
-without_runner = |variables| variables.drop_if(|(name, _)| [address_variable, token_variable].contains(name.display()))
+without_runner = |variables| variables.drop_if(|(name, _)| [address_variable, token_variable, bridge_variable].contains(name.display()))
 
 dial! : U16 => Socket
 dial! = |port| match Tcp.connect!("127.0.0.1", port, { connect_timeout: Duration.millis(20), io_timeout: Duration.seconds(5) }) {
@@ -453,8 +483,9 @@ write_lines! = |socket, lines| match socket {
 ## The Runner takes a Project and a Prefab for the Editor, or no Editor.
 expect [[], ["examples/village"], ["examples/village", "prefab/village"], ["--no-editor"], ["--headless"], ["a", "b", "c"]].map(Runner.parse) == [Ok(WithEditor([])), Ok(WithEditor(["examples/village"])), Ok(WithEditor(["examples/village", "prefab/village"])), Ok(NoEditor), Err(Usage), Err(Usage)]
 
-## A game cannot reach the Runner that started it.
+## A game cannot reach the Runner that started it, and does not take the Bridge
+## port of an Editor that someone drives.
 expect {
-	variables = [("PATH", "/bin"), ("ROCCO_RUNNER", "127.0.0.1:1"), ("ROCCO_RUNNER_TOKEN", "1-2"), ("ROCCO_STORE", "s")].map(|(name, value)| (OsStr.from_str(name), OsStr.from_str(value)))
+	variables = [("PATH", "/bin"), ("ROCCO_RUNNER", "127.0.0.1:1"), ("ROCCO_RUNNER_TOKEN", "1-2"), ("ROCCO_BRIDGE", "7878"), ("ROCCO_STORE", "s")].map(|(name, value)| (OsStr.from_str(name), OsStr.from_str(value)))
 	without_runner(variables).map(|(name, _)| name.display()) == ["PATH", "ROCCO_STORE"]
 }

@@ -155,7 +155,7 @@ check_kill! = || {
 check_editor! : () => Try({}, _)
 check_editor! = || {
 	port = (BridgeIo.checks.free_port!)()?
-	child = Cmd.new(tools_program!()?).args(["runner", "examples/prefabs", "prefab/yard"]).env("ROCCO_BRIDGE", OsStr.from_str(port.to_str())).spawn!()?
+	child = Cmd.new(find_tools!()?).args(["runner", "examples/prefabs", "prefab/yard"]).env("ROCCO_BRIDGE", OsStr.from_str(port.to_str())).spawn!()?
 	editor = Driver.connect!(BridgeIo.io, { port, wait_millis: 60000 })?
 	_hello = Driver.send!(editor, Hello({}))?
 	_quit = Driver.send!(editor, Quit)?
@@ -164,12 +164,13 @@ check_editor! = || {
 
 Started : { child : Cmd.Child, port : U16, token : Str }
 
-tools_program! : () => Try(OsStr, _)
-tools_program! = || Ok(tools_binary.split_on("/").fold(Env.cwd!()?, |path, part| path.join(part)).to_os_str())
+find_tools! : () => Try(OsStr, _)
+find_tools! = || Ok(tools_binary.split_on("/").fold(Env.cwd!()?, |path, part| path.join(part)).to_os_str())
 
 start_runner! : () => Try(Started, _)
 start_runner! = || {
-	child = Cmd.new(tools_program!()?).args(["runner", "--no-editor"]).stdout(Pipe).spawn!()?
+	# A driven Editor has a ROCCO_BRIDGE of its own, which no game must take.
+	child = Cmd.new(find_tools!()?).args(["runner", "--no-editor"]).env("ROCCO_BRIDGE", "1").stdout(Pipe).spawn!()?
 	var $printed = []
 	while !$printed.contains('\n') {
 		match child.read!(Duration.seconds(30))? {
@@ -225,7 +226,10 @@ ask_steps! = |client, { request, state }| {
 }
 
 read_until! : Tcp.Connection, Str => Try(List(JsonValue), _)
-read_until! = |client, state| read_lines_until!(client, |line| line.get("state") == Ok(String(state)))
+read_until! = |client, state| {
+	lines = read_lines_until!(client, |line| [state, "crashed", "build_failed"].any(|name| line.get("state") == Ok(String(name))))?
+	if (lines.last()?.get("state") == Ok(String(state))) Ok(lines) else Err(CheckFailed("the state ${state} did not come. The Runner gave:\n${Str.join_with(lines.map(JsonValue.to_compact_str), "\n")}"))
+}
 
 # The lines up to the first one that is_last takes. A refused request ends it.
 read_lines_until! : Tcp.Connection, (JsonValue -> Bool) => Try(List(JsonValue), _)

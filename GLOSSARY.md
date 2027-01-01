@@ -1002,7 +1002,8 @@ _Avoid_: home, start page, welcome screen, hub
 
 **Runner**:
 The program beside the Editor that builds, starts and stops the Project's game
-and keeps its log. See ADR 0087.
+and keeps its log. Its client is the program that gave it the token: the Editor,
+or a check. See ADR 0087.
 _Avoid_: host (the engine), server, daemon, launcher (a screen of the Editor)
 
 **Shell**:

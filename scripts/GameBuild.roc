@@ -14,8 +14,8 @@ GameBuild := [].{
 	Game : { dir : Str, name : Str }
 
 	## The commands that build game, in order. Run them from the repository root.
-	steps! : Target, Game => Try(List(Step), [Failed(Str)])
-	steps! = |target, game| {
+	plan! : Target, Game => Try(List(Step), [Failed(Str)])
+	plan! = |target, game| {
 		if !(Path.utf8("${game.dir}/main.roc").is_file!() ?? Bool.False) {
 			return Err(Failed("${game.dir}/main.roc does not exist."))
 		}
@@ -54,9 +54,8 @@ steps = |target, { game, shaders }| {
 	}
 }
 
-expect GameBuild.binary_name("pong") == "pong"
-
-expect GameBuild.binary_name("tutorial/01-window") == "01-window"
+## A game in a subfolder has the name of its own folder.
+expect ["pong", "tutorial/01-window"].map(GameBuild.binary_name) == ["pong", "01-window"]
 
 ## The program goes into the game's folder, with the ending of the machine. The
 ## Linux image mounts the checkout, so the Mac program must survive a Linux build.

@@ -511,7 +511,7 @@ main! = |args| {
 			return Err(Exit(2))
 		}
 	}
-	target = match Target.native!() {
+	target = match Target.find!() {
 		Ok(found) => found
 		Err(UnsupportedMachine) => fail!("This machine has no rocco target. Use macOS arm64, Linux x64 or Windows x64.")?
 	}
@@ -617,7 +617,7 @@ host! = |{ target, mode, run }| {
 
 link_game! : Target, GameBuild.Game => Try({}, _)
 link_game! = |target, game| {
-	for { run, ok_codes } in GameBuild.steps!(target, game)? {
+	for { run, ok_codes } in GameBuild.plan!(target, game)? {
 		exec_allowing!(run, ok_codes)?
 	}
 	Ok({})

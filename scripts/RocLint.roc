@@ -25,7 +25,7 @@ RocLint := [].{
 		\\                        the public surface)
 		\\
 		\\A line "<path>: <rule>: <subject>" in scripts/roc-lint-allow.txt allows
-		\\a finding, such as "scripts/build.roc: positional-arguments: game_run".
+		\\a finding, such as "scripts/build.roc: positional-arguments: host_run".
 		\\The subject * allows every finding of the rule in that file. An allow
 		\\line that matches no finding is itself a finding (stale-allow).
 		\\

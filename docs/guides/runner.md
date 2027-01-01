@@ -26,7 +26,9 @@ The Runner listens on a free port of 127.0.0.1. The Editor gets two variables:
 | `ROCCO_RUNNER` | The address, such as `127.0.0.1:50123` |
 | `ROCCO_RUNNER_TOKEN` | The token, which is new for each Runner |
 
-The Runner takes both out of the environment of each build and each game.
+The Runner takes both out of the environment of each build and each game. It also
+takes out `ROCCO_BRIDGE`, so a game does not use the port of an Editor that
+someone drives.
 
 To write a client without the Editor, run
 `roc scripts/tools.roc runner --no-editor`. It prints the port and the token on one
@@ -48,7 +50,8 @@ first line must be a `hello` with the token:
 Any other first line gets one error, and the Runner closes the connection. It has
 one client at a time. When that client leaves, the Runner ends the build or the
 game and keeps the Project and the log for the next one. A client that reads
-nothing for 10 seconds while lines wait for it loses its connection.
+nothing for 10 seconds while lines wait for it loses its connection. The Runner
+does nothing else while it waits.
 
 ## Requests
 
@@ -60,7 +63,7 @@ line with a `state` then tells how it went. A job that cannot start gets
 | --- | --- |
 | `open` | Makes the folder in `project` the Project. The reply has its full path. Another Project ends the run and clears the log. |
 | `build` | Builds the game with the steps of `roc scripts/build.roc game`, shaders too. Clears the log. |
-| `start` | Starts the game from its beginning and plays it. The last build must have worked. |
+| `start` | Starts the game from its beginning and plays it. The last build must have worked. The second start after a build clears the log. |
 | `stop` | Ends the build or the game at once. |
 | `pause` | Holds the game. Before the game is ready, it holds the first step. |
 | `play` | Lets the game go on. |
@@ -77,7 +80,7 @@ A line with `"event":"state"` tells each change:
 
 | `state` | Meaning | More fields |
 | --- | --- | --- |
-| `idle` | The Project has no build yet | |
+| `idle` | There is no Project yet, or no build of it | |
 | `building` | The build runs | |
 | `built` | The game can start | |
 | `build_failed` | The log has the reason | `code`, `signal` or `error` |
@@ -86,7 +89,7 @@ A line with `"event":"state"` tells each change:
 | `paused` | The game waits. Each `step` sends this again. | `steps` |
 | `ended` | The game ended with exit code 0 | `code` |
 | `crashed` | The game ended in any other way | `code`, `signal` or `error` |
-| `stopped` | `stop`, or another Project, ended it | |
+| `stopped` | `stop`, another Project or a client that left ended it | |
 
 ## The log
 
@@ -114,6 +117,10 @@ The game ends when its connection to the Runner closes, so it also ends after a
 crash or a `kill -9` of the Runner. The Runner asks for this in its `hello` to the
 Bridge. Until that `hello`, which comes when the window opens, a game can outlive
 a Runner that dies. The same is true for the moment after a `Restart` of the game.
+
+On Windows, a `Restart` goes on in a new process, and the Runner sees only the exit
+code of the first one. So a game that crashes after a `Restart` shows there as
+`ended`.
 
 A Project can name an engine release that is too old for this. Then the Runner ends
 the game at once, and the `error` of the state says so.
