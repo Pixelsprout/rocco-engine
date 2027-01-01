@@ -30,6 +30,8 @@ import Release
 import RocLint
 import RocPatches
 import RunGames
+import Runner
+import RunnerCheck
 import Screenshot
 import Sdk
 import ServeFolder
@@ -60,6 +62,8 @@ Tool : [
 	RocLint(RocLint.Options),
 	RocPatches(RocPatches.Options),
 	RunGames(RunGames.Options),
+	Runner(Runner.Options),
+	RunnerCheck,
 	Screenshot(Screenshot.Options),
 	Sdk(Sdk.Command),
 	Serve(ServeFolder.Options),
@@ -96,6 +100,8 @@ usage =
 	\\  roc-lint             Check the .roc files for the mechanical Roc style rules.
 	\\  roc-patches          Apply the Tour's Roc patches to a copy of the pinned Roc.
 	\\  run-games            Run each game for some frames and check its frame count.
+	\\  runner               Start the Editor with a Runner, which builds and plays its game.
+	\\  runner-check         Build and play a small game through the Runner and check it.
 	\\  screenshot           Run a game or its web page with the Bridge and save one frame to a PNG.
 	\\  sdk                  Bundle the platform and packages, or a CI candidate SDK.
 	\\  serve                Serve a folder, such as a web build, on 127.0.0.1.
@@ -184,6 +190,14 @@ parse = |args| match args {
 		Ok(options) => Ok(RunGames(options))
 		Err(Usage) => Err(Usage(RunGames.usage))
 	}
+	["runner", .. as rest] => match Runner.parse(rest) {
+		Ok(options) => Ok(Runner(options))
+		Err(Usage) => Err(Usage(Runner.usage))
+	}
+	["runner-check", .. as rest] => match RunnerCheck.parse(rest) {
+		Ok({}) => Ok(RunnerCheck)
+		Err(Usage) => Err(Usage(RunnerCheck.usage))
+	}
 	["screenshot", .. as rest] => match Screenshot.parse(rest) {
 		Ok(options) => Ok(Screenshot(options))
 		Err(Usage) => Err(Usage(Screenshot.usage))
@@ -241,6 +255,8 @@ main! = |args| match parse(args.map(OsStr.display)) {
 	Ok(RocLint(options)) => RocLint.run!(options)
 	Ok(RocPatches(options)) => RocPatches.run!(options)
 	Ok(RunGames(options)) => RunGames.run!(options)
+	Ok(Runner(options)) => Runner.run!(options)
+	Ok(RunnerCheck) => RunnerCheck.run!({})
 	Ok(Screenshot(options)) => Screenshot.run!(options)
 	Ok(Sdk(command)) => Sdk.run!(command)
 	Ok(Serve(options)) => ServeFolder.run!(options)
@@ -290,6 +306,9 @@ expect parse(["test", "--roc"]) == Ok(Test({ slices: [Roc] }))
 
 ## run-games passes its frame count and games on.
 expect parse(["run-games", "1", "pong"]) == Ok(RunGames({ frames: 1, games: ["pong"] }))
+
+## runner passes the Project and the Prefab on.
+expect parse(["runner", "examples/prefabs", "prefab/yard"]) == Ok(Runner(WithEditor(["examples/prefabs", "prefab/yard"])))
 
 ## screenshot passes its page, game, PNG and steps on.
 expect parse(["screenshot", "--web", "pong", "o.png", "60"]) == Ok(Screenshot({ page: Web, game: "pong", out: "o.png", steps: Steps(60), args: [] }))

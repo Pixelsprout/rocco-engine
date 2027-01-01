@@ -123,9 +123,6 @@ examples/village/main.roc: positional-arguments: walk
 scripts/build.roc: positional-arguments: bench_heap_run
 scripts/build.roc: positional-arguments: bench_run
 scripts/build.roc: positional-arguments: exec_env_allowing!
-scripts/build.roc: positional-arguments: game_run
 scripts/build.roc: positional-arguments: host_run
-scripts/build.roc: positional-arguments: link_game!
-scripts/build.roc: positional-arguments: make_target
 scripts/build.roc: positional-arguments: shuffle_help
 scripts/build.roc: positional-arguments: sweep_order

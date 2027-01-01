@@ -209,7 +209,7 @@ generated files with the same ids.
 `.github/workflows/ci.yml` runs on each push to `main` and on each pull
 request. The macOS job builds with `--release`, runs cards, entity-game,
 pong, bridge-echo, glow, mask, widgets and each tutorial chapter for one
-frame, runs the Bridge check, `roc scripts/tools.roc project check` and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
+frame, runs the Bridge check, the Runner check, `roc scripts/tools.roc project check` and `roc scripts/tools.roc test`. It regenerates the macOS sysroot, fails on a
 diff and runs the audit. The Linux job runs
 `scripts/linux/in-container.sh --release` in the Docker image and runs the
 stub audit. The container script also runs `docs --check`,
@@ -773,6 +773,9 @@ lldb ./pong-debug.bin
 | `scripts/macos/build-basisu.sh`, `scripts/linux/build-basisu.sh`, `scripts/windows/build_basisu.cmd` | Build the bc7 archive for each OS into `build/basisu/`. Every host mode takes the same optimised archive. |
 | `scripts/BasisuCheck.roc` | `roc scripts/tools.roc basisu-check` compares the files in `basis_universal/` with the upstream commit that its `README.md` names. Pre-push runs it when one changes. |
 | `scripts/Project.roc` | `roc scripts/tools.roc project new <folder> [--name <name>] [--engine <path>]` makes a new game from `editor/app/assets/template`. `project check` makes one with the release and one with this engine, then checks, tests, builds and runs each one. CI runs it on macOS, Linux and Windows. |
+| `scripts/Target.roc`, `scripts/GameBuild.roc`, `scripts/RocVersion.roc` | What a build is for and the commands that build a game. `scripts/build.roc` and the Runner share them. |
+| `scripts/Runner.roc`, `scripts/RunnerState.roc`, `scripts/RunnerLog.roc` | `roc scripts/tools.roc runner [<project> [<prefab>]]` starts the Editor with a Runner, which builds, starts and stops its game. `docs/guides/runner.md` gives the requests. |
+| `scripts/RunnerCheck.roc`, `scripts/runner-game/` | `roc scripts/tools.roc runner-check` drives the Runner with a small game: a compiler error, play, pause, step, stop, an end, a crash, a Restart, a wrong token, a client that leaves and a killed Runner. Then it closes an Editor. CI runs it on macOS, Linux and Windows. |
 | `scripts/Screenshot.roc` | `roc scripts/tools.roc screenshot [--web [--headless]] <game> <out.png> [steps] [-- <arg>...]` runs a game, or its web page in Chrome, with the Bridge and saves a frame to a PNG. |
 | `scripts/WebPage.roc` | Runs a web page in Chrome with the Bridge for `screenshot --web` and `bridge-check --web`. It starts `bridge relay` and `serve` as child processes. |
 | `scripts/Bridge.roc`, `scripts/Relay.roc`, `scripts/io/BridgeIo.roc` | `roc scripts/tools.roc bridge`: the Bridge Driver CLI with one command per op, `tell` included, and the Relay for a web page. `step --pointer X,Y` sets the pointer. `--devices` says hello with devices on first, so the real devices reach the game during the op. The package `scripts/io/` gives `lib.Driver` the socket and the clock, for tools.roc and the check apps. |

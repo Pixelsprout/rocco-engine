@@ -41,8 +41,10 @@ Driver := [].{
 	## With devices on, the person's real keyboard, mouse, pointer and pads
 	## reach the game with each step's Input while this connection lasts.
 	## With RunEnds, the game exits when this connection closes, also after a
-	## crash of the Driver. A web run refuses RunEnds.
+	## crash of the Driver. A web run refuses RunEnds. An empty name is left
+	## out, and the host then calls the Driver "unnamed".
 	Hello := {
+		name : Str ?? "",
 		devices : [DevicesOff, DevicesOn] ?? DevicesOff,
 		on_leave : [RunGoesOn, RunEnds] ?? RunGoesOn,
 	}.{
@@ -141,6 +143,7 @@ Driver := [].{
 				Hello(hello) =>
 					List.join([
 						[member("op", JsonValue.String("hello"))],
+						if (hello.name == "") [] else [member("name", JsonValue.String(hello.name))],
 						match hello.devices {
 							DevicesOn => [member("devices", JsonValue.Bool(Bool.True))]
 							DevicesOff => []
