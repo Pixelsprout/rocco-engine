@@ -1220,6 +1220,9 @@ drive_echo_text! = |bridge| {
 	check!(tell_messages(result, "copy") == ["Copied"], "the next step gets the result of the copy: ${list_text(result)}")
 }
 
+real_click : List(JsonValue)
+real_click = [json("{\"type\":\"mouse_down\",\"button\":\"Left\"}"), json("{\"type\":\"mouse_up\",\"button\":\"Left\"}")]
+
 # inject feeds the real devices, as the window does, so the click goes through
 # the merge with no OS input.
 drive_echo_devices! = |bridge| {
@@ -1232,8 +1235,7 @@ drive_echo_devices! = |bridge| {
 	over = Checks.field(send!(bridge, Scene)?, ["results", "ui", "over"])?
 	check!(over.same_as(ints([echo_button_id])), "the real pointer passes through to the button: ${over.to_compact_str()}")?
 
-	click = [json("{\"type\":\"mouse_down\",\"button\":\"Left\"}"), json("{\"type\":\"mouse_up\",\"button\":\"Left\"}")]
-	_ = send!(bridge, Inject(click))?
+	_ = send!(bridge, Inject(real_click))?
 	clicked = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(clicked.same_as(JsonValue.Array([tell_command("click", echo_button_id.to_str())])), "a real click on the button Tells click: ${clicked.to_compact_str()}")?
 
@@ -1242,13 +1244,13 @@ drive_echo_devices! = |bridge| {
 	merged = commands_of(send!(bridge, Step({ text: "asked, " }))?)?
 	check!(tell_messages(merged, "typed") == ["asked, real é"] and tell_messages(merged, "paste") == ["real paste"], "the real text and paste reach the game: ${list_text(merged)}")?
 
-	_ = send!(bridge, Inject(click))?
+	_ = send!(bridge, Inject(real_click))?
 	plain = send!(bridge, Hello({}))?
 	check!(Checks.field(plain, ["devices"])? == JsonValue.Bool(Bool.False), "hello without devices turns them off: ${plain.to_compact_str()}")?
 	lost = Checks.field(send!(bridge, Step({}))?, ["commands"])?
 	check!(lost.same_as(JsonValue.Array([])), "with devices off, the real click does not reach the game: ${lost.to_compact_str()}")?
 
-	match Driver.send!(bridge, Inject(click.take_first(1))) {
+	match Driver.send!(bridge, Inject(real_click.take_first(1))) {
 		Err(Refused(reply)) => {
 			error = text_at(reply.value, ["error"]) ?? ""
 			check!(error == "inject needs devices on in hello", "inject with devices off: ${error}")
@@ -1261,17 +1263,19 @@ drive_echo_devices! = |bridge| {
 
 # The pointer still points at the button, as the click before this shows.
 drive_echo_play! = |bridge| {
-	steps_of = |reply| Ok(Checks.field(reply, ["steps"])?.number()?)
-	_ = send!(bridge, Hello({ devices: DevicesOn }))?
-	before = steps_of(send!(bridge, Play)?)?
-	Sleep.millis!(500)?
-	after = steps_of(send!(bridge, Pause)?)?
-	check!(after > before, "the run plays with no step request: ${before.to_str()} to ${after.to_str()} steps")?
+	step_hz = Checks.number_at(send!(bridge, Hello({ devices: DevicesOn }))?, ["step_hz"])?
+	now_millis! = BridgeIo.io.now_millis!
+	before = Checks.number_at(send!(bridge, Play)?, ["steps"])?
+	start = now_millis!()
+	Sleep.millis!(2000)?
+	after = Checks.number_at(send!(bridge, Pause)?, ["steps"])?
+	# A slow frame at each end moves the count, so a quarter off is fine.
+	speed = (after - before) * 1000 / ((now_millis!() - start).to_f64() * step_hz)
+	check!(speed > 0.75 and speed < 1.25, "the run plays at its normal speed with no step request: ${speed.to_str()} times")?
 
-	click = [json("{\"type\":\"mouse_down\",\"button\":\"Left\"}"), json("{\"type\":\"mouse_up\",\"button\":\"Left\"}")]
-	_ = send!(bridge, Inject(click))?
+	_ = send!(bridge, Inject(real_click))?
 	paused = send!(bridge, Step({}))?
-	check!(steps_of(paused)? == after + 1 and commands_of(paused)?.is_empty(), "a step in the pause drops the real click: ${paused.to_compact_str()}")
+	check!(Checks.number_at(paused, ["steps"])? == after + 1 and commands_of(paused)?.is_empty(), "a step in the pause drops the real click: ${paused.to_compact_str()}")
 }
 
 drive_moving! = |bridge, out| {

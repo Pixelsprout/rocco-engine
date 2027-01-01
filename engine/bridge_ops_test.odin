@@ -5,7 +5,6 @@ import "core:encoding/json"
 import "core:strings"
 import "core:testing"
 
-@(private = "file")
 expect_error :: proc(t: ^testing.T, reply: json.Object, error: string, loc := #caller_location) {
 	expect_field(t, reply, "ok", false, loc)
 	expect_field(t, reply, "error", error, loc)

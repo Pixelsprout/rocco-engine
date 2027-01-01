@@ -57,7 +57,6 @@ devices_run_open_pointing :: proc(t: ^testing.T, r: ^Step_Run) {
 }
 
 // The fake platform window is 960 by 540 at dpi 1.
-@(private = "file")
 real_pointer :: proc(r: ^Step_Run, type: sapp.Event_Type, pos: [2]f32 = {}, button := sapp.Mousebutton.LEFT, scroll: [2]f32 = {}) {
 	e := sapp.Event {
 		type         = type,

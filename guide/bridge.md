@@ -474,7 +474,7 @@ the keyboard, the mouse and the gamepads to the person, send `hello` with
 `devices` on first. They are the only Input of a playing run, and with `devices`
 off the game gets none.
 
-During a pause, `step` works as in any Bridge run. While the run plays, it fails:
+In a pause, `step` works as in any Bridge run. While the run plays, it fails:
 
 ```
 {"op":"step"}
@@ -486,8 +486,9 @@ The other ops work in both. An Observer cannot send `play` or `pause`, but
 
 To the person, the game stands still in a pause. So the host drops the taps, the
 clicks, the text and the mouse movement of the real devices there. A key that the
-person still holds at the next step is Held, and not Pressed. This is only so
-after a `play`. In a run that never got one, the next step takes them, as
+person still holds at the next step is Held, and not Pressed. The pause ends when
+the next `step` or `play` arrives, so a tap while the steps of a request run does
+reach the game. The host drops them only after a `play`. In a run that never got one, the next step takes them, as
 [Real devices](#real-devices) explains.
 
 No reply lists the Commands and the `loaded` Packs of a playing run. The next
@@ -499,10 +500,13 @@ connection open. That is why the `bridge` tool has no `play`. From Roc, use
 `Driver.send!(bridge, Play)`.
 
 A playing run depends on the time and on the person, so it does not repeat. Use
-`step` in a test. All else stays as in any Bridge run: the game
+`step` in a test. As in any Bridge run, the game
 [saves nothing](#saved-values-and-restart) unless `ROCCO_STORE` is set, and
 [the folder dialog](#the-folder-dialog) stays closed. vsync is off, so the image
 can tear on Windows and Linux.
+
+A playing run does not wait for a Load or a `CheckFolder`, just as a run with no
+Bridge does not. The answer comes in a later step.
 
 ## scene
 
@@ -923,7 +927,8 @@ The real devices reach the game during those 600 steps.
 4. A Driver connects and sends requests. The host answers them one at a
    time, between frames.
 5. When the Driver disconnects, the run stays where it is, and the host
-   waits for the next Driver. A run that plays pauses. If the Driver leaves while a `step` runs, the
+   waits for the next Driver. If the
+   run was playing, it pauses. If the Driver leaves while a `step` runs, the
    host runs the rest of the steps, and nobody gets the reply.
 6. The run ends on `quit`, on a `Quit` from the game or when you close the
    window. A [`close`](#close) that the game does not hold ends it too. The

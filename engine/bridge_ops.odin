@@ -329,6 +329,9 @@ bridge_op_step :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, repl
 		return .Read, error
 	}
 
+	if bridge_clock(&s.bridge) == .Stopped {
+		bridge_drop_pause(&s.bridge, &s.input)
+	}
 	if has_choice {
 		folder_dialog_settle(&s.seam.dialog, choice)
 	}
@@ -348,15 +351,15 @@ bridge_op_step :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, repl
 
 // Puts the run on the Real clock, with the real devices as its only Input.
 bridge_op_play :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
-	b := &s.bridge
 	when ODIN_OS == .Freestanding {
 		return .Read, "a web run cannot play on the Real clock"
 	} else {
 		if s.mode == .Headless {
 			return .Read, "a Headless run has no Real clock"
 		}
+		b := &s.bridge
 		if !bridge_playing(b) {
-			if bridge_clock(b) == .Paused {
+			if bridge_clock(b) == .Stopped {
 				bridge_drop_pause(b, &s.input)
 			}
 			bridge_drop_step(b)
@@ -373,7 +376,7 @@ bridge_op_play :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, repl
 // devices.
 bridge_op_pause :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	if bridge_playing(&s.bridge) {
-		s.bridge.clock = .Paused
+		s.bridge.clock = .Stopped
 	}
 	bridge_reply_field(reply, "steps", s.steps)
 	return .Read, ""

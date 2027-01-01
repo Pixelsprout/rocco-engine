@@ -22,8 +22,8 @@ Bridge_Clock :: enum {
 	Lockstep,
 	// The run follows the wall clock, as a run with no Bridge does.
 	Playing,
-	// As Lockstep, but what the real devices do in the pause is lost.
-	Paused,
+	// Lockstep after play. What the real devices do between the requests is lost.
+	Stopped,
 }
 
 Bridge :: struct {
@@ -193,11 +193,11 @@ bridge_wait_for_steps :: proc(s: ^State) {
 	}
 }
 
-// A run whose Driver has gone is paused, so it does not play on with nobody to
-// stop it.
+// A playing run stops when its Driver leaves, so it does not play on with nobody
+// to stop it.
 bridge_clock :: proc(b: ^Bridge) -> Bridge_Clock {
-	if b.clock == .Playing && (bridge_transport_driver(&b.transport) == nil || b.clock_driver != b.transport.drivers) {
-		return .Paused
+	if b.clock == .Playing && !bridge_driver_stays(b, b.clock_driver) {
+		return .Stopped
 	}
 	return b.clock
 }
@@ -221,7 +221,7 @@ bridge_clock_time :: proc(b: ^Bridge, frame_time: f64) -> f64 {
 
 // The browser paces requestAnimationFrame, and a sleep would block its event
 // loop, which delivers the Bridge's messages.
-bridge_pause_wait :: proc(b: ^Bridge) {
+bridge_frame_wait :: proc(b: ^Bridge) {
 	when ODIN_OS != .Freestanding {
 		if bridge_paused(b) {
 			time.sleep(BRIDGE_PAUSE_WAIT)
@@ -241,6 +241,7 @@ bridge_paused :: proc(b: ^Bridge) -> bool {
 
 // Drops what the real devices did in a pause. A key or a button that is still
 // down counts as held before the next step, so that step does not press it.
+// Called when the pause ends, so a press during the steps of a request counts.
 bridge_drop_pause :: proc(b: ^Bridge, real: ^Input_Latch) {
 	input_drop(real)
 	if !bridge_devices_on(b) {
@@ -256,17 +257,17 @@ bridge_drop_pause :: proc(b: ^Bridge, real: ^Input_Latch) {
 // keys of the step before, as the real latch does from key-down events. With
 // devices on, it merges the real devices in and takes their edges.
 bridge_input_take :: proc(b: ^Bridge, real: ^Input_Latch, buf: ^Input_Buffers, window: Ui_Window) -> Step_Input {
-	if bridge_clock(b) == .Paused {
-		bridge_drop_pause(b, real)
-	}
 	on := bridge_devices_on(b)
+	// A playing run has no request to merge with, so each real press counts, as
+	// it does with no Bridge.
+	playing := bridge_playing(b)
 	latch := Input_Latch {
 		mouse = b.mouse,
 	}
 	for k in sapp.Keycode {
 		latch.held[k] = b.held[k] || (on && real.held[k])
 		// A real tap between two steps has no held key left to show it.
-		latch.pressed[k] = (latch.held[k] && !b.prev_held[k]) || b.tap[k] || (on && real.pressed[k] && !b.prev_held[k])
+		latch.pressed[k] = (latch.held[k] && !b.prev_held[k]) || b.tap[k] || (on && real.pressed[k] && (playing || !b.prev_held[k]))
 	}
 	if on {
 		latch.mouse += real.mouse
@@ -311,6 +312,10 @@ bridge_input_take :: proc(b: ^Bridge, real: ^Input_Latch, buf: ^Input_Buffers, w
 		real_buttons = real.pointer
 	}
 	held, pressed, released := bridge_merge_buttons(p.held, p.tap, real_buttons.held, real_buttons.pressed, real_buttons.released, b.prev_pointer_held)
+	if playing {
+		pressed += real_buttons.pressed
+		released += real_buttons.released
+	}
 	pointer.held = pointer_buttons(held, &buf.pointer.held)
 	pointer.pressed = pointer_buttons(pressed, &buf.pointer.pressed)
 	pointer.released = pointer_buttons(released, &buf.pointer.released)

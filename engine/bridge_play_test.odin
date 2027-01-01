@@ -1,7 +1,6 @@
 #+test
 package engine
 
-import sapp "../sokol-odin/sokol/app"
 import "core:encoding/json"
 import "core:net"
 import "core:testing"
@@ -25,22 +24,10 @@ expect_ok :: proc(t: ^testing.T, reply: json.Object, loc := #caller_location) {
 }
 
 @(private = "file")
-expect_error :: proc(t: ^testing.T, reply: json.Object, error: string, loc := #caller_location) {
-	got, _ := reply["error"].(json.String)
-	testing.expect_value(t, got, error, loc)
-}
-
-@(private = "file")
 expect_playing :: proc(t: ^testing.T, hello: json.Object, playing: bool, loc := #caller_location) {
 	got, is_bool := hello["playing"].(json.Boolean)
 	testing.expect(t, is_bool, "hello has no playing", loc = loc)
 	testing.expect_value(t, got, playing, loc)
-}
-
-@(private = "file")
-real_button :: proc(r: ^Step_Run, type: sapp.Event_Type) {
-	e := sapp.Event{type = type, mouse_button = .LEFT, mouse_x = 10, mouse_y = 10}
-	input_on_event(&r.s.input, &e)
 }
 
 @(test)
@@ -136,8 +123,8 @@ use_devices_in_the_pause :: proc(r: ^Step_Run) {
 		key_down(&r.s.input, .SPACE)
 		key_up(&r.s.input, .SPACE)
 		mouse_move(&r.s.input, 40, 50)
-		real_button(r, .MOUSE_DOWN)
-		real_button(r, .MOUSE_UP)
+		real_pointer(r, .MOUSE_DOWN)
+		real_pointer(r, .MOUSE_UP)
 		text_on_char(&r.s.input.text, 'x', 0)
 		if i == 0 {
 			play_frame(r, 1)
@@ -189,7 +176,7 @@ test_a_key_that_went_down_in_a_pause_is_held_and_not_pressed :: proc(t: ^testing
 
 	step_run_request(t, &r, `{"op":"pause"}`)
 	key_down(&r.s.input, .W)
-	real_button(&r, .MOUSE_DOWN)
+	real_pointer(&r, .MOUSE_DOWN)
 	step_run_request(t, &r, `{"op":"step","tap":["Space"]}`)
 	expect_keys(t, g_fake.held[:g_fake.held_len], {KEY_W})
 	expect_keys(t, g_fake.pressed[:g_fake.pressed_len], {KEY_SPACE})
@@ -201,6 +188,75 @@ test_a_key_that_went_down_in_a_pause_is_held_and_not_pressed :: proc(t: ^testing
 	play_frame(&r, 1.5)
 	expect_keys(t, g_fake.held[:g_fake.held_len], {KEY_A, KEY_W})
 	expect_keys(t, g_fake.pressed[:g_fake.pressed_len], {})
+}
+
+// Both edges come between two steps, as in a slow Frame.
+@(test)
+test_a_playing_run_gets_a_key_and_a_button_that_go_up_and_down_again :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	play_open(t, &r)
+	defer step_run_close(&r)
+	key_down(&r.s.input, .W)
+	real_pointer(&r, .MOUSE_DOWN)
+	play_frame(&r, 1.5)
+
+	key_up(&r.s.input, .W)
+	key_down(&r.s.input, .W)
+	real_pointer(&r, .MOUSE_UP)
+	real_pointer(&r, .MOUSE_DOWN)
+	play_frame(&r, 1)
+	expect_keys(t, g_fake.held[:g_fake.held_len], {KEY_W})
+	expect_keys(t, g_fake.pressed[:g_fake.pressed_len], {KEY_W})
+	testing.expect_value(t, g_fake.pointer.held_len, 1)
+	testing.expect_value(t, g_fake.pointer.pressed_len, 1)
+	testing.expect_value(t, g_fake.pointer.released_len, 1)
+}
+
+// The pause ends when the steps start, so a person can play along with them.
+@(test)
+test_a_press_during_the_steps_of_a_request_reaches_the_game_after_a_pause :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	play_open(t, &r)
+	defer step_run_close(&r)
+	step_run_request(t, &r, `{"op":"pause"}`)
+	key_down(&r.s.input, .W)
+	play_frame(&r, 1)
+
+	step_run_send(t, &r, `{"op":"step","n":3}`)
+	step_run_frame(&r)
+	expect_keys(t, g_fake.held[:g_fake.held_len], {KEY_W})
+	expect_keys(t, g_fake.pressed[:g_fake.pressed_len], {})
+	key_down(&r.s.input, .SPACE)
+	key_up(&r.s.input, .SPACE)
+	step_run_frame(&r)
+	expect_keys(t, g_fake.pressed[:g_fake.pressed_len], {KEY_SPACE})
+	step_run_until_reply(&r)
+	driver_read_reply(t, r.driver)
+}
+
+@(test)
+test_a_pad_button_that_went_down_in_a_pause_is_held_and_not_pressed :: proc(t: ^testing.T) {
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	defer free_all(context.temp_allocator)
+	r: Step_Run
+	play_open(t, &r)
+	defer step_run_close(&r)
+	gamepad_latch_poll(&r.s.input.gamepads, {{id = 1}})
+	play_frame(&r, 1.5)
+
+	step_run_request(t, &r, `{"op":"pause"}`)
+	gamepad_latch_poll(&r.s.input.gamepads, {{id = 1, buttons = {.South}}})
+	step_run_request(t, &r, `{"op":"step"}`)
+	if testing.expect_value(t, g_fake.gamepads_len, 1) {
+		expect_pad_buttons(t, &g_fake.gamepads[0], {.South}, {})
+	}
 }
 
 // guide/bridge.md promises this to each Driver that only steps.
@@ -303,7 +359,7 @@ test_a_quit_from_the_game_ends_a_playing_run :: proc(t: ^testing.T) {
 	testing.expect(t, r.s.bridge.quit)
 }
 
-// Headless has no Frames of its own to follow the wall clock with.
+// A Headless Frame has no display to wait for, so it cannot follow the wall clock.
 @(test)
 test_a_headless_run_cannot_play :: proc(t: ^testing.T) {
 	roc_heap_test_begin()

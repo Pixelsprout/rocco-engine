@@ -40,6 +40,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	real_clock := s.mode == .Real_Clock || playing
 	frame_time := platform.frame_duration if real_clock else s.clock.fixed_dt
 	s.small_scenes.limited = real_clock
+	s.seam.folders.wait = !real_clock
 	// A paused Bridge Frame runs no step, so it runs no upload pass either:
 	// the Model changes only in the steps that a Driver asks for.
 	// A blocking pass cannot wait for a fetch on the web, so the Frame runs no
@@ -163,7 +164,7 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	// drops what a step would take. With devices on, the latch keeps its edges
 	// for the next step, so a tap while the run pauses still reaches it. After
 	// play, the person sees a pause, and a tap in it does nothing.
-	if s.bridge.on && (!bridge_devices_on(&s.bridge) || bridge_clock(&s.bridge) == .Paused) {
+	if s.bridge.on && (!bridge_devices_on(&s.bridge) || (bridge_paused(&s.bridge) && bridge_clock(&s.bridge) == .Stopped)) {
 		input_drop(&s.input)
 	}
 	input_end_frame(&s.input)
