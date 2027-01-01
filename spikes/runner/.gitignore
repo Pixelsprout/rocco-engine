@@ -1,5 +1,0 @@
-runner.bin
-runner-*
-*.exe
-*.lib
-__pycache__/
