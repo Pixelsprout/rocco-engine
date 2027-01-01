@@ -62,7 +62,10 @@ keyboard, mouse and gamepad. Three things are in the way:
 - A game that the Runner started ends when the connection of the Runner closes.
   The Runner asks for this with a flag in `hello`. On macOS and Linux, a Runner
   that crashes or gets `kill -9` cannot stop its game itself (cqyq534p). For each
-  other Driver, the run stays when the Driver leaves.
+  other Driver, the run stays when the Driver leaves. If it was on the Real
+  clock, it pauses.
+- A Driver gets the Commands of a playing run through a second connection, as an
+  Observer that hears them.
 
 ## Considered options
 

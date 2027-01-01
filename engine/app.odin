@@ -225,7 +225,7 @@ frame_cb :: proc "c" () {
 	capture_start: i64
 	if g_state.capture.on { capture_start = capture_tick() }
 
-	bridge_pause_wait(&g_state.bridge)
+	bridge_frame_wait(&g_state.bridge)
 	// The first Frame draws before any request is read, so a screenshot
 	// always has a Frame to read.
 	if g_state.frame_count > 0 {

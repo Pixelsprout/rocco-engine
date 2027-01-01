@@ -866,7 +866,8 @@ _Avoid_: fixed mode, deterministic mode, frame lock
 
 **Real clock**:
 The run mode in which the Fixed steps follow the wall-clock time. It is the mode
-of a game that a person starts.
+of a game that a person starts, and a Driver can put a Bridge run on it with the
+`play` op.
 _Avoid_: play mode (Play is a Command), free run, real time
 
 **Headless**:

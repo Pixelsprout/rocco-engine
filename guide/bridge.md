@@ -16,7 +16,8 @@ The Bridge gives them a way in. The host listens on a localhost socket,
 and one outside process, the Driver, sends it requests. The Driver gives
 `step` its Input, asks for fixed steps, reads the Scene as JSON and saves a
 screenshot. Between requests the run pauses, so the same requests always
-give the same Scenes. Any number of other processes, the
+give the same Scenes. To let a person play at normal speed, the Driver can put
+the run on the Real clock with [`play`](#play-and-pause). Any number of other processes, the
 [Observers](#observers), can watch the same run without changing it.
 
 The game does not know that the Bridge exists. It gets the same calls with
@@ -41,7 +42,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -148,13 +149,14 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
 reply changes shape, so a Driver can check it first. `step_hz` is the step
 rate from the game's [Launch](launch.md), and `steps` is the count of fixed
-steps the run has taken. `headless` is `true` in a Headless run, and
+steps the run has taken. `playing` is `true` while the run is on the Real clock
+after [`play`](#play-and-pause). `headless` is `true` in a Headless run, and
 `web` is `true` in a [web run](#web-runs). `pid` is the process id of the
 game, and 0 in a web run.
 
@@ -173,6 +175,7 @@ Ignore a name that you do not know, because a later version can add one:
 | `hear` | An Observer can send `hear`. |
 | `close` | The run has a window to `close`, or acts as if it has one in Headless. A web run does not. |
 | `screenshot` | The run draws, so `screenshot` works. A Headless run does not. |
+| `play` | The run can `play` on the Real clock. A Headless run and a web run cannot. |
 
 `hello` also takes `devices`, `true` or `false`. With `devices` on, the
 person's real keyboard, mouse, pointer and gamepads reach the game together
@@ -181,7 +184,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":true,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -196,7 +199,7 @@ does. To become one, send `role` in the first request of the connection:
 
 ```
 {"op":"hello","role":"observer","name":"editor"}
-{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 A connection keeps its first role. An Observer can send `hello`, `scene`,
@@ -239,6 +242,8 @@ the number that it lost, in the place where they were:
 
 An Observer that reads none of its lines also gets no replies until it does.
 Only an Observer can `hear`. The Driver reads its Commands in the `step` reply.
+To get the Commands of a run that [plays](#play-and-pause), a Driver opens a
+second connection as an Observer.
 
 ### Find a run
 
@@ -450,6 +455,58 @@ The other choices are `"Cancelled"`, `"NotUtf8"` and
 `{"NotAvailable":"no portal"}`. If the game did not ask, the request fails and no
 step runs. See
 [Let the player choose a folder](saving.md#let-the-player-choose-a-folder).
+
+## play and pause
+
+Steps run as fast as the window draws, so a person cannot play the game at its
+normal speed with `step`. `play` puts the run on the Real clock, where it moves
+as it does with no Bridge. `pause` stops it:
+
+```
+{"op":"play"}
+{"ok":true,"steps":0}
+{"op":"pause"}
+{"ok":true,"steps":253}
+```
+
+Each reply comes at once, and `steps` is the step count at that moment. To give
+the keyboard, the mouse and the gamepads to the person, send `hello` with
+`devices` on first. They are the only Input of a playing run, and with `devices`
+off the game gets none.
+
+In a pause, `step` works as in any Bridge run. While the run plays, it fails:
+
+```
+{"op":"step"}
+{"ok":false,"error":"the run plays, so pause it before a step"}
+```
+
+The other ops work in both. An Observer cannot send `play` or `pause`, but
+`playing` in its `hello` reply shows which one the run is in.
+
+To the person, the game stands still in a pause. So the host drops the taps, the
+clicks, the text and the mouse movement of the real devices there. A key that the
+person still holds at the next step is Held, and not Pressed. The pause ends when
+the next `step` or `play` arrives, so a tap while the steps of a request run does
+reach the game. The host drops them only after a `play`. In a run that never got one, the next step takes them, as
+[Real devices](#real-devices) explains.
+
+No reply lists the Commands and the `loaded` Packs of a playing run. The next
+`step` reply has only what its own steps gave. To get the Commands, open a second
+connection as an [Observer](#observers) and send [`hear`](#hear).
+
+The run pauses when the Driver that sent `play` disconnects, so keep the
+connection open. That is why the `bridge` tool has no `play`. From Roc, use
+`Driver.send!(bridge, Play)`.
+
+A playing run depends on the time and on the person, so it does not repeat. Use
+`step` in a test. As in any Bridge run, the game
+[saves nothing](#saved-values-and-restart) unless `ROCCO_STORE` is set, and
+[the folder dialog](#the-folder-dialog) stays closed. vsync is off, so the image
+can tear on Windows and Linux.
+
+A playing run does not wait for a Load or a `CheckFolder`, just as a run with no
+Bridge does not. The answer comes in a later step.
 
 ## scene
 
@@ -839,7 +896,8 @@ request, step by step:
   Quit in the Dock always end the run.
 
 While the run pauses, the real devices keep what happens. The next step
-takes the real taps and clicks, and the whole mouse movement of the pause.
+takes the real taps and clicks, and the whole mouse movement of the pause. After
+a [`play`](#play-and-pause), a pause drops them instead.
 When the window loses focus, the real keys, pad buttons and mouse buttons
 let go, and the request's Input still arrives.
 
@@ -863,12 +921,14 @@ The real devices reach the game during those 600 steps.
    `view`.
 3. The run waits for a Driver. It is Lockstep that pauses: each frame runs
    one fixed step while the Driver is owed steps, and no step otherwise.
+   Only [`play`](#play-and-pause) puts it on the Real clock.
    The window keeps drawing while the run waits, but no faster than about
    60 frames a second.
 4. A Driver connects and sends requests. The host answers them one at a
    time, between frames.
 5. When the Driver disconnects, the run stays where it is, and the host
-   waits for the next Driver. If the Driver leaves while a `step` runs, the
+   waits for the next Driver. If the
+   run was playing, it pauses. If the Driver leaves while a `step` runs, the
    host runs the rest of the steps, and nobody gets the reply.
 6. The run ends on `quit`, on a `Quit` from the game or when you close the
    window. A [`close`](#close) that the game does not hold ends it too. The
@@ -950,7 +1010,7 @@ headless Chrome stops drawing after the first frame, so the window must
 stay open. CI adds `--headless` on Linux, as [Web builds](web.md#the-bridge)
 shows.
 
-Three things differ from a native run:
+Four things differ from a native run:
 
 - `devices` stays on until the page connects again, because the page
   cannot see a Driver come and go behind the Relay. Send `hello` without
@@ -959,6 +1019,7 @@ Three things differ from a native run:
   page has no environment.
 - It takes no [Observers](#observers) and writes no `session.json`, because the
   Relay serves one Driver at a time.
+- It cannot [`play`](#play-and-pause), because nothing could hear its Commands.
 
 ## Limits
 
@@ -995,8 +1056,9 @@ Three things differ from a native run:
 
 | Op | Fields | Reply fields |
 |---|---|---|
-| `hello` | `name`, `role`, `devices`, each optional | `protocol`, `step_hz`, `steps`, `headless`, `devices`, `web`, `name`, `role`, `driver`, `pid`, `capabilities` |
+| `hello` | `name`, `role`, `devices`, each optional | `protocol`, `step_hz`, `steps`, `playing`, `headless`, `devices`, `web`, `name`, `role`, `driver`, `pid`, `capabilities` |
 | `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, `text`, `paste`, `choice`, each optional | `steps`, `commands`, `alloc` |
+| `play`, `pause` | none | `steps` |
 | `scene` | none | `steps`, `scene`, `results` |
 | `screenshot` | `path` | `path`, `physical`, `logical` |
 | `tell` | `port`, `msg` | `queued` |
@@ -1009,7 +1071,7 @@ Three things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 27. |
+| `protocol` | The version of the requests and replies. Today it is 28. |
 | `name` | The name of your process, a string of 1 to 64 bytes. The default is `unnamed`. |
 | `role` | `"driver"` or `"observer"`. The first request of a connection decides it, and the default is `"driver"`. |
 | `driver` | The name of the process that drives the run now, or `null`. |
@@ -1020,6 +1082,7 @@ Three things differ from a native run:
 | `count` | In a `lost` event: how many event lines the Observer lost. |
 | `step_hz` | The fixed steps per second, from the game's Launch. |
 | `steps` | The fixed steps that the run has taken. |
+| `playing` | `true` while the run is on the Real clock after `play`. |
 | `headless` | `true` in a Headless run, `false` with a window. |
 | `web` | `true` in a web run through a Relay, `false` in a native run. |
 | `devices` | `true` lets the real devices reach the game with the Driver's Input, while this Driver stays connected. The default is `false`. |
@@ -1083,6 +1146,9 @@ Three things differ from a native run:
 | `the request is not a JSON object` | The line is JSON, but not an object. |
 | `the request has no "op" string` | The object has no `op`, or it is not a string. |
 | `the request is longer than 1 MiB` | The line is too long. |
+| `the run plays, so pause it before a step` | A `step` after `play`. |
+| `a Headless run has no Real clock` | A `play` in Headless. |
+| `a web run cannot play on the Real clock` | A `play` in a web run. |
 | `"n" must be a whole number of 1 or more` | `n` is 0, negative or not a whole number. |
 | `"held" must be a list of Key names` | `held` or `tap` is not a list of strings. The error names the field. |
 | `unknown Key "<name>" in "held"` | A name is not in `pf.Key`. The error names the field. |
