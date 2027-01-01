@@ -10,7 +10,10 @@ app [init, launch, loaded, step, view] { cam: "../../packages/camera/main.roc", 
 # A message on start Tells the Args, the saved values, the start time and
 # the start folder that init got. save takes a key, a line end and a value, remove takes a key, and
 # restart takes one Arg on each line. folder takes a path. The next step Tells
-# each result on value, restart or folder. choose takes a title, a line end and
+# each result on value, restart or folder. link makes the port runner the Link, and
+# the next steps Tell each event of it on link. ask sends a text to the Runner and
+# ask_bytes sends one as bytes. heard and heard_bytes Tell what the Runner sends.
+# choose takes a title, a line end and
 # a start folder, and the answer goes to choice.
 
 import cam.Camera as Cam
@@ -45,7 +48,7 @@ step = |model, input, results, _dt| {
 	echoed = reply(model, results)
 	{
 		model: { ..echoed.model, aim: aim(input, results) },
-		commands: List.join([echoed.commands, clicks(input, results), picked(model, results), typed(input), copies(model, input), host_calls(model, results), host_answers(input)]),
+		commands: List.join([echoed.commands, clicks(input, results), picked(model, results), typed(input), copies(model, input), host_calls(model, results), host_answers(input), runner_calls(results), runner_answers(input, results)]),
 	}
 }
 
@@ -159,7 +162,21 @@ host_answers = |input| {
 }
 
 listens : List(Vocabulary.Query)
-listens = ["echo", "start", "save", "remove", "restart", "folder", "choose"].map(Port.listen)
+listens = ["echo", "start", "save", "remove", "restart", "folder", "choose", "link", "ask", "ask_bytes", "runner"].map(Port.listen)
+
+runner_calls : Vocabulary.QueryResults -> List(Command)
+runner_calls = |results| List.join([
+	Port.messages(results, "link").map(|_| Port.open_link("runner")),
+	Port.messages(results, "ask").map(|msg| Port.tell("runner", msg)),
+	Port.messages(results, "ask_bytes").map(|msg| Port.tell_bytes("runner", msg.to_utf8())),
+])
+
+runner_answers : Vocabulary.Input, Vocabulary.QueryResults -> List(Command)
+runner_answers = |input, results| List.join([
+	input.links.map(|event| Port.tell("link", Str.inspect(event))),
+	Port.messages(results, "runner").map(|msg| Port.tell("heard", msg)),
+	Port.byte_messages(results, "runner").map(|bytes| Port.tell("heard_bytes", Str.inspect(bytes))),
+])
 
 sky_light : Vocabulary.Light
 sky_light = Light.ambient({ r: 0.3, g: 0.3, b: 0.3 })
@@ -224,8 +241,8 @@ released_at = |x, y| { ..released, pointer: { ..released.pointer, x, y, inside: 
 # A click on the cube in the middle of the window sends both rays from the eye.
 expect {
 	aimed = step({ heard: [], aim: Idle, start: "" }, released_at(480.0, 270.0), QueryResults.empty, 0.0).model
-	match view(aimed).queries {
-		[Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Listen(_), Raycast(ray), DrawRay(draw_ray)] => ray.owner == pick_owner and ray.origin == camera.eye and draw_ray.dir == ray.dir
+	match view(aimed).queries.drop_first(listens.len()) {
+		[Raycast(ray), DrawRay(draw_ray)] => ray.owner == pick_owner and ray.origin == camera.eye and draw_ray.dir == ray.dir
 		_ => Bool.False
 	}
 }
@@ -273,3 +290,11 @@ expect host_calls(idle, ports_of("choose", "Open\n/a")) == [ChooseFolder({ title
 expect host_answers({ ..Input.empty, choices: [Chosen("/a"), Cancelled] }) == [Port.tell("choice", "Chosen(\"/a\")"), Port.tell("choice", "Cancelled")]
 expect host_calls(idle, ports_of("restart", "a b\n")) == [Restart(["a b", ""])]
 expect host_answers({ ..Input.empty, values: [{ key: "a", result: Failed(NoStore) }], restarts: [BadArgs], folders: [{ path: "/a", result: Missing }] }) == [Port.tell("value", "a Failed(NoStore)"), Port.tell("restart", "BadArgs"), Port.tell("folder", "/a Missing")]
+
+## link, ask and ask_bytes reach the Runner.
+expect runner_calls(ports_of("link", "")) == [OpenLink("runner")]
+expect runner_calls(ports_of("ask", "hi")) == [Port.tell("runner", "hi")]
+expect runner_calls(ports_of("ask_bytes", "hi")) == [Port.tell_bytes("runner", [104, 105])]
+
+## Each event and each message of the Link gives one Tell.
+expect runner_answers({ ..Input.empty, links: [Opened, Lost({ sent: 1, received: 0 })] }, { ..ports_of("runner", "yes"), port_bytes: [{ port: "runner", bytes: [0, 255] }] }) == [Port.tell("link", "Opened"), Port.tell("link", "Lost({ received: 0, sent: 1 })"), Port.tell("heard", "yes"), Port.tell("heard_bytes", "[0, 255]")]

@@ -10,7 +10,6 @@ expect_error :: proc(t: ^testing.T, reply: json.Object, error: string, loc := #c
 	expect_field(t, reply, "error", error, loc)
 }
 
-@(private = "file")
 expect_field :: proc(t: ^testing.T, reply: json.Object, key: string, want: $T, loc := #caller_location) {
 	got, ok := reply[key].(T)
 	testing.expectf(t, ok, "the reply has no %v %q", typeid_of(T), key, loc = loc)

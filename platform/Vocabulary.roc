@@ -288,9 +288,12 @@ Vocabulary := [].{
 	## - `close_asked`: true if the person tried to close the window since the
 	##   previous step and `Scene.holds_close` kept it open. Return `Quit` to
 	##   close it. A web page never gets this.
+	## - `links`: what happened to the Link since the previous step, in order.
+	##   The messages that came before a `Closed` arrive in the same step as it
+	##   or earlier.
 	##
 	## The key codes are sokol's. Use `Key` to name them.
-	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), close_asked : Bool, held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
+	Input : { saves : List({ prefab : Str, result : [Saved, Failed(SaveError)] }), text : Str, pastes : List([Pasted(Str), TooLarge]), copies : List(CopyResult), values : List({ key : Str, result : [Saved, Removed, Failed(ValueError)] }), restarts : List(RestartError), folders : List({ path : Str, result : FolderCheck }), projects : List({ folder : Str, result : [Made, Failed(ProjectError)] }), choices : List(FolderChoice), close_asked : Bool, links : List(LinkEvent), held : List(U16), pressed : List(U16), mouse : { dx : F32, dy : F32 }, gamepads : List(Gamepad), window : { width : F32, height : F32 }, pointer : { x : F32, y : F32, inside : Bool, held : List(U8), pressed : List(U8), released : List(U8), wheel : { dx : F32, dy : F32 } } }
 
 	## What the host did with a `Copy`. The clipboard changes only on `Copied`.
 	##
@@ -416,6 +419,29 @@ Vocabulary := [].{
 	## - `Failed(NotUtf8)`: the person chose a folder whose path is not UTF-8,
 	##   so a `Str` cannot hold it.
 	FolderChoice : [Chosen(Str), Cancelled, Failed([AlreadyOpen, BadStart, BadTitle, NotAvailable(Str), NotUtf8])]
+
+	## What happened to the Link that `OpenLink` asked for.
+	##
+	## - `Opened`: the Runner took the connection. Its answer to the host is the
+	##   first message on the port.
+	## - `Closed`: an open Link ended, such as when the Runner stopped. Messages
+	##   that the host had not sent yet are in a `Lost` before it. Send `OpenLink`
+	##   to try again.
+	## - `Failed`: no Link opened, for the reason in `LinkError`.
+	## - `Lost`: how many messages the host dropped since the last `Lost`.
+	##   `OpenLink` has the limits.
+	LinkEvent : [Opened, Closed, Failed(LinkError), Lost({ sent : U64, received : U64 })]
+
+	## Why an `OpenLink` opened nothing.
+	##
+	## - `AlreadyOpen`: this run has a Link, or it still opens one. That Link and
+	##   its port stay as they are.
+	## - `NoRunner`: no Runner started this app. A shipped game always gets this.
+	## - `NotSupported`: a web page has no Link.
+	## - `NotReached`: the host got no answer from the Runner. The `Str` says why.
+	## - `Refused`: the Runner answered and did not take the connection. The `Str`
+	##   is its reason.
+	LinkError : [AlreadyOpen, NoRunner, NotSupported, NotReached(Str), Refused(Str)]
 
 	## Why a `MakeProject` made nothing. A folder that was there is as it was.
 	##
@@ -556,7 +582,9 @@ Vocabulary := [].{
 	##
 	## `ports` holds the messages a Driver or an extension sent to each port that
 	## the previous Scene Listened on, in arrival order. Read them with
-	## `Port.messages`.
+	## `Port.messages`. `port_bytes` holds the byte messages of a Link in the same
+	## way. Read them with `Port.byte_messages`. The two lists do not say if a text came
+	## before or after a byte message, so a byte message must say what it is.
 	##
 	## `ui.over` lists the tagged Panels under the pointer, innermost first, from
 	## the layout that the window last showed. A floating Panel that blocks the
@@ -571,7 +599,7 @@ Vocabulary := [].{
 	## `ui.drawn` lists the id of each `SmallScene` whose picture shows what the
 	## previous Scene asked for. It is empty in a step that runs before the host
 	## has drawn that Scene.
-	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), draw_rays : List(RayHit), ports : List({ port : Str, msg : Str }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
+	QueryResults : { contacts : List(Contact), rays : List(RayHit), overlaps : List(OverlapHit), draw_rays : List(RayHit), ports : List({ port : Str, msg : Str }), port_bytes : List({ port : Str, bytes : List(U8) }), ui : { over : List(U64), corner : { x : F32, y : F32 }, scroll : List({ id : U64, view : { width : F32, height : F32 }, content : { width : F32, height : F32 } }), drawn : List(U64) } }
 
 	## A value in `Scene.queries` that asks the engine about the Colliders or the
 	## Draws. The host runs it against that Scene and gives the QueryResults to the next
@@ -1049,11 +1077,25 @@ Vocabulary := [].{
 	##   the rules of a Speaker, but `at` is in the world. Build one with
 	##   `Sound.play`.
 	## - `Tell`: send a message to a port. The host does nothing with it, and a
-	##   Driver reads it in the `step` reply. Build one with `Port.tell`.
+	##   Driver reads it in the `step` reply. Build one with `Port.tell`. On the
+	##   port of a Link, the host also sends it to the Runner.
+	## - `TellBytes`: send bytes to the Runner, on the port of a Link. On any other
+	##   port only a Driver sees them. Build one with `Port.tell_bytes`.
+	## - `OpenLink`: make this port the Link, which is a port whose far end is the
+	##   Runner. The host takes the address and the token of the Runner from its
+	##   environment, and the app learns neither. `Input.links` of a later step
+	##   says if it opened. Then each `Tell` on the port is one line of text for
+	##   the Runner, and each line of the Runner is a message on the port. Messages
+	##   that you send while it opens wait for it. A run has one Link at a time.
+	##   No step and no frame waits for the Runner. In each direction at most
+	##   16 MiB can wait, and one message has at most 4 MiB. Past that, the host
+	##   drops the newest message that you send and the oldest one that you get. It
+	##   also drops a text that has a line break or starts with `#`, and a message
+	##   that no `Listen` asked for. A `Lost` in `Input.links` counts them.
 	## - `Log`: write a line to stderr as `game: <msg>`. A Driver also reads it
 	##   in the `step` reply. The host writes at most 32 Log lines per step. If
 	##   it drops some, it writes one `game: N lines dropped` line.
-	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List(PrefabEdit) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), Log(Str)]
+	Command : [Burst({ emitter : U64, count : U32 }), Copy(Str), Quit, Load({ pack : Str, assets : List(Str) }), Unload(Str), SavePrefab({ prefab : Str, edits : List(PrefabEdit) }), SaveValue({ key : Str, value : Str }), RemoveValue(Str), Restart(List(Str)), CheckFolder(Str), ChooseFolder({ title : Str, start : Str }), MakeProject({ folder : Str, name : Str, engine : [Released, Local(Str)] }), Play({ sound : U32, gain : F32, pitch : F32, at : Place }), Tell({ port : Str, msg : Str }), TellBytes({ port : Str, bytes : List(U8) }), OpenLink(Str), Log(Str)]
 }
 
 placed : List([Replace(List(U64), Vocabulary.Node), Hide(List(U64))]) -> Vocabulary.Node

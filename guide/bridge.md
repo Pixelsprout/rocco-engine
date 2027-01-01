@@ -42,7 +42,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":30,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -149,7 +149,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":30,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -184,7 +184,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":true,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":30,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":true,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -199,7 +199,7 @@ ask for the opposite, so that the game does not stay open without it. Send
 
 ```
 {"op":"hello","name":"runner","ends_with_driver":true}
-{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":true,"web":false,"name":"runner","role":"driver","driver":"runner","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":30,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":true,"web":false,"name":"runner","role":"driver","driver":"runner","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 When your connection closes, the run ends as it does after `quit`, and the game
@@ -234,7 +234,7 @@ does. To become one, send `role` in the first request of the connection:
 
 ```
 {"op":"hello","role":"observer","name":"editor"}
-{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":30,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 A connection keeps its first role. An Observer can send `hello`, `scene`,
@@ -491,6 +491,37 @@ The other choices are `"Cancelled"`, `"NotUtf8"` and
 step runs. See
 [Let the player choose a folder](saving.md#let-the-player-choose-a-folder).
 
+### The Link
+
+When an app has [a Link to the Runner](calls.md#a-link-to-the-runner), what the
+Runner sends depends on the moment. So the `step` reply records it. `link` has one
+entry for each step that got something, with the same names as `Input` and the
+QueryResults:
+
+```
+{"op":"step"}
+{"ok":true,"steps":7,"commands":[],"loaded":[],"link":[{"step":7,"links":["Opened"],"ports":[{"port":"runner","msg":"{\"ok\":true}"}],"port_bytes":[{"port":"runner","bytes":"AP8="}]}],"alloc":{...}}
+```
+
+`bytes` is base64. A reply with nothing from the Link has no `link` field, and a
+run that [plays](#play-and-pause) records nothing.
+
+To run the same steps again with no Runner, give each entry back. Send `link` with
+the `step` request that runs the step of the entry, and the first step of the
+request gets it. You can also write entries yourself, to play the Runner in a test:
+
+```
+{"op":"step","link":{}}
+{"op":"step","link":{"links":["Opened"],"ports":[{"port":"runner","msg":"{\"ok\":true}"}]}}
+```
+
+After the first `link`, the host opens no connection in this run, and you are the
+Runner until the end. So send `link`, with `{}` if you have no entry yet, no later
+than the step after the one that asks for the Link. A later one fails if the host
+has reached a real Runner, and without a Runner the app has its `Failed` by then.
+The host ignores the `step` in an entry. What the app sends to the Runner is in
+`commands`, as each Command is.
+
 ## play and pause
 
 Steps run as fast as the window draws, so a person cannot play the game at its
@@ -563,7 +594,7 @@ host sends it on one line, and it is split into lines here:
    "fog":{"color":{"r":0.5,"g":0.5,"b":0.5},"start":10,"end":50,"amount":0,"sky":0},"bloom":{"strength":0,"threshold":2,"knee":0.5}},
   "shadow":{"distance":0,"normal_bias":0.05,"depth_bias":0,"distribution":0.5,"blend":0.1,"filter":"Pcf3"},
   "ui":[],"queries":[],"debug":{"lines":[],"texts":[],"colliders":false},"small_scenes":[]},
- "results":{"contacts":[],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
+ "results":{"contacts":[],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"port_bytes":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
 ```
 
 The fields and the tags have the names you use in the game, from the
@@ -610,7 +641,7 @@ trimmed to the `queries` and the `results`:
 {"op":"step","n":27,"held":["W"]}
 {"ok":true,"steps":27,"commands":[],"loaded":["pip"],"alloc":{"step":27,"allocs":8,"deallocs":7,"reallocs":3,"live":6,"step_us":1.8,"view_us":8.0}}
 {"op":"scene"}
-{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
+{"ok":true,"steps":27,"scene":{...,"queries":[{"ContactsOf":1}]},"results":{"contacts":[{"a":1,"b":5,"normal":{"x":0.82404196,"y":0,"z":-0.5665287},"depth":0.00729388}],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"port_bytes":[],"ui":{"over":[],"corner":{"x":0,"y":0},"scroll":[],"drawn":[]}}}
 ```
 
 The game sees this Contact in its next step, and the pickup's Draw is then
@@ -642,7 +673,7 @@ After the first step of the [pointer](#pointer) example, bridge-echo's results a
 
 ```
 {"op":"scene"}
-{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}],"drawn":[]}}}
+{"ok":true,"steps":1,"scene":{...},"results":{"contacts":[],"rays":[],"overlaps":[],"draw_rays":[],"ports":[],"port_bytes":[],"ui":{"over":[7],"corner":{"x":824,"y":16},"scroll":[{"id":9,"view":{"width":200,"height":100},"content":{"width":200,"height":200}}],"drawn":[]}}}
 ```
 
 The `debug` field holds the [debug drawing](scene.md#debug-drawing) of the
@@ -699,7 +730,7 @@ fills them only when the step runs.
 The queue holds at most 4 MiB of port names and messages. A `tell` past
 that gets the error `the port queue is full` and queues nothing. A `step`
 empties the queue, so the next `tell` works again. One request is at most
-1 MiB, so it takes several `tell` requests to fill the queue.
+128 MiB, so one `tell` can already be too long for the queue.
 
 `examples/bridge-echo` is the smallest game that uses a port. It Listens on
 `echo` in each `view`, reads the messages in `step` and Tells each one back
@@ -1063,13 +1094,14 @@ Five things differ from a native run:
 
 - The host listens on `127.0.0.1` only. A Driver or an Observer on another
   machine cannot connect.
-- The Driver sends the game a message only with `tell`, on a port that
-  the game Listens on. The game sends one back only as a `Tell` Command,
+- The Driver sends the game a message with `tell`, or with the `link` of a
+  `step`, on a port that the game Listens on. The game sends one back only as a `Tell` Command,
   which the Driver reads in the `step` reply.
 - `step` runs at least one step. To read the Scene without a step, send
   `scene`.
-- A request longer than 1 MiB gets the error
-  `the request is longer than 1 MiB`.
+- A request longer than 128 MiB gets the error
+  `the request is longer than 128 MiB`. Only the record of [a Link](#the-link)
+  comes near that.
 - A screenshot's size depends on the display's scale. Compare `logical`
   with the Launch window size, and the PNG with `physical`.
 - With `ROCCO_EXIT_AFTER_FRAMES`, a windowed Bridge run still stops after
@@ -1096,7 +1128,7 @@ Five things differ from a native run:
 | Op | Fields | Reply fields |
 |---|---|---|
 | `hello` | `name`, `role`, `devices`, `ends_with_driver`, each optional | `protocol`, `step_hz`, `steps`, `playing`, `headless`, `devices`, `ends_with_driver`, `web`, `name`, `role`, `driver`, `pid`, `capabilities` |
-| `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, `text`, `paste`, `choice`, each optional | `steps`, `commands`, `alloc` |
+| `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, `text`, `paste`, `choice`, `link`, each optional | `steps`, `commands`, `loaded`, `link`, `alloc` |
 | `play`, `pause` | none | `steps` |
 | `scene` | none | `steps`, `scene`, `results` |
 | `screenshot` | `path` | `path`, `physical`, `logical` |
@@ -1110,7 +1142,7 @@ Five things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 29. |
+| `protocol` | The version of the requests and replies. Today it is 30. |
 | `name` | The name of your process, a string of 1 to 64 bytes. The default is `unnamed`. |
 | `role` | `"driver"` or `"observer"`. The first request of a connection decides it, and the default is `"driver"`. |
 | `driver` | The name of the process that drives the run now, or `null`. |
@@ -1143,11 +1175,12 @@ Five things differ from a native run:
 | `tap` (pointer) | In the pointer: a list of MouseButton names, Pressed and Released in the first step only. |
 | `wheel` | In the pointer: `[dx, dy]`, the wheel scroll in the first step only. |
 | `choice` | The answer to the game's `ChooseFolder`, in the first step only: `{"Chosen":"/a"}`, `"Cancelled"`, `"NotUtf8"` or `{"NotAvailable":"why"}`. |
+| `link` | In a request: what the first step gets from the Link. In the reply: a list of what the Link gave, with the `step` of each entry. See [The Link](#the-link). |
 | `commands` | The Commands the game returned in the steps, in order, such as `{"Tell":{...}}` and `{"Log":"text"}`. |
 | `loaded` | The pack names whose `loaded` fired in the steps, in order. |
 | `alloc` | `step`, `allocs`, `deallocs`, `reallocs`, `live`, `step_us` and `view_us` of the last step. |
 | `scene` | The Scene of the last step: `camera`, `nodes`, `cursor`, `holds_close`, `environment`, `ui` and `queries`. `nodes` mirrors the tree with local Poses. `environment` holds `sky`, `clear`, `tone_map`, `exposure`, `fog` and `bloom`. |
-| `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `draw_rays`, `ports` and `ui`. `ports` is empty here, because the host fills it when the step runs. `ui` holds `over`, `corner` and `scroll`. |
+| `results` | The QueryResults that the next step gets: `contacts`, `rays`, `overlaps`, `draw_rays`, `ports`, `port_bytes` and `ui`. `ports` and `port_bytes` are empty here, because the host fills them when the step runs. `ui` holds `over`, `corner` and `scroll`. |
 | `path` | The PNG file. The host writes it, from the game's folder. |
 | `physical` | `[width, height]` of the PNG, in pixels. |
 | `logical` | `[width, height]` in the window's units. |
@@ -1185,7 +1218,7 @@ Five things differ from a native run:
 | `the request is not JSON: <reason>` | The line is not JSON. |
 | `the request is not a JSON object` | The line is JSON, but not an object. |
 | `the request has no "op" string` | The object has no `op`, or it is not a string. |
-| `the request is longer than 1 MiB` | The line is too long. |
+| `the request is longer than 128 MiB` | The line is too long. |
 | `the run plays, so pause it before a step` | A `step` after `play`. |
 | `a Headless run has no Real clock` | A `play` in Headless. |
 | `a web run cannot play on the Real clock` | A `play` in a web run. |
@@ -1209,6 +1242,8 @@ Five things differ from a native run:
 | `"choice" must be {"Chosen":path}, "Cancelled", "NotUtf8" or {"NotAvailable":reason}` | `choice` is none of these. |
 | `"Chosen" must be an absolute path` | The path in `choice` is relative. |
 | `no folder dialog is open` | A `choice`, but the game sent no `ChooseFolder` or already has its answer. |
+| `"link" must be an object with "links", "ports" or "port_bytes", as in the step reply` | `link` has another form or another field. |
+| `the Link of this run has a Runner already` | A `link`, but the host has reached a real Runner. |
 | `"path" must be a file path` | `path` is missing, empty or not a string. |
 | `a Headless run draws no image to screenshot` | A `screenshot` in Headless. |
 | `the host cannot write "<path>": <reason>` | The host cannot write the PNG. |

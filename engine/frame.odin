@@ -53,6 +53,8 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 	if !s.bridge.on {
 		folder_dialog_run(&s.seam.dialog, platform.folder_dialog if s.mode == .Real_Clock else {}, &s.input)
 	}
+	// Before the clock, which takes the owed step that says if this Frame is paused.
+	link_run(&s.seam.link, steps = !bridge_paused(&s.bridge))
 	if !fetching {
 		clock_add_frame(&s.clock, bridge_clock_time(&s.bridge, frame_time))
 	}
@@ -72,9 +74,6 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		commands_json: ^strings.Builder
 		command_starts: ^[dynamic]int
 		if s.bridge.on {
-			// curr is the Scene the window shows, whose QueryResults this
-			// step gets, so a tell followed by a step is delivered in it.
-			seam_set_ports(&s.seam, bridge_ports_deliver(&s.bridge.ports, s.seam.curr.queries.elements[:s.seam.curr.queries.length]))
 			step_input = bridge_input_take(&s.bridge, &s.input, &s.input_buffers, platform.window)
 			commands_json = &s.bridge.commands
 			command_starts = bridge_command_starts(&s.bridge)
@@ -86,6 +85,9 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		}
 		if s.capture.on { commands_json = &s.capture.builder }
 		step_input.window = ui_window_logical(platform.window)
+		from_link := frame_take_ports(s)
+		step_input.links = from_link.events
+		if s.bridge.on && !playing { bridge_link_record(&s.bridge.link, s.steps + 1, from_link) }
 		step_input.close_asked, s.close_asked = s.close_asked, false
 		step_input.pointer.inside &&= pointer_in_window(step_input.pointer.pos, step_input.window)
 		s.pointer = {pos = step_input.pointer.pos, inside = step_input.pointer.inside}
@@ -168,6 +170,30 @@ frame_run :: proc(s: ^State, platform: Frame_Platform) {
 		input_drop(&s.input)
 	}
 	input_end_frame(&s.input)
+}
+
+// Gives the next step the messages of the Driver, then the ones of the Runner.
+// curr is the Scene the window shows, whose QueryResults this step gets, so a
+// tell followed by a step is delivered in it.
+@(private = "file")
+frame_take_ports :: proc(s: ^State) -> (from_link: Link_Delivery) {
+	queries := s.seam.curr.queries.elements[:s.seam.curr.queries.length]
+	texts := make([dynamic]Port_Message, context.temp_allocator)
+	bytes := make([dynamic]Port_Bytes, context.temp_allocator)
+	if s.bridge.on {
+		bridge_ports_take(&s.bridge.ports, queries, &texts)
+	}
+	from_link = link_take(&s.seam.link, queries)
+	for m in from_link.messages {
+		switch m.kind {
+		case .Text:
+			append(&texts, Port_Message{port = roc_str_from_slice(m.port), msg = roc_str_from_slice(m.data)})
+		case .Bytes:
+			append(&bytes, Port_Bytes{port = roc_str_from_slice(m.port), bytes = roc_list_from_slice(transmute([]u8)m.data)})
+		}
+	}
+	seam_set_ports(&s.seam, roc_list_from_slice(texts[:]), roc_list_from_slice(bytes[:]))
+	return
 }
 
 // A Driver's run must not change the clipboard of the person at the machine.

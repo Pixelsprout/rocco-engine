@@ -28,6 +28,7 @@ Command :: Roc_Init_Commands
 Load_Command :: Roc_Init_Commands_Load
 Play_Command :: Roc_Init_Commands_Play
 Tell_Command :: Roc_Init_Commands_Tell
+Tell_Bytes_Command :: Roc_Init_Commands_TellBytes
 Save_Value_Command :: Roc_Init_Commands_SaveValue
 Save_Prefab_Command :: Roc_Init_Commands_SavePrefab
 Save_Prefab_Edit :: Roc_Init_Commands_SavePrefab_Edits
@@ -59,6 +60,7 @@ Choose_Folder_Command :: Roc_Init_Commands_ChooseFolder
 Choice_Entry :: Roc_Step_Arg1_Choices
 Choice_Tag :: Roc_Step_Arg1_Choices_Tag
 Choice_Failure_Tag :: Roc_Step_Arg1_Choices_Failed_Tag
+Link_Entry :: Roc_Step_Arg1_Links
 Make_Project_Command :: Roc_Init_Commands_MakeProject
 Project_Entry :: Roc_Step_Arg1_Projects
 Project_Answer_Tag :: Roc_Step_Arg1_Projects_Result_Tag
@@ -88,6 +90,7 @@ Contact :: Roc_Step_Arg2_Contacts
 Ray_Hit :: Roc_Step_Arg2_Rays
 Overlap_Hit :: Roc_Step_Arg2_Overlaps
 Port_Message :: Roc_Step_Arg2_Ports
+Port_Bytes :: Roc_Step_Arg2_PortBytes
 Ui_Results :: Roc_Step_Arg2_Ui
 Scroll_Size :: Roc_Step_Arg2_Ui_Scroll
 Scene :: Roc_View

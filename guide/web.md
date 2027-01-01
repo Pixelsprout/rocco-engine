@@ -283,6 +283,7 @@ window.addEventListener("rocco:quit", function () { show("Thanks for playing!");
   `Input.close_asked`. See [Hold a close](input.md#hold-a-close).
 - **Restart and folders.** A `Restart` gives `NotSupported`, and so do
   `CheckFolder` and `MakeProject`. A `ChooseFolder` gives `NotAvailable`.
+- **The Runner.** An `OpenLink` gives `Failed(NotSupported)`.
 - **Environment.** A page has no environment variables. Its URL query is its
   command line: `Config.args` holds the decoded text between each `&`, in
   order, so `index.html?msaa=1&grass=0` gives `["msaa=1", "grass=0"]`. The

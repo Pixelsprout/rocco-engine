@@ -112,6 +112,8 @@ Set a variable before the command, for example
 | `ROCCO_START_FOLDER=path` | Sets `folder` in the Config to this absolute path. Without it, a real clock run gets the folder that you started the game in, and the other runs get `""`. The game still runs in the same folder. |
 | `ROCCO_IMPORT_CACHE=path` | Keeps the converted textures in this folder and not in the player's own. Lockstep, Headless and Bridge runs, and runs with `ROCCO_EXIT_AFTER_FRAMES`, keep none without it. See [The Import cache](assets.md#the-import-cache). |
 | `ROCCO_LOAD_WORKERS=N` | Sets the number of threads that read and decode assets for Loads, from 0 to 64. `0` does that work on the main thread. The default is the core count minus 2, from 1 to 8. A web build ignores it, and picks the number of its [Web Workers](web.md#textures-and-memory) itself. |
+| `ROCCO_RUNNER=127.0.0.1:N` | The address of the Runner, for [a Link](calls.md#a-link-to-the-runner). The Runner sets it for the Editor. Do not set it yourself. |
+| `ROCCO_RUNNER_TOKEN=token` | The token that goes with `ROCCO_RUNNER`. |
 
 The host checks the values of `ROCCO_SEED`, `ROCCO_EXIT_AFTER_FRAMES`,
 `ROCCO_LOCKSTEP`, `ROCCO_HEADLESS`, `ROCCO_BRIDGE`, `ROCCO_START_TIME`,

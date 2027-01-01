@@ -204,8 +204,8 @@ bridge_transport_answer :: proc(t: ^Bridge_Transport, line: string, handle: Brid
 	{
 		context.temp_allocator = arenas.allocator(&t.scratch)
 		defer arenas.free_all(&t.scratch)
-		if len(line) > BRIDGE_MAX_LINE {
-			bridge_reply_error(&t.reply, "the request is longer than 1 MiB")
+		if len(line) > BRIDGE_MAX_REQUEST {
+			bridge_reply_error(&t.reply, BRIDGE_REQUEST_TOO_LONG)
 		} else {
 			next = handle(ctx, &t.peer, line, &t.reply)
 		}

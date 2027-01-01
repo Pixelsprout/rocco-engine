@@ -6,7 +6,7 @@ QueryResults := [].{
 	## No Contacts, no RayHits, no OverlapHits, no port messages, no Panels under
 	## the pointer, no scroll sizes and no pictures. The first step gets it.
 	empty : Vocabulary.QueryResults
-	empty = { contacts: [], rays: [], overlaps: [], draw_rays: [], ports: [], ui: { over: [], corner: { x: 0.0, y: 0.0 }, scroll: [], drawn: [] } }
+	empty = { contacts: [], rays: [], overlaps: [], draw_rays: [], ports: [], port_bytes: [], ui: { over: [], corner: { x: 0.0, y: 0.0 }, scroll: [], drawn: [] } }
 
 	## The hit of the owner's Raycast in slot 0, or `Miss`.
 	ray : Vocabulary.QueryResults, U64 -> Try(RayHit, [Miss])

@@ -72,6 +72,9 @@ Bridge :: struct {
 	// The pack of each loaded call since the last step reply, as JSON array
 	// elements.
 	loaded:       strings.Builder,
+	// What the Link gave each step since the last step reply, as JSON array
+	// elements.
+	link:         strings.Builder,
 	// The alloc line fields of the last step, for the step op's reply.
 	alloc:        Alloc_Report,
 	// The tell op's messages for the next step.
@@ -140,6 +143,7 @@ bridge_open :: proc(b: ^Bridge, port: int, allocator: mem.Allocator) -> Bridge_O
 	b.commands = strings.builder_make(allocator)
 	b.command_starts = make([dynamic]int, allocator)
 	b.loaded = strings.builder_make(allocator)
+	b.link = strings.builder_make(allocator)
 	b.shot_path = strings.builder_make(allocator)
 	bridge_ports_init(&b.ports, allocator)
 	b.on = true
@@ -168,6 +172,7 @@ bridge_close :: proc(b: ^Bridge) {
 	strings.builder_destroy(&b.commands)
 	delete(b.command_starts)
 	strings.builder_destroy(&b.loaded)
+	strings.builder_destroy(&b.link)
 	strings.builder_destroy(&b.shot_path)
 	bridge_ports_destroy(&b.ports)
 	text_destroy(&b.text)
@@ -402,5 +407,6 @@ bridge_send_step_reply :: proc(s: ^State) {
 	bridge_reply_op(s, nil, nil, &reply, bridge_step_reply)
 	strings.builder_reset(&s.bridge.commands)
 	strings.builder_reset(&s.bridge.loaded)
+	strings.builder_reset(&s.bridge.link)
 	bridge_transport_send_held(&s.bridge.transport, strings.to_string(reply))
 }

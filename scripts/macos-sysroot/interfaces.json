@@ -1697,6 +1697,18 @@
           ]
         },
         {
+          "name": "_connect",
+          "sources": [
+            {
+              "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/connect.2.html",
+              "documented_modules": [],
+              "evidence_kind": "exact_function_name_in_manpage_synopsis",
+              "retrieved_at": "2027-01-01T22:30:13+00:00",
+              "response_sha256": "7e28c6e06c8c62311ffabfe8a3dc80de36ebfba5ef034170621b10b747109100"
+            }
+          ]
+        },
+        {
           "name": "_cos",
           "sources": [
             {

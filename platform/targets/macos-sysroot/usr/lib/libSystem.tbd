@@ -38,6 +38,7 @@ exports:
       - '_close'
       - '_close$NOCANCEL'
       - '_closedir'
+      - '_connect'
       - '_cos'
       - '_cosf'
       - '_dirfd'
