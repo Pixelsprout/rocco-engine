@@ -36,7 +36,8 @@ import "system"
 // pid and capabilities. Observers, and the hear op.
 // 27: the SetFields of SavePrefab gained fields and properties.
 // 28: the play and pause ops, and hello gained playing.
-BRIDGE_PROTOCOL :: 28
+// 29: hello takes and echoes ends_with_driver.
+BRIDGE_PROTOCOL :: 29
 BRIDGE_NOT_YET :: "not yet"
 // WebGPU maps the read-back buffer after the Frame, so the web holds the
 // screenshot reply and the Relay writes the file.
@@ -74,9 +75,10 @@ Bridge_Pasted :: distinct string
 
 // The fields that a process sends in hello.
 Bridge_Hello :: struct {
-	name:    string,
-	role:    Bridge_Role,
-	devices: bool,
+	name:             string,
+	role:             Bridge_Role,
+	devices:          bool,
+	ends_with_driver: bool,
 }
 
 // Writes its reply fields with bridge_reply_field, or returns an error.
@@ -153,8 +155,8 @@ bridge_reply_op :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, rep
 	return next
 }
 
-// name, role and devices are for the process that sends them. An absent name
-// or devices sets the default again. An absent role keeps the one it has.
+// Each field is for the process that sends it. An absent role keeps the one it
+// has, and any other absent field sets the default again.
 bridge_op_hello :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, reply: ^strings.Builder) -> (next: Bridge_Next, error: string) {
 	t := &s.bridge.transport
 	hello: Bridge_Hello
@@ -170,6 +172,7 @@ bridge_op_hello :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, rep
 	if peer.role == .Driver {
 		s.bridge.devices = hello.devices
 		s.bridge.devices_driver = t.drivers
+		peer.ends_run = hello.ends_with_driver
 	}
 	bridge_reply_field(reply, "protocol", BRIDGE_PROTOCOL)
 	bridge_reply_field(reply, "step_hz", s.launch.step_hz)
@@ -177,6 +180,8 @@ bridge_op_hello :: proc(s: ^State, peer: ^Bridge_Peer, request: json.Object, rep
 	bridge_reply_field(reply, "playing", bridge_playing(&s.bridge))
 	bridge_reply_field(reply, "headless", s.mode == .Headless)
 	bridge_reply_field(reply, "devices", hello.devices if peer.role == .Driver else bridge_devices_on(&s.bridge))
+	driver := bridge_transport_driver(t)
+	bridge_reply_field(reply, "ends_with_driver", driver != nil && driver.ends_run)
 	bridge_reply_field(reply, "web", ODIN_OS == .Freestanding)
 	bridge_reply_field(reply, "name", bridge_name_string(&peer.name))
 	bridge_reply_field(reply, "role", "observer" if peer.role == .Observer else "driver")
@@ -197,6 +202,13 @@ bridge_read_hello :: proc(request: json.Object, role: Bridge_Role) -> (hello: Br
 		}
 		hello.devices = on
 	}
+	if value, has_ends := request["ends_with_driver"]; has_ends {
+		ends, is_bool := value.(json.Boolean)
+		if !is_bool {
+			return hello, `"ends_with_driver" must be true or false`
+		}
+		hello.ends_with_driver = ends
+	}
 	if value, has_name := request["name"]; has_name {
 		name, is_string := value.(json.String)
 		if !is_string || name == "" || len(name) > BRIDGE_NAME_MAX {
@@ -209,6 +221,14 @@ bridge_read_hello :: proc(request: json.Object, role: Bridge_Role) -> (hello: Br
 	}
 	if error == "" && hello.role == .Observer && hello.devices {
 		error = "an Observer cannot turn devices on"
+	}
+	if error == "" && hello.role == .Observer && hello.ends_with_driver {
+		error = "an Observer cannot end the run when it leaves"
+	}
+	when ODIN_OS == .Freestanding {
+		if error == "" && hello.ends_with_driver {
+			error = "a web run cannot see its Driver leave"
+		}
 	}
 	return
 }

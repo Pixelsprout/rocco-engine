@@ -36,8 +36,8 @@ Bridge :: struct {
 	clock_driver: u64,
 	// When the last Frame of a playing run began.
 	played_at:    time.Tick,
-	// Set by the quit op, a Quit from the game or the Frame limit. The host
-	// ends the run after the Frame.
+	// Set by the quit op, a Quit from the game, the Frame limit or a Driver
+	// that ends the run when it leaves. The host ends the run after the Frame.
 	quit:         bool,
 	// Set by hello. The real devices reach the step only while the Driver
 	// that set it is still connected. See bridge_devices_on.
@@ -177,8 +177,14 @@ bridge_close :: proc(b: ^Bridge) {
 // Answers the requests of the Driver and the Observers. With wait, it blocks
 // until it has answered one.
 bridge_poll :: proc(s: ^State, wait: bool) {
-	if s.bridge.on && !s.bridge.quit {
-		bridge_transport_poll(&s.bridge.transport, wait, bridge_handle, s)
+	b := &s.bridge
+	if !b.on || b.quit {
+		return
+	}
+	bridge_transport_poll(&b.transport, wait, bridge_handle, s)
+	if bridge_transport_ended(&b.transport) {
+		b.owed_steps = 0
+		b.quit = true
 	}
 }
 

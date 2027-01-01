@@ -105,6 +105,11 @@ bridge_transport_driver :: proc(t: ^Bridge_Transport) -> ^Bridge_Peer {
 	return &t.peer if t.connected && t.peer.role == .Driver else nil
 }
 
+// The Relay hides when a Driver leaves, so hello refuses ends_with_driver.
+bridge_transport_ended :: proc(t: ^Bridge_Transport) -> bool {
+	return false
+}
+
 // The Relay passes on one Driver at a time, so the place is always free.
 bridge_transport_claim :: proc(t: ^Bridge_Transport, peer: ^Bridge_Peer) -> bool {
 	peer.role = .Driver

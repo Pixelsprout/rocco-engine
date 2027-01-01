@@ -25,7 +25,8 @@ BridgeCheck := [].{
 		\\                        A second run saves values in a folder of the check
 		\\                        and restarts with new Args, which reads both back.
 		\\                        It also asks about folders and gives each answer
-		\\                        to the folder dialog
+		\\                        to the folder dialog. Five more runs end when
+		\\                        the connection of the check closes
 		\\  editor                the launcher in a folder of the check: the first run,
 		\\                        the folder dialog with no portal, a cancel and a
 		\\                        choice, a folder with no assets,
@@ -197,6 +198,7 @@ drive_games! = |{ shot, tmp }| {
 	io = BridgeIo.checks
 	Checks.run_game!(io, { game: "bridge-echo", suffix, log_dir, drive!: drive_echo! })?
 	check_restart!({ io, suffix, log_dir })?
+	check_ends_with_driver!({ io, suffix, log_dir })?
 	check_launcher!({ io, suffix, log_dir }, shot)?
 	Checks.run_game!(io, { game: "tutorial/03-moving", suffix, log_dir, drive!: |bridge| drive_moving!(bridge, shot) })?
 	Checks.run_game!(io, { game: "tutorial/08-sound", suffix, log_dir, drive!: drive_sound! })?
@@ -217,7 +219,7 @@ drive_games! = |{ shot, tmp }| {
 
 # The protocol of engine/bridge_ops.odin.
 protocol : I64
-protocol = 28
+protocol = 29
 
 # examples/bridge-echo/main.roc
 echo_button_id : I64
@@ -742,6 +744,49 @@ check_restart! = |{ io, suffix, log_dir }| {
 	wait_for_free_port!(io, port)
 }
 
+# Each run gets no Quit. Checks.run! closes the connection after drive!, and then
+# waits for the game to exit with code 0.
+check_ends_with_driver! = |{ io, suffix, log_dir }| {
+	run! = |{ name, env, drive! }| Checks.run!(
+		io,
+		{
+			label: "bridge-echo loses its Driver ${name}",
+			binary: "examples/bridge-echo/bridge-echo${suffix}",
+			dir: "examples/bridge-echo",
+			args: no_args,
+			env,
+			log: "${log_dir}/bridge-echo-leave.log",
+			drive!: |bridge| {
+				hello = send!(bridge, Hello({ on_leave: RunEnds }))?
+				check!(Checks.field(hello, ["ends_with_driver"])? == JsonValue.Bool(Bool.True), "hello with RunEnds: ${hello.to_compact_str()}")?
+				drive!(bridge)
+			},
+		},
+	)
+	headless = [{ name: "ROCCO_HEADLESS", value: "1" }]
+	run!({ name: "in Lockstep", env: no_env, drive!: |_| Ok({}) })?
+	run!({ name: "while it plays", env: no_env, drive!: |bridge| send!(bridge, Play).map_ok(|_| {}) })?
+	run!({
+		name: "in a pause",
+		env: no_env,
+		drive!: |bridge| {
+			_ = send!(bridge, Play)?
+			_ = send!(bridge, Pause)?
+			Ok({})
+		},
+	})?
+	run!({ name: "during a step request", env: no_env, drive!: start_long_step! })?
+	run!({ name: "during a step request in Headless", env: headless, drive!: start_long_step! })
+}
+
+# Reads no reply, so the check leaves while the steps still run.
+start_long_step! : Driver.Bridge(conn) => Try({}, [WriteFailed(Str)])
+start_long_step! = |bridge| {
+	request = Driver.request_of(Step({ count: 1_000_000_000 })).to_compact_str()
+	(bridge.io.write!)(bridge.conn, "${request}\n")?
+	Ok({})
+}
+
 # Opens a copied project from the launcher, renames a Group, asks for another
 # Prefab, goes back and opens the project again. Each Restart is a new run on the
 # same port. The keys alone do it, so no step names a point of the layout.
@@ -1138,6 +1183,9 @@ no_values = []
 
 no_args : List(Str)
 no_args = []
+
+no_env : List(Checks.EnvVar)
+no_env = []
 
 start_text! = |bridge| {
 	_ = send!(bridge, Tell({ port: "start", message: "" }))?
