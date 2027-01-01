@@ -43,6 +43,8 @@ Bridge_Peer :: struct {
 	// Set by hear. next_heard is the number of the next event line it gets.
 	hears:      bool,
 	next_heard: u64,
+	// Set by hello. The run ends when this Driver leaves.
+	ends_run:   bool,
 }
 
 Json_Line_Status :: enum {

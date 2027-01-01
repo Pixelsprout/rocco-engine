@@ -40,7 +40,12 @@ Driver := [].{
 
 	## With devices on, the person's real keyboard, mouse, pointer and pads
 	## reach the game with each step's Input while this connection lasts.
-	Hello := { devices : [DevicesOff, DevicesOn] ?? DevicesOff }.{
+	## With RunEnds, the game exits when this connection closes, also after a
+	## crash of the Driver. A web run refuses RunEnds.
+	Hello := {
+		devices : [DevicesOff, DevicesOn] ?? DevicesOff,
+		on_leave : [RunGoesOn, RunEnds] ?? RunGoesOn,
+	}.{
 		is_eq : _
 	}
 
@@ -139,6 +144,10 @@ Driver := [].{
 						match hello.devices {
 							DevicesOn => [member("devices", JsonValue.Bool(Bool.True))]
 							DevicesOff => []
+						},
+						match hello.on_leave {
+							RunEnds => [member("ends_with_driver", JsonValue.Bool(Bool.True))]
+							RunGoesOn => []
 						},
 					])
 
@@ -420,11 +429,11 @@ expect {
 	steps.map(request_text) == want
 }
 
-## hello sends devices only when they are on.
+## hello sends devices and ends_with_driver only when they are on.
 expect {
 	ops : List(Driver.Op)
-	ops = [Hello({}), Hello({ devices: DevicesOn })]
-	ops.map(request_text) == ["{\"op\":\"hello\"}", "{\"op\":\"hello\",\"devices\":true}"]
+	ops = [Hello({}), Hello({ devices: DevicesOn }), Hello({ on_leave: RunEnds })]
+	ops.map(request_text) == ["{\"op\":\"hello\"}", "{\"op\":\"hello\",\"devices\":true}", "{\"op\":\"hello\",\"ends_with_driver\":true}"]
 }
 
 ## inject sends the events, and tell keeps the message's tabs and newlines.

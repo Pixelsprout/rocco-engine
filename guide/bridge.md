@@ -42,7 +42,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -149,7 +149,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -184,12 +184,47 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":true,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":true,"ends_with_driver":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
 Driver stays connected, so a Driver that connects again starts with it
 off. Leave it off in a test, so the run does not depend on the person.
+
+### End the run with its Driver
+
+A run normally goes on when its Driver leaves. A program that starts a game can
+ask for the opposite, so that the game does not stay open without it. Send
+`ends_with_driver` as `true`:
+
+```
+{"op":"hello","name":"runner","ends_with_driver":true}
+{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":true,"web":false,"name":"runner","role":"driver","driver":"runner","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+```
+
+When your connection closes, the run ends as it does after `quit`, and the game
+exits with code 0. This also works when your program crashes or gets `kill -9`,
+because the system closes its connection. It works in a pause, while the run
+[plays](#play-and-pause), and in a Headless run. A game that
+[holds a close](input.md#hold-a-close) does not hold this one, so what the person
+has not saved is lost.
+
+The host looks at the connection once in each frame, also during the steps of a
+long `step`. So the frame that runs when you leave still ends, with its steps and
+with any Load that it waits for. Three things follow from how the host looks:
+
+- Closing only your sending side counts as leaving. Keep it open until you have
+  read your last reply.
+- Requests that wait behind a running `step` are dropped when you leave.
+- If you send more than 1 MiB of requests behind a running `step`, the host stops
+  reading and sees that you left only after the last step.
+
+A later `hello` without `ends_with_driver` turns it off, as for `devices`. The
+next Driver starts with it off too. After a
+[`Restart`](#saved-values-and-restart), the new run has no Driver, so connect again
+and send it again. Until then, that run stays open if you leave. An Observer cannot send it, but its own
+`hello` reply shows the setting of the Driver. From Roc, use
+`Driver.send!(bridge, Hello({ on_leave: RunEnds }))`.
 
 ## Observers
 
@@ -199,7 +234,7 @@ does. To become one, send `role` in the first request of the connection:
 
 ```
 {"op":"hello","role":"observer","name":"editor"}
-{"ok":true,"protocol":28,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
+{"ok":true,"protocol":29,"step_hz":120,"steps":0,"playing":false,"headless":false,"devices":false,"ends_with_driver":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot","play"]}
 ```
 
 A connection keeps its first role. An Observer can send `hello`, `scene`,
@@ -929,7 +964,8 @@ The real devices reach the game during those 600 steps.
 5. When the Driver disconnects, the run stays where it is, and the host
    waits for the next Driver. If the
    run was playing, it pauses. If the Driver leaves while a `step` runs, the
-   host runs the rest of the steps, and nobody gets the reply.
+   host runs the rest of the steps, and nobody gets the reply. A Driver that
+   sent [`ends_with_driver`](#end-the-run-with-its-driver) ends the run instead.
 6. The run ends on `quit`, on a `Quit` from the game or when you close the
    window. A [`close`](#close) that the game does not hold ends it too. The
    game exits with code 0.
@@ -1010,11 +1046,13 @@ headless Chrome stops drawing after the first frame, so the window must
 stay open. CI adds `--headless` on Linux, as [Web builds](web.md#the-bridge)
 shows.
 
-Four things differ from a native run:
+Five things differ from a native run:
 
 - `devices` stays on until the page connects again, because the page
   cannot see a Driver come and go behind the Relay. Send `hello` without
   `devices` to turn it off.
+- It refuses [`ends_with_driver`](#end-the-run-with-its-driver), for the same
+  reason.
 - `ROCCO_EXIT_AFTER_FRAMES` and the other switches do nothing, because a
   page has no environment.
 - It takes no [Observers](#observers) and writes no `session.json`, because the
@@ -1045,7 +1083,8 @@ Four things differ from a native run:
   to reach the game. sokol's view works this way, and ADR 0021 accepts it.
 - A Driver that leaves during a `step` with devices on keeps the real
   devices for the rest of that request's steps. The host sees that it left
-  only at its next read.
+  only at its next read, unless the Driver sent
+  [`ends_with_driver`](#end-the-run-with-its-driver).
 - The ops `ask` and `listen` are kept for a later version. Today they
   reply `{"ok":false,"error":"not yet"}`. A game's `Tell` arrives in the
   `step` reply, so no `listen` op is needed.
@@ -1056,7 +1095,7 @@ Four things differ from a native run:
 
 | Op | Fields | Reply fields |
 |---|---|---|
-| `hello` | `name`, `role`, `devices`, each optional | `protocol`, `step_hz`, `steps`, `playing`, `headless`, `devices`, `web`, `name`, `role`, `driver`, `pid`, `capabilities` |
+| `hello` | `name`, `role`, `devices`, `ends_with_driver`, each optional | `protocol`, `step_hz`, `steps`, `playing`, `headless`, `devices`, `ends_with_driver`, `web`, `name`, `role`, `driver`, `pid`, `capabilities` |
 | `step` | `n`, `held`, `tap`, `mouse`, `gamepads`, `pointer`, `text`, `paste`, `choice`, each optional | `steps`, `commands`, `alloc` |
 | `play`, `pause` | none | `steps` |
 | `scene` | none | `steps`, `scene`, `results` |
@@ -1071,7 +1110,7 @@ Four things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 28. |
+| `protocol` | The version of the requests and replies. Today it is 29. |
 | `name` | The name of your process, a string of 1 to 64 bytes. The default is `unnamed`. |
 | `role` | `"driver"` or `"observer"`. The first request of a connection decides it, and the default is `"driver"`. |
 | `driver` | The name of the process that drives the run now, or `null`. |
@@ -1086,6 +1125,7 @@ Four things differ from a native run:
 | `headless` | `true` in a Headless run, `false` with a window. |
 | `web` | `true` in a web run through a Relay, `false` in a native run. |
 | `devices` | `true` lets the real devices reach the game with the Driver's Input, while this Driver stays connected. The default is `false`. |
+| `ends_with_driver` | `true` ends the run when the connection of this Driver closes. The default is `false`. |
 | `n` | How many steps to run, a whole number of 1 or more. The default is 1. |
 | `held` | A list of Key names, held for every step. |
 | `tap` | A list of Key names, Pressed but not Held, in the first step only. |
@@ -1181,9 +1221,12 @@ Four things differ from a native run:
 | `a connection keeps its first role` | A `hello` with another role than the connection has. |
 | `an Observer cannot send "<op>"` | An Observer sends an op that changes the run. |
 | `an Observer cannot turn devices on` | An Observer sends `devices` as `true`. |
+| `an Observer cannot end the run when it leaves` | An Observer sends `ends_with_driver` as `true`. |
+| `a web run cannot see its Driver leave` | A `hello` has `ends_with_driver` as `true` in a web run. |
 | `only an Observer can hear a run` | A Driver sends `hear`. |
 | `a web run has no Observers` | A `hello` with the role `observer` in a web run. |
 | `"devices" must be true or false` | A `hello` has a `devices` that is not a boolean. |
+| `"ends_with_driver" must be true or false` | A `hello` has an `ends_with_driver` that is not a boolean. |
 | `inject needs devices on in hello` | An `inject` while devices are off. |
 | `"events" must be a list of objects` | `events` is not a list, or an event is not an object. |
 | `unknown event type "<type>"` | An event's `type` is missing or not one of the types. |

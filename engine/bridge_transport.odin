@@ -39,6 +39,8 @@ Bridge_Transport :: struct {
 	drivers:     u64,
 	// The Driver's reply waits for its steps. Only Observers get answers.
 	holding:     bool,
+	// A Driver with ends_run has left. No process gets an answer after that.
+	ended:       bool,
 	heard:       Bridge_Heard,
 	// Called with the ctx of the poll before each wait, or nil. The poll can
 	// block for long after a Driver leaves.
@@ -98,6 +100,10 @@ bridge_transport_driver :: proc(t: ^Bridge_Transport) -> ^Bridge_Peer {
 	return t.driver
 }
 
+bridge_transport_ended :: proc(t: ^Bridge_Transport) -> bool {
+	return t.ended
+}
+
 // Makes peer the Driver. False while another process drives.
 bridge_transport_claim :: proc(t: ^Bridge_Transport, peer: ^Bridge_Peer) -> bool {
 	if t.driver != nil {
@@ -114,7 +120,7 @@ bridge_transport_claim :: proc(t: ^Bridge_Transport, peer: ^Bridge_Peer) -> bool
 // when one leaves. .Stop ends the poll. After .Hold, the Driver gets no answer
 // until bridge_transport_send_held, but Observers do.
 bridge_transport_poll :: proc(t: ^Bridge_Transport, wait: bool, handle: Bridge_Handler, ctx: rawptr) {
-	for {
+	for !t.ended {
 		block := wait && !t.holding
 		for c in t.connections {
 			block &&= !bridge_transport_has_request(t, c)
@@ -133,7 +139,8 @@ bridge_transport_poll :: proc(t: ^Bridge_Transport, wait: bool, handle: Bridge_H
 	}
 }
 
-// The Driver goes first. If it has left, the next one can drive now.
+// The Driver goes first. If it has left, the next one can drive now, unless the
+// run ends with it.
 @(private = "file")
 bridge_transport_serve_all :: proc(t: ^Bridge_Transport, handle: Bridge_Handler, ctx: rawptr) -> (answered: int, next: Bridge_Next) {
 	first := t.driver
@@ -141,7 +148,7 @@ bridge_transport_serve_all :: proc(t: ^Bridge_Transport, handle: Bridge_Handler,
 		answered, next = bridge_transport_serve(t, first, handle, ctx)
 	}
 	for c in t.connections {
-		if next == .Stop {
+		if next == .Stop || t.ended {
 			return
 		}
 		if c == first {
@@ -263,11 +270,14 @@ bridge_transport_can_answer :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection)
 	return false
 }
 
-// A process that waits to drive gets no answer. The host still reads its
-// bytes, because that is how it learns that the process has left.
+// The host reads the bytes of a process that gets no answer now, because that is
+// how it learns that the process has left. A Driver without ends_run is not read
+// during its steps, because it can close its sending side and still read replies.
 @(private = "file")
 bridge_transport_can_keep :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection) -> bool {
-	return !c.gone && c.waiting && t.driver != nil && len(c.lines.buf) - c.lines.start <= BRIDGE_MAX_LINE
+	waits_to_drive := c.waiting && t.driver != nil
+	waits_for_steps := c == t.driver && t.holding && c.ends_run
+	return !c.gone && (waits_to_drive || waits_for_steps) && len(c.lines.buf) - c.lines.start <= BRIDGE_MAX_LINE
 }
 
 @(private = "file")
@@ -415,6 +425,7 @@ bridge_transport_drop :: proc(t: ^Bridge_Transport, c: ^Bridge_Connection) {
 	c.gone = true
 	if t.driver == c {
 		t.driver = nil
+		t.ended = c.ends_run
 	}
 }
 
