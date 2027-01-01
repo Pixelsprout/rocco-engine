@@ -10,6 +10,7 @@ import PropertiesCard
 import Saves
 import ScenePane
 import SideCard
+import ValueRows
 import editor.Assets
 import editor.Editor
 import editor.Filter
@@ -49,9 +50,10 @@ Panes := [].{
 
 	## What the person has picked in the app's own controls. `framed` is the node
 	## that the camera shows since the last framing, until the camera moves.
-	## `marks` are the kinds of nodes that have a mark in the Scene. `axes` and
+	## `marks` are the kinds of nodes that have a mark in the Scene. `colliders` says
+	## if each Collider shows its size, and not only the selected one. `axes` and
 	## `origin` say how the Handle sits on the selected node.
-	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, origin : Handle.Origin, marks : List(Marks.Kind), framed : [NoNode, Framed(Editor.Path)] }
+	Controls : { mode : PropertiesCard.Mode, axes : ScenePane.Axes, origin : Handle.Origin, marks : List(Marks.Kind), colliders : [Shown, Hidden], framed : [NoNode, Framed(Editor.Path)] }
 
 	## The state of the widgets. `focus` moves along the menu titles, the filter
 	## of the Tree, the Tree and the fields of the Properties card, `name` first,
@@ -87,7 +89,7 @@ Panes := [].{
 	## The names of the edits that Undo and Redo would change.
 	History : { undo : [Nothing, Edit(Str)], redo : [Nothing, Edit(Str)] }
 
-	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetOrigin(Handle.Origin), SwitchMarks(Marks.Kind), Frame(Framing), OpenSource(Str), ReturnToRoot]
+	Action : [PickMode(PropertiesCard.Mode), SetAxes(ScenePane.Axes), SetOrigin(Handle.Origin), SwitchMarks(Marks.Kind), SwitchColliders, Frame(Framing), OpenSource(Str), ReturnToRoot]
 
 	start : Controls
 	start = {
@@ -96,6 +98,7 @@ Panes := [].{
 		origin: Center,
 		# A Prefab can keep its data in many Markers at one place.
 		marks: [Light, Speaker],
+		colliders: Hidden,
 		framed: NoNode,
 	}
 
@@ -134,24 +137,28 @@ Panes := [].{
 	## Tree, the name or the number that they typed and what the Assets Mod asks
 	## for. The context is the one that the last `view` drew. `is_saving` ends the
 	## edit of a field, so the save holds it. During a drag of a row, only the Tree
-	## has the keys. While `is_handled`, a drag of the Handle has them.
-	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_handled : Bool, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, drop : Arrange.Drop, asked : List(Editor.Command), commands : List(Command) }
+	## has the keys. While `is_handled`, a drag of the Handle has them. `refused`
+	## says why a typed text did not apply.
+	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_handled : Bool, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, refused : List(Str), drop : Arrange.Drop, asked : List(Editor.Command), commands : List(Command) }
 	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, assets }, input: given, results, is_handled, is_saving, dt }| {
 		no_keys = { ..given, pressed: [], held: [], text: "" }
 		for_tree = if (is_handled) no_keys else given
 		input = if (is_handled or tree.is_dragging()) no_keys else given
 		shown = menus(context)
 		theme = theme_of(context)
+		around = around_of(context)
 		{ names, values } = match context.shell.properties {
-			NotOne => { names: [], values: [] }
-			Node(shown_node) => { names: [PropertiesCard.name_field(shown_node.node, theme.ui)], values: PropertiesCard.axis_fields(shown_node, theme) }
+			NotOne => { names: [], values: { numbers: [], words: [], order: [] } }
+			Node(shown_node) => { names: [PropertiesCard.name_field(shown_node.node, theme.ui)], values: PropertiesCard.values(shown_node, around) }
 		}
-		fields = values.map(|value| value.field)
+		{ numbers, words, order } = values
+		fields = numbers.map(|each| each.field)
+		texts = names.concat(words.map(|each| each.field))
 		{ rows, selected } = tree_rows(context)
 		# An open menu uses the arrows, so Tab does not start an edit under it.
 		tabbed = if (menu.is_open()) [] else List.join([
 			names.map(|field| field.id),
-			fields.map(|field| field.id),
+			order,
 			assets.focus_order({ assets: context.assets, target: target_of(context) }),
 		])
 		pointer = buttons.update({ input, results })
@@ -162,16 +169,20 @@ Panes := [].{
 		events = List.join([pointer.events, elsewhere, keys.events])
 		# A bad number keeps the focus at a Tab, so the name must see it after that.
 		entered = number.update({ input, results, events, focus: keys.focus, fields, is_finished: is_saving, theme: theme.ui, dt })
-		named = name.update({ input, results, events, focus: entered.focus, fields: names, is_finished: is_saving, theme: theme.ui, dt })
+		named = name.update({ input, results, events, focus: entered.focus, fields: texts, is_finished: is_saving, theme: theme.ui, dt })
+		read = match named.applied {
+			Applied({ id, text }) => match words.find_first(|each| each.field.id == id) {
+				Ok(each) => (each.read)(text).map_ok(|found| [found])
+				Err(NotFound) => Ok([Name(text)])
+			}
+			Unchanged => Ok([])
+		}
 		typed = List.join([
 			match entered.applied {
-				Applied({ id, value }) => values.keep_if(|each| each.field.id == id).map(|each| (each.edit)(value))
+				Applied({ id, value }) => numbers.keep_if(|each| each.field.id == id).map(|each| (each.edit)(value))
 				Unchanged => []
 			},
-			match named.applied {
-				Applied({ text, .. }) => [Name(text)]
-				Unchanged => []
-			},
+			read ?? [],
 		])
 		opened = menu.update({ input, events, focus: named.focus, menus: shown })
 		splits = { split: split.update({ input, results, size: input.window.width }), scene_split: scene_split.update({ input, results, size: input.window.height - Bar.height }) }
@@ -218,15 +229,9 @@ Panes := [].{
 			dt,
 		})
 		scrolled = card.update({ input, results, focus: Focus.none })
-		entered_part = if browsed.focus == focus {
-			Err(NotFound)
-		} else if names.any(|field| browsed.focus.is_on(field.id)) {
-			Ok(Name)
-		} else {
-			values.find_first(|value| browsed.focus.is_on(value.field.id)).map_ok(|value| Section(value.kind))
-		}
-		seen_card = match (entered_part, context.shell.properties) {
-			(Ok(part), Node({ node, .. })) => scrolled.reveal(PropertiesCard.place(part, { kind: node.kind, mode: context.controls.mode, ui: theme.ui }))
+		entered_id = if (browsed.focus == focus) Err(NotFound) else names.map(|field| field.id).concat(order).find_first(|id| browsed.focus.is_on(id))
+		seen_card = match (entered_id, context.shell.properties) {
+			(Ok(id), Node(shown_node)) => PropertiesCard.place(id, { shown: shown_node, mode: context.controls.mode, around }).map_ok(|place| scrolled.reveal(place)) ?? scrolled
 			_ => scrolled
 		}
 		{
@@ -234,6 +239,10 @@ Panes := [].{
 			events,
 			tree: if (searched.query == before.query) picked else picked.append(Filter(searched.query)),
 			typed,
+			refused: match read {
+				Err(Refused(reason)) => [reason]
+				Ok(_) => []
+			},
 			drop,
 			asked: browsed.commands,
 			commands: List.join([entered.copies, named.copies, searched.copies, browsed.copies]).map(|text| Copy(text)),
@@ -323,7 +332,7 @@ Panes := [].{
 	edits : Context, List(Widget.Event) -> Properties.Input
 	edits = |context, events| match context.shell.properties {
 		NotOne => []
-		Node({ node, .. }) => PropertiesCard.edits(node, { mode: context.controls.mode, axes: context.controls.axes, events })
+		Node({ node, .. }) => PropertiesCard.edits(node, { mode: context.controls.mode, axes: context.controls.axes, around: around_of(context), events })
 	}
 
 	## `marks` float over the Scene and under each card. `over` floats over the bar,
@@ -438,6 +447,9 @@ inner_margin = (ScenePane.margin - Split.handle_size) / 2.0
 theme_of : Panes.Context -> Editor.Theme
 theme_of = |context| context.shell.preview.theme
 
+around_of : Panes.Context -> ValueRows.Around
+around_of = |context| { theme: theme_of(context), assets: context.assets }
+
 # The room of the filter in the card that holds the Tree.
 filter_width : { split : Split, ..widgets }, ScenePane.Window -> F32
 filter_width = |{ split, .. }, { width, .. }| (split.sizes(width).first - ScenePane.margin - inner_margin - pane_pad * 2.0).max(0.0)
@@ -491,7 +503,7 @@ bindings = |context| {
 	other_origin = if (context.controls.origin == Center) Pivot else Center
 	List.join([
 		modes.map(|{ id, mode, .. }| { id, action: PickMode(mode) }),
-		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.origin, action: SetOrigin(other_origin) }, { id: PanelId.frame, action: Frame(next_framing(context)) }],
+		[{ id: PanelId.axes, action: SetAxes(other) }, { id: PanelId.origin, action: SetOrigin(other_origin) }, { id: PanelId.frame, action: Frame(next_framing(context)) }, { id: PanelId.colliders, action: SwitchColliders }],
 		mark_switches.map(|{ id, kind, .. }| { id, action: SwitchMarks(kind) }),
 		match context.document {
 			Source(_) => [{ id: PanelId.source_back, action: ReturnToRoot }, { id: PanelId.menu_back, action: ReturnToRoot }]
@@ -574,6 +586,7 @@ menus = |context| {
 						mark_switches.map(|{ id, kind, label }| { id, label, mark: if (context.controls.marks.contains(kind)) Marked else NoMark }),
 					])
 				},
+				if (context.stage == Shows) [{ id: PanelId.colliders, label: "Colliders", mark: if (context.controls.colliders == Shown) Marked else NoMark }] else [],
 				[Bar.theme_item(theme_of(context))],
 			]),
 		},
@@ -633,8 +646,8 @@ save_status = |context, { ui, room }| {
 	problems = List.join([
 		match lost {
 			[] => []
-			[name] => ["The edit of ${name} had no node to go to."]
-			_ => ["The edits of ${Str.join_with(lost, ", ")} had no node to go to."]
+			[name] => ["The edit of ${name} had no place in the file."]
+			_ => ["The edits of ${Str.join_with(lost, ", ")} had no place in the file."]
 		},
 		match at_top {
 			[] => []
@@ -781,7 +794,7 @@ scene_pane = |context, { widgets, icons, window }| {
 				NotOne => []
 				Node(shown) => {
 					{ mode, axes, .. } = context.controls
-					card = PropertiesCard.view(shown, { prefab: context.shell.preview.prefab, facts: facts_of(context, shown.node.path), mode, axes, theme: theme_of(context), room, widgets })
+					card = PropertiesCard.view(shown, { prefab: context.shell.preview.prefab, facts: facts_of(context, shown.node.path), mode, axes, around: around_of(context), room, widgets })
 					[card, capsule(context, buttons)]
 				}
 			},

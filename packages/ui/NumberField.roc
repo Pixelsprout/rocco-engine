@@ -15,11 +15,17 @@ import Widget
 ## comma is not part of a number here, so it shows as an error.
 NumberField :: { line : TextLine }.{
 
-	## One number. `limit` is what the field accepts: any finite number, or
-	## only one above zero, such as for a size. The `label` stands before the
-	## number in its own colour, such as the letter of an axis. `width` is the
-	## width of the box in pixels.
-	Field : { id : U64, value : F32, limit : [NoLimit, AboveZero], label : { str : Str, color : Ui.Rgba }, width : F32 }
+	## The numbers that a field accepts. Each one is finite.
+	##
+	## - `AboveZero`: such as for a size.
+	## - `NotNegative`: zero too, such as for the colour of a Light.
+	## - `ZeroToOne`: both ends too, such as for a tint.
+	Limit : [NoLimit, AboveZero, NotNegative, ZeroToOne]
+
+	## One number. The `label` stands before the number in its own colour, such as
+	## the letter of an axis. The label `""` takes no room. `width` is the width of
+	## the box in pixels.
+	Field : { id : U64, value : F32, limit : Limit, label : { str : Str, color : Ui.Rgba }, width : F32 }
 
 	## No field has the edit. Give it `Config.system`, so the field uses the
 	## person's own keys.
@@ -114,21 +120,29 @@ NumberField :: { line : TextLine }.{
 line_of : NumberField.Field, Ui.Theme -> TextLine.Field
 line_of = |{ id, value, label, width, .. }, theme| {
 	font = theme.fonts.code
-	{ id, text: NumberField.show(value), placeholder: "", width, label: [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
+	{ id, text: NumberField.show(value), placeholder: "", width, label: if (label.str == "") [] else [Ui.text_in(font, { str: label.str, size: Body, color: label.color })], font, press: SelectsAll }
 }
 
-parse : Str, [NoLimit, AboveZero] -> Try(F32, [NotInLimit])
-parse = |text, limit| match F32.from_str(text) {
-	# The sum turns a negative zero into zero.
-	Ok(value) if value.abs() <= largest and (limit == NoLimit or value > 0.0) => Ok(value + 0.0)
-	_ => Err(NotInLimit)
+parse : Str, NumberField.Limit -> Try(F32, [NotInLimit])
+parse = |text, limit| {
+	is_in = |value| match limit {
+		NoLimit => True
+		NotNegative => value >= 0.0
+		ZeroToOne => value >= 0.0 and value <= 1.0
+		AboveZero => value > 0.0
+	}
+	match F32.from_str(text) {
+		# The sum turns a negative zero into zero.
+		Ok(value) if value.abs() <= largest and is_in(value) => Ok(value + 0.0)
+		_ => Err(NotInLimit)
+	}
 }
 
 largest : F32
 largest = 3.4028235e38
 
 fields : List(NumberField.Field)
-fields = [(1, 4.0, NoLimit), (2, 0.5, AboveZero), (3, -2.0, NoLimit)].map(
+fields = [(1, 4.0, NoLimit), (2, 0.5, AboveZero), (3, -2.0, NoLimit), (4, 0.25, NotNegative), (5, 0.25, ZeroToOne)].map(
 	|(id, value, limit)| { id, value, limit, label: { str: "x", color: Ui.dark.success }, width: 86.0 },
 )
 
@@ -271,6 +285,12 @@ expect {
 			kept.all(|each| each.applied.is_empty() and shown(each) == shown(state) and each.focus == state.focus) and left.applied.is_empty() and shown(left) == "no edit"
 		},
 	)
+}
+
+## A limit at zero takes zero, and one at 1 takes 1.
+expect {
+	done = |id| ["-0.5", "0", "1", "1.5"].map(|text| press(type_text(click(begin, id), text), [Enter]).applied.map(|each| each.value))
+	(done(4), done(5)) == ([[], [0.0], [1.0], [1.5]], [[], [0.0], [1.0], []])
 }
 
 ## A period can come first or last, and a typed negative zero is zero.

@@ -1,5 +1,6 @@
 import editor.Branch
 import editor.Editor
+import editor.Fields
 import linalg.Quat
 import linalg.Vec3
 import pf.Vocabulary
@@ -9,8 +10,9 @@ import pf.Vocabulary
 Unsaved := [].{
 
 	## The fields of one node that the person changed, as `SavePrefab` takes
-	## them. `Keep` leaves what the file holds.
-	Edit : { id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3.Vec3)], rot : [Keep, Set(Quat.Quat)], scale : [Keep, Set(Vec3.Vec3)] }
+	## them. `Keep` leaves what the file holds, and so does a field or a property
+	## that is not in the lists.
+	Edit : { id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3.Vec3)], rot : [Keep, Set(Quat.Quat)], scale : [Keep, Set(Vec3.Vec3)], fields : List(Editor.Field), properties : List(Editor.NamedProperty) }
 
 	## - `Fields`: a node of the file with other values.
 	## - `New`: a Branch that the file does not have. Its parent is in the file, or
@@ -88,6 +90,11 @@ Unsaved := [].{
 			Gone(id) => find(file, id).is_err()
 		},
 	)
+
+	## True if the kind of the node has each field of the edit, and the node has
+	## each property.
+	has_place_for : Edit, Editor.Node -> Bool
+	has_place_for = |{ fields, properties, .. }, node| fields.all(|field| Fields.current(node.kind, field).is_ok()) and properties.all(|property| Fields.property(node.properties, property).is_ok())
 
 	## The new and the moved nodes whose parent fits `is_lost`. A parent that is new
 	## itself is not lost, and a moved node that is lost itself needs no parent.
@@ -175,8 +182,11 @@ edits_in_place = |nodes, there| {
 		if other.path != node.path {
 			return Err(OtherNodes)
 		}
-		if !has_same_fields(node, other) {
-			$edits = $edits.append(edit_of(node, other))
+		match edit_of(node, other) {
+			Ok(edit) => {
+				$edits = $edits.append(edit)
+			}
+			Err(NoEdit) => {}
 		}
 		$index = $index + 1
 	}
@@ -209,7 +219,7 @@ compare = |nodes, there| {
 					other = there.get(index) ?? crash "Unsaved.compare: the index is in the list"
 					is_in_place = parent_id(path) == parent_id(other.path) and index >= end
 					{
-						edits: if (has_same_fields(node, other)) walk.edits else walk.edits.append(edit_of(node, other)),
+						edits: edit_of(node, other).map_ok(|edit| walk.edits.append(edit)) ?? walk.edits,
 						changed: if (is_in_place) walk.changed else walk.changed.append({ path, what: OtherPlace }),
 						shared_in_only: if (in_only) walk.shared_in_only.append(path) else walk.shared_in_only,
 						around: if (in_only) around.append({ path, is_shared: True }) else around,
@@ -237,15 +247,33 @@ around_of = |marks, path| match marks.last() {
 }
 
 has_same_fields : Editor.Node, Editor.Node -> Bool
-has_same_fields = |mine, old| mine.pos == old.pos and mine.rot == old.rot and mine.scale == old.scale and mine.name == old.name
+has_same_fields = |mine, old| mine.pos == old.pos and mine.rot == old.rot and mine.scale == old.scale and mine.name == old.name and mine.kind == old.kind and mine.properties == old.properties
 
-edit_of : Editor.Node, Editor.Node -> Unsaved.Edit
+# A save cannot send each difference, such as another mesh.
+edit_of : Editor.Node, Editor.Node -> Try(Unsaved.Edit, [NoEdit])
 edit_of = |mine, old| {
-	id: local_id(mine.path),
-	name: if (mine.name == old.name) Keep else Set(mine.name),
-	pos: if (mine.pos == old.pos) Keep else Set(mine.pos),
-	rot: if (mine.rot == old.rot) Keep else Set(mine.rot),
-	scale: if (mine.scale == old.scale) Keep else Set(mine.scale),
+	if has_same_fields(mine, old) {
+		return Err(NoEdit)
+	}
+	id = local_id(mine.path)
+	edit = {
+		id,
+		name: if (mine.name == old.name) Keep else Set(mine.name),
+		pos: if (mine.pos == old.pos) Keep else Set(mine.pos),
+		rot: if (mine.rot == old.rot) Keep else Set(mine.rot),
+		scale: if (mine.scale == old.scale) Keep else Set(mine.scale),
+		fields: Fields.of(mine.kind).keep_if(|field| is_changed(field, Fields.current(old.kind, field))),
+		properties: Fields.in_use(mine.properties).keep_if(|property| is_changed(property, Fields.property(old.properties, property))),
+	}
+	if (edit == { id, name: Keep, pos: Keep, rot: Keep, scale: Keep, fields: [], properties: [] }) Err(NoEdit) else Ok(edit)
+}
+
+# False for something that the node of the file does not have.
+is_changed : a, Try(a, [NotFound]) -> Bool
+	where [a.is_eq : a, a -> Bool]
+is_changed = |mine, theirs| match theirs {
+	Ok(old) => mine != old
+	Err(NotFound) => False
 }
 
 with_edits : List(Editor.Node), List(Unsaved.Edit) -> List(Editor.Node)
@@ -260,6 +288,8 @@ with_edits = |nodes, edits| if edits.is_empty() {
 				pos: value(edit.pos, node.pos),
 				rot: value(edit.rot, node.rot),
 				scale: value(edit.scale, node.scale),
+				kind: edit.fields.fold(node.kind, Fields.set),
+				properties: edit.properties.fold(node.properties, Fields.set_property),
 			}
 			Err(NotFound) => node
 		},

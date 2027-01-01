@@ -327,7 +327,9 @@ Vocabulary := [].{
 	##
 	## - `SetFields`: change a node of any kind. `Set` gives a field its value,
 	##   and `Keep` leaves what the file holds. A kind that uses no `scale` gets
-	##   none.
+	##   none. `fields` and `properties` have only what changes, and the file
+	##   keeps the others. A field that the kind does not have changes nothing,
+	##   and so does a property with a name or a type that the node does not have.
 	## - `AddNode`: add `node` with a new id. It has no children. To add a Group
 	##   with children, add the Group first and then each child under it.
 	## - `DeleteNode`: delete the node with this id and all its children. If the
@@ -339,8 +341,19 @@ Vocabulary := [].{
 		AddNode({ node : NewNode, parent : PrefabParent, place : PrefabPlace }),
 		DeleteNode(U64),
 		MoveNode({ id : U64, parent : PrefabParent, place : PrefabPlace }),
-		SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)] }),
+		SetFields({ id : U64, name : [Keep, Set(Str)], pos : [Keep, Set(Vec3)], rot : [Keep, Set(Quat)], scale : [Keep, Set(Vec3)], fields : List(PrefabField), properties : List({ name : Str, value : Property }) }),
 	]
+
+	## One field of a `PrefabKind`, with its new value. Two kinds can share a
+	## field.
+	##
+	## - `CastsShadow`, `Tint`: of a `Draw` and of a `Scatter`.
+	## - `Color`: of each `Light`.
+	## - `Range`: of a `Point` Light and of a `Speaker`.
+	## - `HalfSize`: of a `Box`, from its middle to each side.
+	## - `Radius`: of a `Sphere` and of a `Capsule`. `HalfHeight`: of a `Capsule`.
+	## - `Gain`, `Sound`: of a `Speaker`.
+	PrefabField : [CastsShadow(Bool), Color(Rgb), Gain(F32), HalfHeight(F32), HalfSize(Vec3), Radius(F32), Range(F32), Sound(Str), Tint(Rgb)]
 
 	## A node to add to a Prefab file: a `PrefabNode` with its own `id` in the
 	## place of its Path. A Point Light sits at its node, so the file does not

@@ -70,6 +70,10 @@ a lamp in HouseA selects HouseA first. The **View** menu has a switch for each k
 **Light marks**, **Speaker marks** and **Marker marks**. Marker marks start off,
 because the village keeps its data in 93 Markers at one point.
 
+A Collider has no mark, but the selected one shows its size as lines. A selected Point
+Light or Speaker shows its range in the same way. The lines follow each edit. Turn on
+**Colliders** in the **View** menu to see every Collider at once.
+
 Hold the right mouse button in the Scene pane to look around, and add the keys to
 fly. The other drags and keys work with the pointer in the Scene pane too:
 
@@ -153,6 +157,30 @@ other keys wait. Escape leaves nothing to undo.
    village uses with no selection. The windows belong to the village.
    **Back to village**, in the card and in the Prefab menu, clears the
    selection and keeps your edits.
+
+## Change what a node has
+
+Under the Pose, the card has the fields of the kind of the selected node:
+
+| Kind | Fields |
+| --- | --- |
+| Draw, Scatter | Tint, and a switch for its shadow |
+| Light | Colour, and the range of a Point Light |
+| Collider | The size of a box, or the radius and the half height of the other shapes |
+| Speaker | Sound, gain and range |
+
+The size of a box is the whole size, and the Prefab file holds half of it. A tint
+goes from 0 to 1. The colour of a Light can go above 1, which makes it brighter. A sound is the name of
+one in the project, such as `sound/creak`. If the project has no such sound, the field
+goes back to the old one and the menu bar says why.
+
+**Properties** has the values that the game reads from the node, such as the `group` of
+a house in the village. Each one has a field for its type: a number, a text, a switch,
+the name of an asset, or the three or four numbers of a vector or a colour. You can
+change a value here. To add, remove or rename a property, edit the Prefab file.
+
+Tab goes through all the fields, and Space turns a switch on or off. Each change is one
+undo.
 
 ## Place, duplicate and delete nodes
 
@@ -422,7 +450,8 @@ of a field, those keys apply the text or the number first and then save. The
 undo keys work there too, as [Undo an edit](#undo-an-edit) says. No other
 shortcut of the Editor works during an edit.
 
-A save writes each name, position, rotation or scale you changed, and each node you
+A save writes each name, position, rotation or scale you changed, each field of a
+Draw, Light, Collider, Scatter or Speaker, each property, and each node you
 added, moved to another parent or deleted, into
 `examples/village/assets/prefabs/village.json`. That file owns the
 placement of its nodes. The house Prefabs stay as they are, and `git diff`
@@ -457,8 +486,9 @@ position, the save writes your value.
 
 If someone removed a node that you edited, or gave it another id, the save
 still writes your other edits. The Tree then shows the file, and the menu bar
-says **The edit of HouseA had no node to go to.** until your next save. The
-Editor never writes that edit to another node.
+says **The edit of HouseA had no place in the file.** until your next save. The
+Editor never writes that edit to another node. It says the same if someone gave the
+node another kind, or took away the property that you edited.
 
 If someone removed the Group that you added or moved a node to, the node goes to the top level
 and keeps its place in the Scene. The menu bar says **Window 2 is at the top level,
@@ -588,6 +618,13 @@ a copy of `prefab/village_static`, it puts two barrels in a new Group, moves the
 takes all of it back with undo, before and after a save, and compares the files. It also
 tries a drag that ends with Escape, one that ends in the Scene and one that the Editor
 refuses. Then the village plays the copy, and `play.png` shows both barrels in the lane.
+
+To check the fields of a Light and a Collider and a property, run
+`roc examples/village/checks/edit_fields.roc /tmp/edit-fields` after the same two
+builds. In a copy of the village, it makes a lamp of HouseA blue, makes its wall thicker
+and changes a property of a tree. It takes an edit back with undo and compares the files
+after each save. The village then plays the copy: the lamp and the trees look different,
+and a walk stops one metre earlier at the wall. It takes about a minute.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

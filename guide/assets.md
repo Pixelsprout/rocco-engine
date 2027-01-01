@@ -213,14 +213,15 @@ edits. This one moves a Group and leaves its name, rotation and scale alone:
 ```roc
 SavePrefab({
 	prefab: "prefab/village",
-	edits: [SetFields({ id, name: Keep, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep })],
+	edits: [SetFields({ id, name: Keep, pos: Set({ x: 0.5, y: 0.0, z: 0.0 }), rot: Keep, scale: Keep, fields: [], properties: [] })],
 })
 ```
 
 There are four edits. Each one names a node by its local id, the last id of its
 Path:
 
-- `SetFields` sets the name and the Pose of a node of any kind.
+- `SetFields` sets the name and the Pose of a node of any kind, the fields of its
+  kind and the values of its properties.
 - `AddNode` adds a node.
 - `DeleteNode(id)` deletes a node and all its children. If the file has no such
   node, nothing happens.
@@ -242,6 +243,18 @@ check that another node has the same one.
 Send `Set` only for the fields that the person changed. The host reads the
 file from disk when it saves, and `Keep` leaves what is there, so a scale
 that someone else wrote in the meantime is not lost.
+
+`fields` and `properties` are lists of what the person changed, and the file
+keeps everything that is not in them. This gives a lamp a longer range and puts
+it in another group:
+
+```roc
+SetFields({ id: lamp, name: Keep, pos: Keep, rot: Keep, scale: Keep, fields: [Range(12.0)], properties: [{ name: "group", value: I64(20) }] })
+```
+
+The node must already have the field or the property, and the property must keep
+its type. The host skips any other value without an error, because someone may
+have changed the kind of the node in the file.
 
 An added node has the fields of a `PrefabNode`, with an `id` in the place of the
 Path. Your game makes the id, a random `U64` that no other node of the file

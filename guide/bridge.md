@@ -41,7 +41,7 @@ terminal, at the repository root, walk Pip forward for a quarter of a second wit
 ```sh
 $ export ROCCO_BRIDGE=7878
 $ roc scripts/tools.roc bridge hello
-{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 $ roc scripts/tools.roc bridge step 30 --held W
 {"ok":true,"steps":30,"commands":[],"loaded":["pip"],"alloc":{"step":30,"allocs":3,"deallocs":3,"reallocs":0,"live":3,"step_us":1.1,"view_us":0.9}}
 $ roc scripts/tools.roc bridge scene
@@ -148,7 +148,7 @@ on the second. They come from real runs of the tutorial on a Mac.
 
 ```
 {"op":"hello"}
-{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 ```
 
 `protocol` is the version of the requests and replies. It goes up when a
@@ -181,7 +181,7 @@ echoes the setting. This exchange is from a run of bridge-echo:
 
 ```
 {"op":"hello","devices":true}
-{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":true,"web":false,"name":"unnamed","role":"driver","driver":"unnamed","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 ```
 
 A `hello` without `devices` turns it off. The setting lasts while this
@@ -196,7 +196,7 @@ does. To become one, send `role` in the first request of the connection:
 
 ```
 {"op":"hello","role":"observer","name":"editor"}
-{"ok":true,"protocol":26,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
+{"ok":true,"protocol":27,"step_hz":120,"steps":0,"headless":false,"devices":false,"web":false,"name":"editor","role":"observer","driver":"agent","pid":37559,"capabilities":["observers","hear","close","screenshot"]}
 ```
 
 A connection keeps its first role. An Observer can send `hello`, `scene`,
@@ -1009,7 +1009,7 @@ Three things differ from a native run:
 
 | Field | Means |
 |---|---|
-| `protocol` | The version of the requests and replies. Today it is 26. |
+| `protocol` | The version of the requests and replies. Today it is 27. |
 | `name` | The name of your process, a string of 1 to 64 bytes. The default is `unnamed`. |
 | `role` | `"driver"` or `"observer"`. The first request of a connection decides it, and the default is `"driver"`. |
 | `driver` | The name of the process that drives the run now, or `null`. |

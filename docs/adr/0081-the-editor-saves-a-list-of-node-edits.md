@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-12-30. Grilled for ahwfdp1z. The host does all four edits:
 `SetFields`, `AddNode`, `DeleteNode` and `MoveNode`. The Editor sends each of
-them since qegeewff. Extends
+them since qegeewff, and the fields of a kind and the properties since kad28u7t. Extends
 [ADR 0067](0067-the-host-saves-group-placements-into-the-prefab-source.md),
 which deferred this choice.
 
@@ -19,6 +19,14 @@ the same file.
   move a node to another parent. The host applies them in list order.
 - An edit can name a node of any kind, not only a Group. A kind with no
   `scale` in the file gets none.
+- `SetFields` also has a list of the changed fields of the kind, such as the
+  range of a Light, and a list of the changed game properties. The host sets the
+  value of a field or a property that the node has. It adds no property and does
+  not change a type. If the file gave the node another kind or took the property
+  away, the host skips that value and the save goes on. The Editor then names the
+  node in the menu bar.
+- A game reads the first property with a name, so an edit of a property is for
+  that one.
 - Only an added node arrives whole. The host writes it in the style of the
   file. For every other edit, the host changes only the text of that edit.
 - The rules of ADR 0067 stay: the host reads the file from disk, a save is all

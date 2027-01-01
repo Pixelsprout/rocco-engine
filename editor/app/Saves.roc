@@ -9,13 +9,18 @@ import pf.Vocabulary exposing [Command]
 ## The nodes as the open Prefab's file holds them, and the state of the last
 ## save. An edit is a difference from the file, so a failed save loses nothing.
 ##
-## - `lost`: each node whose edit ended because the file has no such node.
+## - `written`: what the last save that worked asked for, until the new file comes.
+##   The host skips a value that the node in the file has no place for, so only that
+##   file says if an edit is lost.
+## - `lost`: each node whose edit ended because the file has no such node, or
+##   because the node there has another kind or lost the property.
 ## - `no_undo`: each one whose undo ended for that reason.
 ## - `at_top`: each new or moved node that went to the top level, because the file
 ##   has no parent for it.
 Saves :: {
 	file : List(Editor.Node),
 	last : [Idle, Sent(List(Unsaved.Change)), Done, Failed(Str)],
+	written : List(Unsaved.Change),
 	lost : List(Str),
 	no_undo : List(Str),
 	at_top : List(Str),
@@ -23,7 +28,7 @@ Saves :: {
 	View : { is_unsaved : Bool, result : [NoResult, Saved, NotSaved(Str)], lost : List(Str), no_undo : List(Str), at_top : List(Str) }
 
 	start : List(Editor.Node) -> Saves
-	start = |nodes| { file: nodes, last: Idle, lost: [], no_undo: [], at_top: [] }
+	start = |nodes| { file: nodes, last: Idle, written: [], lost: [], no_undo: [], at_top: [] }
 
 	## A new edit makes the last result old. A save that waits for its result
 	## goes on.
@@ -53,8 +58,9 @@ Saves :: {
 		match results.keep_if(|each| each.prefab == name).last() {
 			Err(_) => still
 			Ok({ result: Saved, .. }) => {
-				last = if (sent.is_empty()) Idle else Done
-				{ ..still, saves: { ..saves, file: Unsaved.onto(saves.file, sent), last } }
+				# The new file can come before this result.
+				written = if (Unsaved.is_in(sent, saves.file)) [] else sent
+				{ ..still, saves: { ..saves, file: Unsaved.onto(saves.file, sent), last: if (sent.is_empty()) Idle else Done, written } }
 			}
 			Ok({ result: Failed(UnknownNode(id)), .. }) if sent.any(|change| is_edit_of(change, id)) => {
 				{ saves: next, commands } = request(saves, { prefab: name, changes: sent.drop_if(|change| is_edit_of(change, id)) })
@@ -105,9 +111,19 @@ Saves :: {
 				_ => Err(ListWasEmpty)
 			},
 		)
+		sent = match saves.last {
+			Sent(waiting) => waiting
+			_ => []
+		}
+		unfit = List.join([saves.written, sent, changes]).keep_oks(
+			|change| match change {
+				Fields(edit) => if (Unsaved.find(file, edit.id).map_ok(|node| Unsaved.has_place_for(edit, node)) ?? True) Err(Fits) else Ok(edit.id)
+				_ => Err(Fits)
+			},
+		)
 		# A moved node can have another change too.
-		lost = changed.keep_if(|id| Unsaved.find(file, id).is_err()).fold([], |ids, id| if (ids.contains(id)) ids else ids.append(id)).map(|id| name_of(open, id))
-		{ saves: { ..saves, file, lost: saves.lost.concat(lost) }, nodes: Unsaved.onto(file, changes) }
+		lost = changed.keep_if(|id| Unsaved.find(file, id).is_err()).concat(unfit).fold([], |ids, id| if (ids.contains(id)) ids else ids.append(id)).map(|id| name_of(open, id)).drop_if(|name| saves.lost.contains(name))
+		{ saves: { ..saves, file, written: [], lost: saves.lost.concat(lost) }, nodes: Unsaved.onto(file, changes) }
 	}
 
 	## Keep the names of the nodes that Undo can no longer change, until the
@@ -209,12 +225,78 @@ expect {
 	saves = Saves.start([house])
 	sent = [moved, turned, { ..house, name: "Inn" }, house].map(|node| saves.send(yard(node)).commands)
 	expected = [
-		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 9, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep })] })],
-		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 9, name: Keep, pos: Keep, rot: Set(turned.rot), scale: Set(turned.scale) })] })],
-		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 9, name: Set("Inn"), pos: Keep, rot: Keep, scale: Keep })] })],
+		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 9, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep, fields: [], properties: [] })] })],
+		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 9, name: Keep, pos: Keep, rot: Set(turned.rot), scale: Set(turned.scale), fields: [], properties: [] })] })],
+		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 9, name: Set("Inn"), pos: Keep, rot: Keep, scale: Keep, fields: [], properties: [] })] })],
 		[],
 	]
 	sent == expected
+}
+
+lamp : Editor.Node
+lamp = { ..house, path: [3], name: "Lamp", properties: [{ name: "group", value: I64(10) }, { name: "on", value: Bool(True) }], kind: Light(Point({ pos: Vec3.zero, color: { r: 1.0, g: 1.0, b: 1.0 }, range: 6.0 })) }
+
+dim : Editor.Node
+dim = { ..lamp, properties: [{ name: "group", value: I64(10) }, { name: "on", value: Bool(False) }], kind: Light(Point({ pos: Vec3.zero, color: { r: 1.0, g: 1.0, b: 1.0 }, range: 2.0 })) }
+
+## A save sends the changed field of a kind and the changed property alone. What an agent wrote in the others stays.
+expect {
+	red = { r: 1.0, g: 0.0, b: 0.0 }
+	theirs = { ..lamp, properties: [{ name: "on", value: Bool(True) }, { name: "group", value: I64(20) }], kind: Light(Point({ pos: Vec3.zero, color: red, range: 9.0 })) }
+	merged = Saves.start([lamp]).reload({ file: [theirs], open: [dim] })
+	(Saves.start([lamp]).send({ name: "prefab/yard", nodes: [dim] }).commands, merged.nodes, merged.saves.view(merged.nodes)) == (
+		[SavePrefab({ prefab: "prefab/yard", edits: [SetFields({ id: 3, name: Keep, pos: Keep, rot: Keep, scale: Keep, fields: [Range(2.0)], properties: [{ name: "on", value: Bool(False) }] })] })],
+		[{ ..lamp, properties: [{ name: "on", value: Bool(False) }, { name: "group", value: I64(20) }], kind: Light(Point({ pos: Vec3.zero, color: red, range: 2.0 })) }],
+		{ is_unsaved: True, result: NoResult, lost: [], no_undo: [], at_top: [] },
+	)
+}
+
+## If an agent gave the node another kind or took the property away, the edit is lost and the bar names the node. It is the same after a save, with the new file before or after the result.
+expect {
+	only = |change| { ..lamp, kind: if (change == Kind) dim.kind else lamp.kind, properties: if (change == Kind) lamp.properties else dim.properties }
+	theirs = |change| if (change == Kind) { ..lamp, kind: Marker } else { ..lamp, properties: [] }
+	seen = |change| {
+		open = [only(change)]
+		file = [theirs(change)]
+		unsaved = Saves.start([lamp]).reload({ file, open })
+		sent = Saves.start([lamp]).send({ name: "prefab/yard", nodes: open }).saves
+		first = sent.reload({ file, open })
+		late = answer(sent, { nodes: open, result: Saved }).saves.reload({ file, open })
+		[unsaved, first, late].map(|{ saves, nodes }| (nodes == file, saves.view(nodes).is_unsaved, saves.view(nodes).lost))
+	}
+	(seen(Kind), seen(Property)) == (List.repeat((True, False, ["Lamp"]), 3), List.repeat((True, False, ["Lamp"]), 3))
+}
+
+## A difference that no save can send is not unsaved work.
+expect {
+	white = { r: 1.0, g: 1.0, b: 1.0 }
+	crate = |mesh| { ..house, path: [9], kind: Draw({ mesh, tint: white, glow: white, casts_shadow: True }) }
+	saves = Saves.start([crate("mesh/old"), lamp])
+	[[crate("mesh/new"), lamp], [lamp, crate("mesh/new")]].map(|open| saves.send({ name: "prefab/yard", nodes: open }).saves.last) == [
+		Idle,
+		Sent([Moved({ path: [9], place: After([3]) })]),
+	]
+}
+
+## Of two properties with one name, a save sends the first one alone, and only after a change of it.
+expect {
+	twice = |first| { ..lamp, properties: [{ name: "group", value: I64(first) }, { name: "group", value: I64(2) }] }
+	sent = |node| Saves.start([twice(1)]).send({ name: "prefab/yard", nodes: [node] }).saves.last
+	edit = { id: 3, name: Keep, pos: Keep, rot: Keep, scale: Keep, fields: [], properties: [] }
+	[sent({ ..twice(1), name: "Glow" }), sent(twice(5))] == [
+		Sent([Fields({ ..edit, name: Set("Glow") })]),
+		Sent([Fields({ ..edit, properties: [{ name: "group", value: I64(5) }] })]),
+	]
+}
+
+## The bar names a lost edit also after another edit that came before the new file. It names none that an earlier file already had.
+expect {
+	file = [{ ..lamp, properties: [] }]
+	sent = Saves.start([lamp]).send({ name: "prefab/yard", nodes: [dim] }).saves
+	saved = |saves| answer(saves, { nodes: [dim], result: Saved }).saves
+	edited_first = saved(sent).edited().reload({ file, open: [{ ..dim, name: "Glow" }] }).saves
+	was_there = saved(sent.reload({ file: [dim], open: [dim] }).saves).reload({ file, open: [dim] }).saves
+	(edited_first.lost, was_there.lost) == (["Glow"], [])
 }
 
 ## The person's value wins for a field that both changed. The file gives the others.
@@ -313,7 +395,7 @@ expect {
 		SavePrefab({
 			prefab: "prefab/yard",
 			edits: [
-				SetFields({ id: 4, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep }),
+				SetFields({ id: 4, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep, fields: [], properties: [] }),
 				AddNode({ node: new_node({ id: 8, name: "Barrel", kind: Marker }), parent: Under(2), place: First }),
 				AddNode({ node: new_node({ id: 5, name: "Shed 2", kind: Group }), parent: TopLevel, place: After(2) }),
 				AddNode({ node: new_node({ id: 6, name: "Crate", kind: Marker }), parent: Under(5), place: Last }),
@@ -406,7 +488,7 @@ expect {
 		SavePrefab({
 			prefab: "prefab/yard",
 			edits: [
-				SetFields({ id: 3, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep }),
+				SetFields({ id: 3, name: Keep, pos: Set(moved.pos), rot: Keep, scale: Keep, fields: [], properties: [] }),
 				AddNode({ node: new_node({ id: 5, name: "Stack", kind: Group }), parent: TopLevel, place: After(4) }),
 				MoveNode({ id: 3, parent: Under(5), place: First }),
 				DeleteNode(2),

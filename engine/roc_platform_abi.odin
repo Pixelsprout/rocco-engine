@@ -841,25 +841,67 @@ Roc_Init_Commands_SavePrefab_Edits_MoveNode_Parent :: Roc_Init_Commands_SavePref
 Roc_Init_Commands_SavePrefab_Edits_MoveNode_Place :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place
 Roc_Init_Commands_SavePrefab_Edits_SetFields :: struct {
 	id: u64,
+	fields: Roc_List(Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields),
 	name: Roc_Init_Commands_SavePrefab_Edits_SetFields_Name,
+	properties: Roc_List(Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties),
 	pos: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos,
 	rot: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot,
 	scale: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos,
 }
 
-#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_SetFields) == (96 when ROC_POINTER_64 else 80))
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_SetFields) == (144 when ROC_POINTER_64 else 104))
 #assert(align_of(Roc_Init_Commands_SavePrefab_Edits_SetFields) == 8)
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, id) == 0)
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.id)) == 8)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, name) == 8)
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, fields) == 8)
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.fields)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, name) == (32 when ROC_POINTER_64 else 20))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.name)) == (32 when ROC_POINTER_64 else 16))
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, pos) == (40 when ROC_POINTER_64 else 24))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, properties) == (64 when ROC_POINTER_64 else 36))
+#assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.properties)) == (24 when ROC_POINTER_64 else 12))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, pos) == (88 when ROC_POINTER_64 else 48))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.pos)) == 16)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, rot) == (56 when ROC_POINTER_64 else 40))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, rot) == (104 when ROC_POINTER_64 else 64))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.rot)) == 20)
-#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, scale) == (76 when ROC_POINTER_64 else 60))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields, scale) == (124 when ROC_POINTER_64 else 84))
 #assert(size_of(type_of(Roc_Init_Commands_SavePrefab_Edits_SetFields{}.scale)) == 16)
 
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_Tag :: enum u8 {
+	CastsShadow = 0,
+	Color = 1,
+	Gain = 2,
+	HalfHeight = 3,
+	HalfSize = 4,
+	Radius = 5,
+	Range = 6,
+	Sound = 7,
+	Tint = 8,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_Payload :: struct #raw_union {
+	casts_shadow: bool,
+	color: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+	gain: f32,
+	half_height: f32,
+	half_size: Roc_Init_Commands_Play_At_At_Pos,
+	radius: f32,
+	range: f32,
+	sound: Roc_Str,
+	tint: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow,
+}
+
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields :: struct {
+	payload: Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_Payload,
+	tag: Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_Tag,
+}
+
+#assert(size_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields) == (32 when ROC_POINTER_64 else 16))
+#assert(align_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields) == (8 when ROC_POINTER_64 else 4))
+#assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields, tag) == (24 when ROC_POINTER_64 else 12))
+
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_HalfSize :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_Init_Commands_SavePrefab_Edits_SetFields_Name_Tag :: enum u8 {
 	Keep = 0,
 	Set = 1,
@@ -878,6 +920,10 @@ Roc_Init_Commands_SavePrefab_Edits_SetFields_Name :: struct {
 #assert(align_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Name) == (8 when ROC_POINTER_64 else 4))
 #assert(offset_of(Roc_Init_Commands_SavePrefab_Edits_SetFields_Name, tag) == (24 when ROC_POINTER_64 else 12))
 
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Properties :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Properties_Value :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Properties_Value_Rgba :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
+Roc_Init_Commands_SavePrefab_Edits_SetFields_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos_Tag :: enum u8 {
 	Keep = 0,
 	Set = 1,
@@ -2029,7 +2075,15 @@ Roc_Step_Commands_SavePrefab_Edits_MoveNode :: Roc_Init_Commands_SavePrefab_Edit
 Roc_Step_Commands_SavePrefab_Edits_MoveNode_Parent :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Parent
 Roc_Step_Commands_SavePrefab_Edits_MoveNode_Place :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Place
 Roc_Step_Commands_SavePrefab_Edits_SetFields :: Roc_Init_Commands_SavePrefab_Edits_SetFields
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Fields :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Fields_Color :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Fields_HalfSize :: Roc_Init_Commands_Play_At_At_Pos
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Fields_Tint :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Kind_Draw_Glow
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Name :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Name
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Properties :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Properties_Value :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Properties_Value_Rgba :: Roc_Init_Commands_SavePrefab_Edits_AddNode_Node_Properties_Value_Rgba
+Roc_Step_Commands_SavePrefab_Edits_SetFields_Properties_Value_Vec3 :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Pos :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Pos
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Pos_Set :: Roc_Init_Commands_Play_At_At_Pos
 Roc_Step_Commands_SavePrefab_Edits_SetFields_Rot :: Roc_Init_Commands_SavePrefab_Edits_SetFields_Rot
@@ -3825,7 +3879,16 @@ roc_init_commands_saveprefab_edits_addnode_node_properties_value_decref :: proc(
 }
 
 roc_init_commands_saveprefab_edits_setfields_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_SetFields) {
+	roc_list_decref_roc_init_commands_saveprefab_edits_setfields_fields(value.fields)
 	roc_init_commands_saveprefab_edits_setfields_name_decref(value.name)
+	roc_list_decref_roc_init_commands_saveprefab_edits_addnode_node_properties(value.properties)
+}
+
+roc_init_commands_saveprefab_edits_setfields_fields_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields) {
+	#partial switch value.tag {
+	case .Sound:
+		roc_str_decref(value.payload.sound)
+	}
 }
 
 roc_init_commands_saveprefab_edits_setfields_name_decref :: proc(value: Roc_Init_Commands_SavePrefab_Edits_SetFields_Name) {
@@ -4291,6 +4354,14 @@ roc_list_from_slice_roc_init_commands_saveprefab_edits_addnode_node_properties :
 	return roc_list_from_slice_with(elems, true)
 }
 
+roc_list_decref_roc_init_commands_saveprefab_edits_setfields_fields :: proc(list: Roc_List(Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields)) {
+	roc_list_decref_elements(list, roc_init_commands_saveprefab_edits_setfields_fields_decref)
+}
+
+roc_list_from_slice_roc_init_commands_saveprefab_edits_setfields_fields :: proc(elems: []Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields) -> Roc_List(Roc_Init_Commands_SavePrefab_Edits_SetFields_Fields) {
+	return roc_list_from_slice_with(elems, true)
+}
+
 roc_list_decref_roc_loaded_arg2 :: proc(list: Roc_List(Roc_Loaded_Arg2)) {
 	roc_list_decref_elements(list, roc_loaded_arg2_decref)
 }
@@ -4624,6 +4695,7 @@ roc_decref :: proc {
 	roc_init_commands_saveprefab_edits_addnode_node_properties_decref,
 	roc_init_commands_saveprefab_edits_addnode_node_properties_value_decref,
 	roc_init_commands_saveprefab_edits_setfields_decref,
+	roc_init_commands_saveprefab_edits_setfields_fields_decref,
 	roc_init_commands_saveprefab_edits_setfields_name_decref,
 	roc_init_commands_tell_decref,
 	roc_launch_decref,
@@ -4698,6 +4770,7 @@ roc_list_decref :: proc {
 	roc_list_decref_roc_init_commands,
 	roc_list_decref_roc_init_commands_saveprefab_edits,
 	roc_list_decref_roc_init_commands_saveprefab_edits_addnode_node_properties,
+	roc_list_decref_roc_init_commands_saveprefab_edits_setfields_fields,
 	roc_list_decref_roc_loaded_arg2,
 	roc_list_decref_u16,
 	roc_list_decref_roc_loaded_arg2_content_prefab,
@@ -4745,6 +4818,7 @@ roc_list_from_slice :: proc {
 	roc_list_from_slice_roc_init_commands,
 	roc_list_from_slice_roc_init_commands_saveprefab_edits,
 	roc_list_from_slice_roc_init_commands_saveprefab_edits_addnode_node_properties,
+	roc_list_from_slice_roc_init_commands_saveprefab_edits_setfields_fields,
 	roc_list_from_slice_roc_loaded_arg2,
 	roc_list_from_slice_u16,
 	roc_list_from_slice_roc_loaded_arg2_content_prefab,

@@ -59,7 +59,46 @@ save_placement :: proc(fields: ^Save_Prefab_Fields) -> Prefab_Placement {
 	if fields.rot.tag == .Set {
 		p.rot = save_quat(fields.rot.payload.set)
 	}
+	p.fields = make([]Prefab_Field, fields.fields.length, context.temp_allocator)
+	for &field, i in fields.fields.elements[:fields.fields.length] {
+		p.fields[i] = save_field(&field)
+	}
+	p.properties = save_properties(fields.properties)
 	return p
+}
+
+@(private = "file")
+save_field :: proc(field: ^Save_Prefab_Field) -> Prefab_Field {
+	switch field.tag {
+	case .CastsShadow:
+		return Prefab_Casts_Shadow(field.payload.casts_shadow)
+	case .Color:
+		return Prefab_Color(save_rgb(field.payload.color))
+	case .Gain:
+		return Prefab_Gain(field.payload.gain)
+	case .HalfHeight:
+		return Prefab_Half_Height(field.payload.half_height)
+	case .HalfSize:
+		return Prefab_Half_Size(vec3_array(field.payload.half_size))
+	case .Radius:
+		return Prefab_Radius(field.payload.radius)
+	case .Range:
+		return Prefab_Range(field.payload.range)
+	case .Sound:
+		return Prefab_Sound(roc_str_string(&field.payload.sound))
+	case .Tint:
+		return Prefab_Tint(save_rgb(field.payload.tint))
+	}
+	unreachable()
+}
+
+@(private = "file")
+save_properties :: proc(list: Roc_List(Prefab_Property_Entry)) -> []Prefab_Property {
+	properties := make([]Prefab_Property, list.length, context.temp_allocator)
+	for &property, i in list.elements[:list.length] {
+		properties[i] = {name = roc_str_string(&property.name), value = save_property(&property.value)}
+	}
+	return properties
 }
 
 @(private = "file")
@@ -98,15 +137,11 @@ save_node :: proc(node: ^Save_Prefab_Node) -> Prefab_File_Node {
 	for &tag, i in node.tags.elements[:node.tags.length] {
 		tags[i] = roc_str_string(&tag)
 	}
-	properties := make([]Prefab_Property, node.properties.length, context.temp_allocator)
-	for &property, i in node.properties.elements[:node.properties.length] {
-		properties[i] = {name = roc_str_string(&property.name), value = save_property(&property.value)}
-	}
 	return {
 		id         = node.id,
 		name       = roc_str_string(&node.name),
 		tags       = tags,
-		properties = properties,
+		properties = save_properties(node.properties),
 		pos        = vec3_array(node.pos),
 		rot        = save_quat(node.rot),
 		scale      = vec3_array(node.scale),

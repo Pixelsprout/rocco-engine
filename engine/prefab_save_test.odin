@@ -2,6 +2,7 @@
 package engine
 
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -169,6 +170,104 @@ test_a_save_sets_the_fields_of_a_node_of_each_kind :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_a_save_sets_the_fields_of_each_kind_and_keeps_the_rest_of_the_text :: proc(t: ^testing.T) {
+	Case :: struct { kind: string, fields: []Prefab_Field, want: string }
+	cases := []Case {
+		{`"draw": {"mesh": "mesh/x", "tint": [1, 0.50, 1]}`, {Prefab_Tint{1, 0.5, 0.25}}, `"draw": {"mesh": "mesh/x", "tint": [1, 0.50, 0.25]}`},
+		{`"draw": {"mesh": "mesh/x"}`, {Prefab_Casts_Shadow(false), Prefab_Tint{1, 0, 0}}, `"draw": {"mesh": "mesh/x", "tint": [1, 0, 0], "casts_shadow": false}`},
+		{`"draw": {"casts_shadow": false, "mesh": "mesh/x"}`, {Prefab_Casts_Shadow(true)}, `"draw": {"casts_shadow": true, "mesh": "mesh/x"}`},
+		{`"scatter": {"scatter": "scatter/x", "glow": [0, 0, 1]}`, {Prefab_Tint{0, 1, 1}}, `"scatter": {"scatter": "scatter/x", "glow": [0, 0, 1], "tint": [0, 1, 1]}`},
+		{`"light": {"ambient": [1.0, 2, 3]}`, {Prefab_Color{1, 5, 3}}, `"light": {"ambient": [1.0, 5, 3]}`},
+		{`"light": {"directional": {"dir": [0, -1, 0], "color": [1, 1, 1], "shadow": true}}`, {Prefab_Color{2, 1, 1}}, `"light": {"directional": {"dir": [0, -1, 0], "color": [2, 1, 1], "shadow": true}}`},
+		{`"light": {"point": {"range": 6.0, "color": [1, 1, 1]}}`, {Prefab_Color{1, 1, 0}, Prefab_Range(7.5)}, `"light": {"point": {"range": 7.5, "color": [1, 1, 0]}}`},
+		{`"collider": {"box": [1, 2, 3]}`, {Prefab_Half_Size{1, 2.5, 3}}, `"collider": {"box": [1, 2.5, 3]}`},
+		{`"collider": {"sphere": 1.0}`, {Prefab_Radius(2)}, `"collider": {"sphere": 2}`},
+		{`"collider": {"capsule": {"radius": 1, "half_height": 2}}`, {Prefab_Radius(0.5), Prefab_Half_Height(3)}, `"collider": {"capsule": {"radius": 0.5, "half_height": 3}}`},
+		{`"speaker": {"sound": "sound/x", "gain": 1, "pitch": 1.0, "range": 2, "repeat": "loop"}`, {Prefab_Sound("sound/y"), Prefab_Gain(0), Prefab_Range(9)}, `"speaker": {"sound": "sound/y", "gain": 0, "pitch": 1.0, "range": 9, "repeat": "loop"}`},
+		// The value that the file has already, and a field that the kind does not have.
+		{`"speaker": {"sound": "sound/x", "gain": 1.0, "pitch": 1, "range": 2, "repeat": "loop"}`, {Prefab_Gain(1), Prefab_Tint{0, 0, 0}}, `"speaker": {"sound": "sound/x", "gain": 1.0, "pitch": 1, "range": 2, "repeat": "loop"}`},
+		{`"marker": {}`, {Prefab_Radius(1)}, `"marker": {}`},
+		// A new field gets a line of its own in a file that has one for each.
+		{"\"draw\": {\n    \"mesh\": \"mesh/x\"\n  }", {Prefab_Tint{1, 0, 0}}, "\"draw\": {\n    \"mesh\": \"mesh/x\",\n    \"tint\": [1, 0, 0]\n  }"},
+		// The last value of a field wins.
+		{`"collider": {"sphere": 1}`, {Prefab_Radius(2), Prefab_Radius(3)}, `"collider": {"sphere": 3}`},
+	}
+	for c in cases {
+		text :: proc(kind: string) -> string {
+			return fmt.tprintf("{{\"rocco_prefab\": 1, \"nodes\": [\n  {{\"id\": \"0000000000000001\", %s, \"name\": \"a\"}}\n]}}", kind)
+		}
+		got, err := prefab_save_text(text(c.kind), {Prefab_Placement{id = 1, fields = c.fields}})
+		testing.expect_value(t, err, nil)
+		testing.expect_value(t, got, text(c.want))
+	}
+}
+
+@(test)
+test_a_save_sets_the_value_of_a_property_and_keeps_the_rest_of_the_text :: proc(t: ^testing.T) {
+	TEXT :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "a", "properties": [
+    {"name": "open", "bool": true}, {"i64": 10, "name": "group"}, {"name": "speed", "f32": 1.50},
+    {"name": "title", "str": "x"}, {"name": "way", "vec3": [1.0, 2, 3]}, {"name": "sky", "rgba": [1, 0, 0, 1.0]},
+    {"name": "mesh", "asset": "mesh/x"}, {"name": "group", "i64": 77}
+  ], "group": {}}
+]}`
+	save :: proc(t: ^testing.T, properties: []Prefab_Property) -> string {
+		got, err := prefab_save_text(TEXT, {Prefab_Placement{id = 1, properties = properties}})
+		testing.expect_value(t, err, nil)
+		return got
+	}
+	changed := []struct { property: Prefab_Property, from, to: string } {
+		{{"open", false}, `"bool": true`, `"bool": false`},
+		// A game reads the first property with a name.
+		{{"group", i64(-9007199254740993)}, `"i64": 10`, `"i64": -9007199254740993`},
+		{{"speed", f32(0.25)}, `1.50`, `0.25`},
+		{{"title", string("a \"b\"")}, `"str": "x"`, `"str": "a \"b\""`},
+		{{"way", [3]f32{1, 2, 4}}, `[1.0, 2, 3]`, `[1.0, 2, 4]`},
+		{{"sky", [4]f32{1, 0, 0.5, 1}}, `[1, 0, 0, 1.0]`, `[1, 0, 0.5, 1.0]`},
+		{{"mesh", Prefab_Asset_Name("mesh/y")}, `"mesh/x"`, `"mesh/y"`},
+	}
+	all: [7]Prefab_Property
+	want_all := string(TEXT)
+	for c, i in changed {
+		want, _ := strings.replace(TEXT, c.from, c.to, 1, context.temp_allocator)
+		testing.expect_value(t, save(t, {c.property}), want)
+		want_all, _ = strings.replace(want_all, c.from, c.to, 1, context.temp_allocator)
+		all[i] = c.property
+	}
+	testing.expect_value(t, save(t, all[:]), want_all)
+	// The value of the file, another type and a name that is not there.
+	testing.expect_value(t, save(t, {{"speed", f32(1.5)}, {"open", i64(1)}, {"lost", true}}), TEXT)
+}
+
+@(test)
+test_a_new_node_takes_the_fields_and_properties_of_the_edits_after_it :: proc(t: ^testing.T) {
+	node := Prefab_File_Node{id = 9, name = "Lamp", rot = {0, 0, 0, 1}, scale = 1, properties = {{"on", true}}, kind = Prefab_File_Light(Prefab_File_Point{color = 1, range = 4})}
+	got, err := prefab_save_text(`{"rocco_prefab": 1, "nodes": []}`, {Prefab_Add{node, {}}, Prefab_Placement{id = 9, fields = {Prefab_Range(6)}, properties = {{"on", false}}}})
+	testing.expect_value(t, err, nil)
+	asset, reason := prefab_file_parse(got)
+	defer prefab_asset_destroy(asset)
+	testing.expect_value(t, reason, "")
+	testing.expect_value(t, asset.nodes[0].kind, Prefab_File_Kind(Prefab_File_Light(Prefab_File_Point{color = 1, range = 6})))
+	testing.expect_value(t, asset.nodes[0].properties[0], Prefab_Property{"on", false})
+	// The caller still owns its node.
+	testing.expect_value(t, node.properties[0], Prefab_Property{"on", true})
+}
+
+@(test)
+test_a_field_or_a_property_that_is_not_finite_changes_no_text :: proc(t: ^testing.T) {
+	nan := math.nan_f32()
+	for edit in ([]Prefab_Placement{
+		{id = 0xab, fields = {Prefab_Tint{0, nan, 0}}},
+		{id = 0xab, fields = {Prefab_Gain(nan)}},
+		{id = 0xab, properties = {{"speed", nan}}},
+		{id = 0xab, properties = {{"sky", [4]f32{0, 0, 0, nan}}}},
+	}) {
+		_, err := prefab_save_text(PREFAB_SAVE_HOUSE, {edit})
+		testing.expect_value(t, err, Prefab_Save_Error(Prefab_Save_Not_Finite(0xab)))
+	}
+}
+
+@(test)
 test_prefab_save_of_the_same_placement_keeps_every_byte :: proc(t: ^testing.T) {
 	expect_prefab_save_text(
 		t,
@@ -225,7 +324,7 @@ test_a_saved_group_reads_back_with_its_placement :: proc(t: ^testing.T) {
 	testing.expect_value(t, reason, "")
 	if len(asset.nodes) == 0 { return }
 	got := asset.nodes[0]
-	testing.expect_value(t, Prefab_Placement{id = got.id, pos = got.pos, rot = got.rot, scale = got.scale}, want)
+	testing.expect_value(t, fmt.tprint(Prefab_Placement{id = got.id, pos = got.pos, rot = got.rot, scale = got.scale}), fmt.tprint(want))
 }
 
 @(test)
@@ -622,6 +721,54 @@ test_a_rename_reaches_the_file_and_the_next_loaded :: proc(t: ^testing.T) {
 	want, _ := strings.replace(PREFAB_SAVE_YARD, `"House"`, `"A \"long\" name that does not fit in a small Roc string"`, 1, context.temp_allocator)
 	testing.expect_value(t, prefab_save_file(dir, "yard.json"), want)
 	testing.expect_value(t, g_fake.loaded_prefabs[0][0].name, name)
+}
+
+@(test)
+test_the_fields_of_each_kind_and_a_property_reach_the_file :: proc(t: ^testing.T) {
+	TEXT :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "Cube", "draw": {"mesh": "primitive/cube", "tint": [1, 1, 1], "casts_shadow": true}},
+  {"id": "0000000000000002", "name": "Lamp", "light": {"point": {"color": [1, 1, 1], "range": 2}}},
+  {"id": "0000000000000003", "name": "Wall", "collider": {"box": [1, 1, 1]}},
+  {"id": "0000000000000004", "name": "Post", "collider": {"capsule": {"radius": 1, "half_height": 1}}},
+  {"id": "0000000000000005", "name": "Creak", "speaker": {"sound": "sound/a", "gain": 1, "pitch": 1, "range": 2, "repeat": "loop"}},
+  {"id": "0000000000000006", "name": "House", "properties": [{"name": "group", "i64": 10}], "group": {}}
+]}`
+	WANT :: `{"rocco_prefab": 1, "nodes": [
+  {"id": "0000000000000001", "name": "Cube", "draw": {"mesh": "primitive/cube", "tint": [0.25, 0.5, 0.75], "casts_shadow": false}},
+  {"id": "0000000000000002", "name": "Lamp", "light": {"point": {"color": [4, 5, 6], "range": 7}}},
+  {"id": "0000000000000003", "name": "Wall", "collider": {"box": [2, 3, 4]}},
+  {"id": "0000000000000004", "name": "Post", "collider": {"capsule": {"radius": 0.5, "half_height": 3}}},
+  {"id": "0000000000000005", "name": "Creak", "speaker": {"sound": "sound/b", "gain": 0.5, "pitch": 1, "range": 2, "repeat": "loop"}},
+  {"id": "0000000000000006", "name": "House", "properties": [{"name": "group", "i64": 20}], "group": {}}
+]}`
+	files := make(map[string]string, context.temp_allocator)
+	files["prefabs/yard.json"] = TEXT
+	dir := prefab_test_dir(t, files)
+	defer os.remove_all(dir)
+	roc_heap_test_begin()
+	defer roc_heap_test_end()
+	s: Seam
+	fake_seam_init(&s, assets_dir = dir, init_commands = {fake_load("a", "prefab/yard")})
+	defer fake_seam_shutdown(&s)
+
+	list :: proc(fields: ..Save_Prefab_Field) -> Roc_List(Save_Prefab_Field) {
+		return roc_list_from_slice(fields)
+	}
+	fake_step_with(
+		&s,
+		fake_save_fields(
+			"prefab/yard",
+			{
+				{id = 1, fields = list({tag = .Tint, payload = {tint = {r = 0.25, g = 0.5, b = 0.75}}}, {tag = .CastsShadow})},
+				{id = 2, fields = list({tag = .Color, payload = {color = {r = 4, g = 5, b = 6}}}, {tag = .Range, payload = {range = 7}})},
+				{id = 3, fields = list({tag = .HalfSize, payload = {half_size = {x = 2, y = 3, z = 4}}})},
+				{id = 4, fields = list({tag = .Radius, payload = {radius = 0.5}}, {tag = .HalfHeight, payload = {half_height = 3}})},
+				{id = 5, fields = list({tag = .Sound, payload = {sound = roc_str_from_slice("sound/b")}}, {tag = .Gain, payload = {gain = 0.5}})},
+				{id = 6, properties = roc_list_from_slice([]Prefab_Property_Entry{{name = roc_str_from_slice("group"), value = {tag = .I64, payload = {i64 = 20}}}})},
+			},
+		),
+	)
+	testing.expect_value(t, prefab_save_file(dir, "yard.json"), WANT)
 }
 
 @(test)

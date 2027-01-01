@@ -112,9 +112,21 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 	roc_heap_test_begin()
 	defer roc_heap_test_end()
 	defer free_all(context.temp_allocator)
+	fields := []Save_Prefab_Field {
+		{tag = .Tint, payload = {tint = {r = 1, g = 0.5}}},
+		{tag = .CastsShadow, payload = {casts_shadow = false}},
+		{tag = .Color, payload = {color = {r = 1, g = 2, b = 3}}},
+		{tag = .Range, payload = {range = 4}},
+		{tag = .HalfSize, payload = {half_size = {1, 2, 3}}},
+		{tag = .Radius, payload = {radius = 5}},
+		{tag = .HalfHeight, payload = {half_height = 6}},
+		{tag = .Sound, payload = {sound = roc_str_from_slice("sound/x")}},
+		{tag = .Gain, payload = {gain = 0}},
+	}
+	properties := []Prefab_Property_Entry{{name = roc_str_from_slice("group"), value = {tag = .I64, payload = {i64 = 10}}}}
 	edits := []Save_Prefab_Edit {
 		{tag = .SetFields, payload = {set_fields = {id = 7, pos = {tag = .Set, payload = {set = {1, 2.5, 3}}}, rot = {tag = .Set, payload = {set = {w = 1}}}}}},
-		{tag = .SetFields, payload = {set_fields = {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}}}},
+		{tag = .SetFields, payload = {set_fields = {id = 8, name = {tag = .Set, payload = {set = roc_str_from_slice("The \"Inn\"")}}, fields = roc_list_from_slice(fields), properties = roc_list_from_slice(properties)}}},
 	}
 	command := Command {
 		tag = .SavePrefab,
@@ -125,7 +137,7 @@ test_json_writes_a_save_prefab_command :: proc(t: ^testing.T) {
 
 	json_write_command(&b, &command)
 
-	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"SetFields":{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep"}},{"SetFields":{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep"}}]}}`)
+	expect_json_text(t, &b, `{"SavePrefab":{"prefab":"prefab/yard","edits":[{"SetFields":{"id":7,"name":"Keep","pos":{"Set":{"x":1,"y":2.5,"z":3}},"rot":{"Set":{"x":0,"y":0,"z":0,"w":1}},"scale":"Keep","fields":[],"properties":[]}},{"SetFields":{"id":8,"name":{"Set":"The \"Inn\""},"pos":"Keep","rot":"Keep","scale":"Keep","fields":[{"Tint":{"r":1,"g":0.5,"b":0}},{"CastsShadow":false},{"Color":{"r":1,"g":2,"b":3}},{"Range":4},{"HalfSize":{"x":1,"y":2,"z":3}},{"Radius":5},{"HalfHeight":6},{"Sound":"sound/x"},{"Gain":0}],"properties":[{"name":"group","value":{"I64":10}}]}}]}}`)
 }
 
 @(test)
