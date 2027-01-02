@@ -8,6 +8,7 @@ import ui.GridKeys
 import ui.KeyRepeat
 import ui.Scroll
 import ui.Shortcut
+import ui.Tabs
 import ui.Ui
 import ui.Widget
 
@@ -167,16 +168,17 @@ Assets :: {
 	}
 
 	## The Mod drawn in the whole of `shown.room`: a row with the chosen asset and
-	## the filter, and under it the grid with the preview beside it.
-	pane : Assets, { shown : Shown, pictures : Pictures, theme : Editor.Theme, buttons : Button, focus : Focus } -> Ui.Node
-	pane = |model, { shown, pictures, theme, buttons, focus }| {
+	## the filter, and under it the grid with the preview beside it. The row starts with
+	## `tabs`, which are the app's own.
+	pane : Assets, { shown : Shown, tabs : Tabs, pictures : Pictures, theme : Editor.Theme, buttons : Button, focus : Focus } -> Ui.Node
+	pane = |model, { shown, tabs, pictures, theme, buttons, focus }| {
 		sections = sections_of(model.query, shown.assets)
 		chosen = chosen_of(model, sections)
 		style = { theme, buttons, focus }
 		Panel(
 			{ ..Ui.default_panel, direction: Col, width: Ui.grow, height: Ui.grow, gap: gap * 2.0 },
 			[
-				head(model, { chosen, shown, style }),
+				head(model, { chosen, shown, tabs, style }),
 				Panel(
 					{ ..Ui.default_panel, width: Ui.grow, height: Ui.grow, gap: gap * 2.0 },
 					[grid(model, { sections, chosen, shown, pictures, style })].concat(preview(model, { chosen, shown, pictures, style })),
@@ -538,14 +540,9 @@ filter_width = |width| if (width < 700.0) 180.0 else 260.0
 filter_ids : Assets -> Filter.Ids
 filter_ids = |{ ids, .. }| { field: ids.filter, clear: ids.clear }
 
-head : Assets, { chosen : Try(Cell, [NoAsset]), shown : Assets.Shown, style : Style } -> Ui.Node
-head = |model, { chosen, shown, style }| {
+head : Assets, { chosen : Try(Cell, [NoAsset]), shown : Assets.Shown, tabs : Tabs, style : Style } -> Ui.Node
+head = |model, { chosen, shown, tabs, style }| {
 	{ theme: { ui, .. }, buttons, focus } = style
-	title = Button.themed(Button.field_corners(ui), Raised)
-	tab = Panel(
-		{ ..Ui.default_panel, height: Fixed(head_height), pad: { ..title.pad.button, top: 0.0, bottom: 0.0 }, child_align: { x: Center, y: Center }, radius: title.radius.button, background: title.button },
-		[Widget.label(ui, "Assets")],
-	)
 	button = |id, label| buttons.tool({ id, label, look: Raised, theme: Button.field_corners(ui), focus })
 	# Place comes last, so it is at one place with Open and without it. A second
 	# click there never opens a Prefab.
@@ -553,13 +550,13 @@ head = |model, { chosen, shown, style }| {
 		if (open_chosen(model, shown.assets).is_empty()) [] else [button(model.ids.open, "Open")],
 		if (model.placeable(shown) == Nothing) [] else [button(model.ids.place, "Place")],
 	])
-	room = shown.room.width - filter_width(shown.room.width) - 64.0 * actions.len().to_f32() - 110.0
+	room = shown.room.width - filter_width(shown.room.width) - 64.0 * actions.len().to_f32() - 170.0
 	about = match chosen {
 		Ok({ asset, .. }) => about_asset(asset, { ui, room })
 		Err(NoAsset) => []
 	}
 	parts = List.join([
-		[tab, Panel({ ..Ui.default_panel, width: Ui.grow, gap: 10.0, child_align: { x: Start, y: Center } }, about)],
+		[tabs.view({ buttons, focus, theme: ui }), Panel({ ..Ui.default_panel, width: Ui.grow, gap: 10.0, child_align: { x: Start, y: Center } }, about)],
 		actions,
 		[model.filter.view({ ids: filter_ids(model), query: model.query, width: filter_width(shown.room.width), theme: ui, buttons, focus })],
 	])
@@ -733,6 +730,9 @@ ids = { filter: 1, clear: 2, open: 3, grid: 4, thumb: 5, preview: 6, place: 7, f
 shown : Assets.Shown
 shown = { assets: yard, room: { width: 1060.0, height: 300.0 }, target: NoTarget }
 
+one_tab : Tabs
+one_tab = Tabs.new({ tabs: [{ id: 999, label: "Assets" }], selected: 999 })
+
 no_pictures : Assets.Pictures
 no_pictures = { ready: [], broken: [] }
 
@@ -784,7 +784,7 @@ chosen_name = |acts| match play(yard, acts).model.view(yard).chosen {
 strings : List(Act), List(Editor.Asset) -> List(Str)
 strings = |acts, assets| {
 	{ model, focus, .. } = play(assets, acts)
-	model.pane({ shown: { ..shown, assets }, pictures: no_pictures, theme: Editor.dark, buttons: Button.idle, focus }).build({ panel: |_, children| children.join(), text: |text| [text.str] })
+	model.pane({ shown: { ..shown, assets }, tabs: one_tab, pictures: no_pictures, theme: Editor.dark, buttons: Button.idle, focus }).build({ panel: |_, children| children.join(), text: |text| [text.str] })
 }
 
 ## The missing names come first, then each kind has a section, and the rest is under Other.
@@ -894,7 +894,7 @@ expect {
 	tall = { ..results, ui: { ..results.ui, scroll: [{ id: 4, view: { width: 688.0, height: 260.0 }, content: { width: 688.0, height: 10828.0 } }] } }
 	start = Assets.init({ system: Other, ids }).model
 	last = start.step({ context, shown: { ..shown, assets: many }, input: { ..still, pressed: [key.end] }, results: tall, events: [], focus: Focus.on(ids.grid), dt: 0.01 }).model
-	drawn = |model| model.pane({ shown: { ..shown, assets: many }, pictures: no_pictures, theme: Editor.dark, buttons: Button.idle, focus: Focus.none }).build({ panel: |_, children| children.join(), text: |text| [text.str] })
+	drawn = |model| model.pane({ shown: { ..shown, assets: many }, tabs: one_tab, pictures: no_pictures, theme: Editor.dark, buttons: Button.idle, focus: Focus.none }).build({ panel: |_, children| children.join(), text: |text| [text.str] })
 	(drawn(start).len() < 40, drawn(start).contains("part-1000"), drawn(last).len() < 40, drawn(last).contains("part-1899")) == (True, True, True, True)
 }
 
@@ -912,7 +912,7 @@ expect {
 small_scenes : List(Act), { ready : List(U64), room : { width : F32, height : F32 } } -> List(U64)
 small_scenes = |acts, { ready, room }| {
 	{ model, focus, .. } = play(yard, acts)
-	model.pane({ shown: { ..shown, room }, pictures: { ready, broken: [] }, theme: Editor.dark, buttons: Button.idle, focus }).build({
+	model.pane({ shown: { ..shown, room }, tabs: one_tab, pictures: { ready, broken: [] }, theme: Editor.dark, buttons: Button.idle, focus }).build({
 		panel: |panel, children| {
 			own = match panel.image {
 				SmallScene(id) => [id]
@@ -934,7 +934,7 @@ expect {
 expect {
 	says = |acts, broken| {
 		{ model, focus, .. } = play(yard, acts)
-		model.pane({ shown, pictures: { ready: [], broken }, theme: Editor.dark, buttons: Button.idle, focus }).build({ panel: |_, children| children.join(), text: |text| [text.str] }).last()
+		model.pane({ shown, tabs: one_tab, pictures: { ready: [], broken }, theme: Editor.dark, buttons: Button.idle, focus }).build({ panel: |_, children| children.join(), text: |text| [text.str] }).last()
 	}
 	(says([], []), says([], [105]), says([Click(102)], [])) == (Ok("Loading ..."), Ok("This Prefab did not load."), Ok("Choose a Prefab to see it here."))
 }

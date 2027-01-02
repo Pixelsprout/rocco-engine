@@ -87,6 +87,17 @@ PanelId := [].{
 	assets : Assets.Ids
 	assets = { filter: 65, clear: 66, open: 67, place: 79, grid: 68, thumb: 69, preview: 72, first: 1000 }
 
+	## The controls of the run in the menu bar. Play and Stop are one button.
+	run : { play : U64, pause : U64, step : U64 }
+	run = { play: 110, pause: 111, step: 112 }
+
+	## The tabs of the lower Pane.
+	lower : { assets : U64, log : U64 }
+	lower = { assets: 113, log: 114 }
+
+	log : { list : U64, thumb : U64, ports : U64, commands : U64 }
+	log = { list: 115, thumb: 116, ports: 117, commands: 118 }
+
 	## The card at the right edge of the Scene pane.
 	side_card : U64
 	side_card = 70
@@ -220,6 +231,15 @@ expect {
 		PanelId.assets.grid,
 		PanelId.assets.thumb,
 		PanelId.assets.preview,
+		PanelId.run.play,
+		PanelId.run.pause,
+		PanelId.run.step,
+		PanelId.lower.assets,
+		PanelId.lower.log,
+		PanelId.log.list,
+		PanelId.log.thumb,
+		PanelId.log.ports,
+		PanelId.log.commands,
 		PanelId.side_card,
 		PanelId.side_card_thumb,
 		PanelId.launcher.search,

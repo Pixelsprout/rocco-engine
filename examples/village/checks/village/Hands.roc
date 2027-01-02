@@ -201,9 +201,13 @@ with_command! = |game, key| {
 
 strings : JsonValue -> List(Str)
 strings = |value| match value {
-	JsonValue.String(text) => [text]
 	JsonValue.Array(items) => items.join_map(strings)
-	JsonValue.Object(members) => members.join_map(|member| strings(member.value))
+	JsonValue.Object(members) => members.join_map(
+		|member| match member {
+			{ key: "str", value: String(text) } => [text]
+			_ => strings(member.value)
+		},
+	)
 	_ => []
 }
 

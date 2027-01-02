@@ -25,8 +25,8 @@ does not exist, the Editor opens with an empty Tree and an empty Scene pane.
 Choose a Prefab from [the Assets Pane](#the-assets-pane).
 
 `roc scripts/tools.roc runner examples/village prefab/village` starts the Editor with
-a [Runner](../../docs/guides/runner.md) beside it, which can build and play the
-project's game. The Editor has no Play button yet.
+a [Runner](../../docs/guides/runner.md) beside it, which builds and plays the
+project's game. See [Play the game](#play-the-game).
 
 A project is a folder with an `assets` folder in it. A relative path starts at
 the folder that you run the Editor from. The Editor reads the project's files
@@ -243,6 +243,49 @@ keeps its size. A Group cannot go into itself or into a Group in it.
 Undo puts the node back at its old place in the Tree. If it is selected, it stays
 selected.
 
+## Play the game
+
+Start the Editor [with its Runner](#the-editor) and click **Play** in the menu bar. The
+Editor saves the open Prefab, the Runner builds the project's game, and the game opens in
+its own window. So a house that you moved is at its new place in the game. If the
+save fails, nothing is built and the menu bar says why.
+
+| Button | Keys | What it does |
+| --- | --- | --- |
+| Play | Cmd+P or Ctrl+P | Save, build and start the game |
+| Stop | The same keys | End the build or the game |
+| Pause | Shift+Cmd+P or Ctrl+Shift+P | Hold the game, or let it go on |
+| Step | Alt+Cmd+P or Ctrl+Alt+P | Move a paused game by one step |
+
+These are Unity's keys. They do nothing while you type in a field or a menu is open.
+
+The right side of the menu bar says what the game does: **Saving**, **Building**,
+**Starting**, **Running**, **Paused** with the number of the step, or **Ended**. After a
+fault it says **Build failed**, or **Crashed** with the exit code or the signal. You can
+edit and save during a run. The game does not see those edits before the next Play.
+
+**Stop** ends the game at once, also one that hangs, so the game gets no last step to
+save in. Closing the Editor's window ends the game too. Ctrl+C in the terminal ends the
+Runner, the game and the Editor together, and the Editor does not ask about unsaved
+edits.
+
+An Editor that started alone, or in a web page, has no Runner. Its menu bar says
+**No Runner**, Play is off, and the Log tab says how to start both.
+
+### The Log tab
+
+**Log**, beside **Assets** in the lower Pane, shows what the compiler, the game and the
+Runner said. Each Play starts a new log. A failed build or a crash opens the tab at the
+last line.
+
+Two kinds of line are hidden at first, because a game can send many of them. Click
+**Port messages** to show what the game tells its ports, and **Commands** to show its
+other Commands.
+
+The log stays at its last line until you scroll up. Click in it to use Page Up,
+Page Down, Home and End. A long line goes on in the next row. The log keeps the
+newest 6,000 lines, and it drops Commands and Port messages first.
+
 ## The UI theme
 
 **Light theme** in the **View** menu changes the whole Editor to light
@@ -279,7 +322,7 @@ Type in the filter to shorten the list. Each word must match.
 | Home, End | Go to the first and the last asset |
 | Page Up, Page Down | Move by the height of the Pane |
 | Enter | Open the chosen Prefab |
-| Cmd+F or Ctrl+F | Go to the filter from anywhere |
+| Cmd+F or Ctrl+F | Go to the filter from anywhere, also from the Log tab |
 | `/`, in the list | Go to the filter |
 | Down, in the filter | Go to the list |
 | Enter, in the filter | Open the chosen Prefab |
@@ -473,11 +516,8 @@ puts a comma after the one before it.
 
 The next start of the Editor opens the saved placement. The
 village's `source/prepare.py` writes a Prefab file only if it is missing, so it
-keeps your edits. To see the saved village in the game, build and run it again:
-
-```sh
-roc scripts/build.roc game village
-```
+keeps your edits. To see the saved village in the game,
+[play it](#play-the-game).
 
 If a save fails, the menu bar says why, such as
 **Not saved. village.json: permission denied**. The file stays as it was and
@@ -629,6 +669,12 @@ builds. In a copy of the village, it makes a lamp of HouseA blue, makes its wall
 and changes a property of a tree. It takes an edit back with undo and compares the files
 after each save. The village then plays the copy: the lamp and the trees look different,
 and a walk stops one metre earlier at the wall. It takes about a minute.
+
+To check Play, run `roc examples/village/checks/play.roc` after you build the Editor. It
+plays a copy of the village in `build/village-play`, pauses it, steps it and stops it.
+Then it moves HouseA, plays again with no save between them, and reads the new place from
+the game. `roc scripts/tools.roc runner-check` checks a crash and the end of the Editor
+with a small game.
 
 To check a saved edit in the village game itself, build both and run
 `roc examples/village/checks/saved_edit.roc /tmp/saved-edit`. It makes the

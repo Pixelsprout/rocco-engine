@@ -3,9 +3,9 @@
 The Runner builds, starts and stops the game of a Project for the Editor. No
 Rocco app can start a program, so the Editor asks this program beside it.
 [ADR 0087](../adr/0087-a-runner-builds-and-starts-the-game-for-the-editor.md)
-gives the reasons. The Editor has no Play button yet, so for now only a script, or an
-app that opens [a Link](../../guide/calls.md#a-link-to-the-runner), can use the
-requests on this page.
+gives the reasons. The Editor's [Play, Pause, Step and Stop](../../editor/app/README.md#play-the-game)
+send the requests on this page. A script can send them too, and so can an app that
+opens [a Link](../../guide/calls.md#a-link-to-the-runner).
 
 Start the Editor with its Runner from the repository root:
 
@@ -15,8 +15,8 @@ roc scripts/tools.roc runner examples/village prefab/village
 ```
 
 The Runner ends when you close the Editor, and it ends its game first. Ctrl+C in
-the terminal ends all three at once, so the Editor does not ask about unsaved
-edits.
+the terminal ends all three at once. This is on purpose: Ctrl+C is a forced end, as
+for other programs in a terminal, so the Editor does not ask about unsaved edits.
 
 ## Connect
 

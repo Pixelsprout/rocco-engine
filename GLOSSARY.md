@@ -1028,7 +1028,8 @@ _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
 **Assets Pane**:
 The Pane that lists the assets of the Project by kind. It opens a Prefab, and
-places a mesh or a Prefab in the open one.
+places a mesh or a Prefab in the open one. It is one of the two tabs of the lower
+Pane. The other is the log of the run.
 _Avoid_: browser, library, content drawer, file list
 
 **Tool**:

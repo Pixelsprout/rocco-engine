@@ -25,8 +25,10 @@ RunnerCheck := [].{
 		\\checks that a wrong token gets only an error, and that no game stays when
 		\\the client leaves or the Runner is killed. It opens a Link from
 		\\examples/bridge-echo to the Runner, and replays what came over it in a run
-		\\with no Runner. Last it starts the Runner with the Editor and closes the
-		\\Editor.
+		\\with no Runner. Last it starts the Runner with the Editor and plays the game
+		\\from there. After a crash of the game, it moves a node, plays again, pauses
+		\\and steps. Then it closes the window of the Editor while the game runs, and no
+		\\game stays.
 		\\
 		\\Build the host and the Editor first. It works in build/runner-check/ and
 		\\build/runner-game/.
@@ -255,12 +257,139 @@ link_tells = |reply| items_of(reply, "commands").join_map(
 
 check_editor! : () => Try({}, _)
 check_editor! = || {
+	prefabs = Path.utf8("${game_dir}/assets/prefabs")
+	prefabs.create_all!()?
+	room = prefabs.join("room.json")
+	room.write_utf8!("{\"rocco_prefab\": 1, \"nodes\": [\n  {\"id\": \"0000000000000011\", \"name\": \"Crate\", \"draw\": {\"mesh\": \"primitive/cube\"}}\n]}\n")?
+	write_game!("plan = Crash")?
 	port = (BridgeIo.checks.free_port!)()?
-	child = Cmd.new(find_tools!()?).args(["runner", "examples/prefabs", "prefab/yard"]).env("ROCCO_BRIDGE", OsStr.from_str(port.to_str())).spawn!()?
+	store = Env.cwd!()?.join("build").join("runner-check").join("store").to_os_str()
+	child = Cmd.new(find_tools!()?).args(["runner", OsStr.from_str(game_dir), "prefab/room"]).env("ROCCO_BRIDGE", OsStr.from_str(port.to_str())).env("ROCCO_STORE", store).spawn!()?
 	editor = Driver.connect!(BridgeIo.io, { port, wait_millis: 60000 })?
+	match play_in_editor!(editor, room) {
+		Ok({}) => {}
+		Err(problem) => {
+			_quit = Driver.send!(editor, Quit)
+			return Err(problem)
+		}
+	}
+	_close = Driver.send!(editor, Close)?
+	pass!(child.wait!()?.status == Exited(0), "the Runner ends with the Editor")?
+	started = Monotonic.now!()
+	while has_game!()? {
+		if started.elapsed!() > Duration.seconds(10) {
+			return Err(CheckFailed("the game still runs 10 s after the Editor closed"))
+		}
+		Sleep.millis!(100)?
+	}
+	pass!(Bool.True, "no game stays when the window of the Editor closes")
+}
+
+# Leaves the game running.
+play_in_editor! : Driver.Bridge(Tcp.Connection), Path => Try({}, _)
+play_in_editor! = |editor, room| {
 	_hello = Driver.send!(editor, Hello({}))?
-	_quit = Driver.send!(editor, Quit)?
-	pass!(child.wait!()?.status == Exited(0), "the Runner ends with the Editor")
+	_open = wait_text!(editor, "Crate")?
+	_linked = wait_ui!(editor, { what: "a Play button that is on", is_there: |ui| has_id(ui, play_button) })?
+
+	press!(editor, ["P"])?
+	crashed = wait_text!(editor, "Crashed")?
+	pass!(crashed.any(|text| text.contains("the plan is to crash")), "a crash shows in the Editor with the last lines of the log")?
+
+	# The place of the first row of the Tree, and of the first +0.5 in the card.
+	click!(editor, { x: 100, y: 188 })?
+	_moving = Driver.send!(editor, Step({ tap: ["W"] }))?
+	click!(editor, { x: 1183, y: 228 })?
+	_edited = wait_text!(editor, "Unsaved")?
+	write_game!("plan = Play")?
+	press!(editor, ["P"])?
+	_running = wait_text!(editor, "Running")?
+	saved = room.read_utf8!()?
+	pass!(saved.contains("\"pos\": [0.5, 0, 0]"), "after the crash, the Editor moves a node, and Play saves it and runs the game again: ${saved}")?
+
+	press!(editor, ["LeftShift", "P"])?
+	before = paused_step(wait_text!(editor, "Paused, step ")?)?
+	press!(editor, ["LeftAlt", "P"])?
+	_stepped = wait_text!(editor, "Paused, step ${(before + 1).to_str()}")?
+	pass!(Bool.True, "Pause and Step of the Editor move the game from ${before.to_str()} by one")?
+	press!(editor, ["LeftShift", "P"])?
+	_again = wait_text!(editor, "Running")?
+
+	pass!(has_game!()?, "the game runs while the Editor is open")
+}
+
+# The id of the Play button in editor/app/PanelId.roc. A button that is off has none.
+play_button = 110
+
+has_id : JsonValue, I64 -> Bool
+has_id = |value, id| match value {
+	Array(items) => items.any(|item| has_id(item, id))
+	Object(members) => members.any(|member| (member.key == "id" and member.value == Int(id)) or has_id(member.value, id))
+	_ => False
+}
+
+# Steps the Editor until one of its texts has this text, and gives all of them.
+wait_text! : Driver.Bridge(Tcp.Connection), Str => Try(List(Str), _)
+wait_text! = |editor, wanted| Ok(strings(wait_ui!(editor, { what: "\"${wanted}\"", is_there: |ui| strings(ui).any(|text| text.contains(wanted)) })?))
+
+wait_ui! : Driver.Bridge(Tcp.Connection), { what : Str, is_there : JsonValue -> Bool } => Try(JsonValue, _)
+wait_ui! = |editor, { what, is_there }| {
+	started = Monotonic.now!()
+	while Bool.True {
+		_stepped = Driver.send!(editor, Step({}))?
+		ui = Driver.send!(editor, Scene)?.value.get("scene")?.get("ui")?
+		if is_there(ui) {
+			return Ok(ui)
+		}
+		if started.elapsed!() > wait_limit {
+			return Err(CheckFailed("the Editor did not show ${what}. It shows: ${Str.join_with(strings(ui), " | ")}"))
+		}
+		Sleep.millis!(20)?
+	}
+}
+
+strings : JsonValue -> List(Str)
+strings = |value| match value {
+	Array(items) => items.join_map(strings)
+	Object(members) => members.join_map(
+		|member| match member {
+			{ key: "str", value: String(text) } => [text]
+			_ => strings(member.value)
+		},
+	)
+	_ => []
+}
+
+paused_step : List(Str) -> Try(I64, _)
+paused_step = |texts| Ok(I64.from_str(texts.keep_oks(|text| text.split_first("Paused, step ")).first()?.after)?)
+
+# Ctrl and these keys. The Editor takes Ctrl on macOS too.
+press! : Driver.Bridge(Tcp.Connection), List(Str) => Try({}, _)
+press! = |editor, keys| {
+	_down = Driver.send!(editor, Step({ held: ["LeftControl"].concat(keys.drop_last(1)), tap: keys.take_last(1) }))?
+	_up = Driver.send!(editor, Step({}))?
+	Ok({})
+}
+
+# An app sees the Panels under the pointer one step after it moves there.
+click! : Driver.Bridge(Tcp.Connection), { x : I64, y : I64 } => Try({}, _)
+click! = |editor, { x, y }| {
+	at = |tap| Pointer(JsonValue.Object([{ key: "x", value: Int(x) }, { key: "y", value: Int(y) }, { key: "tap", value: Array(tap.map(|name| JsonValue.String(name))) }]))
+	for tap in [[], ["Left"], []] {
+		_step = Driver.send!(editor, Step({ pointer: at(tap) }))?
+	}
+	Ok({})
+}
+
+# The Editor does not show the process id of its game.
+has_game! : () => Try(Bool, _)
+has_game! = || match System.target!().os() {
+	Windows(_) => Ok(Cmd.new("tasklist").args(["/NH", "/FO", "CSV", "/FI", "IMAGENAME eq runner-game.exe"]).run!()?.stdout_utf8_lossy().contains("runner-game.exe"))
+	_ => {
+		# A zombie is gone.
+		lines = Cmd.new("ps").args(["-A", "-o", "stat=,args="]).run!()?.stdout_utf8_lossy().split_on("\n")
+		Ok(lines.any(|line| line.contains("/${game_dir}/runner-game") and !line.trim().starts_with("Z")))
+	}
 }
 
 Started : { child : Cmd.Child, port : U16, token : Str }
