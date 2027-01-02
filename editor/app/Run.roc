@@ -24,7 +24,8 @@ Run :: { folder : Str, link : [Opening, Open, Off({ words : Str, why : Str, tone
 
 	## Reads what came over the Link, and then does what the person asks for. `save` is
 	## the state of the last save of the open Prefab, which a Play waits for.
-	## `has_failed` is true in the step that brings a failed build or a crash.
+	## `has_failed` is true in the step that brings a failed build, a crash or a lost
+	## Runner. The log then has the reason.
 	update : Run, { links : List(Vocabulary.LinkEvent), lines : List(Str), asks : List(Ask), save : [Waiting, Failed, Done] } -> Out
 	update = |run, { links, lines, asks, save }| {
 		linked = links.fold(still(run), |out, event| then(out, |after| on_link(after, event)))
@@ -51,7 +52,10 @@ Run :: { folder : Str, link : [Opening, Open, Off({ words : Str, why : Str, tone
 	query = Port.listen(Run.port)
 }
 
-Stage : [Ready, Saving, Building, Starting, Playing, Paused(I64), Stopping, Ended, Crashed(Str), BuildFailed]
+Stage : [Ready, Saving, Building, Starting, Playing, Paused(I64), Stopping, Ended, Crashed(Reason), BuildFailed]
+
+# How the process of a game ended. Windows can give neither.
+Reason : [ExitCode(I64), Signal(I64), NoReason]
 
 # A request that the Runner has not answered yet.
 Op : [Hello, Open, Build, Start, Ask([Stop, Pause, Resume, Step])]
@@ -81,8 +85,9 @@ status_of = |stage| {
 		Paused(steps) => says(Calm, "Paused, step ${steps.to_str()}")
 		Stopping => says(Busy, "Stopping")
 		Ended => says(Calm, "Ended")
-		Crashed("") => says(Bad, "Crashed")
-		Crashed(how) => says(Bad, "Crashed, ${how}")
+		Crashed(ExitCode(code)) => says(Bad, "Crashed, exit code ${code.to_str()}")
+		Crashed(Signal(number)) => says(Bad, "Crashed, signal ${number.to_str()}")
+		Crashed(NoReason) => says(Bad, "Crashed")
 		BuildFailed => says(Bad, "Build failed")
 	}
 }
@@ -133,15 +138,19 @@ on_link = |run, event| match event {
 	# The Runner ended the run when the Link closed. It can still be there, because it
 	# drops a client that reads too slowly.
 	Closed => {
-		told = note({ ..run, link: Opening, owed: [], stage: Ready }, "The connection of the Editor to the Runner closed.")
+		told = note({ ..run, link: Opening, owed: [], stage: Ready }, "The Link to the Runner closed.")
 		{ ..still(told), commands: [Port.open_link(Run.port)] }
 	}
 	Failed(NoRunner) => still({ ..run, link: Off({ words: "No Runner", why: "This Editor has no Runner, so it cannot play the game. Start both with: roc scripts/tools.roc runner <project>", tone: Calm }) })
 	Failed(NotSupported) => still({ ..run, link: Off({ words: "No Runner", why: "A web page cannot start a game.", tone: Calm }) })
-	Failed(NotReached(why)) | Failed(Refused(why)) => still({ ..run, link: Off({ words: "The Runner is gone", why: "The Editor cannot reach its Runner (${why}), so it cannot play the game. Start the Editor and its Runner again.", tone: Bad }) })
+	Failed(NotReached(why)) | Failed(Refused(why)) => shut(run, { words: "The Runner is gone", why: "The Editor cannot reach its Runner (${why}), so it cannot play the game. Start the Editor and its Runner again." })
 	Failed(AlreadyOpen) => still(run)
 	Lost({ sent, received }) => still(note(run, "The Link lost ${sent.to_str()} requests and ${received.to_str()} lines, because there were too many."))
 }
+
+# Turns Play off for good, with the reason in the log.
+shut : Run, { words : Str, why : Str } -> Out
+shut = |run, { words, why }| { ..still(note({ ..run, link: Off({ words, why, tone: Bad }) }, why)), has_failed: True }
 
 # The fields of each line that docs/guides/runner.md gives. Json.parse skips the
 # others.
@@ -149,21 +158,25 @@ Line : { ok : Try(Bool, [Missing]), error : Try(Str, [Missing]), event : Try(Str
 
 on_line : Run, Str -> Out
 on_line = |run, line| {
+	unread = still(note(run, "The Editor cannot read this line of the Runner: ${line}"))
 	parsed : Try(Line, [InvalidJson(Str)])
 	parsed = Json.parse(line)
 	match parsed {
 		Ok({ event: Ok("log"), from: Ok(from), text, .. }) => still({ ..run, log: keep(run.log, log_line_of({ from, text: text ?? "", line })) })
 		Ok({ event: Ok("state"), state: Ok(name), steps, code, signal, .. }) => {
-			how = match (code, signal) {
-				(Ok(number), _) => "exit code ${number.to_str()}"
-				(_, Ok(number)) => "signal ${number.to_str()}"
-				_ => ""
+			reason = match (code, signal) {
+				(Ok(number), _) => ExitCode(number)
+				(_, Ok(number)) => Signal(number)
+				_ => NoReason
 			}
-			on_state(run, { name, steps: steps ?? 0, how })
+			match state_of(name, { steps, reason }) {
+				Ok(state) => on_state(run, state)
+				Err(Unknown) => unread
+			}
 		}
 		Ok({ ok: Ok(True), .. }) => still({ ..run, owed: run.owed.drop_first(1) })
 		Ok({ ok: Ok(False), error, .. }) => on_refusal(run, error ?? line)
-		_ => still(note(run, "The Editor cannot read this line of the Runner: ${line}"))
+		_ => unread
 	}
 }
 
@@ -171,7 +184,7 @@ on_refusal : Run, Str -> Out
 on_refusal = |run, why| {
 	next = { ..run, owed: run.owed.drop_first(1) }
 	match run.owed.first() {
-		Ok(Open) => still({ ..next, link: Off({ words: "Play is off", why: "The Runner did not open this project: ${why}", tone: Bad }) })
+		Ok(Open) => shut(next, { words: "Play is off", why: "The Runner did not open this project: ${why}" })
 		Ok(Build) | Ok(Start) => { ..still(note({ ..next, stage: BuildFailed }, why)), has_failed: True }
 		# The build or the game ended before the Stop came.
 		Ok(Ask(Stop)) if run.stage == Stopping => still({ ..next, stage: Ready })
@@ -180,23 +193,41 @@ on_refusal = |run, why| {
 	}
 }
 
-on_state : Run, { name : Str, steps : I64, how : Str } -> Out
-on_state = |run, { name, steps, how }| {
+# A state of docs/guides/runner.md.
+State : [Idle, Building, Built, BuildFailed, Starting, Playing, Paused(I64), Ended, Crashed(Reason), Stopped]
+
+state_of : Str, { steps : Try(I64, [Missing]), reason : Reason } -> Try(State, [Unknown])
+state_of = |name, { steps, reason }| match (name, steps) {
+	("idle", _) => Ok(Idle)
+	("building", _) => Ok(Building)
+	("built", _) => Ok(Built)
+	("build_failed", _) => Ok(BuildFailed)
+	("starting", _) => Ok(Starting)
+	("playing", _) => Ok(Playing)
+	("paused", Ok(number)) => Ok(Paused(number))
+	("ended", _) => Ok(Ended)
+	("crashed", _) => Ok(Crashed(reason))
+	("stopped", _) => Ok(Stopped)
+	_ => Err(Unknown)
+}
+
+on_state : Run, State -> Out
+on_state = |run, state| {
 	to = |stage| still({ ..run, stage })
-	match (name, run.stage) {
+	match (state, run.stage) {
 		# The first state after a hello can be of a run that this Editor did not start.
 		(_, Ready) | (_, Saving) => still(run)
-		("stopped", _) => to(Ready)
-		("ended", _) => to(Ended)
-		("crashed", _) => { ..to(Crashed(how)), has_failed: True }
-		("build_failed", _) => { ..to(BuildFailed), has_failed: True }
+		(Stopped, _) => to(Ready)
+		(Ended, _) => to(Ended)
+		(Crashed(reason), _) => { ..to(Crashed(reason)), has_failed: True }
+		(BuildFailed, _) => { ..to(BuildFailed), has_failed: True }
 		# The lines that the Runner sent before it read the Stop are old.
 		(_, Stopping) => still(run)
-		("building", _) => still({ ..run, log: no_log })
-		("built", Building) => ask_runner({ ..run, stage: Starting, wants: Goes }, Start)
-		("playing", _) => to(Playing)
-		("paused", _) => to(Paused(steps))
-		_ => still(run)
+		(Building, _) => still({ ..run, log: no_log })
+		(Built, Building) => ask_runner({ ..run, stage: Starting, wants: Goes }, Start)
+		(Playing, _) => to(Playing)
+		(Paused(steps), _) => to(Paused(steps))
+		(Idle, _) | (Built, _) | (Starting, _) => still(run)
 	}
 }
 
@@ -221,11 +252,18 @@ keep = |{ lines, lost }, { from, text }| {
 	if all.len() <= log_limit {
 		return { lines: all, lost }
 	}
-	# A game can send many Commands in each step, and the reason of a crash must stay.
-	half = log_limit // 2
-	talk = all.take_first(half).keep_if(|line| line.from != Command and line.from != PortMessage).concat(all.drop_first(half))
-	# Each cut removes a quarter or more, so a full log does not copy its lines for each new one.
-	kept = if (talk.len() > log_limit * 3 // 4) talk.take_last(half) else talk
+	# A game can send many Commands in each step, and the reason of a crash must stay. A
+	# cut removes a quarter, so a full log does not copy its lines for each new one.
+	surplus = all.len() - log_limit * 3 // 4
+	without_talk = all.fold(
+		{ left: surplus, lines: [] },
+		|cut_so_far, line| if cut_so_far.left > 0 and (line.from == Command or line.from == PortMessage) {
+			{ ..cut_so_far, left: cut_so_far.left - 1 }
+		} else {
+			{ ..cut_so_far, lines: cut_so_far.lines.append(line) }
+		},
+	)
+	kept = without_talk.lines.drop_first(without_talk.left)
 	{ lines: kept, lost: lost + all.len() - kept.len() }
 }
 
@@ -373,8 +411,8 @@ expect {
 	(sent(late).drop_first(4), shown(late)) == ([[], []], "[Play] Silent")
 }
 
-log_line : Str, Str -> Str
-log_line = |from, text| "{\"event\":\"log\",\"from\":\"${from}\",\"text\":\"${text}\"}"
+log_line : { from : Str, text : Str } -> Str
+log_line = |{ from, text }| "{\"event\":\"log\",\"from\":\"${from}\",\"text\":\"${text}\"}"
 
 # True for each step that brought a failure.
 alarms : List(Happening) -> List(Bool)
@@ -419,11 +457,11 @@ expect shown([{ ..hears([greeting.first() ?? "", "{\"event\":\"state\",\"state\"
 ## The log has the build, the game and the Runner in order. A Command keeps its JSON, and a Tell is a Port message. The next build starts a new log.
 expect {
 	lines = [
-		log_line("build", "== roc build"),
-		log_line("game", "a \\\"b\\\""),
+		log_line({ from: "build", text: "== roc build" }),
+		log_line({ from: "game", text: "a \\\"b\\\"" }),
 		"{\"event\":\"log\",\"from\":\"command\",\"steps\":60,\"command\":{\"Tell\":{\"port\":\"clock\",\"msg\":\"tick\"}}}",
 		"{\"event\":\"log\",\"from\":\"command\",\"steps\":61,\"command\":\"Quit\"}",
-		log_line("runner", "The game ended with exit code 0."),
+		log_line({ from: "runner", text: "The game ended with exit code 0." }),
 	]
 	run = run_after(playing.append(hears(lines)))
 	again = run_after(playing.concat([hears(lines), state("ended"), asks(Play), state("building")]))
@@ -446,16 +484,17 @@ expect {
 		"${shown(happenings)} ${log.why_empty}"
 	}
 	closed = playing.append({ ..nothing, links: [Closed] })
+	gone = closed.append({ ..nothing, links: [Failed(NotReached("refused"))] })
 	opens = run_after(playing).update({ ..nothing, links: [Closed] }).commands == [OpenLink("runner")]
 	actual =
 		\\${why([{ ..nothing, links: [Failed(NoRunner)] }])}
 		\\${shown(closed)} ${Str.inspect(opens)}
-		\\${why(closed.append({ ..nothing, links: [Failed(NotReached("refused"))] }))}
+		\\${shown(gone)} ${Str.inspect(alarms(gone).last())} ${Str.inspect(run_after(gone).view().log.lines.last().map_ok(|line| line.text))}
 		\\${shown(closed.append({ ..hears(greeting), links: [Opened] }))}
 	actual ==
 		\\[] Says({ tone: Calm, words: "No Runner" }) This Editor has no Runner, so it cannot play the game. Start both with: roc scripts/tools.roc runner <project>
 		\\[] Silent True
-		\\[] Says({ tone: Bad, words: "The Runner is gone" }) The Editor cannot reach its Runner (refused), so it cannot play the game. Start the Editor and its Runner again.
+		\\[] Says({ tone: Bad, words: "The Runner is gone" }) Ok(True) Ok("The Editor cannot reach its Runner (refused), so it cannot play the game. Start the Editor and its Runner again.")
 		\\[Play] Silent
 }
 
@@ -465,28 +504,36 @@ expect {
 	(shown(refused), alarms(refused).last(), run_after(refused).view().log.lines) == ("[Play] Says({ tone: Bad, words: \"Build failed\" })", Ok(True), [{ from: Runner, text: "a build runs already" }])
 }
 
-## A Runner that cannot open the project turns Play off.
+## A Runner that cannot open the project turns Play off, and the log has the reason.
 expect {
 	happenings = [{ ..hears(greeting.append("{\"ok\":false,\"error\":\"there is no folder at games/inn\"}")), links: [Opened] }]
-	(shown(happenings), run_after(happenings).view().log.why_empty) == ("[] Says({ tone: Bad, words: \"Play is off\" })", "The Runner did not open this project: there is no folder at games/inn")
+	(shown(happenings), alarms(happenings), run_after(happenings).view().log.lines) == ("[] Says({ tone: Bad, words: \"Play is off\" })", [True], [{ from: Runner, text: "The Runner did not open this project: there is no folder at games/inn" }])
 }
 
 ## A long log drops the Commands and the Port messages first, and then the oldest lines. It counts what is gone.
 expect {
 	tells = List.repeat("{\"event\":\"log\",\"from\":\"command\",\"steps\":1,\"command\":{\"Tell\":{\"port\":\"a\",\"msg\":\"b\"}}}", 7000)
-	talks = List.repeat(log_line("game", "walks"), 12000)
+	talks = List.repeat(log_line({ from: "game", text: "walks" }), 12000)
 	kept = |lines| {
-		{ log, .. } = run_after(playing.append(hears([log_line("build", "first")].concat(lines)))).view()
+		{ log, .. } = run_after(playing.append(hears([log_line({ from: "build", text: "first" })].concat(lines)))).view()
 		(log.lines.len() + log.lost, log.lines.len() <= 6000, log.lines.first().map_ok(|line| line.text))
 	}
 	(kept(tells), kept(talks)) == ((7001, True, Ok("first")), (12001, True, Ok("walks")))
 }
 
+## The lines of the game stay while newer Commands can go.
+expect {
+	talks = List.repeat(log_line({ from: "game", text: "walks" }), 3000)
+	quits = List.repeat("{\"event\":\"log\",\"from\":\"command\",\"steps\":1,\"command\":\"Quit\"}", 3001)
+	{ log, .. } = run_after(playing.append(hears(talks.concat(quits)))).view()
+	(log.lines.count_if(|line| line.from == Game), log.lines.len() + log.lost) == (3000, 6001)
+}
+
 ## One very long line is cut, so it cannot fill the log.
 expect {
-	{ log, .. } = run_after(playing.append(hears([log_line("game", "é".repeat(5000))]))).view()
+	{ log, .. } = run_after(playing.append(hears([log_line({ from: "game", text: "é".repeat(5000) })]))).view()
 	log.lines.map(|{ text, .. }| (text.count_utf8_bytes() <= 4003, text.ends_with("é..."))) == [(True, True)]
 }
 
 ## The code font has no tab and no signs of the compiler, so a line has others in their place.
-expect run_after(playing.append(hears([log_line("game", "a\\tb"), log_line("build", "── ✗ type mismatch ──"), log_line("build", "── ● unused ─")]))).view().log.lines.map(|line| line.text) == ["a    b", "-- x type mismatch --", "-- * unused -"]
+expect run_after(playing.append(hears([log_line({ from: "game", text: "a\\tb" }), log_line({ from: "build", text: "── ✗ type mismatch ──" }), log_line({ from: "build", text: "── ● unused ─" })]))).view().log.lines.map(|line| line.text) == ["a    b", "-- x type mismatch --", "-- * unused -"]

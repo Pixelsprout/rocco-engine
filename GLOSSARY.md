@@ -1028,9 +1028,13 @@ _Avoid_: panel (a UI Element), dock, tab, window, viewport
 
 **Assets Pane**:
 The Pane that lists the assets of the Project by kind. It opens a Prefab, and
-places a mesh or a Prefab in the open one. It is one of the two tabs of the lower
-Pane. The other is the log of the run.
+places a mesh or a Prefab in the open one.
 _Avoid_: browser, library, content drawer, file list
+
+**Log Pane**:
+The Pane that shows what the build, the game and the Runner said in a run. It has the
+same place as the Assets Pane, and the person picks which of the two shows.
+_Avoid_: console, output, terminal, Log alone (the Command)
 
 **Tool**:
 A Roc package for one editing job, such as browsing files. Its core names

@@ -65,8 +65,9 @@ check! = |args| {
 	editor : Village.Game
 	editor = { child, bridge: Driver.connect!(BridgeIo.io, { port, wait_millis: 60_000 })? }
 	played = play!(editor, file)
-	_quit = Driver.send!(editor.bridge, Quit)
+	quit = Driver.send!(editor.bridge, Quit)
 	played?
+	_reply = quit?
 	Village.require(child.wait!()?.status == Exited(0), "The Runner must end with the Editor")?
 	wait_gone!("The game must end with the Editor")?
 	Stdout.line!("play: the Editor plays a copy of the village, pauses it, steps it by one and stops it. A house that moved in the Editor is at its new place in the next Play, with no save between them")?
@@ -217,23 +218,16 @@ wait_shown! = |editor, wanted| {
 	}
 }
 
-# Waits until the button plays and not stops.
+# Waits until no game runs and the Link is open.
 wait_play_button! : Village.Game => Try({}, _)
 wait_play_button! = |editor| {
 	started = Monotonic.now!()
-	while !has_id(Village.scene!(editor)?.get("ui")?, play_button) or !Hands.texts!(editor)?.contains("Play") {
+	while !Driver.has_panel(Village.scene!(editor)?.get("ui")?, play_button) {
 		Village.require(started.elapsed!() < limit, "The Play button must come on")?
 		Village.step!(editor, {})?
 		Sleep.millis!(50)?
 	}
 	Ok({})
-}
-
-has_id : JsonValue, I64 -> Bool
-has_id = |value, id| match value {
-	Array(items) => items.any(|item| has_id(item, id))
-	Object(members) => members.any(|member| (member.key == "id" and member.value == Int(id)) or has_id(member.value, id))
-	_ => False
 }
 
 # Ctrl, these keys and P. The Editor takes Ctrl on macOS too.

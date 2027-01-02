@@ -501,7 +501,14 @@ in_project = |model, { input, results, dt }| {
 		{ ..model, around: { ..around, session, leaving: question, packs } },
 		{ input: for_panes.input, results: for_panes.results, dt, is_asked_to_save: choice == Save },
 	)
-	save = if (edited.model.saves.is_waiting()) Waiting else if (is_failed(edited.model.saves)) Failed else Done
+	# A failure stays in the Saves after the file got the edits in another way.
+	save = if edited.model.saves.is_waiting() {
+		Waiting
+	} else if is_failed(edited.model.saves) and has_unsaved(edited.model) {
+		Failed
+	} else {
+		Done
+	}
 	played = around.run.update({ links: input.links, lines: Port.messages(results, Run.port), asks: edited.asks, save })
 	theme = theme_of(edited.model)
 	writes = session_commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
@@ -4087,12 +4094,17 @@ requests = |{ commands, .. }| commands.keep_oks(
 	},
 )
 
-# A step with a click on the thing with this text.
-clicks : Model, Str -> Try({ model : Model, commands : List(Command) }, [NotFound])
-clicks = |model, text| {
-	found = labels(view(model).ui, 0).find_first(|item| item.id != 0 and item.text == text)?
-	Ok(tap_with(model, { input: press, over: [found.id] }))
-}
+# A step with a click on a button of the run. One that is off has no id.
+press_button : Model, U64 -> Try({ model : Model, commands : List(Command) }, [NotFound])
+press_button = |model, id| if (panel_ids(view(model).ui).contains(id)) Ok(tap_with(model, { input: press, over: [id] })) else Err(NotFound)
+
+panel_ids : List(Vocabulary.Element) -> List(U64)
+panel_ids = |elements| elements.join_map(
+	|el| match el {
+		Text(_) => []
+		Panel(panel, children) => [panel.id].concat(panel_ids(children))
+	},
+)
 
 ## An open project opens the Link and listens on it. The launcher does not.
 expect {
@@ -4106,7 +4118,7 @@ expect {
 ## Play saves first, and the build starts after the save worked. The key and the button do the same.
 expect {
 	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
-	plays = [send(edited, play_keys), clicks(edited, "Play")?]
+	plays = [send(edited, play_keys), press_button(edited, PanelId.run.play)?]
 	actual =
 		\\Saves: ${Str.inspect(plays.map(|asked| (but_pictures(asked.commands) == saves_of([{ id: 11, pos: moved_a }]), has_text(asked.model, "Saving"))))}
 		\\Builds: ${Str.inspect(plays.map(|asked| requests(send(asked.model, answered(still, Saved)))))}
@@ -4125,6 +4137,20 @@ expect {
 	(requests(failed), requests(later), has_text(later.model, "Not saved. disk full"), but_pictures(send(later.model, play_keys).commands)) == ([], [], True, saves_of([{ id: 11, pos: moved_a }]))
 }
 
+## After a failed save, the file can get the edit in another way. An old failure then does not stop Play.
+expect {
+	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
+	failed = send(send(edited, save_keys).model, answered(still, Failed(WriteFailed("disk full")))).model
+	with_edit = assets.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.map(|node| if (node.path == [11]) { ..node, pos: moved_a } else node)) }
+			_ => entry
+		},
+	)
+	same = loaded(failed, "prefab 1", with_edit)
+	(has_text(same, "Unsaved"), requests(send(same, play_keys))) == (False, ["build"])
+}
+
 ## An edit during the save does not hold the build, and it stays unsaved.
 expect {
 	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
@@ -4139,12 +4165,12 @@ expect {
 	paused = hear(send(running, pause_keys).model, [run_state("paused")]).model
 	moved = click(tap(click(running, "HouseA")?, [move_mode]), "+0.5")?
 	actual =
-		\\Runs: ${Str.inspect((has_text(running, "Running"), clicks(running, "Play").is_err(), clicks(running, "Step").is_err()))}
-		\\Pause: ${Str.inspect([send(running, pause_keys), clicks(running, "Pause")?].map(requests))}
+		\\Runs: ${Str.inspect((has_text(running, "Running"), press_button(running, PanelId.run.play).is_err(), press_button(running, PanelId.run.step).is_err()))}
+		\\Pause: ${Str.inspect([send(running, pause_keys), press_button(running, PanelId.run.pause)?].map(requests))}
 		\\Paused: ${Str.inspect(has_text(paused, "Paused, step 7"))}
-		\\Step: ${Str.inspect([send(paused, step_keys), clicks(paused, "Step")?].map(requests))}
-		\\Resume: ${Str.inspect([send(paused, pause_keys), clicks(paused, "Pause")?].map(requests))}
-		\\Stop: ${Str.inspect([send(running, play_keys), clicks(paused, "Stop")?].map(requests))}
+		\\Step: ${Str.inspect([send(paused, step_keys), press_button(paused, PanelId.run.step)?].map(requests))}
+		\\Resume: ${Str.inspect([send(paused, pause_keys), press_button(paused, PanelId.run.pause)?].map(requests))}
+		\\Stop: ${Str.inspect([send(running, play_keys), press_button(paused, PanelId.run.stop)?].map(requests))}
 		\\Edits: ${Str.inspect(has_text(moved, "POSITION x 4.5"))}
 	actual ==
 		\\Runs: (True, True, True)
@@ -4168,7 +4194,7 @@ expect {
 expect {
 	alone = send(opened, { ..still, links: [Failed(NoRunner)] }).model
 	log = click(alone, "Log")?
-	(requests(send(alone, play_keys)), clicks(alone, "Play").is_err(), has_text(alone, "No Runner"), has_text(log, "Start both with: roc scripts/tools.roc runner")) == ([], True, True, True)
+	(requests(send(alone, play_keys)), press_button(alone, PanelId.run.play).is_err(), has_text(alone, "No Runner"), has_text(log, "Start both with: roc scripts/tools.roc runner")) == ([], True, True, True)
 }
 
 ## A crash and a failed build open the Log tab at its end. An end and a stop leave the Assets Pane.

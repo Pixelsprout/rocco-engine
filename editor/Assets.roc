@@ -550,7 +550,7 @@ head = |model, { chosen, shown, tabs, style }| {
 		if (open_chosen(model, shown.assets).is_empty()) [] else [button(model.ids.open, "Open")],
 		if (model.placeable(shown) == Nothing) [] else [button(model.ids.place, "Place")],
 	])
-	room = shown.room.width - filter_width(shown.room.width) - 64.0 * actions.len().to_f32() - 170.0
+	room = shown.room.width - filter_width(shown.room.width) - 64.0 * actions.len().to_f32() - tabs.width(ui) - 50.0
 	about = match chosen {
 		Ok({ asset, .. }) => about_asset(asset, { ui, room })
 		Err(NoAsset) => []

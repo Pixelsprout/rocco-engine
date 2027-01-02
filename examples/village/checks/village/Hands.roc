@@ -120,7 +120,7 @@ Hands := [].{
 
 	## Each text on the screen, in order.
 	texts! : Village.Game => Try(List(Str), _)
-	texts! = |game| Ok(strings(Village.scene!(game)?.get("ui")?))
+	texts! = |game| Ok(Driver.ui_texts(Village.scene!(game)?.get("ui")?))
 
 	tree_filter : At
 	tree_filter = { x: 100, y: 155 }
@@ -197,18 +197,6 @@ with_command! : Village.Game, Str => Try({}, _)
 with_command! = |game, key| {
 	Village.step!(game, { held: ["LeftControl"], tap: [key] })?
 	Village.step!(game, { held: ["LeftSuper"], tap: [key] })
-}
-
-strings : JsonValue -> List(Str)
-strings = |value| match value {
-	JsonValue.Array(items) => items.join_map(strings)
-	JsonValue.Object(members) => members.join_map(
-		|member| match member {
-			{ key: "str", value: String(text) } => [text]
-			_ => strings(member.value)
-		},
-	)
-	_ => []
 }
 
 ## The changed lines are the ones between the equal lines at the start and at the end.

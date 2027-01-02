@@ -269,7 +269,7 @@ check_editor! = || {
 	match play_in_editor!(editor, room) {
 		Ok({}) => {}
 		Err(problem) => {
-			_quit = Driver.send!(editor, Quit)
+			_reply = Driver.send!(editor, Quit) ? |_| problem
 			return Err(problem)
 		}
 	}
@@ -290,7 +290,7 @@ play_in_editor! : Driver.Bridge(Tcp.Connection), Path => Try({}, _)
 play_in_editor! = |editor, room| {
 	_hello = Driver.send!(editor, Hello({}))?
 	_open = wait_text!(editor, "Crate")?
-	_linked = wait_ui!(editor, { what: "a Play button that is on", is_there: |ui| has_id(ui, play_button) })?
+	_linked = wait_ui!(editor, { what: "a Play button that is on", is_there: |ui| Driver.has_panel(ui, play_button) })?
 
 	press!(editor, ["P"])?
 	crashed = wait_text!(editor, "Crashed")?
@@ -321,16 +321,9 @@ play_in_editor! = |editor, room| {
 # The id of the Play button in editor/app/PanelId.roc. A button that is off has none.
 play_button = 110
 
-has_id : JsonValue, I64 -> Bool
-has_id = |value, id| match value {
-	Array(items) => items.any(|item| has_id(item, id))
-	Object(members) => members.any(|member| (member.key == "id" and member.value == Int(id)) or has_id(member.value, id))
-	_ => False
-}
-
 # Steps the Editor until one of its texts has this text, and gives all of them.
 wait_text! : Driver.Bridge(Tcp.Connection), Str => Try(List(Str), _)
-wait_text! = |editor, wanted| Ok(strings(wait_ui!(editor, { what: "\"${wanted}\"", is_there: |ui| strings(ui).any(|text| text.contains(wanted)) })?))
+wait_text! = |editor, wanted| Ok(Driver.ui_texts(wait_ui!(editor, { what: "\"${wanted}\"", is_there: |ui| Driver.ui_texts(ui).any(|text| text.contains(wanted)) })?))
 
 wait_ui! : Driver.Bridge(Tcp.Connection), { what : Str, is_there : JsonValue -> Bool } => Try(JsonValue, _)
 wait_ui! = |editor, { what, is_there }| {
@@ -342,22 +335,10 @@ wait_ui! = |editor, { what, is_there }| {
 			return Ok(ui)
 		}
 		if started.elapsed!() > wait_limit {
-			return Err(CheckFailed("the Editor did not show ${what}. It shows: ${Str.join_with(strings(ui), " | ")}"))
+			return Err(CheckFailed("the Editor did not show ${what}. It shows: ${Str.join_with(Driver.ui_texts(ui), " | ")}"))
 		}
 		Sleep.millis!(20)?
 	}
-}
-
-strings : JsonValue -> List(Str)
-strings = |value| match value {
-	Array(items) => items.join_map(strings)
-	Object(members) => members.join_map(
-		|member| match member {
-			{ key: "str", value: String(text) } => [text]
-			_ => strings(member.value)
-		},
-	)
-	_ => []
 }
 
 paused_step : List(Str) -> Try(I64, _)

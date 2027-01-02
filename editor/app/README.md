@@ -245,16 +245,18 @@ selected.
 
 ## Play the game
 
-Start the Editor [with its Runner](#the-editor) and click **Play** in the menu bar. The
-Editor saves the open Prefab, the Runner builds the project's game, and the game opens in
-its own window. So a house that you moved is at its new place in the game. If the
-save fails, nothing is built and the menu bar says why.
+Start the Editor [with its Runner](#the-editor) and click Play, the triangle in the
+middle of the menu bar. The Editor saves the open Prefab, the Runner builds the
+project's game, and the game opens in its own window. So a house that you moved is at
+its new place in the game. If the save fails, nothing is built and the menu bar says why.
+
+The four buttons are, from the left:
 
 | Button | Keys | What it does |
 | --- | --- | --- |
 | Play | Cmd+P or Ctrl+P | Save, build and start the game |
-| Stop | The same keys | End the build or the game |
 | Pause | Shift+Cmd+P or Ctrl+Shift+P | Hold the game, or let it go on |
+| Stop | Cmd+P or Ctrl+P again | End the build or the game |
 | Step | Alt+Cmd+P or Ctrl+Alt+P | Move a paused game by one step |
 
 These are Unity's keys. They do nothing while you type in a field or a menu is open.
@@ -265,12 +267,12 @@ fault it says **Build failed**, or **Crashed** with the exit code or the signal.
 edit and save during a run. The game does not see those edits before the next Play.
 
 **Stop** ends the game at once, also one that hangs, so the game gets no last step to
-save in. Closing the Editor's window ends the game too. Ctrl+C in the terminal ends the
-Runner, the game and the Editor together, and the Editor does not ask about unsaved
-edits.
+save in. Closing the Editor's window ends the game too, and so does **Back to the
+launcher**. Ctrl+C in the terminal ends the Runner, the game and the Editor together,
+and the Editor does not ask about unsaved edits.
 
-An Editor that started alone, or in a web page, has no Runner. Its menu bar says
-**No Runner**, Play is off, and the Log tab says how to start both.
+An Editor that started alone has no Runner. Its menu bar says **No Runner**, Play is
+off, and the Log tab says how to start both. An Editor in a web page cannot play a game.
 
 ### The Log tab
 
@@ -283,8 +285,8 @@ Two kinds of line are hidden at first, because a game can send many of them. Cli
 other Commands.
 
 The log stays at its last line until you scroll up. Click in it to use Page Up,
-Page Down, Home and End. A long line goes on in the next row. The log keeps the
-newest 6,000 lines, and it drops Commands and Port messages first.
+Page Down, Home and End. A long line goes on in the next row. The log keeps
+up to 6,000 lines. When it is full, the oldest Commands and Port messages go first.
 
 ## The UI theme
 
@@ -538,8 +540,8 @@ If someone removed the Group that you added or moved a node to, the node goes to
 and keeps its place in the Scene. The menu bar says **Window 2 is at the top level,
 because the file lost its Group.** until your next save.
 
-`source/icons.svg` draws the logo and the Edit mode icons of
-`assets/images/editor_icons.png`. After a change, save it as a 160 by 104 PNG
+`source/icons.svg` draws the logo, the Edit mode icons and the icons of the run in
+`assets/images/editor_icons.png`. After a change, save it as a 160 by 144 PNG
 with a transparent background.
 
 ## Repeat the placement check

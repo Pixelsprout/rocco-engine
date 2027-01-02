@@ -49,6 +49,14 @@ Tabs :: { tabs : List({ id : U64, label : Str }), selected : U64 }.{
 		)
 	}
 
+	## The width of `view`, for a row that has more in it.
+	width : Tabs, Ui.Theme -> F32
+	width = |tabs, theme| {
+		sides = theme.pad.button.left + theme.pad.button.right
+		gaps = theme.gap.items * (tabs.tabs.len() - 1).to_f32()
+		tabs.tabs.fold(gaps, |sum, { label, .. }| sum + sides + Ui.measure_text(Ui.text_in(theme.fonts.text, { str: label, size: Body, color: theme.text })).width)
+	}
+
 	## Two Tabs are equal when their tabs and their chosen ids are equal.
 	is_eq : _
 }
@@ -64,3 +72,9 @@ expect
 		Panel(_, [Panel(tree, [Text(_)]), Panel(values, [Text(label)])]) => (tree.background, values.background, label.str) == (Ui.default_panel.background, Ui.dark.hover, "Values")
 		_ => Bool.False
 	}
+
+## Each tab adds its label and its sides to the width, and a gap comes before each one but the first.
+expect {
+	width = |labels| Tabs.new({ tabs: labels.map(|label| { id: 30, label }), selected: 30 }).width(Ui.dark)
+	(width(["Tree", "Values"]) - width(["Tree"]) - width(["Values"]) - Ui.dark.gap.items).abs() < 0.001
+}

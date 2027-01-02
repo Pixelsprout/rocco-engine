@@ -1,10 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="104">
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="144">
   <!-- White icons at twice their 18 pixel size, so the Editor can tint them. -->
   <g fill="none" stroke="#fff" stroke-width="1.6">
     <path transform="translate(0 0) scale(2)" d="M4 2l9 7-4 1 3 5-2 1-3-5-3 3z" fill="#fff" stroke="none"/>
     <path transform="translate(40 0) scale(2)" d="M9 2v14M2 9h14M9 2l-2.5 2.5M9 2l2.5 2.5M9 16l-2.5-2.5M9 16l2.5-2.5M2 9l2.5-2.5M2 9l2.5 2.5M16 9l-2.5-2.5M16 9l-2.5 2.5"/>
     <path transform="translate(80 0) scale(2)" d="M15 9a6 6 0 1 1-2-4.5M13.5 1.5v3.5H10"/>
     <path transform="translate(120 0) scale(2)" d="M3 15h7V8H3zM10 8l5-5M11 3h4v4"/>
+  </g>
+  <!-- Play, Pause, Stop and Step. -->
+  <g fill="#fff">
+    <path transform="translate(0 104) scale(2)" d="M5 3l10 6-10 6z"/>
+    <path transform="translate(40 104) scale(2)" d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z"/>
+    <path transform="translate(80 104) scale(2)" d="M4 4h10v10H4z"/>
+    <path transform="translate(120 104) scale(2)" d="M3.5 3l7.5 6-7.5 6zM12 3h2.5v12H12z"/>
   </g>
   <!-- docs/logo/rocco-wordmark-dark.svg at 60 pixels high. -->
   <svg x="0" y="44" width="136" height="60" viewBox="0 0 510 224">

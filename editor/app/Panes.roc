@@ -302,7 +302,7 @@ Panes := [].{
 	run_asks : Context, { events : List(Widget.Event), keys : [NoKeys, Keys({ fired : List(U16), fired_with_alt : List(U16), is_shifted : Bool })] } -> List(Run.Ask)
 	run_asks = |context, { events, keys }| {
 		pressed = match keys {
-			Keys({ fired, is_shifted, .. }) if fired.contains(Key.code(P)) => [if (is_shifted) PanelId.run.pause else PanelId.run.play]
+			Keys({ fired, is_shifted, .. }) if fired.contains(Key.code(P)) => if (is_shifted) [PanelId.run.pause] else [PanelId.run.play, PanelId.run.stop]
 			Keys({ fired_with_alt, .. }) if fired_with_alt.contains(Key.code(P)) => [PanelId.run.step]
 			_ => []
 		}
@@ -463,17 +463,18 @@ lower_tabs = |selected| Tabs.new({ tabs: [{ id: PanelId.lower.assets, label: "As
 is_on_log : Tabs -> Bool
 is_on_log = |lower| lower.selected() == PanelId.lower.log
 
-# The three buttons of the run. One that is `Off` takes no click.
-run_controls : Run.View -> List({ id : U64, label : Str, ask : Try(Run.Ask, [Off]), is_lit : Bool })
+# The buttons of the run. One that is `Off` takes no click. `icon` is the left edge of
+# the drawing in the last row of editor_icons.png.
+run_controls : Run.View -> List({ id : U64, icon : U32, ask : Try(Run.Ask, [Off]), is_lit : Bool })
 run_controls = |{ can, .. }| {
-	{ play, pause, step } = PanelId.run
+	{ play, pause, stop, step } = PanelId.run
 	one_of = |asks| can.find_first(|ask| asks.contains(ask)).map_err(|_| Off)
-	plays = one_of([Play, Stop])
 	pauses = one_of([Pause, Resume])
 	[
-		{ id: play, label: if (plays == Ok(Stop)) "Stop" else "Play", ask: plays, is_lit: False },
-		{ id: pause, label: "Pause", ask: pauses, is_lit: pauses == Ok(Resume) },
-		{ id: step, label: "Step", ask: one_of([Step]), is_lit: False },
+		{ id: play, icon: 0, ask: one_of([Play]), is_lit: False },
+		{ id: pause, icon: 40, ask: pauses, is_lit: pauses == Ok(Resume) },
+		{ id: stop, icon: 80, ask: one_of([Stop]), is_lit: False },
+		{ id: step, icon: 120, ask: one_of([Step]), is_lit: False },
 	]
 }
 
@@ -668,30 +669,40 @@ menu_bar : Panes.Context, { widgets : Panes.Widgets, icons : U32, width : F32 } 
 menu_bar = |context, { widgets, icons, width }| {
 	theme = theme_of(context)
 	ui = theme.ui
-	project = Bar.project_label(ui, context.project.folder)
 	titles = widgets.menu.view({ menus: menus(context), buttons: widgets.buttons, focus: widgets.focus, theme: ui })
 	space = Panel({ ..Ui.default_panel, width: Ui.grow }, [])
-	# The centred path takes half its width from each side.
-	half = (width - Ui.measure_text(project).width) / 2.0 - 32.0
+	# The centred buttons take half their width from each side. The bar has a pad of 12
+	# at its edge, and a gap of 8 stays beside the buttons.
+	half = (width - run_width) / 2.0 - 20.0
+	project = Text(Ui.fit_text(Bar.project_label(ui, context.project.folder), (half - menus_right).max(0.0)))
 	statuses = statuses_of(context, { ui, room: half })
-	Bar.view({ theme, icons }, { center: [Text(project)], children: [titles, run_bar(context.run, { ui, widgets }), space].concat(statuses) })
+	Bar.view({ theme, icons }, { center: [run_bar(context.run, { ui, widgets, icons })], children: [titles, project, space].concat(statuses) })
 }
 
-run_bar : Run.View, { ui : Ui.Theme, widgets : Panes.Widgets } -> Ui.Node
-run_bar = |run, { ui, widgets: { buttons, focus, .. } }| {
+# The right edge of the three menus.
+menus_right : F32
+menus_right = 300.0
+
+# Four buttons of 32 pixels with their gaps.
+run_width : F32
+run_width = 32.0 * 4.0 + run_gap * 3.0
+
+run_gap : F32
+run_gap = 4.0
+
+run_bar : Run.View, { ui : Ui.Theme, widgets : Panes.Widgets, icons : U32 } -> Ui.Node
+run_bar = |run, { ui, widgets: { buttons, focus, .. }, icons }| {
 	theme = Button.field_corners(ui)
 	controls = run_controls(run).map(
-		|{ id, label, ask, is_lit }| {
-			{ tag, colors } = match ask {
-				Ok(_) => { tag: id, colors: Button.themed(theme, if (is_lit) Active else Raised) }
-				Err(Off) => { tag: 0, colors: Button.themed({ ..theme, text: { ..ui.text, a: 0.35 } }, Flat) }
+		|{ id, icon, ask, is_lit }| {
+			image = { ..Image.default, id: icons, region: Px({ x: icon, y: 104, w: 36, h: 36 }) }
+			match ask {
+				Ok(_) => buttons.icon({ id, image, look: if (is_lit) Active else Raised, theme, focus })
+				Err(Off) => Button.idle.icon({ id: 0, image, look: Flat, theme: { ..theme, text: { ..ui.text, a: 0.35 } }, focus: Focus.none })
 			}
-			# Play and Stop have one width, so the next button does not move.
-			config = buttons.panel({ id: tag, width: Fixed(64.0), theme: colors, focus })
-			Panel({ ..config, height: Fixed(32.0), pad: Ui.default_panel.pad, child_align: { x: Center, y: Center } }, [Widget.label(colors, label)])
 		},
 	)
-	Panel({ ..Ui.default_panel, gap: status_gap, pad: { ..horizontal(0.0), left: 16.0 }, child_align: { x: Start, y: Center } }, controls)
+	Panel({ ..Ui.default_panel, gap: run_gap, child_align: { x: Start, y: Center } }, controls)
 }
 
 run_status : Run.View, Ui.Theme -> Status
@@ -721,7 +732,7 @@ status_mark = |ui, { title, color }| {
 }
 
 # The status of the run, and of the edits at its right. Words about the edits that do
-# not fit beside the run take its room, since the three buttons still show the run.
+# not fit beside the run take its room, since the buttons still show the run.
 statuses_of : Panes.Context, { ui : Ui.Theme, room : F32 } -> List(Ui.Node)
 statuses_of = |context, { ui, room }| {
 	{ is_unsaved, result, lost, no_undo, at_top } = context.saves

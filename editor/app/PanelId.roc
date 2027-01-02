@@ -87,9 +87,9 @@ PanelId := [].{
 	assets : Assets.Ids
 	assets = { filter: 65, clear: 66, open: 67, place: 79, grid: 68, thumb: 69, preview: 72, first: 1000 }
 
-	## The controls of the run in the menu bar. Play and Stop are one button.
-	run : { play : U64, pause : U64, step : U64 }
-	run = { play: 110, pause: 111, step: 112 }
+	## The controls of the run in the middle of the menu bar.
+	run : { play : U64, pause : U64, stop : U64, step : U64 }
+	run = { play: 110, pause: 111, stop: 119, step: 112 }
 
 	## The tabs of the lower Pane.
 	lower : { assets : U64, log : U64 }
@@ -233,6 +233,7 @@ expect {
 		PanelId.assets.preview,
 		PanelId.run.play,
 		PanelId.run.pause,
+		PanelId.run.stop,
 		PanelId.run.step,
 		PanelId.lower.assets,
 		PanelId.lower.log,

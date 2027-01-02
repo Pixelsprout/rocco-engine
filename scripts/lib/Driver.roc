@@ -225,6 +225,27 @@ Driver := [].{
 			},
 		)
 
+	## Each text in the ui of a scene reply, in order.
+	ui_texts : JsonValue -> List(Str)
+	ui_texts = |value| match value {
+		Array(items) => items.join_map(Driver.ui_texts)
+		Object(members) => members.join_map(
+			|member| match member {
+				{ key: "str", value: String(text) } => [text]
+				_ => Driver.ui_texts(member.value)
+			},
+		)
+		_ => []
+	}
+
+	## True when a Panel in the ui of a scene reply has this id.
+	has_panel : JsonValue, I64 -> Bool
+	has_panel = |value, id| match value {
+		Array(items) => items.any(|item| Driver.has_panel(item, id))
+		Object(members) => members.any(|member| (member.key == "id" and member.value == Int(id)) or Driver.has_panel(member.value, id))
+		_ => Bool.False
+	}
+
 	## The width and height from the IHDR chunk of a PNG. Only the first 24
 	## bytes are read.
 	png_size : List(U8) -> Try({ width : U64, height : U64 }, [NotPng])
@@ -532,4 +553,10 @@ png_of = |{ width, height, lit, filter }| {
 	stored = List.join([[0x78, 0x01, 0x01, (size % 256).to_u8_wrap(), (size // 256).to_u8_wrap(), (255 - size % 256).to_u8_wrap(), (255 - size // 256).to_u8_wrap()], rows, be32(adler32(rows))])
 	header = List.join([be32(width), be32(height), [8, 6, 0, 0, 0]])
 	List.join([png_signature, chunk("IHDR", header), chunk("IDAT", stored), chunk("IEND", [])])
+}
+
+## The ui gives its texts and not its tags, and each Panel in it has an id.
+expect {
+	ui = JsonValue.parse("[{\"Panel\":{\"id\":7,\"direction\":\"Row\",\"children\":[{\"Text\":{\"str\":\"Play\",\"wrap\":\"None\"}},{\"Text\":{\"str\":\"Log\"}}]}}]") ?? JsonValue.Null
+	(Driver.ui_texts(ui), Driver.has_panel(ui, 7), Driver.has_panel(ui, 8)) == (["Play", "Log"], Bool.True, Bool.False)
 }
