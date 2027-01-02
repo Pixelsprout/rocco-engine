@@ -296,10 +296,16 @@ play_in_editor! = |editor, room| {
 	crashed = wait_text!(editor, "Crashed")?
 	pass!(crashed.any(|text| text.contains("the plan is to crash")), "a crash shows in the Editor with the last lines of the log")?
 
-	# The place of the first row of the Tree, and of the first +0.5 in the card.
+	# The first row of the Tree, and the first +0.5 in the card. The card keeps its distance
+	# from the right edge, and a small display makes the window narrower.
+	shot = Env.cwd!()?.join("build").join("runner-check").join("editor.png")
+	width = match Driver.send!(editor, Screenshot(shot.display()))?.value.get("logical") {
+		Ok(Array([Int(logical), _])) => logical
+		_ => return Err(CheckFailed("the screenshot reply has no logical size"))
+	}
 	click!(editor, { x: 100, y: 188 })?
 	_moving = Driver.send!(editor, Step({ tap: ["W"] }))?
-	click!(editor, { x: 1183, y: 228 })?
+	click!(editor, { x: width - 257, y: 228 })?
 	_edited = wait_text!(editor, "Unsaved")?
 	write_game!("plan = Play")?
 	press!(editor, ["P"])?
