@@ -2,11 +2,13 @@ import Arrange
 import Bar
 import FreeCamera
 import Handle
+import LogPane
 import Marks
 import Nodes
 import PanelId
 import Placement
 import PropertiesCard
+import Run
 import Saves
 import ScenePane
 import SideCard
@@ -59,8 +61,9 @@ Panes := [].{
 	## of the Tree, the Tree and the fields of the Properties card, `name` first,
 	## and then the Assets Pane. `card` scrolls the Properties card. `split` has
 	## the handle between the Tree and the Scene pane, and `scene_split` the one
-	## between the Scene pane and the Assets Pane.
-	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, card : Scroll, tree_filter : Filter, tree : TreeView, split : Split, scene_split : Split, assets : Assets }
+	## between the Scene pane and the lower Pane, which has the tabs `lower`: the
+	## Assets Pane and the log of the run.
+	Widgets : { buttons : Button, focus : Focus, menu : MenuBar, name : TextField, number : NumberField, card : Scroll, tree_filter : Filter, tree : TreeView, split : Split, scene_split : Split, lower : Tabs, assets : Assets, log : LogPane }
 
 	## What the Scene pane has: the open Prefab, or words that say why there is
 	## none.
@@ -84,6 +87,7 @@ Panes := [].{
 		placeable : [Nothing, Asset(Str)],
 		note : [NoNote, Note(Str)],
 		problems : List(Str),
+		run : Run.View,
 	}
 
 	## The names of the edits that Undo and Redo would change.
@@ -117,21 +121,27 @@ Panes := [].{
 		# least size it still has room for the mode rail and the capsule.
 		scene_split: Split.new({ handle: PanelId.scene_split, axis: Col, ratio: 587.0 / (856.0 - Split.handle_size), min: { first: 267.0, second: 150.0 } }),
 		card: SideCard.new({}),
+		lower: lower_tabs(PanelId.lower.assets),
+		log: LogPane.start,
 		assets: Assets.init({ system, ids: PanelId.assets }).model,
 	}
 
-	## The widgets for another Prefab. The sizes of the Panes and the Assets Pane
-	## with its focus stay.
+	## The widgets for another Prefab. The sizes of the Panes, the log and the Assets
+	## Pane with its focus stay.
 	renew : Widgets, { system : Widget.System, assets : List(Editor.Asset) } -> Widgets
-	renew = |{ split, scene_split, assets: browser, focus, buttons, .. }, { system, assets }| {
+	renew = |{ split, scene_split, lower, log, assets: browser, focus, buttons, .. }, { system, assets }| {
 		is_kept = browser.focus_order({ assets, target: NoTarget }).any(|id| focus.is_on(id))
-		{ ..new(system), split, scene_split, assets: browser, buttons, focus: if (is_kept) focus else Focus.none }
+		{ ..new(system), split, scene_split, lower, log, assets: browser, buttons, focus: if (is_kept) focus else Focus.none }
 	}
 
 	## Puts the focus on the grid of the Assets Pane, for a project with no open
 	## Prefab.
 	on_assets : Widgets -> Widgets
 	on_assets = |widgets| { ..widgets, focus: Focus.on(PanelId.assets.grid) }
+
+	## Opens the Log tab at its last line.
+	show_log : Widgets -> Widgets
+	show_log = |widgets| { ..widgets, lower: lower_tabs(PanelId.lower.log), log: widgets.log.to_end() }
 
 	## Gives the clicks of the pointer and the keys, what the person did in the
 	## Tree, the name or the number that they typed and what the Assets Mod asks
@@ -140,7 +150,7 @@ Panes := [].{
 	## has the keys. While `is_handled`, a drag of the Handle has them. `refused`
 	## says why a typed text did not apply.
 	update : { context : Context, widgets : Widgets, input : Vocabulary.Input, results : Vocabulary.QueryResults, is_handled : Bool, is_saving : Bool, dt : F32 } -> { widgets : Widgets, events : List(Widget.Event), tree : Tree.Input, typed : Properties.Input, refused : List(Str), drop : Arrange.Drop, asked : List(Editor.Command), commands : List(Command) }
-	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, assets }, input: given, results, is_handled, is_saving, dt }| {
+	update = |{ context, widgets: { buttons, focus, menu, name, number, card, tree_filter, tree, split, scene_split, lower, assets, log }, input: given, results, is_handled, is_saving, dt }| {
 		no_keys = { ..given, pressed: [], held: [], text: "" }
 		for_tree = if (is_handled) no_keys else given
 		input = if (is_handled or tree.is_dragging()) no_keys else given
@@ -159,13 +169,14 @@ Panes := [].{
 		tabbed = if (menu.is_open()) [] else List.join([
 			names.map(|field| field.id),
 			order,
-			assets.focus_order({ assets: context.assets, target: target_of(context) }),
+			lower.focus_order(),
+			if (is_on_log(lower)) LogPane.focus_order else assets.focus_order({ assets: context.assets, target: target_of(context) }),
 		])
 		pointer = buttons.update({ input, results })
 		# The left button gives its own event. A press of another one in the Scene
 		# ends an edit too, so the keys of a flight are not text.
 		elsewhere = if (results.ui.over.is_empty() and (MouseButton.pressed(input, Right) or MouseButton.pressed(input, Middle))) [Pressed(Nowhere)] else []
-		keys = focus.update({ input, order: List.join([menu.focus_order(shown), if (context.stage == Shows) [PanelId.tree_filter.field] else [], if (rows.is_empty()) [] else [PanelId.tree], tabbed]) })
+		keys = focus.update({ input, order: List.join([menu.focus_order(shown), run_controls(context.run).keep_oks(|{ id, ask, .. }| ask.map_ok(|_| id)), if (context.stage == Shows) [PanelId.tree_filter.field] else [], if (rows.is_empty()) [] else [PanelId.tree], tabbed]) })
 		events = List.join([pointer.events, elsewhere, keys.events])
 		# A bad number keeps the focus at a Tab, so the name must see it after that.
 		entered = number.update({ input, results, events, focus: keys.focus, fields, is_finished: is_saving, theme: theme.ui, dt })
@@ -221,13 +232,17 @@ Panes := [].{
 		}
 		browsed = assets.step({
 			context: context.shell.preview,
-			shown: { assets: context.assets, room: assets_room(splits, input.window), target: target_of(context) },
+			shown: { assets: context.assets, room: lower_room(splits, input.window), target: target_of(context) },
 			input,
 			results,
 			events,
 			focus: moved.focus,
 			dt,
 		})
+		# The filter key of the Assets Pane works while the log shows.
+		has_browser = is_on_log(lower) and browsed.focus.is_on(PanelId.assets.filter)
+		# A click in the log gives it the keys that scroll it.
+		focused = if (events.contains(Clicked(PanelId.log.list))) Focus.on(PanelId.log.list) else browsed.focus
 		scrolled = card.update({ input, results, focus: Focus.none })
 		entered_id = if (browsed.focus == focus) Err(NotFound) else names.map(|field| field.id).concat(order).find_first(|id| browsed.focus.is_on(id))
 		seen_card = match (entered_id, context.shell.properties) {
@@ -235,7 +250,7 @@ Panes := [].{
 			_ => scrolled
 		}
 		{
-			widgets: { buttons: pointer.buttons, focus: browsed.focus, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree_filter: searched.filter, tree: pulled.tree, split: splits.split, scene_split: splits.scene_split, assets: browsed.model },
+			widgets: { buttons: pointer.buttons, focus: focused, menu: opened.bar, name: named.text, number: entered.number, card: seen_card, tree_filter: searched.filter, tree: pulled.tree, split: splits.split, scene_split: splits.scene_split, lower: if (has_browser) lower_tabs(PanelId.lower.assets) else lower.update(events), assets: browsed.model, log: log.update({ input, results, events, focus: focused }) },
 			events,
 			tree: if (searched.query == before.query) picked else picked.append(Filter(searched.query)),
 			typed,
@@ -279,6 +294,19 @@ Panes := [].{
 			_ => []
 		}
 		if (is_in_scene and Key.pressed(input, F)) picked.append(Frame(selected_framing(context))) else picked
+	}
+
+	## What the controls of the run and their keys ask for: P with the command key
+	## plays and stops, with Shift it pauses and with Alt it steps. `keys` is what the
+	## Shortcut gave, or `NoKeys` while the person types.
+	run_asks : Context, { events : List(Widget.Event), keys : [NoKeys, Keys({ fired : List(U16), fired_with_alt : List(U16), is_shifted : Bool })] } -> List(Run.Ask)
+	run_asks = |context, { events, keys }| {
+		pressed = match keys {
+			Keys({ fired, is_shifted, .. }) if fired.contains(Key.code(P)) => if (is_shifted) [PanelId.run.pause] else [PanelId.run.play, PanelId.run.stop]
+			Keys({ fired_with_alt, .. }) if fired_with_alt.contains(Key.code(P)) => [PanelId.run.step]
+			_ => []
+		}
+		run_controls(context.run).keep_oks(|{ id, ask, .. }| if (pressed.contains(id) or events.contains(Clicked(id))) ask else Err(Off))
 	}
 
 	## What a menu item asks to do with the nodes.
@@ -342,7 +370,7 @@ Panes := [].{
 		ui = theme_of(context).ui
 		scenes = widgets.scene_split.view({
 			first: scene_pane(context, { widgets, icons, window }),
-			second: assets_pane(context, { widgets, window }),
+			second: lower_pane(context, { widgets, window }),
 			size: window.height - Bar.height,
 			buttons: widgets.buttons,
 			theme: ui,
@@ -382,7 +410,10 @@ Panes := [].{
 
 	## The Prefabs that the Assets Pane has a place for a picture of.
 	wanted : Widgets, { assets : List(Editor.Asset), window : ScenePane.Window } -> { chosen : List({ id : U64, name : Str }), list : List({ id : U64, name : Str }), turn : Assets.Turn }
-	wanted = |widgets, { assets, window }| widgets.assets.wanted({ assets, room: assets_room(widgets, window) })
+	wanted = |widgets, { assets, window }| {
+		seen = widgets.assets.wanted({ assets, room: lower_room(widgets, window) })
+		if (is_on_log(widgets.lower)) { ..seen, chosen: [], list: [] } else seen
+	}
 
 	## The Scene pane in the window.
 	scene_area : Widgets, ScenePane.Window -> FreeCamera.Area
@@ -426,9 +457,30 @@ arrange_items = |context| {
 	])
 }
 
-# The inside of the card that holds the Assets Pane.
-assets_room : { split : Split, scene_split : Split, ..widgets }, ScenePane.Window -> { width : F32, height : F32 }
-assets_room = |{ split, scene_split, .. }, { width, height }| {
+lower_tabs : U64 -> Tabs
+lower_tabs = |selected| Tabs.new({ tabs: [{ id: PanelId.lower.assets, label: "Assets" }, { id: PanelId.lower.log, label: "Log" }], selected })
+
+is_on_log : Tabs -> Bool
+is_on_log = |lower| lower.selected() == PanelId.lower.log
+
+# The buttons of the run. One that is `Off` takes no click. `icon` is the left edge of
+# the drawing in the last row of editor_icons.png.
+run_controls : Run.View -> List({ id : U64, icon : U32, ask : Try(Run.Ask, [Off]), is_lit : Bool })
+run_controls = |{ can, .. }| {
+	{ play, pause, stop, step } = PanelId.run
+	one_of = |asks| can.find_first(|ask| asks.contains(ask)).map_err(|_| Off)
+	pauses = one_of([Pause, Resume])
+	[
+		{ id: play, icon: 0, ask: one_of([Play]), is_lit: False },
+		{ id: pause, icon: 40, ask: pauses, is_lit: pauses == Ok(Resume) },
+		{ id: stop, icon: 80, ask: one_of([Stop]), is_lit: False },
+		{ id: step, icon: 120, ask: one_of([Step]), is_lit: False },
+	]
+}
+
+# The inside of the card that holds the lower Pane.
+lower_room : { split : Split, scene_split : Split, ..widgets }, ScenePane.Window -> { width : F32, height : F32 }
+lower_room = |{ split, scene_split, .. }, { width, height }| {
 	around = inner_margin + ScenePane.margin + pane_pad * 2.0
 	{
 		width: (split.sizes(width).second - around).max(0.0),
@@ -617,29 +669,78 @@ menu_bar : Panes.Context, { widgets : Panes.Widgets, icons : U32, width : F32 } 
 menu_bar = |context, { widgets, icons, width }| {
 	theme = theme_of(context)
 	ui = theme.ui
-	project = Bar.project_label(ui, context.project.folder)
 	titles = widgets.menu.view({ menus: menus(context), buttons: widgets.buttons, focus: widgets.focus, theme: ui })
 	space = Panel({ ..Ui.default_panel, width: Ui.grow }, [])
-	# The centred path takes half its width from the right side.
-	status = save_status(context, { ui, room: (width - Ui.measure_text(project).width) / 2.0 - 32.0 })
-	Bar.view({ theme, icons }, { center: [Text(project)], children: [titles, space, status] })
+	# The centred buttons take half their width from each side. The bar has a pad of 12
+	# at its edge, and a gap of 8 stays beside the buttons.
+	half = (width - run_width) / 2.0 - 20.0
+	project = Text(Ui.fit_text(Bar.project_label(ui, context.project.folder), (half - menus_right).max(0.0)))
+	statuses = statuses_of(context, { ui, room: half })
+	Bar.view({ theme, icons }, { center: [run_bar(context.run, { ui, widgets, icons })], children: [titles, project, space, statuses] })
 }
 
-save_status : Panes.Context, { ui : Ui.Theme, room : F32 } -> Ui.Node
-save_status = |context, { ui, room }| {
-	{ is_unsaved, result, lost, no_undo, at_top } = context.saves
-	mark = |title, color| {
-		label = Ui.text_in(ui.fonts.text, { str: title, size: Small, color: ui.text })
-		{
-			parts: [Widget.block({ size: 8.0, radius: 4.0, color }), Text(label)],
-			width: 8.0 + status_gap * 2.0 + Ui.measure_text(label).width,
+# The right edge of the three menus.
+menus_right : F32
+menus_right = 300.0
+
+# Four buttons of 32 pixels with their gaps.
+run_width : F32
+run_width = 32.0 * 4.0 + run_gap * 3.0
+
+run_gap : F32
+run_gap = 4.0
+
+run_bar : Run.View, { ui : Ui.Theme, widgets : Panes.Widgets, icons : U32 } -> Ui.Node
+run_bar = |run, { ui, widgets: { buttons, focus, .. }, icons }| {
+	theme = Button.field_corners(ui)
+	controls = run_controls(run).map(
+		|{ id, icon, ask, is_lit }| {
+			image = { ..Image.default, id: icons, region: Px({ x: icon, y: 104, w: 36, h: 36 }) }
+			match ask {
+				Ok(_) => buttons.icon({ id, image, look: if (is_lit) Active else Raised, theme, focus })
+				Err(Off) => Button.idle.icon({ id: 0, image, look: Flat, theme: { ..theme, text: { ..ui.text, a: 0.35 } }, focus: Focus.none })
+			}
+		},
+	)
+	Panel({ ..Ui.default_panel, gap: run_gap, child_align: { x: Start, y: Center } }, controls)
+}
+
+run_status : Run.View, Ui.Theme -> Status
+run_status = |{ status, .. }, ui| match status {
+	Silent => { parts: [], width: 0.0 }
+	Says({ words, tone }) => {
+		color = match tone {
+			Busy => ui.accent
+			Live => ui.success
+			Calm => ui.detail_text
+			Bad => ui.error
 		}
+		status_mark(ui, { title: words, color })
 	}
+}
+
+Status : { parts : List(Ui.Node), width : F32 }
+
+# A coloured block with a text, and the width of both with the gaps.
+status_mark : Ui.Theme, { title : Str, color : Ui.Rgba } -> Status
+status_mark = |ui, { title, color }| {
+	label = Ui.text_in(ui.fonts.text, { str: title, size: Small, color: ui.text })
+	{
+		parts: [Widget.block({ size: 8.0, radius: 4.0, color }), Text(label)],
+		width: 8.0 + status_gap * 2.0 + Ui.measure_text(label).width,
+	}
+}
+
+# The status of the run, and of the edits at its right. Words about the edits that do
+# not fit beside the run take its room, since the buttons still show the run.
+statuses_of : Panes.Context, { ui : Ui.Theme, room : F32 } -> Ui.Node
+statuses_of = |context, { ui, room }| {
+	{ is_unsaved, result, lost, no_undo, at_top } = context.saves
 	badge =
 		if is_unsaved {
-			mark("Unsaved", ui.accent)
+			status_mark(ui, { title: "Unsaved", color: ui.accent })
 		} else if result == Saved {
-			mark("Saved", ui.success)
+			status_mark(ui, { title: "Saved", color: ui.success })
 		} else {
 			{ parts: [], width: 0.0 }
 		}
@@ -661,17 +762,26 @@ save_status = |context, { ui, room }| {
 		},
 		context.problems,
 	])
-	line = |str, color| [Text(Ui.fit_text(Ui.text_in(ui.fonts.text, { str, size: Small, color }), room - badge.width))]
+	line = |str, color| [Ui.text_in(ui.fonts.text, { str, size: Small, color })]
 	words = match context.note {
 		_ if !problems.is_empty() => line(Str.join_with(problems, " "), ui.error)
 		Note(text) => line(text, ui.detail_text)
 		NoNote => []
 	}
-	Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, words.concat(badge.parts))
+	run = run_status(context.run, ui)
+	is_tight = words.any(|text| Ui.measure_text(text).width > room - badge.width - run.width - statuses_gap)
+	part = |nodes| Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, nodes)
+	edits = part(words.map(|text| Text(Ui.fit_text(text, room - badge.width))).concat(badge.parts))
+	shown = if (is_tight or run.parts.is_empty()) [edits] else [part(run.parts), edits]
+	Panel({ ..Ui.default_panel, gap: statuses_gap, child_align: { x: Start, y: Center } }, shown)
 }
 
 status_gap : F32
 status_gap = 8.0
+
+# Wider than the gap in one status, so each block belongs to the words after it.
+statuses_gap : F32
+statuses_gap = 20.0
 
 # The left column hides the Scene, so the Tree splits the window with the Scene pane.
 tree_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
@@ -828,11 +938,15 @@ card_room = |widgets, window| {
 	bottom - top - 32.0 - (if (is_narrow) 52.0 else 0.0)
 }
 
-assets_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
-assets_pane = |context, { widgets, window }| {
+lower_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
+lower_pane = |context, { widgets: { lower: tabs, buttons, focus, .. } as widgets, window }| {
 	theme = theme_of(context)
-	shown = { assets: context.assets, room: assets_room(widgets, window), target: target_of(context) }
-	pane = widgets.assets.pane({ shown, pictures: context.pictures, theme, buttons: widgets.buttons, focus: widgets.focus })
+	room = lower_room(widgets, window)
+	pane = if is_on_log(tabs) {
+		widgets.log.view({ shown: context.run.log, room, tabs, theme, buttons, focus })
+	} else {
+		widgets.assets.pane({ shown: { assets: context.assets, room, target: target_of(context) }, tabs, pictures: context.pictures, theme, buttons, focus })
+	}
 	fill = { ..Ui.default_panel, width: Ui.grow, height: Ui.grow }
 	Panel(
 		{ ..fill, background: theme.ui.window, pad: { left: inner_margin, right: ScenePane.margin, top: inner_margin, bottom: ScenePane.margin } },

@@ -31,6 +31,7 @@ import Placing
 import Preview
 import ProjectAssets
 import Recents
+import Run
 import Saves
 import ScenePane
 import Session
@@ -57,6 +58,7 @@ import pf.Key
 import pf.Launch
 import pf.ManifestEntry
 import pf.MouseButton
+import pf.Port
 import pf.Post
 import pf.Prefab
 import pf.QueryResults
@@ -92,8 +94,8 @@ Model : {
 }
 
 # What stays when another Prefab opens. `names` are the assets of the project,
-# and `ids` makes the ids of new nodes.
-Around : { ids : LocalIds, session : Session, leaving : Leaving, packs : Packs, pictures : Pictures, names : List(Str) }
+# `ids` makes the ids of new nodes, and `run` is the game that the person plays.
+Around : { ids : LocalIds, session : Session, leaving : Leaving, packs : Packs, pictures : Pictures, names : List(Str), run : Run }
 
 launch : Vocabulary.Config -> Vocabulary.Launch
 launch = |config| {
@@ -119,10 +121,12 @@ init : Vocabulary.Config -> { model : Model, commands : List(Command) }
 init = |config| {
 	begin = |folder, preview| {
 		{ session, commands } = Session.start(config, { folder, prefabs: Start.prefabs(config) })
-		around = { ids: LocalIds.start({ seed: config.seed, unix_seconds: config.started.unix_seconds }), session, leaving: Leaving.staying, packs: Packs.none, pictures: Pictures.none, names: ProjectAssets.names(config) }
+		{ run, commands: run_commands } = Run.start(folder)
+		around = { ids: LocalIds.start({ seed: config.seed, unix_seconds: config.started.unix_seconds }), session, leaving: Leaving.staying, packs: Packs.none, pictures: Pictures.none, names: ProjectAssets.names(config), run }
 		{
 			model: { ..open_prefab({ system: config.system, manifest: [], theme: StoredTheme.read(config.saved), project: { folder, root: NoPrefab }, around }, Root), preview },
-			commands,
+			# The launcher has no project to play.
+			commands: if (folder == "") commands else run_commands.concat(commands),
 		}
 	}
 	choosing = |answers| {
@@ -393,6 +397,7 @@ pane_context = |model| {
 		placeable: Panes.placeable(model.widgets, { assets: model.assets, stage, document: model.document }),
 		note: model.placing.note({ manifest: model.manifest, open: root_prefab(model).name }),
 		problems: model.notices.concat(model.around.session.problems()),
+		run: model.around.run.view(),
 	}
 }
 
@@ -496,6 +501,15 @@ in_project = |model, { input, results, dt }| {
 		{ ..model, around: { ..around, session, leaving: question, packs } },
 		{ input: for_panes.input, results: for_panes.results, dt, is_asked_to_save: choice == Save },
 	)
+	# A failure stays in the Saves after the file got the edits in another way.
+	save = if edited.model.saves.is_waiting() {
+		Waiting
+	} else if is_failed(edited.model.saves) and has_unsaved(edited.model) {
+		Failed
+	} else {
+		Done
+	}
+	played = around.run.update({ links: input.links, lines: Port.messages(results, Run.port), asks: edited.asks, save })
 	theme = theme_of(edited.model)
 	writes = session_commands.concat(if (theme == theme_of(model)) [] else [SaveValue(StoredTheme.write(theme))])
 	is_unsaved = has_unsaved(edited.model)
@@ -520,8 +534,10 @@ in_project = |model, { input, results, dt }| {
 	{ pictures, commands: picture_commands } = edited.model.around.pictures.step({ chosen, list, clear: backdrop(theme), drawn: results.ui.drawn, is_busy: way != Stays or model.preview == Loading })
 	stayed = {
 		..edited.model,
+		widgets: if (played.has_failed) Panes.show_log(edited.model.widgets) else edited.model.widgets,
 		around: {
 			..edited.model.around,
+			run: played.run,
 			session: if (wish != NoWish and !has_failed) session.calm() else session,
 			leaving,
 			pictures,
@@ -533,7 +549,7 @@ in_project = |model, { input, results, dt }| {
 		GoesTo(Desktop) => { model: stayed, commands: [Quit] }
 		GoesTo(Prefab(name)) => open_root(stayed, name)
 	}
-	{ model: next.model, commands: List.join([pack_commands, edited.commands, writes, picture_commands, next.commands]) }
+	{ model: next.model, commands: List.join([pack_commands, edited.commands, played.commands, writes, picture_commands, next.commands]) }
 }
 
 # True while a close or another Prefab would drop work of the person.
@@ -546,14 +562,14 @@ is_failed = |saves| match saves.view([]).result {
 	_ => False
 }
 
-Acted : { model : Model, commands : List(Command), wish : [NoWish, Go(Leaving.To)] }
+Acted : { model : Model, commands : List(Command), wish : [NoWish, Go(Leaving.To)], asks : List(Run.Ask) }
 
 # Resolve each click against the view that supplied the hit. Only the
 # authored Path travels in a transform Command.
 edit : Model, { input : Vocabulary.Input, results : Vocabulary.QueryResults, dt : F32, is_asked_to_save : Bool } -> Acted
 edit = |model, { input, results, dt, is_asked_to_save }| {
 	# Both command keys work on each system (ADR 0072). D makes a copy.
-	saving = model.save_shortcut.update({ input, keys: [Key.code(S), Key.code(D)], command: CmdOrCtrl })
+	saving = model.save_shortcut.update({ input, keys: [Key.code(S), Key.code(D), Key.code(P)], command: CmdOrCtrl })
 	undoing = model.undo_shortcut.update({ input, keys: [Key.code(Z), Key.code(Y)], command: OfSystem(model.system) })
 	before = pane_context(model)
 	# A drag of the Handle has the camera, the undo keys and the keys of the Edit mode.
@@ -614,6 +630,7 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 		target: handle_on(model, context.shell.preview),
 		is_free: is_in_scene,
 	})
+	asks = Panes.run_asks(before, { events, keys: if (has_keys or is_busy) NoKeys else Keys({ fired: saving.fired, fired_with_alt: saving.fired_with_alt, is_shifted: saving.is_shifted }) })
 	keyed_arranging = if (has_keys or is_busy) Nothing else Panes.arrange_key(keyed_context, { input, commanded: saving.fired })
 	button_arranging = match opens.keep_oks(
 		|command| match command {
@@ -732,13 +749,13 @@ edit = |model, { input, results, dt, is_asked_to_save }| {
 	homed = to_top(returned, received.homeless)
 	# The host does a save before the view of this step.
 	in_step = |after| if (model.saves.is_waiting() or after.saves.is_waiting()) { ..after, shown: shown_of(after) } else after
-	if received.homeless.is_empty() and !Panes.is_save_click(context, events) and !is_saving {
-		return { model: in_step(homed), commands: received.commands.concat(copies), wish }
+	if received.homeless.is_empty() and !Panes.is_save_click(context, events) and !is_saving and !asks.contains(Play) {
+		return { model: in_step(homed), commands: received.commands.concat(copies), wish, asks }
 	}
 	{ saves, commands } = homed.saves.send(root_prefab(homed))
 	# The bar still names the nodes that this step moved.
 	named = if (received.homeless.is_empty()) saves else saves.moved_to_top(homed.saves.view(root_prefab(homed).nodes).at_top)
-	{ model: in_step({ ..homed, saves: named }), commands: List.join([received.commands, commands, copies]), wish }
+	{ model: in_step({ ..homed, saves: named }), commands: List.join([received.commands, commands, copies]), wish, asks }
 }
 
 choose : Launcher, { icons : U32 } -> Vocabulary.Scene
@@ -785,7 +802,7 @@ view = |model| {
 			tone_map: Neutral,
 		},
 		post: if (context.shell.preview.selection.is_empty()) [] else [Post.after_tone_map(EditorOutline.draw(own_pack, { outline: display(theme.outline) }))],
-		queries: model.pick.queries(),
+		queries: model.pick.queries().append(Run.query),
 		debug: { ..Debug.off, lines: List.join([guide.lines, node_lines, size_lines]), colliders: model.controls.colliders == Shown },
 		ui: Panes.view(
 			context,
@@ -817,7 +834,7 @@ expect {
 		},
 	)
 	{ commands: start.commands, placed: actual } == {
-		commands: [load_own, Load({ pack: "prefab 1", assets: ["prefab/village"] })],
+		commands: [load_own, Load({ pack: "prefab 1", assets: ["prefab/village"] }), OpenLink("runner")],
 		placed: [{ id: 19, changes: 0 }],
 	}
 }
@@ -979,6 +996,10 @@ has_text = |model, text| Str.join_with(labels(view(model).ui, 0).map(|item| item
 opened : Model
 opened = loaded(init(config).model, "prefab 1", assets)
 
+# The Queries without the one of the Link.
+rays_of : Model -> List(Vocabulary.Query)
+rays_of = |model| view(model).queries.drop_if(|query| query == Run.query)
+
 village_changes : Vocabulary.Scene -> List(Preview.Change)
 village_changes = |scene| scene.nodes.join_map(
 	|node| match node {
@@ -1103,7 +1124,7 @@ expect {
 	late = loaded(picked.model, "editor", [])
 	open = loaded(late, "prefab 1", assets)
 	actual =
-		\\Loads: ${Str.inspect(folder.commands == [load_own])}
+		\\Loads: ${Str.inspect(folder.commands == [load_own, OpenLink("runner")])}
 		\\Hints: ${Str.inspect(["Open a Prefab from the Assets Pane", "No Prefab is open", "PREFABS house_a village"].map(|words| has_text(folder.model, words)))}
 		\\Own assets: ${Str.inspect(has_text(folder.model, "editor_icons"))}
 		\\Unknown: ${Str.inspect(has_text(unknown.model, "no Prefab named prefab/inn"))}
@@ -2951,7 +2972,7 @@ expect {
 	in_house = answer(asked, [Prefab.node_id(2, [33])])
 	actual =
 		\\Ray: ${Str.inspect((rays(both) == rays(asked), rays(asked).map(|ray| ray.origin) == [view(opened).camera.eye]))}
-		\\One step: ${Str.inspect(view(send(asked, still).model).queries)}
+		\\One step: ${Str.inspect(rays_of(send(asked, still).model))}
 		\\Camera moves: ${Str.inspect(after(asked, wheel))}
 		\\Loads again: ${Str.inspect(after(loaded(asked, "prefab 1", assets), in_scene))}
 		\\Close: ${Str.inspect((has_text(closing, "Save village?"), after(closing, in_scene)))}
@@ -2987,10 +3008,10 @@ expect {
 	left = |x, { held, pressed, released }| { ..in_scene, pointer: { ..in_scene.pointer, x, held, pressed, released } }
 	down = |x| left(x, { held: [0], pressed: [0], released: [] })
 	up = |x| left(x, { held: [], pressed: [], released: [0] })
-	asks = |model, inputs| inputs.map_with_index(|_, index| view(inputs.take_first(index + 1).fold(model, |before, input| send(before, input).model)).queries.len())
+	asks = |model, inputs| inputs.map_with_index(|_, index| rays_of(inputs.take_first(index + 1).fold(model, |before, input| send(before, input).model)).len())
 	alt = |input| { ..input, held: [Key.code(LeftAlt)] }
 	right = |input| { ..input, pointer: { ..input.pointer, held: [1], pressed: [1] } }
-	over = |id| view(tap_with(opened, { input: tap_at(700.0, 400.0), over: [id] }).model).queries.len()
+	over = |id| rays_of(tap_with(opened, { input: tap_at(700.0, 400.0), over: [id] }).model).len()
 	source = click(click(opened, "HouseA")?, "Open source Prefab")?
 	actual =
 		\\Click: ${Str.inspect(asks(opened, [down(700.0), left(702.0, { held: [0], pressed: [], released: [] }), up(702.0), in_scene]))}
@@ -3218,7 +3239,7 @@ expect {
 		\\Positions: ${Str.inspect(dragged.map(position_a))}
 		\\Free: ${Str.inspect((x - 6.2).abs() < 0.01)}
 		\\Undo: ${Str.inspect((undo_name(after), position_a(send(after, undo_keys).model), undo_name(send(after, undo_keys).model)))}
-		\\Rays: ${Str.inspect(dragged.map(|model| view(model).queries.len()))}
+		\\Rays: ${Str.inspect(dragged.map(|model| rays_of(model).len()))}
 		\\Camera: ${Str.inspect(after.camera == selected.camera and selection_of(twice) == [[11]])}
 		\\Saves: ${Str.inspect(send(after, save_keys).commands == saves_of([{ id: 11, pos: { x: 6.0, y: 2.0, z: 1.0 } }]))}
 	actual ==
@@ -3240,7 +3261,7 @@ expect {
 	actual =
 		\\Moved: ${Str.inspect(position_a(held) != position_a(selected))}
 		\\Back: ${Str.inspect([cancelled, after].map(|model| (position_a(model), undo_name(model), has_text(model, "Unsaved"))))}
-		\\Same Scene: ${Str.inspect((view(after).nodes == view(selected).nodes, view(after).queries.len(), selection_of(after)))}
+		\\Same Scene: ${Str.inspect((view(after).nodes == view(selected).nodes, rays_of(after).len(), selection_of(after)))}
 	actual ==
 		\\Moved: True
 		\\Back: [("4, 2, 1", Nothing, False), ("4, 2, 1", Nothing, False)]
@@ -4036,3 +4057,199 @@ expect {
 
 open_source : Model -> Try(Model, [NotFound])
 open_source = |model| click(click(model, "HouseA")?, "Open source Prefab")
+
+# The lines of the Runner that come in one step.
+hear : Model, List(Str) -> { model : Model, commands : List(Command) }
+hear = |model, lines| step(model, still, { ..QueryResults.empty, ports: lines.map(|msg| { port: "runner", msg }) }, 0.01)
+
+# The Editor with a Runner that has the project.
+linked : Model
+linked = hear(send(opened, { ..still, links: [Opened] }).model, ["{\"ok\":true,\"protocol\":1,\"project\":null}", "{\"event\":\"state\",\"state\":\"idle\"}", "{\"ok\":true,\"project\":\"/games/village\"}"]).model
+
+run_state : Str -> Str
+run_state = |name| "{\"event\":\"state\",\"state\":\"${name}\",\"steps\":7}"
+
+game_line : Str -> Str
+game_line = |text| "{\"event\":\"log\",\"from\":\"game\",\"text\":\"${text}\"}"
+
+# The game of `linked` runs.
+with_game : Model -> Model
+with_game = |model| ["building", "built", "starting", "playing"].fold(send(model, play_keys).model, |so_far, name| hear(so_far, [run_state(name)]).model)
+
+play_keys : Vocabulary.Input
+play_keys = { ..still, held: [Key.code(LeftSuper), Key.code(P)], pressed: [Key.code(P)] }
+
+pause_keys : Vocabulary.Input
+pause_keys = { ..play_keys, held: play_keys.held.append(Key.code(LeftShift)) }
+
+step_keys : Vocabulary.Input
+step_keys = { ..play_keys, held: play_keys.held.append(Key.code(LeftAlt)) }
+
+# The op of each request that a step sends to the Runner.
+requests : { model : Model, commands : List(Command) } -> List(Str)
+requests = |{ commands, .. }| commands.keep_oks(
+	|command| match command {
+		Tell({ port: "runner", msg }) => Ok(msg.drop_prefix("{\"op\":\"").drop_suffix("\"}"))
+		_ => Err(Other)
+	},
+)
+
+# A step with a click on a button of the run. One that is off has no id.
+press_button : Model, U64 -> Try({ model : Model, commands : List(Command) }, [NotFound])
+press_button = |model, id| if (panel_ids(view(model).ui).contains(id)) Ok(tap_with(model, { input: press, over: [id] })) else Err(NotFound)
+
+panel_ids : List(Vocabulary.Element) -> List(U64)
+panel_ids = |elements| elements.join_map(
+	|el| match el {
+		Text(_) => []
+		Panel(panel, children) => [panel.id].concat(panel_ids(children))
+	},
+)
+
+## An open project opens the Link and listens on it. The launcher does not.
+expect {
+	opens = |args| {
+		start = init({ ..config, args })
+		(start.commands.contains(OpenLink("runner")), view(start.model).queries.contains(Listen("runner")))
+	}
+	[["examples/village", village], ["examples/village"], []].map(opens) == [(True, True), (True, True), (False, False)]
+}
+
+## Play saves first, and the build starts after the save worked. The key and the button do the same.
+expect {
+	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
+	plays = [send(edited, play_keys), press_button(edited, PanelId.run.play)?]
+	actual =
+		\\Saves: ${Str.inspect(plays.map(|asked| (but_pictures(asked.commands) == saves_of([{ id: 11, pos: moved_a }]), has_text(asked.model, "Saving"))))}
+		\\Builds: ${Str.inspect(plays.map(|asked| requests(send(asked.model, answered(still, Saved)))))}
+		\\Nothing unsaved: ${Str.inspect(requests(send(linked, play_keys)))}
+	actual ==
+		\\Saves: [(True, True), (True, True)]
+		\\Builds: [["build"], ["build"]]
+		\\Nothing unsaved: ["build"]
+}
+
+## A save that fails starts nothing, and the menu bar says why. Play then tries again.
+expect {
+	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
+	failed = send(send(edited, play_keys).model, answered(still, Failed(WriteFailed("disk full"))))
+	later = send(failed.model, still)
+	(requests(failed), requests(later), has_text(later.model, "Not saved. disk full"), but_pictures(send(later.model, play_keys).commands)) == ([], [], True, saves_of([{ id: 11, pos: moved_a }]))
+}
+
+## After a failed save, the file can get the edit in another way. An old failure then does not stop Play.
+expect {
+	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
+	failed = send(send(edited, save_keys).model, answered(still, Failed(WriteFailed("disk full")))).model
+	with_edit = assets.map(
+		|entry| match entry.content {
+			Prefab(nodes) if entry.name == village => { ..entry, content: Prefab(nodes.map(|node| if (node.path == [11]) { ..node, pos: moved_a } else node)) }
+			_ => entry
+		},
+	)
+	same = loaded(failed, "prefab 1", with_edit)
+	(has_text(same, "Unsaved"), requests(send(same, play_keys))) == (False, ["build"])
+}
+
+## An edit during the save does not hold the build, and it stays unsaved.
+expect {
+	edited = click(tap(click(linked, "HouseA")?, [move_mode]), "+0.5")?
+	more = click(send(edited, play_keys).model, "+0.5")?
+	saved = send(more, answered(still, Saved))
+	(requests(saved), has_text(saved.model, "Unsaved")) == (["build"], True)
+}
+
+## During a run, Play is Stop. Pause, Step and Stop have a key and a button, and the Editor still moves a house.
+expect {
+	running = with_game(linked)
+	paused = hear(send(running, pause_keys).model, [run_state("paused")]).model
+	moved = click(tap(click(running, "HouseA")?, [move_mode]), "+0.5")?
+	actual =
+		\\Runs: ${Str.inspect((has_text(running, "Running"), press_button(running, PanelId.run.play).is_err(), press_button(running, PanelId.run.step).is_err()))}
+		\\Pause: ${Str.inspect([send(running, pause_keys), press_button(running, PanelId.run.pause)?].map(requests))}
+		\\Paused: ${Str.inspect(has_text(paused, "Paused, step 7"))}
+		\\Step: ${Str.inspect([send(paused, step_keys), press_button(paused, PanelId.run.step)?].map(requests))}
+		\\Resume: ${Str.inspect([send(paused, pause_keys), press_button(paused, PanelId.run.pause)?].map(requests))}
+		\\Stop: ${Str.inspect([send(running, play_keys), press_button(paused, PanelId.run.stop)?].map(requests))}
+		\\Edits: ${Str.inspect(has_text(moved, "POSITION x 4.5"))}
+	actual ==
+		\\Runs: (True, True, True)
+		\\Pause: [["pause"], ["pause"]]
+		\\Paused: True
+		\\Step: [["step"], ["step"]]
+		\\Resume: [["play"], ["play"]]
+		\\Stop: [["stop"], ["stop"]]
+		\\Edits: True
+}
+
+## No key of the run acts while the person types in a field or a menu is open.
+expect {
+	paused = hear(with_game(linked), [run_state("paused")]).model
+	held = send(paused, pause_keys).model
+	typing = [type_filter(held, "house"), click(held, "View")?]
+	typing.map(|model| [play_keys, pause_keys, step_keys].map(|keys| requests(send(model, keys)))) == [[[], [], []], [[], [], []]]
+}
+
+## With no Runner, Play is off. The menu bar says so, and the Log tab says what to do.
+expect {
+	alone = send(opened, { ..still, links: [Failed(NoRunner)] }).model
+	log = click(alone, "Log")?
+	(requests(send(alone, play_keys)), press_button(alone, PanelId.run.play).is_err(), has_text(alone, "No Runner"), has_text(log, "Start both with: roc scripts/tools.roc runner")) == ([], True, True, True)
+}
+
+## A crash and a failed build open the Log tab at its end. An end and a stop leave the Assets Pane.
+expect {
+	running = with_game(linked)
+	lines = (0.U64).until(100).map(|number| game_line("line ${number.to_str()}.")).collect()
+	ends = |names| names.map(
+		|name| {
+			ended = hear(hear(running, lines).model, [run_state(name)]).model
+			(has_text(ended, "line 99."), has_text(ended, "line 0."), has_text(ended, "PREFABS"))
+		},
+	)
+	ends(["crashed", "build_failed", "ended", "stopped"]) == [(True, False, False), (True, False, False), (False, False, True), (False, False, True)]
+}
+
+## The Log tab leaves out the Port messages and the Commands until the person turns them on.
+expect {
+	command = |json| "{\"event\":\"log\",\"from\":\"command\",\"steps\":1,\"command\":${json}}"
+	log = click(hear(with_game(linked), [game_line("walks"), command("{\"Tell\":{\"port\":\"clock\",\"msg\":\"tick\"}}"), command("\"Quit\"")]).model, "Log")?
+	shows = |model| ["walks", "tick", "Quit"].map(|text| has_text(model, text))
+	ports = click(log, "Port messages")?
+	[log, ports, click(ports, "Commands")?, click(ports, "Port messages")?].map(shows) == [[True, False, False], [True, True, False], [True, True, True], [True, False, False]]
+}
+
+## A line that is longer than the Pane goes on in the next row, and no part of it is lost.
+expect {
+	words = (100.U64).until(200).map(|number| number.to_str()).collect()
+	log = click(hear(with_game(linked), [game_line(Str.join_with(words, "-"))]).model, "Log")?
+	rows = labels(view(log).ui, 0).map(|item| item.text).keep_if(|text| text.contains("-1"))
+	(rows.len() > 1, Str.join_with(rows, "") == Str.join_with(words, "-")) == (True, True)
+}
+
+## The filter key of the Assets Pane brings its tab back. The Log tab stays when another Prefab opens.
+expect {
+	log = click(linked, "Log")?
+	find = send(log, { ..save_keys, held: [Key.code(LeftSuper), Key.code(F)], pressed: [Key.code(F)] }).model
+	source = click(click(log, "HouseA")?, "Open source Prefab")?
+	(has_text(log, "PREFABS"), has_text(find, "PREFABS"), find.widgets.assets.is_editing(), has_text(source, "PREFABS")) == (False, True, True, False)
+}
+
+## After an hour of play, the step number still shows whole, also with an unsaved edit.
+expect {
+	edited = click(tap(click(with_game(linked), "HouseA")?, [move_mode]), "+0.5")?
+	paused = hear(edited, [run_state("paused").replace_first("7", "432000")]).model
+	(has_text(paused, "Paused, step 432000"), has_text(paused, "Unsaved")) == (True, True)
+}
+
+## A save problem that needs the room takes the place of the status of the run. A short one shows beside it.
+expect {
+	alone = send(opened, { ..still, links: [Failed(NoRunner)] }).model
+	moved = click(tap(click(alone, "HouseA")?, [move_mode]), "+0.5")?
+	fails = |reason| {
+		failed = send(send(moved, save_keys).model, answered(still, Failed(WriteFailed(reason)))).model
+		(has_text(failed, "Not saved. ${reason}"), has_text(failed, "No Runner"))
+	}
+	long = "the whole disk that has this project is full, so the file stays as it was before this last save"
+	(fails("disk full"), fails(long)) == ((True, True), (True, False))
+}

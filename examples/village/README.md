@@ -148,6 +148,7 @@ Run `roc examples/village/checks/saved_edit.roc /tmp/saved-edit` to check that a
 The [saved edit evidence](../../docs/evidence/saved-village-edit-2026-12-29.md) records a run on macOS.
 Run `roc examples/village/checks/scene_pane.roc /tmp/scene-pane` to check the clicks and the camera of the Editor's Scene pane with the village open.
 Run `roc examples/village/checks/arrange.roc /tmp/arrange` to check that the Editor places, duplicates and deletes nodes in a copy of the village.
+Run `roc examples/village/checks/play.roc` to check that the Editor plays, pauses, steps and stops a copy of the village.
 Run `python3 examples/village/source/test_prefabs.py` after a change to the converter.
 
 ## Credits and terms

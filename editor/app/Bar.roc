@@ -25,7 +25,7 @@ Bar := [].{
 	other_theme : Editor.Theme -> Editor.Theme
 	other_theme = |theme| if (theme == Editor.light) Editor.dark else Editor.light
 
-	## The end of a project's path, for the middle of the bar. It tells two
+	## The end of a project's path, for the place after the menus. It tells two
 	## projects apart, and a full path has no room.
 	project_label : Ui.Theme, Str -> Ui.Text
 	project_label = |ui, folder| Ui.text_in(ui.fonts.code, { str: end_of(folder), size: Small, color: ui.detail_text })
