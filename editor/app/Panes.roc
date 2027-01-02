@@ -676,7 +676,7 @@ menu_bar = |context, { widgets, icons, width }| {
 	half = (width - run_width) / 2.0 - 20.0
 	project = Text(Ui.fit_text(Bar.project_label(ui, context.project.folder), (half - menus_right).max(0.0)))
 	statuses = statuses_of(context, { ui, room: half })
-	Bar.view({ theme, icons }, { center: [run_bar(context.run, { ui, widgets, icons })], children: [titles, project, space].concat(statuses) })
+	Bar.view({ theme, icons }, { center: [run_bar(context.run, { ui, widgets, icons })], children: [titles, project, space, statuses] })
 }
 
 # The right edge of the three menus.
@@ -733,7 +733,7 @@ status_mark = |ui, { title, color }| {
 
 # The status of the run, and of the edits at its right. Words about the edits that do
 # not fit beside the run take its room, since the buttons still show the run.
-statuses_of : Panes.Context, { ui : Ui.Theme, room : F32 } -> List(Ui.Node)
+statuses_of : Panes.Context, { ui : Ui.Theme, room : F32 } -> Ui.Node
 statuses_of = |context, { ui, room }| {
 	{ is_unsaved, result, lost, no_undo, at_top } = context.saves
 	badge =
@@ -769,14 +769,19 @@ statuses_of = |context, { ui, room }| {
 		NoNote => []
 	}
 	run = run_status(context.run, ui)
-	is_tight = words.any(|text| Ui.measure_text(text).width > room - badge.width - run.width)
+	is_tight = words.any(|text| Ui.measure_text(text).width > room - badge.width - run.width - statuses_gap)
 	part = |nodes| Panel({ ..Ui.default_panel, gap: status_gap, child_align: { x: Start, y: Center } }, nodes)
 	edits = part(words.map(|text| Text(Ui.fit_text(text, room - badge.width))).concat(badge.parts))
-	if (is_tight or run.parts.is_empty()) [edits] else [part(run.parts), edits]
+	shown = if (is_tight or run.parts.is_empty()) [edits] else [part(run.parts), edits]
+	Panel({ ..Ui.default_panel, gap: statuses_gap, child_align: { x: Start, y: Center } }, shown)
 }
 
 status_gap : F32
 status_gap = 8.0
+
+# Wider than the gap in one status, so each block belongs to the words after it.
+statuses_gap : F32
+statuses_gap = 20.0
 
 # The left column hides the Scene, so the Tree splits the window with the Scene pane.
 tree_pane : Panes.Context, { widgets : Panes.Widgets, window : ScenePane.Window } -> Ui.Node
